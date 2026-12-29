@@ -52,7 +52,9 @@ const preferences = () => ({ preload: path.join(import.meta.dirname, "preload.cj
 
 function port(): Port {
     const child = utilityProcess.fork(path.join(import.meta.dirname, "../host/pty.cjs"), [], { serviceName: "Agorable terminals" });
-    return { post: (m) => child.postMessage(m), listen: (fn) => { child.on("message", (m: FromHost) => fn(m)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
+    let done = false;
+    child.on("exit", (code) => { if (!done) console.error(`The process that holds the terminals ended by itself, with ${code}.`); });
+    return { post: (m) => child.postMessage(m), listen: (fn) => { child.on("message", (m: FromHost) => fn(m)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { done = true; child.kill(); } };
 }
 
 /** An app that isn't started from a terminal has a short PATH on a Mac, without the user's own programs. Their shell knows. */
@@ -177,8 +179,11 @@ function show(): void {
     let fell = 0;
     w.webContents.on("render-process-gone", (_, { reason }) => { if (reason === "clean-exit" || Date.now() - fell < 5000) return; fell = Date.now(); setTimeout(() => { if (!w.isDestroyed()) w.webContents.reload(); }, 200); });
     w.once("ready-to-show", () => (ASIDE ? w.showInactive() : w.show()));
-    w.on("close", () => { try { writeJson(file, { ...w.getNormalBounds(), max: w.isMaximized() }); } catch { /* it opens where it wants next time */ } });
-    // (those who are out on the desktop have windows of their own, so the last one isn't gone with this one)
+    w.on("close", (e) => {
+        try { writeJson(file, { ...w.getNormalBounds(), max: w.isMaximized() }); } catch { /* it opens where it wants next time */ }
+        // (that's leaving, if the user wants it to be. If somebody's at work and they'd rather stay after all, it's still there)
+        if (agora && !agora.settings.stays && !leaving) { e.preventDefault(); app.quit(); }
+    });
     w.on("closed", () => { win = null; agora?.watch(null); if (agora && !leaving) { if (agora.settings.stays) stillThere(agora); else app.quit(); } });
     if (!app.isPackaged) w.webContents.on("before-input-event", (_, k) => { if (k.type === "keyDown" && k.key === "F12") w.webContents.toggleDevTools(); });
     void w.loadURL(`${ORIGIN}/`);
@@ -335,14 +340,16 @@ let down = false;
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
     app.on("second-instance", () => { front(); });
-    // Closing the window isn't leaving, unless the user wants it to be: the assistants stay at work.
-    app.on("window-all-closed", () => { if (!agora?.settings.stays) app.quit(); });
+    // Closing the window isn't leaving, unless the user wants it to be (see show): the assistants stay at work.
+    app.on("window-all-closed", () => { if (!agora) app.quit(); });
     app.on("activate", () => { if (!win && agora) show(); });
     app.on("before-quit", (e) => {
         if (closed || !agora) return;
         e.preventDefault();
         if (leaving || !mayLeave(agora)) return;
         leaving = true;
+        // (those who are awake get a moment to end, and there's nothing to see in the meantime)
+        win?.hide();
         tray?.destroy();
         desktop?.close();
         void agora.close().finally(() => { closed = true; app.quit(); });
@@ -353,7 +360,7 @@ else {
         serve();
         serveExtensions();
         await findPath();
-        const a: Agora = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: RESOURCES, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
+        const a: Agora = new Agora({ home, harnesses: [claude], terminals: new Terminals(port), resources: RESOURCES, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
         listen(a);
         desktop = new Desktop(a, { window: () => win, front, tell: (what, data) => { const w = win, go = (): void => w?.webContents.send("desk", what, data); if (w?.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go(); }, icon: () => tray?.getBounds() ?? null, pages: { origin: ORIGIN, preferences: preferences() }, aside: ASIDE });
         await a.start();

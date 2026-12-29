@@ -18,9 +18,43 @@ import type { News } from "../src/shared/types.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 
-export function port(): Port {
-    const child = fork(path.join(ROOT, "src/host/pty.ts"), { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+/** electron: that process as it is in the app, run by Electron. Its memory isn't managed in the same way as Node's, so what breaks there isn't the same. */
+export function port(electron?: string): Port {
+    const child = electron ? fork(path.join(ROOT, "dist/host/pty.cjs"), { stdio: ["ignore", "ignore", "ignore", "ipc"], execPath: electron, execArgv: [], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }) : fork(path.join(ROOT, "src/host/pty.ts"), { stdio: ["ignore", "ignore", "inherit", "ipc"] });
     return { post: (m) => { if (child.connected) child.send(m, () => { /* it may have ended just before */ }); }, listen: (fn) => { child.on("message", (m) => fn(m as FromHost)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
+}
+
+/** A small program in a terminal. */
+export function run(t: Terminals, id: string, js: string) {
+    const it = {
+        ended: false, why: "",
+        at: t.start(id, { file: process.execPath, args: ["-e", js], cwd: ROOT, env: process.env as Record<string, string> }, { data: () => {}, title: () => {}, exit: (_, why) => { it.ended = true; it.why = why ?? ""; } }),
+        async shows(what: string): Promise<void> { for (const end = Date.now() + 12_000; !(await it.at.look()).includes(what); await new Promise((r) => setTimeout(r, 25))) if (Date.now() > end) throw new Error(`It never shows ${what}`); },
+    };
+    return it;
+}
+/** All the ways to end that could take the others along, next to one that nobody touches. */
+export async function manyEnds(make: () => Port): Promise<void> {
+    let made = 0;
+    const t = new Terminals(() => { made++; return make(); }), STAYS = "console.log('here'); setInterval(() => {}, 1000)", wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+    try {
+        const other = run(t, "other", "console.log('here'); process.stdin.on('data', (d) => console.log('got ' + d))");
+        await other.shows("here");
+        const sizes = async (x: ReturnType<typeof run>, ms: number): Promise<void> => { for (let i = 0; i < ms / 10; i++) { x.at.size(80 + (i % 9), 30); await wait(10); } };
+        const all = [run(t, "twice", STAYS), run(t, "pulled", STAYS), run(t, "by itself", "console.log('here'); setTimeout(() => process.exit(0), 300)"), run(t, "at once", "console.log('No such option'); process.exit(2)"), run(t, "early", STAYS)] as const;
+        const [twice, pulled, itself, atOnce, early] = all;
+        early.at.kill(); early.at.kill();
+        await Promise.all([
+            (async () => { await twice.shows("here"); twice.at.kill(); twice.at.kill(); await wait(20); twice.at.kill(); })(),
+            (async () => { await pulled.shows("here"); pulled.at.kill(); await sizes(pulled, 400); pulled.at.kill(); })(),
+            sizes(itself, 2500),
+            sizes(atOnce, 2500),
+        ]);
+        await until(() => all.every((x) => x.ended));
+        other.at.write("cake\r");
+        await other.shows("got cake");
+        if (made > 1) throw new Error("They were all lost");
+    } finally { await t.close(); }
 }
 
 export const folder = (): string => fs.mkdtempSync(path.join(os.tmpdir(), "agorable-test-"));
@@ -56,7 +90,7 @@ export interface Entry { who: string; got?: string; tool?: string; text?: string
 export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string>; on?: Harness[] } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl");
     process.env.AGORABLE_CLAUDE = path.join(ROOT, "test/pretend-claude.mjs");
-    const a = new Agora({ home, harnesses: o.on ?? [claude], terminals: new Terminals(port()), resources: path.join(ROOT, "resources"), env: { PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", ...o.env } }), news: News[] = [];
+    const a = new Agora({ home, harnesses: o.on ?? [claude], terminals: new Terminals(() => port()), resources: path.join(ROOT, "resources"), env: { PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", ...o.env } }), news: News[] = [];
     a.on((n) => news.push(n));
     await a.start();
     const entries = (who?: string): Entry[] => (fs.existsSync(journal) ? fs.readFileSync(journal, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Entry).filter((e) => !who || e.who === who) : []);
