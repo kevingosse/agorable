@@ -59,6 +59,9 @@ const ICONS: Record<string, string> = {
     pin: "M6 2.4h4l-.5 4 2.1 2.2H4.4l2.1-2.2zM8 8.6v5",
     again: "M13.2 8a5.2 5.2 0 1 1-1.6-3.8M13.4 2.4v2.9h-2.9",
     warn: "M8 2.7l6 10.4H2zM8 6.7v2.9M8 11.4h.01",
+    clip: "M12.6 7.6l-4.9 4.9a2.9 2.9 0 0 1-4.1-4.1l5.5-5.5a1.9 1.9 0 0 1 2.7 2.7l-5.4 5.4a.9.9 0 0 1-1.3-1.3l4.6-4.6",
+    file: "M4 2.4h5l3 3v8.2H4zM9 2.4v3h3",
+    letter: "M2.4 4h11.2v8.2H2.4zM2.6 4.4L8 8.7l5.4-4.3",
     card: "M2.2 3.4h11.6v9.2H2.2zM5.8 6.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zM3.8 11c.2-1 .9-1.5 2-1.5s1.8.5 2 1.5M10 6.7h2M10 9.2h2",
 };
 export type Icon = keyof typeof ICONS & string;
@@ -73,13 +76,20 @@ export const button = (name: string, i: Icon, act: (e: MouseEvent) => void, cls 
 // ---------- words ----------
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-// Everything is escaped first, so a message can't bring markup of its own; and only web addresses become links.
+// Where a file is, written in full. (Not one of another computer: only looking for it would tell that computer who's here.)
+const PATH = String.raw`(?:[A-Za-z]:[\\/]|/(?:Users|home|tmp|var|opt|etc|mnt|media|srv|Volumes|private)/)`;
+export const isPath = (s: string): boolean => new RegExp(`^${PATH}[^\n<>"|?*]*$`).test(s);
+const toPath = (s: string, shown = s): string => `<a class="path" role="button" tabindex="0" data-path="${s.replace(/:\d+(?:[:-]\d+)?$/, "")}" title="Open it">${shown}</a>`;
+const LOOSE = new RegExp(`(^|[\\s(])(${PATH}(?:[^\\s<>"|?*&]|&amp;|&#39;)*[^\\s<>"|?*&.,;:!)])`, "g");
+
+// Everything is escaped first, so a message can't bring markup of its own; and only web addresses and files become links.
 const words = (s: string): string => s
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<]*[^\s<.,;:!?)])/g, '$1<a href="$2" target="_blank">$2</a>')
+    .replace(LOOSE, (_, before: string, file: string) => `${before}${toPath(file)}`)
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/(^|[\s(])[*_]([^*_\s][^*_]*)[*_](?=$|[\s).,;:!?])/g, "$1<i>$2</i>");
-export const line = (s: string): string => esc(s).split(/(`[^`]+`)/).map((p) => (/^`.+`$/.test(p) ? `<code>${p.slice(1, -1)}</code>` : words(p))).join("");
+export const line = (s: string): string => esc(s).split(/(`[^`]+`)/).map((p) => (/^`.+`$/.test(p) ? `<code>${isPath(p.slice(1, -1)) ? toPath(p.slice(1, -1)) : p.slice(1, -1)}</code>` : words(p))).join("");
 /** The Markdown that assistants write in, as far as a chat needs it: paragraphs, lists, titles, bold and code. */
 export function md(text: string): string {
     return text.split(/(```[\s\S]*?(?:```|$))/).map((part) => {

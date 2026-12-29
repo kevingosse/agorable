@@ -183,6 +183,10 @@ export function room(r: RoomInfo | null = null): void {
         home.show(roomKey(id));
     }
 }
+export function clear(where: string, name: string): void {
+    open(`Clear ${name}?`, h("p", `What was said there goes to the ${mac ? "Trash" : "recycle bin"}. ${where.startsWith("room:") ? "Those who are awake still know what they've read." : "What it wrote in its memory stays."}`),
+        [h("button.btn", { onclick: close, data: { first: "" } }, "Keep it"), h("button.btn.danger", { onclick: () => { close(); ask.clear(where); } }, "Clear it")], { width: 420 });
+}
 function remove(r: RoomInfo): void {
     open(`Delete ${r.name}?`, h("p", `What was said there goes to the ${mac ? "Trash" : "recycle bin"}. Those who were in it stay, with what they remember.`),
         [h("button.btn", { onclick: close, data: { first: "" } }, "Keep it"), h("button.btn.danger", { onclick: () => { close(); ask.closeRoom(r.id); } }, "Delete it")], { width: 420 });
@@ -196,6 +200,8 @@ export function settingsSheet(): void {
         row("Look", null, choice<Settings["look"]>([["system", "As the system"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
         harnesses.map((x) => row(x.program, x.version === null ? "What assistants run on. It isn't on this computer" : `What assistants run on, with your own plan. Version ${x.version}`, x.version === null ? h("button.btn.small", { onclick: () => void ask.look() }, "Look again") : h("span.ok", icon("check", 14), "Ready"))),
         row("Before they do something", "For the assistants that have nothing else on their card", permissionsChip(settings.permissions, (p) => ask.set({ permissions: p ?? "auto" }))),
+        row("Tell me", "When the window isn't in front", choice<Settings["tell"]>([["mine", "What's for me"], ["all", "Everything"], ["nothing", "Nothing"]], settings.tell, (tell) => ask.set({ tell }))),
+        settings.tell === "nothing" ? null : row("With a sound", null, choice<boolean>([[true, "Yes"], [false, "No"]], settings.sound, (sound) => ask.set({ sound }))),
         row("Where everything is", root, h("button.btn.small", { onclick: () => bridge.openFolder("home") }, icon("folder", 14), "Open")));
     draw();
     open("Settings", body, [h("button.btn.main", { onclick: close, data: { first: "" } }, "Done")], { width: 560 });

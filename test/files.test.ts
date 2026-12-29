@@ -8,6 +8,11 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
+import { badge, SIZE } from "../src/app/badge.ts";
+import { notices } from "../src/app/notices.ts";
+import { Agora } from "../src/core/agora.ts";
+import type { Terminals } from "../src/core/terminals.ts";
+import type { Ask, Assistant, Line, Live, News, RoomInfo, Settings } from "../src/shared/types.ts";
 import { isSlug, slug } from "../src/core/files.ts";
 import { Home, parts } from "../src/core/home.ts";
 import { Log } from "../src/core/log.ts";
@@ -101,4 +106,31 @@ test("every source file says under which license it is", () => {
     };
     walk(root);
     assert.deepEqual(missing, []);
+});
+
+test("what was said long ago is read a page at a time, without a line lost or twice", async () => {
+    const home = path.join(dir, "long"), a = new Agora({ home, harnesses: [], terminals: { close: async () => {} } as unknown as Terminals, resources: "" });
+    a.open({ name: "kitchen", members: [] });
+    for (let i = 1; i <= 1500; i++) a.speak("kitchen", `message ${i}`);
+    const b = new Agora({ home, harnesses: [], terminals: { close: async () => {} } as unknown as Terminals, resources: "" }), all = b.snapshot().lines["room:kitchen"]!;
+    for (let older; (older = b.earlier("room:kitchen", all.length)).length;) all.unshift(...older);
+    assert.deepEqual(all.map((l) => l.n), Array.from({ length: 1500 }, (_, i) => i + 1));
+});
+
+test("what's worth telling the user when they're elsewhere", () => {
+    const settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live });
+    const worth = notices(() => ({ settings, assistant: () => live(null), room: () => ({ name: "Kitchen" }) as RoomInfo })), line = (where: string, l: Partial<Line>): News => ({ type: "line", where, line: { at: 1, from: "boo", name: "Boo", text: "", ...l } });
+    assert.deepEqual(worth(line("boo", { text: "**Done**, in `a.txt`" })), { where: "boo", title: "Boo", body: "Done, in a.txt", mine: true });
+    assert.equal(worth(line("boo", { from: "you", text: "x" })), null);
+    assert.equal(worth(line("boo", { from: "app", turn: "up", text: "Woke up" })), null);
+    assert.equal(worth(line("room:kitchen", { text: "x" })), null);
+    settings.tell = "all";
+    assert.deepEqual(worth(line("room:kitchen", { text: "Hello" })), { where: "room:kitchen", title: "Kitchen", body: "Boo: Hello", mine: false });
+    const ask: Ask = { id: "1", kind: "tool", what: "Run a command", detail: "npm test", always: false };
+    assert.equal(worth({ type: "assistant", assistant: live(ask) })?.title, "Boo needs your OK");
+    assert.equal(worth({ type: "assistant", assistant: live(ask) }), null, "once for each question");
+    settings.tell = "nothing";
+    assert.equal(worth({ type: "assistant", assistant: live({ ...ask, id: "2" }) }), null);
+    assert.equal(badge(3).length, SIZE * SIZE * 4);
+    assert.doesNotThrow(() => badge(120));
 });

@@ -10,7 +10,7 @@ import type { Icon } from "./dom.ts";
 import { accentOf, owl, stamp, tile } from "./look.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, cmd, on, people, rooms, settings, unread } from "./state.ts";
+import { ask, awake, cmd, on, people, read, rooms, settings, unread } from "./state.ts";
 import type { Person } from "./state.ts";
 import type { RoomInfo } from "../shared/types.ts";
 import { roomKey } from "../shared/types.ts";
@@ -72,7 +72,7 @@ function personRow(p: Person): HTMLElement {
     return el;
 }
 function roomRow(r: RoomInfo): HTMLElement {
-    const id = roomKey(r.id), el = row(id, "channel", () => home.show(id), (e) => menu([{ label: "Settings…", icon: "gear", act: () => sheets.room(r) }], { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(r.scene, r.color)), h("b.row-name", r.name), h("span.grow"), count(id));
+    const id = roomKey(r.id), el = row(id, "channel", () => home.show(id), (e) => menu([{ label: "Settings…", icon: "gear", act: () => sheets.room(r) }, unread.has(id) ? { label: "Mark as read", icon: "check", act: () => read(id) } : null, { label: "Clear what was said…", icon: "close", act: () => sheets.clear(id, r.name) }], { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(r.scene, r.color)), h("b.row-name", r.name), h("span.grow"), count(id));
     el.title = settings.side === "rail" ? r.name : r.about;
     paint(el, r.color);
     return el;

@@ -1,0 +1,65 @@
+# Backlog
+
+What Agorable needs before somebody can live in it all day, with a staff of assistants, rooms, and programs of their own
+around it. Then what comes after. One commit for each piece, and it's ticked in the same commit.
+
+## Before moving in
+
+### 1. Rooms for every day
+
+- [x] A private message to somebody asleep is kept until it wakes up, and the sender is told
+- [x] Pictures and files: pasted or dropped in the box, and given to assistants as a path
+- [x] Paths and pictures in what's said can be opened
+- [x] A room's history can be cleared
+- [x] What's unread is still unread after a restart
+- [x] Notifications, with a sound, when somebody answers or needs an OK and the window isn't in front; a number on the app's icon
+
+### 2. An app that stays up
+
+- [ ] Closing the window leaves everybody at work, with an icon next to the clock
+- [ ] It can start with the computer, without showing its window
+- [ ] Quitting says who's in the middle of something
+- [ ] After a restart, those who were awake go on with the same session, or start from their memory: that's up to each
+- [ ] One that starts by itself can have something to do right away
+
+### 3. What an assistant runs with
+
+- [ ] Several accounts: each assistant runs on one of them
+- [ ] Signing in to an account, in a plain terminal in the window
+- [ ] Options and environment of its own, for those who need them
+- [ ] Whatever else the program asks before it starts is shown in the window, with its own answers
+
+### 4. The `agorable` command
+
+- [ ] Post in a room, write to somebody, read, see who's there, wake, put to sleep, make a room and say who's in it, tell the user something
+- [ ] A program can be in rooms under its own name, get what's said there, and be written to; and follow every room
+- [ ] It can wait until Agorable is ready
+- [ ] In an assistant's terminal it speaks as that assistant, never as the user
+- [ ] It says so clearly when Agorable isn't running
+
+### 5. Extensions
+
+- [ ] A page in a tab, with a number on it; something to see at a glance; a panel beside what's said; a style for the window
+- [ ] Each runs apart from the window, and one that fails or never ends only takes its own place with it
+- [ ] It's there as soon as its files are saved, without a restart
+- [ ] What it may do, asked before it's on: rooms, assistants, commands
+- [ ] A program behind it: started and ended with Agorable, asked to finish first, with a log. It works while its page is closed, and tells the page what changed
+- [ ] An assistant for one task only, started from an extension
+- [ ] Tools for the assistants
+- [ ] A guide that comes with the app, so that any assistant can make one
+
+### 6. Moving in
+
+- [ ] An installer for Windows, and a package for macOS and Linux
+- [ ] An assistant that already has a folder, with instructions of its own, can be brought in
+- [ ] Two of them side by side, each with its own folder, name and icon
+- [ ] A day with many messages, rooms and assistants: nothing lost, and the window stays quick
+
+## After
+
+- [ ] Chats with nobody in particular, and the ones that become an assistant
+- [ ] Search in all that was said, and the box that finds or asks
+- [ ] Assistants out on the desktop, and Ctrl+Space
+- [ ] Rooms as places
+- [ ] Other programs to run on: Codex, Antigravity, Grok, Copilot, and plain APIs
+- [ ] A Mac, by hand: everything there was written without one

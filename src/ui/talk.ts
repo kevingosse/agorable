@@ -6,8 +6,9 @@
 // everybody's colour).
 
 import { fill, h, icon, line as inline, list, md, menu, near, paint, plain, sameDay, time, when } from "./dom.ts";
-import { composer } from "./composer.ts";
+import { composer, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
+import { attached } from "./files.ts";
 import { accentOf, face, tile } from "./look.ts";
 import * as home from "./home.ts";
 import { ask, awake, lines, members, nameOf, on, people, rooms, unread } from "./state.ts";
@@ -38,25 +39,30 @@ export class Talk {
         this.log = h("div.talk-log", { role: "log", tabindex: "-1" }, this.lines = h("div.talk-lines", this.tail));
         this.words = h("div.talk-now");
         if (this.room) this.chip = h("button.chip.to", { type: "button", title: "Who it's for", onclick: (e: MouseEvent) => this.aim(e) });
-        this.box = composer({ placeholder: this.person ? `Write to ${this.person.name}` : "Write to everyone here", chips: this.chip ? [this.chip] : [], send: (text) => { if (this.room) ask.speak(this.room.id, text, this.to); else ask.write(this.id, text); } });
+        this.box = composer({ id, placeholder: this.person ? `Write to ${this.person.name}` : "Write to everyone here", chips: this.chip ? [this.chip] : [], send: (text, files) => { if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
         this.el = h("div.talk", { data: { kind: this.room ? "channel" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.words, this.box.el)));
+        drops(this.el, this.box.tray);
         if (this.room) this.address(null);
         this.redraw();
         this.offs = [
             on("line", (where, l) => { if (where === this.id && l) this.add(l, true); }),
+            on("cleared", (where) => { if (where === this.id) { this.missed = 0; this.redraw(); } }),
             on("person", (who) => { if (who === this.id || this.room?.members.includes(who)) this.update(); }),
             on("cast", () => { if (this.room || this.person) this.update(); }),
             on("look", () => this.redraw()),
         ];
         // (when somebody goes back up to what was said long ago)
         this.log.addEventListener("scroll", () => { if (this.log.scrollTop < 60) void this.earlier(); });
+        this.log.addEventListener("wheel", () => { this.follow = false; }, { passive: true });
         requestAnimationFrame(() => this.bottom());
     }
     get person(): Person | null { return people.get(this.id) ?? null; }
     get room(): RoomInfo | null { return this.id.startsWith("room:") ? rooms.get(this.id.slice(5)) ?? null : null; }
     dispose(): void { this.offs.forEach((f) => f()); this.el.remove(); }
 
-    bottom(): void { this.log.scrollTop = this.log.scrollHeight; }
+    // (a picture has no size before it's there, and pushes the end away once it has)
+    private follow = true;
+    bottom(): void { this.follow = true; this.log.scrollTop = this.log.scrollHeight; }
     focus(): void { this.box.focus(); }
     /** Something to send, or to change first. */
     private draft(text: string): void { this.box.text.value = text; this.box.text.dispatchEvent(new Event("input")); this.box.focus(); }
@@ -72,10 +78,12 @@ export class Talk {
         this.bottom();
     }
     private async earlier(): Promise<void> {
-        const all = lines.get(this.id), first = all?.[0];
-        if (!this.more || !first) return;
+        const all = lines.get(this.id);
+        if (!this.more || !all?.length) return;
         this.more = false;
-        const older = await ask.earlier(this.id, first.at);
+        const older = await ask.earlier(this.id, all.length);
+        // (something may have been said while that was on its way)
+        while (older.length && older.at(-1)!.at === all[0]!.at && older.at(-1)!.text === all[0]!.text) older.pop();
         if (!older.length) return;
         const down = this.log.scrollHeight - this.log.scrollTop;
         all.unshift(...older);
@@ -105,13 +113,14 @@ export class Talk {
                 h("button.inline.wake", { title: "It's put in the box for you to send: it has to come from you", onclick: () => this.draft(`You may do this, once: ${what.toLowerCase()}, \`${detail}\``) }, "Allow it"));
         }
         if (l.asked) { const { what, detail, answer } = l.asked; return h("div.msg.note", icon(answer === "no" ? "close" : "check", 13), h("span", answer === "no" ? "You said no: " : answer === "always" ? "You said yes, always: " : "You said yes: ", what.toLowerCase(), " ", h("code", plain(detail).slice(0, 120)))); }
+        if (l.letter) return h("div.msg.note.letter", icon("letter", 14), h("details", h("summary", h("b", l.letter), " wrote to it", h("span.preview", ": ", plain(l.text).slice(0, 110))), h("div.msg-text", { html: md(l.text) }), l.files ? attached(l.files, () => {}) : null));
         if (l.turn) return h("div.msg.note", icon(l.turn === "up" ? "sun" : "moon", 14), h("span", l.text));
         // (they can be woken up for it, once)
         const room = this.room, wake = room ? (l.wake ?? []).flatMap((id) => people.get(id) ?? []).filter((p) => !awake(p)) : [];
         return h("div.msg.note", l.wake ? icon("moon", 14) : null, h("span", l.text), wake.map((p) => h("button.inline.wake", { onclick: (e: MouseEvent) => { (e.currentTarget as HTMLElement).remove(); ask.callIn(room!.id, p.id); } }, `Wake ${p.name} up`)));
     }
     private said(l: Line): HTMLElement {
-        const p = this.prev, goes = !!p && p.from === l.from && p.to === l.to && l.at - p.at < 12 * MINUTE && sameDay(p.at, l.at), text = h("div.msg-text", { html: md(l.text) });
+        const p = this.prev, goes = !!p && p.from === l.from && p.to === l.to && l.at - p.at < 12 * MINUTE && sameDay(p.at, l.at), text = [l.text ? h("div.msg-text", { html: md(l.text) }) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null];
         if (l.from === "you") return h("div.msg.you", { title: when(l.at) === time(l.at) ? time(l.at) : `${when(l.at)}, ${time(l.at)}`, data: { line: l.id ?? (l.n ? `${this.id.slice(5)}:${l.n}` : "") } }, l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, text);
         const who = people.get(l.from), name = nameOf(l.from, l);
         const el = h("div.msg.it.named", { class: goes ? "more" : "" }, goes ? null : who ? this.portrait(who) : h("span.tile.nobody", { style: { width: "36px", height: "36px" } }),

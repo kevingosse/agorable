@@ -50,6 +50,8 @@ export function build(root: HTMLElement): void {
     });
     on("look", () => { if (kind === "asleep" || kind === "other") open(at); else dressHead(); });
     on("error", (text) => toast(text));
+    bridge.problem(toast);
+    bridge.go((where) => { if (people.has(where) || rooms.has(where.slice(5))) show(where); });
     window.addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "b" && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal") { e.preventDefault(); side.fold(); } });
     open(first());
 }
@@ -121,6 +123,7 @@ export function personMenu(p: Person): Items {
         up ? { label: "That's all for now", note: "It writes down what it'll need, and goes to sleep", icon: "moon", act: () => ask.rest(p.id) } : { label: "Wake it up", icon: "sun", act: () => ask.wake(p.id) },
         up ? { label: "Stop it now", note: "Whatever it's doing", icon: "stop", act: () => ask.stop(p.id) } : null,
         { label: p.pinned ? "Unpin" : "Pin", note: p.pinned ? "It's only in the list while it's awake" : "It stays in the list, awake or not", icon: "pin", act: () => ask.change(p.id, { pinned: !p.pinned }) },
+        lines.get(p.id)?.some((l) => !l.cleared) ? { label: "Clear what was said…", icon: "close", act: () => sheets.clear(p.id, p.name) } : null,
         "-",
         { label: "Let it go…", icon: "trash", danger: true, act: () => sheets.letGo(p) },
     ];

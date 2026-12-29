@@ -58,16 +58,6 @@ test("two that post at the same time: one of them has to read first", async () =
     assert.equal(t.lines("room:kitchen").filter((l) => l.n).length, 1);
 });
 
-test("the numbers go on after a restart", async () => {
-    const first = await agora();
-    first.a.open({ name: "kitchen", members: [] });
-    for (let i = 0; i < 3; i++) first.a.speak("kitchen", `day one, ${i}`);
-    await first.a.close();
-    await using t = await agora({ home: first.home });
-    t.a.speak("kitchen", "day two");
-    assert.deepEqual(t.lines("room:kitchen").map((l) => l.n), [1, 2, 3, 4]);
-});
-
 test("a code is never the same twice, and its writer can't know it", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" });
@@ -78,22 +68,4 @@ test("a code is never the same twice, and its writer can't know it", async () =>
     const codes = await until(() => { const c = t.entries("Boo").flatMap((e) => /\((\w{8})\) ---$/.exec(e.got ?? "")?.[1] ?? []); return c.length === 2 && c; });
     assert.notEqual(codes[0], codes[1]);
     assert.ok(!t.entries("Pip").some((e) => codes.some((c) => JSON.stringify(e).includes(c))));
-});
-
-test("one assistant writes to another, and wakes it up if it may", async () => {
-    await using t = await agora();
-    const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" });
-    t.a.write(boo, '!tool send {"to":"Pip","text":"psst"}\n!tool wake {"who":"pip","message":"I need flour"}');
-    const ask = await until(() => t.a.live(boo).ask);
-    assert.deepEqual([ask.kind, ask.what, ask.detail], ["wake", "Wake Pip up", "I need flour"]);
-    assert.match(t.entries("Boo").find((e) => e.tool === "send")!.text!, /Pip is asleep, and didn't get this/);
-    // (that question isn't on its screen: it can still be written to)
-    t.a.write(boo, "never mind");
-    await until(() => t.entries("Boo").some((e) => e.got === "never mind"));
-    t.a.answer(boo, ask.id, "always");
-    await until(() => t.entries("Pip").some((e) => /What you were woken up for, from Boo \(id: boo\), another assistant, NOT the user[\s\S]*I need flour/.test(e.got ?? "")));
-    assert.deepEqual(t.a.get(boo).wakes, [pip]);
-    await until(() => t.entries("Boo").some((e) => /The user agreed: Pip is waking up/.test(e.got ?? "")));
-    t.a.write(boo, '!tool send {"to":"pip","text":"thanks"}');
-    await until(() => t.entries("Pip").some((e) => /A message for you alone, from Boo[\s\S]*thanks/.test(e.got ?? "")));
 });

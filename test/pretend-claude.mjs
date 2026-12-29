@@ -9,7 +9,7 @@
 //   !run <command>          asks for permission, on its screen and with the hook, whichever is answered first
 //   !write <file> <text>    the same, for a file
 //   !block <command>        what auto mode says no to by itself
-//   !hurry <command>        asks too, and says no by itself after 5 s unless an arrow key comes
+//   !hurry <command>        asks too, and says no by itself after 3 s unless an arrow key comes
 //   !deaf                   the next message comes to nothing, as it sometimes does with the real one
 //   !busy <ms>              a tool that takes that long
 //   !last <text>            what it writes at the end of its turn, in its terminal
@@ -125,7 +125,7 @@ async function run() {
                 await hook("PreToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
                 const said = await Promise.race([
                     hook("PermissionRequest", { tool_name: name, tool_input: input, permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: rest }], behavior: "allow", destination: "localSettings" }] }, gone.signal).then((r) => (r.hookSpecificOutput ? { by: "hook", ...r.hookSpecificOutput.decision } : new Promise(() => {}))),
-                    choose(`Bash command\n\n  ${rest}\n\n${order === "hurry" ? "Claude Code will automatically block this request in 0:05\n" : ""}Do you want to proceed?`, ["1. Yes", "2. No"], 0, order === "hurry" ? 5000 : 0).then((o) => ({ by: "keys", behavior: /Yes/.test(o) ? "allow" : "deny" })),
+                    choose(`Bash command\n\n  ${rest}\n\n${order === "hurry" ? "Claude Code will automatically block this request in 0:05\n" : ""}Do you want to proceed?`, ["1. Yes", "2. No"], 0, order === "hurry" ? 3000 : 0).then((o) => ({ by: "keys", behavior: /Yes/.test(o) ? "allow" : "deny" })),
                 ]);
                 dialog = null;
                 gone.abort();

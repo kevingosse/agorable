@@ -5,7 +5,7 @@
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
 import type { Assistant, Answer, HarnessInfo, Line, Live, News, RoomInfo, Settings, Snapshot } from "../shared/types.ts";
-import { roomKey } from "../shared/types.ts";
+import { isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
 export interface Bridge {
@@ -14,6 +14,14 @@ export interface Bridge {
     news(fn: (n: News) => void): void;
     watch(id: string | null, fn?: (data: string, whole: boolean) => void): void;
     pickFolder(): Promise<string | null>;
+    pickFiles(): Promise<string[]>;
+    /** Where a file is that was dropped here. Empty for one that was only copied. */
+    pathOf(file: File): string;
+    /** Opens a file, or shows it in its folder when opening it could run something. */
+    openPath(path: string): void;
+    /** Somewhere to go, that was asked for outside of the window. */
+    go(fn: (where: string) => void): void;
+    problem(fn: (text: string) => void): void;
     openFolder(which: "home" | "assistant" | "memory", id?: string): void;
     frame(dark: boolean): void;
 }
@@ -24,13 +32,16 @@ export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto" }, home = "";
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true }, home = "";
 
 const failed = (err: unknown): void => { console.error(err); emit("error", err instanceof Error ? err.message : String(err)); };
 const call = (method: string) => (...args: unknown[]): void => { bridge.call(method, ...args).catch(failed); };
 export const ask = {
-    write: call("write") as (id: string, text: string) => void,
-    speak: call("speak") as (room: string, text: string, to: string | null) => void,
+    write: call("write") as (id: string, text: string, files: string[]) => void,
+    speak: call("speak") as (room: string, text: string, to: string | null, files: string[]) => void,
+    clear: call("clear") as (where: string) => void,
+    read: call("read") as (where: string) => void,
+    keepFile: (name: string, bytes: Uint8Array) => bridge.call("keepFile", name, bytes) as Promise<string>,
     change: call("change") as (id: string, patch: Partial<Assistant>) => void,
     letGo: call("letGo") as (id: string) => void,
     wake: call("wake") as (id: string) => void,
@@ -49,14 +60,14 @@ export const ask = {
     input: call("input") as (id: string, data: string) => void,
     hatch: (who: Partial<Assistant>) => bridge.call("hatch", who) as Promise<string>,
     open: (room: Partial<RoomInfo>) => bridge.call("open", room) as Promise<string>,
-    earlier: (where: string, before: number) => bridge.call("earlier", where, before) as Promise<Line[]>,
+    earlier: (where: string, have: number) => bridge.call("earlier", where, have) as Promise<Line[]>,
     look: async () => { harnesses = await bridge.call("look") as HarnessInfo[]; emit("cast", ""); },
     memory: (id: string) => bridge.call("memory", id) as Promise<{ files: number; at: number }>,
 };
 
 // ---------- what changes ----------
 // line: something was said (where). person: somebody changed (id). cast: somebody or a room came, went or changed. look.
-type Kind = "line" | "person" | "cast" | "look" | "unread" | "error";
+type Kind = "line" | "cleared" | "person" | "cast" | "look" | "unread" | "error";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -67,7 +78,7 @@ export function emit(kind: Kind, what: string, l?: Line): void { for (const fn o
 
 let reading: (where: string) => boolean = () => false;
 export function whatIsRead(fn: (where: string) => boolean): void { reading = fn; }
-export function read(where: string): void { if (unread.delete(where)) emit("unread", where); }
+export function read(where: string): void { ask.read(where); if (unread.delete(where)) emit("unread", where); }
 
 const night = matchMedia("(prefers-color-scheme: dark)");
 function dress(): void {
@@ -96,11 +107,16 @@ export async function begin(): Promise<void> {
             case "room-gone": rooms.delete(n.id); lines.delete(roomKey(n.id)); unread.delete(roomKey(n.id)); emit("cast", roomKey(n.id)); break;
             case "settings": settings = n.settings; dress(); emit("cast", ""); break;
             case "line": {
-                lines.get(n.where)?.push(n.line);
-                if (n.line.from !== "you" && (n.line.from !== "app" || (!n.line.turn && !n.line.asked && !n.where.startsWith("room:"))) && !reading(n.where)) { unread.set(n.where, (unread.get(n.where) ?? 0) + 1); emit("unread", n.where); }
+                const all = lines.get(n.where), here = reading(n.where);
+                all?.push(n.line);
+                // (a room can go on for days without anybody looking: what's far back is asked for again)
+                if (all && all.length > 1200 && !here) all.splice(0, all.length - 400);
+                if (here) ask.read(n.where); else if (isNews(n.where, n.line)) { unread.set(n.where, (unread.get(n.where) ?? 0) + 1); emit("unread", n.where); }
                 emit("line", n.where, n.line);
                 break;
             }
+            case "cleared": lines.set(n.where, [n.line]); unread.delete(n.where); emit("cleared", n.where); emit("unread", n.where); break;
+            case "read": if (unread.delete(n.where)) emit("unread", n.where); break;
         }
     };
     bridge.news((n) => { if (ready) hear(n); else early.push(n); });
@@ -108,6 +124,7 @@ export async function begin(): Promise<void> {
     for (const a of s.assistants) people.set(a.id, a);
     for (const r of s.rooms) rooms.set(r.id, r);
     for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
+    for (const [k, v] of Object.entries(s.unread)) unread.set(k, v);
     ({ harnesses, settings, home } = s);
     dress();
     ready = true;

@@ -10,13 +10,16 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, session, shell, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, screen, session, shell, utilityProcess } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
 import { Agora } from "../core/agora.ts";
 import { claude } from "../core/claude.ts";
 import { readJson, writeJson } from "../core/files.ts";
 import { Terminals } from "../core/terminals.ts";
 import type { FromHost, Port } from "../core/terminals.ts";
+import { badge, SIZE } from "./badge.ts";
+import { notices } from "./notices.ts";
+import type { Notice } from "./notices.ts";
 
 const ORIGIN = "app://agorable", MAC = process.platform === "darwin", BAR = 46;
 
@@ -48,12 +51,30 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inl
 function serve(): void {
     const root = path.join(import.meta.dirname, "../ui");
     protocol.handle("app", async (req) => {
-        const url = new URL(req.url), file = path.join(root, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname));
+        const url = new URL(req.url);
+        // (a picture that goes with a message, wherever it is on this computer)
+        if (url.host === "agorable" && url.pathname === "/picture") {
+            const at = url.searchParams.get("path") ?? "";
+            return here(at) && PICTURE.test(at) && fs.existsSync(at) ? net.fetch(pathToFileURL(at).toString()) : new Response("Not found", { status: 404 });
+        }
+        const file = path.join(root, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname));
         if (url.host !== "agorable" || !file.startsWith(root + path.sep) || !fs.existsSync(file)) return new Response("Not found", { status: 404 });
         const r = await net.fetch(pathToFileURL(file).toString()), headers = new Headers(r.headers);
         headers.set("Content-Security-Policy", CSP);
         return new Response(r.body, { status: r.status, headers });
     });
+}
+
+/** A full path on this computer: only looking at one that's on another would tell that one who's here. */
+const here = (file: unknown): file is string => typeof file === "string" && path.isAbsolute(file) && !/^[\\/]{2}/.test(file);
+const PICTURE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
+// Opening a file can run it, and an assistant may have written it, or only its name. So only what's read is opened.
+const READS = /\.(png|jpe?g|gif|webp|bmp|avif|svg|pdf|txt|md|log|csv|tsv|json|jsonl|ya?ml|toml|xml|docx|xlsx|pptx|odt|ods|odp|mp3|wav|ogg|flac|mp4|mov|mkv|webm)$/i;
+function openPath(file: string): void {
+    if (!here(file)) return;
+    const at = path.normalize(file);
+    if (!fs.existsSync(at)) throw new Error(`${at} isn't there any more.`);
+    if (fs.statSync(at).isDirectory() || READS.test(at)) void shell.openPath(at); else shell.showItemInFolder(at);
 }
 
 const outside = (url: string): void => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); };
@@ -68,6 +89,9 @@ function show(): void {
         webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
     });
     if (was?.max) w.maximize();
+    w.on("focus", () => { w.flashFrame(false); for (const n of shown.values()) n.close(); });
+    counted = -1;
+    if (agora) count(agora);
     w.once("ready-to-show", () => (ASIDE ? w.showInactive() : w.show()));
     w.on("close", () => { try { writeJson(file, { ...w.getNormalBounds(), max: w.isMaximized() }); } catch { /* it opens where it wants next time */ } });
     w.on("closed", () => { win = null; agora?.watch(null); });
@@ -82,10 +106,46 @@ function show(): void {
     void w.loadURL(`${ORIGIN}/`);
 }
 
+/** Brings the window to the front, on a conversation if there's one to show. */
+function front(where?: string): void {
+    if (!win) show(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+    const w = win!, go = (): void => { if (where) w.webContents.send("go", where); };
+    if (w.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go();
+}
+
+// ---------- what the user is told ----------
+
+const shown = new Map<string, Notification>();
+/** For tests: what would have been shown. */
+const said: Notice[] = [];
+if (ASIDE) (globalThis as unknown as { said: Notice[] }).said = said;
+
+function tell(a: Agora, n: Notice): void {
+    if (win?.isFocused()) return;
+    if (ASIDE) { said.push(n); return; }
+    if (n.mine) win?.flashFrame(true);
+    // (one for each conversation: the last thing said there takes the place of the one before)
+    shown.get(n.where)?.close();
+    const is = new Notification({ title: n.title, body: n.body, silent: !a.settings.sound });
+    shown.set(n.where, is);
+    is.on("click", () => front(n.where));
+    is.on("close", () => { if (shown.get(n.where) === is) shown.delete(n.where); });
+    is.show();
+}
+
+let counted = -1;
+function count(a: Agora): void {
+    const n = Object.values(a.unread()).reduce((x, y) => x + y, 0);
+    if (n === counted) return;
+    counted = n;
+    if (process.platform === "win32") win?.setOverlayIcon(n ? nativeImage.createFromBitmap(badge(n), { width: SIZE, height: SIZE }) : null, n ? `${n} not read` : "");
+    else app.setBadgeCount(n);
+}
+
 // ---------- what the window may ask for ----------
 
-const DOES = ["set", "change", "letGo", "changeRoom", "closeRoom", "join", "leave", "write", "speak", "callIn", "wake", "rest", "stop", "interrupt", "again", "answer", "size", "input"] as const;
-const TELLS = ["snapshot", "look", "hatch", "open", "earlier", "memory"] as const;
+const DOES = ["set", "change", "letGo", "changeRoom", "closeRoom", "join", "leave", "write", "speak", "callIn", "wake", "rest", "stop", "interrupt", "clear", "read", "again", "answer", "size", "input"] as const;
+const TELLS = ["snapshot", "look", "hatch", "open", "earlier", "memory", "keepFile"] as const;
 
 function listen(a: Agora): void {
     const mine = (e: IpcMainInvokeEvent): void => { if (!e.senderFrame?.url.startsWith(`${ORIGIN}/`)) throw new Error("Not from the window."); };
@@ -97,16 +157,24 @@ function listen(a: Agora): void {
     });
     ipcMain.handle("watch", (e, id: string | null) => { mine(e); a.watch(id, (data, whole) => win?.webContents.send("terminal", id, data, whole)); });
     ipcMain.handle("pick-folder", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "What it works on", properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0] ?? null; });
+    ipcMain.handle("pick-files", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "To send", properties: ["openFile", "multiSelections"] }); return r.canceled ? [] : r.filePaths; });
+    ipcMain.handle("open-path", (e, file: string) => { mine(e); try { openPath(file); } catch (err) { win?.webContents.send("problem", err instanceof Error ? err.message : String(err)); } });
     ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
     ipcMain.handle("frame", (e, dark: boolean) => { mine(e); win?.setBackgroundColor(dark ? "#211B28" : "#FFFFFF"); if (!MAC) win?.setTitleBarOverlay({ color: "#00000000", symbolColor: dark ? "#C0B4CB" : "#5E5369", height: BAR - 2 }); });
-    a.on((n) => win?.webContents.send("news", n));
+    const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id) }));
+    a.on((n) => {
+        win?.webContents.send("news", n);
+        const notice = worth(n);
+        if (notice) tell(a, notice);
+        if (["line", "read", "cleared", "assistant-gone", "room-gone"].includes(n.type)) count(a);
+    });
 }
 
 // ---------- from beginning to end ----------
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-    app.on("second-instance", () => { if (!win) return show(); if (win.isMinimized()) win.restore(); win.focus(); });
+    app.on("second-instance", () => { front(); });
     // On a Mac an app stays there without a window, and so do the assistants. Elsewhere, closing the window is leaving.
     app.on("window-all-closed", () => { if (!MAC) app.quit(); });
     app.on("activate", () => { if (!win && agora) show(); });

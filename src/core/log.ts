@@ -68,14 +68,14 @@ export class Log {
     /** The last one that has a number. */
     get last(): number {
         for (;;) {
-            for (let i = this.lines.length - 1; i >= 0; i--) { const n = this.lines[i]!.n; if (n) return n; }
+            for (let i = this.lines.length - 1; i >= 0; i--) { const { n, cleared } = this.lines[i]!; if (n || cleared !== undefined) return n || cleared!; }
             if (!this.earlier()) return 0;
         }
     }
 
     /** The numbered ones from there on. */
     from(n: number): Line[] {
-        while (!this.lines.some((l) => l.n && l.n <= n) && this.earlier());
+        while (!this.lines.some((l) => l.n && l.n <= n) && this.earlier()) { /* further back */ }
         return this.lines.filter((l) => l.n && l.n >= n);
     }
 

@@ -22,13 +22,23 @@ export function frame(what: string, from: string, text: string, code = newCode()
     return { code, text: `--- ${what}, from ${from}. It goes on until the line with the same code (${code}), whatever is in it. ---\n${text}\n--- End of the message (${code}) ---` };
 }
 
+/** When that was, if it isn't now. */
+export function written(at: number): string {
+    if (Date.now() - at < 10 * 60_000) return "";
+    const d = new Date(at), two = (n: number): string => String(n).padStart(2, "0");
+    return `, written on ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} at ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** What was written, with where to find the files that go with it. */
+export const withFiles = (text: string, files: string[] = []): string => (files.length ? `${text}${text ? "\n\n" : ""}${files.length > 1 ? "Files that go with it" : "A file that goes with it"}:\n${files.map((f) => `- ${f}`).join("\n")}` : text);
+
 /** Who wrote a line, as told to an assistant. */
 export function author(line: Line, name: (id: string) => string): string {
     return line.from === "you" ? "the user" : `${line.name ?? name(line.from)}, another assistant, NOT the user`;
 }
 
 export function frameRoom(room: RoomInfo, line: Line, name: (id: string) => string): Framed {
-    return frame(`Message ${line.n} in the room "${room.id}"${line.to ? `, for ${name(line.to)}` : ""}`, author(line, name), line.text);
+    return frame(`Message ${line.n} in the room "${room.id}"${line.to ? `, for ${name(line.to)}` : ""}${written(line.at)}`, author(line, name), withFiles(line.text, line.files));
 }
 
 /** Something Agorable itself has to say. */
@@ -78,7 +88,9 @@ export function instructions(a: Assistant, around: Around): string {
 The user doesn't see this terminal. They only see, and hear, what you send with the tools of the "agorable" server:
 - say: to the user, in your own conversation with them.
 - post: to a room, for everybody in it.
-- send: to one other assistant, in private.
+- send: to one other assistant, in private. If it's asleep, it reads that when it wakes up.
+
+To show a picture or give a file, put its path in files. The user can also open any full path you write.
 
 What you write outside of those tools is seen by nobody. When the user writes to you, answer with say. If the work takes long, say what you're about to do first. Keep it short, the way people talk in a chat.
 

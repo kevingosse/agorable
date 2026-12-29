@@ -4,7 +4,7 @@
 
 // The only door between the window and the rest: these few functions, and nothing of Node.
 
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { News } from "../shared/types.ts";
 
 let watching: { id: string; fn: (data: string, whole: boolean) => void } | null = null;
@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld("agorable", {
     news(fn: (n: News) => void) { ipcRenderer.on("news", (_, n: News) => fn(n)); },
     watch(id: string | null, fn?: (data: string, whole: boolean) => void) { watching = id && fn ? { id, fn } : null; void ipcRenderer.invoke("watch", id); },
     pickFolder: () => ipcRenderer.invoke("pick-folder"),
+    pickFiles: () => ipcRenderer.invoke("pick-files"),
+    pathOf: (file: File) => webUtils.getPathForFile(file),
+    openPath(path: string) { void ipcRenderer.invoke("open-path", path); },
+    go(fn: (where: string) => void) { ipcRenderer.on("go", (_, where: string) => fn(where)); },
+    problem(fn: (text: string) => void) { ipcRenderer.on("problem", (_, text: string) => fn(text)); },
     openFolder(which: string, id?: string) { void ipcRenderer.invoke("open-folder", which, id); },
     frame(dark: boolean) { void ipcRenderer.invoke("frame", dark); },
 });

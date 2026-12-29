@@ -63,13 +63,19 @@ export interface Line {
     at: number;
     /** Its number in a room. An assistant has to say which one it has read last before it can post. */
     n?: number;
+    /** What was said before was cleared: the numbers go on from this one. */
+    cleared?: number;
     /** "you", "app", or an assistant's id. */
     from: string;
     /** What it was called then. */
     name?: string;
     text: string;
+    /** Files that go with it: where they are. */
+    files?: string[];
     /** In a room: who it's for, when it's for one of them. */
     to?: string;
+    /** In an assistant's own conversation: somebody else wrote that to it. Their name. */
+    letter?: string;
     /** In an assistant's own conversation: to find it again. */
     id?: string;
     /** What it did before it said that. */
@@ -119,6 +125,9 @@ export interface Settings {
     side: "wide" | "rail";
     /** For the assistants that have nothing else on their card. */
     permissions: Permissions;
+    /** What the user is told about when the window isn't in front. mine: what's said to them, and what needs their OK. */
+    tell: "all" | "mine" | "nothing";
+    sound: boolean;
 }
 
 export interface Snapshot {
@@ -129,6 +138,8 @@ export interface Snapshot {
     rooms: RoomInfo[];
     /** The end of each conversation, by the id of its assistant or "room:" and the id of its room. */
     lines: Record<string, Line[]>;
+    /** How many of those the user hasn't read, where there are any. */
+    unread: Record<string, number>;
 }
 
 /** What the window is told as it happens. */
@@ -138,6 +149,12 @@ export type News =
     | { type: "room"; room: RoomInfo }
     | { type: "room-gone"; id: string }
     | { type: "line"; where: string; line: Line }
+    /** That conversation starts again from nothing. */
+    | { type: "cleared"; where: string; line: Line }
+    | { type: "read"; where: string }
     | { type: "settings"; settings: Settings };
 
 export const roomKey = (id: string): string => `room:${id}`;
+
+/** Whether that's something the user may have missed, and not only a note about what happens. */
+export const isNews = (where: string, l: Line): boolean => l.from !== "you" && (l.from !== "app" || (!l.turn && !l.asked && !l.letter && !l.cleared && !where.startsWith("room:")));

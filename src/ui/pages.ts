@@ -4,14 +4,14 @@
 
 // Where something begins: the very first assistant; somebody who's asleep; and everybody there is.
 
-import { button, fill, h, icon, menu, near, paint, plain, when } from "./dom.ts";
-import { composer } from "./composer.ts";
+import { button, fill, h, icon, list, menu, near, paint, plain, when } from "./dom.ts";
+import { composer, drops } from "./composer.ts";
 import * as home from "./home.ts";
 import type { Page } from "./home.ts";
 import { WHAT, ideas, ideaTile } from "./ideas.ts";
 import { accentOf, standing, tile } from "./look.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, bridge, harnesses, on, people } from "./state.ts";
+import { ask, awake, bridge, harnesses, lines, on, people } from "./state.ts";
 import type { Person } from "./state.ts";
 
 const EGG = { species: "egg", coat: "cream" };
@@ -35,9 +35,15 @@ export function beginning(): Page {
 /** It wakes up when it's written to, and begins with its memory. */
 export function asleep(p: Person, { read }: { read: () => void }): Page {
     const id = p.id, last = home.lastSaid(id), name = h("h2"), job = h("p.job"), own = h("p.dim"), nest = h("div.nest.sleeps");
-    const box = composer({ placeholder: "", send: (text) => { ask.write(id, text); read(); } });
+    const box = composer({ id, placeholder: "", send: (text, files) => { ask.write(id, text, files); read(); } });
     const times = last ? h("section.times", h("h3", "Last time"), h("button", { title: "Read what was said", onclick: read }, h("span", `${last.from === "you" ? "You: " : ""}${plain(last.text)}`), h("time", when(last.at)))) : null;
-    const el = h("div.begin.asleep", h("div.begin-in", nest, name, job, box.el, times, own));
+    const mail = h("p.dim.mail");
+    const el = h("div.begin.asleep", h("div.begin-in", nest, name, job, box.el, mail, times, own));
+    // (what others wrote to it since it went to sleep)
+    const letters = (): void => {
+        const all = lines.get(id) ?? [], since = all.slice(all.findLastIndex((l) => l.turn) + 1).flatMap((l) => l.letter ?? []);
+        fill(mail, since.length ? [icon("letter", 14), " ", h("button.inline", { onclick: read }, `${since.length > 1 ? `${since.length} messages` : "A message"} from ${list([...new Set(since)])}`), ": it'll read that when it wakes up."] : null);
+    };
     const refresh = (): void => {
         const now = people.get(id);
         if (!now) return;
@@ -47,19 +53,21 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
         box.text.placeholder = box.text.ariaLabel = `Write to ${now.name}, and it wakes up`;
         fill(job, now.job, now.folder ? h("span.where", { title: "What it works on" }, icon("folder", 13), now.folder) : null);
     };
+    drops(el, box.tray);
     refresh();
+    letters();
     void ask.memory(id).then((m) => { if (m.files) fill(own, "It starts from ", h("button.inline", { onclick: () => bridge.openFolder("memory", id) }, "its memory"), "."); });
-    return { el, refresh, focus: box.focus };
+    return { el, refresh, focus: box.focus, dispose: on("line", (where) => { if (where === id) letters(); }) };
 }
 
 export function everybody(): Page {
-    const list = h("div.everybody"), search = h("input", { type: "search", placeholder: "A name, a job, a folder", "aria-label": "Search", oninput: () => draw() }) as HTMLInputElement;
-    const el = h("div.all", h("div.all-top", h("label.search", icon("search", 14), search), h("button.btn", { onclick: () => sheets.ideas() }, icon("plus", 14), "New assistant")), list);
+    const groups = h("div.everybody"), search = h("input", { type: "search", placeholder: "A name, a job, a folder", "aria-label": "Search", oninput: () => draw() }) as HTMLInputElement;
+    const el = h("div.all", h("div.all-top", h("label.search", icon("search", 14), search), h("button.btn", { onclick: () => sheets.ideas() }, icon("plus", 14), "New assistant")), groups);
     const touched = (p: Person): number => home.lastSaid(p.id)?.at ?? 0;
     function draw(): void {
         const q = search.value.trim().toLowerCase(), all = [...people.values()].filter((p) => !q || [p.name, p.job, p.folder ?? ""].join(" ").toLowerCase().includes(q)).sort((a, b) => touched(b) - touched(a));
         const group = (name: string, of: Person[]) => (of.length ? [h("h3", name), h("div.people", of.map(one))] : null);
-        fill(list, group("Awake", all.filter(awake)), group("Asleep", all.filter((p) => !awake(p))), all.length ? null : h("p.dim", q ? "Nobody like that." : "Nobody yet."));
+        fill(groups, group("Awake", all.filter(awake)), group("Asleep", all.filter((p) => !awake(p))), all.length ? null : h("p.dim", q ? "Nobody like that." : "Nobody yet."));
     }
     function one(p: Person): HTMLElement {
         const said = touched(p), more = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e, { right: true }));

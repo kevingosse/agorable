@@ -10,8 +10,11 @@
 //                   instructions.md  its role and its personality
 //                   memory/          what it wrote down. How that's organized is its own business
 //                   talk.jsonl       what you and it said
+//                   mail.json        what others wrote to it, until it has read it
 //   rooms/<id>/room.json             its name, and who's in it
 //              log.jsonl             what was said there
+//   files/                           pictures and files that were pasted in the window
+//   seen.json                        how far the user has read, everywhere
 //   run/                             what the programs behind the assistants need while they run
 //
 // An assistant is its folder: copied somewhere else, it's the same one there. What it's allowed to do isn't in there, because
@@ -21,6 +24,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Assistant, RoomInfo, Settings } from "../shared/types.ts";
 import { isSlug, read, readJson, write, writeJson } from "./files.ts";
+
+/** Something that somebody wrote to one assistant, in private. */
+export interface Mail { id: string; at: number; from: string; name: string; text: string; files?: string[]; /** It was woken up for that. */ wake?: boolean }
 
 type Allowed = Pick<Assistant, "permissions" | "wakes">;
 type Kept = Omit<Assistant, "id" | "role" | "personality" | keyof Allowed>;
@@ -33,13 +39,14 @@ export class Home {
     }
 
     get run(): string { return path.join(this.root, "run"); }
+    get files(): string { return path.join(this.root, "files"); }
     folderOf(id: string): string { return path.join(this.root, "assistants", id); }
     memoryOf(id: string): string { return path.join(this.folderOf(id), "memory"); }
     talkOf(id: string): string { return path.join(this.folderOf(id), "talk.jsonl"); }
     roomOf(id: string): string { return path.join(this.root, "rooms", id); }
 
     /** The files that no assistant may write in, wherever it works. */
-    get guarded(): string[] { return ["agorable.json", "allowed.json"].map((f) => path.join(this.root, f)); }
+    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json"].map((f) => path.join(this.root, f)); }
     private allowed(): Record<string, Allowed> { return readJson<Record<string, Allowed>>(path.join(this.root, "allowed.json")) ?? {}; }
     private allow(id: string, what: Allowed | null): void {
         const { [id]: was, ...others } = this.allowed();
@@ -48,8 +55,31 @@ export class Home {
     /** For one that's gone: another one could get its name some day. */
     forget(id: string): void { this.allow(id, null); }
 
-    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
+
+    /** When the last line was written that the user has read, in each conversation. Null before the first time. */
+    seen(): Record<string, number> | null { return readJson<Record<string, number>>(path.join(this.root, "seen.json")); }
+    saveSeen(s: Record<string, number>): void { writeJson(path.join(this.root, "seen.json"), s); }
+
+    mail(id: string): Mail[] { return readJson<Mail[]>(path.join(this.folderOf(id), "mail.json")) ?? []; }
+    saveMail(id: string, all: Mail[]): void {
+        const file = path.join(this.folderOf(id), "mail.json");
+        if (all.length) writeJson(file, all); else fs.rmSync(file, { force: true });
+    }
+
+    /** Keeps something that was pasted, and says where. */
+    keep(name: string, bytes: Uint8Array): string {
+        const now = new Date(), two = (n: number): string => String(n).padStart(2, "0");
+        // (its own name, without what a disk or a command could stumble on)
+        const own = path.basename(name).replace(/[<>:"/\\|?*\x00-\x1f`$%&;'^]/g, " ").replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "").slice(-80) || "file";
+        const at = path.join(this.files, `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`, `${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`);
+        for (let i = 1; ; i++) {
+            const file = path.join(`${at}${i > 1 ? `-${i}` : ""}`, own);
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            try { fs.writeFileSync(file, bytes, { flag: "wx" }); return file; } catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err; }
+        }
+    }
 
     assistants(): Assistant[] {
         const allowed = this.allowed();

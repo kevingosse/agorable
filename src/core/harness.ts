@@ -20,6 +20,8 @@ export interface Start {
     own: string;
     cwd: string;
     permissions: Permissions;
+    /** Folders it may read in without asking: what the user gives it is there. */
+    reads: string[];
     /** The files it must never write in. */
     guarded: string[];
     /** Where this start may put its files. */

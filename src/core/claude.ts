@@ -109,7 +109,7 @@ export const claude: Harness = {
         return new Promise((done) => cp.execFile(file, args, { timeout: 15_000, windowsHide: true, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }, (err, out) => done(err ? null : /[\d.]+/.exec(out)?.[0] ?? "")));
     },
 
-    launch({ assistant, permissions, guarded, own, cwd, run, bin, instructions, url, key }) {
+    launch({ assistant, permissions, reads, guarded, own, cwd, run, bin, instructions, url, key }) {
         if (!program) throw new Error("Claude Code isn't on this computer.");
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
@@ -121,7 +121,7 @@ export const claude: Harness = {
             crossSessionInbound: "accept",
             // (what it remembers is in its own folder, whatever it runs on)
             autoMemoryEnabled: false,
-            permissions: { allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`], deny: guarded.map((f) => `Edit(${place(f)})`) },
+            permissions: { allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: guarded.map((f) => `Edit(${place(f)})`) },
         });
         writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, alwaysLoad: true } } });
         write(told, instructions);

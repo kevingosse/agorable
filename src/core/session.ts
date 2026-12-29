@@ -38,6 +38,8 @@ export interface Doors {
     done(last: string, did: string[], owed: boolean): void;
     failed(why: string): void;
     data(data: string, whole: boolean): void;
+    /** Those have been read. */
+    got(ids: string[]): void;
     /** The program said no by itself to something it wanted to do. */
     blocked(what: string, detail: string, why: string): void;
     /** Nothing runs any more. why: when nobody asked for that. left: what never reached it. again: that's for its next start,
@@ -45,7 +47,8 @@ export interface Doors {
     over(why: string | null, left: Letter[], again: boolean): void;
 }
 
-const LOST = 4000, LATE = 20_000, SLOW_START = 30_000;
+/** How long it takes to worry, in milliseconds. (Shorter in some tests.) */
+export const pace = { look: 5000, lost: 4000, late: 20_000, start: 30_000, calm: 3000 };
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
 
@@ -93,7 +96,7 @@ export class Session {
             data: (d, whole) => doors.data(d, whole),
             exit: (code, why) => this.exit(why ?? `${harness.info.program} ended by itself${code ? ` (code ${code})` : ""}.`),
         });
-        this.clock = setInterval(() => { doors.changed(); void this.lost(); }, 5000);
+        this.clock = setInterval(() => { doors.changed(); void this.lost(); }, pace.look);
         void this.gate();
     }
 
@@ -106,8 +109,8 @@ export class Session {
     /** Something should have arrived by now, or it should have started. */
     private get stuck(): boolean {
         if (this.asked || this.ended) return false;
-        if (!this.ready) return Date.now() - this.began > SLOW_START;
-        return this.halfTyped ? this.letters.length > 0 : !this.tools.size && this.sent.some((l) => Date.now() - l.sent > LATE);
+        if (!this.ready) return Date.now() - this.began > pace.start;
+        return this.halfTyped ? this.letters.length > 0 : !this.tools.size && this.sent.some((l) => Date.now() - l.sent > pace.late);
     }
 
     // ---------- the beginning ----------
@@ -162,7 +165,7 @@ export class Session {
     // and nothing comes of it. Its receipt is quick, so when there's none and it does nothing, that's sent again: once, and
     // after that the user is told.
     private async lost(): Promise<void> {
-        const quiet = (): boolean => this.ready && !this.ended && !this.busy && !this.pumping && this.mayType && this.sent.some((l) => !l.twice && Date.now() - l.sent > LOST);
+        const quiet = (): boolean => this.ready && !this.ended && !this.busy && !this.pumping && this.mayType && this.sent.some((l) => !l.twice && Date.now() - l.sent > pace.lost);
         if (!quiet() || this.harness.busy(await this.terminal.look()) || !quiet()) return;
         this.sent = this.sent.map((l) => ({ ...l, twice: true }));
         this.again();
@@ -218,6 +221,7 @@ export class Session {
             case "read": {
                 const text = flat(r.text), here = this.sent.filter((l) => text.includes(flat(l.proof)));
                 this.sent = this.sent.filter((l) => !here.includes(l));
+                if (here.length) this.doors.got(here.map((l) => l.id));
                 if (!this.busy) this.did = [];
                 this.busy = true;
                 this.why = this.doing = "";
@@ -245,7 +249,7 @@ export class Session {
             }
             case "asks": {
                 // (some questions answer themselves after two minutes, and the user may be longer than that)
-                const calm = setInterval(() => { void this.terminal.look().then((s) => { if (this.asked && this.harness.hurries(s)) this.terminal.write(this.harness.keys.down + this.harness.keys.up); }); }, 3000);
+                const calm = setInterval(() => { void this.terminal.look().then((s) => { if (this.asked && this.harness.hurries(s)) this.terminal.write(this.harness.keys.down + this.harness.keys.up); }); }, pace.calm);
                 const said = await new Promise<Answer | null>((done) => {
                     const one = this.ask({ kind: "tool", what: r.what, detail: r.detail, always: r.always, ...(r.change ? { change: r.change } : {}) }, done);
                     // (answered in the terminal: nobody waits for an answer from here any more)
