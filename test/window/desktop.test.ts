@@ -252,7 +252,18 @@ test("whoever has something to say comes out for that, if that's how the user wa
         for (const who of [boo, pip, ...more]) await t.call("write", who, "!run npm start");
         await d.eventually(async () => Object.keys(await d.out()).length === 3 && (await d.said()).filter((n) => !n.where.startsWith("room:")).length === 1, "three of them, and a notice for the last one");
 
+        // What somebody says while it's still on its way out isn't lost.
+        for (const who of [boo, pip, ...more]) { const q = (await t.call("snapshot")).assistants.find((x: { id: string }) => x.id === who).live.ask; if (q) await t.call("answer", who, q.id, "no"); }
+        for (const who of [boo, pip, ...more]) await d.gone(who);
+        await t.call("write", boo, '!tool change {"what":"you","to":{"out":true}}\n!say I am out.');
+        await (await d.stands(boo)).waitForSelector(".bubble >> text=I am out.");
+        await t.call("callBack", boo);
+        await t.call("read", boo);
+        await d.gone(boo);
+        await t.call("write", boo, "!run npm start");
+
         // Told to stay, it does.
+        await d.stands(boo);
         const [first] = Object.keys(await d.out()), p = await d.stands(first!);
         await d.lands(first!);
         await d.point(p, FEET.x, FEET.y - 40);

@@ -18,7 +18,7 @@ import { capital, closeMenus, fill, h, icon, md, menu, plain } from "./dom.ts";
 import type { Icon } from "./dom.ts";
 import { Tray } from "./files.ts";
 import { accentOf } from "./look.ts";
-import { ask, awake, begin, bridge, chatAt, harnesses, on, out, people, read, settings, unread } from "./state.ts";
+import { ask, awake, begin, bridge, chatAt, harnesses, lines, on, out, people, read, settings, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { isNews } from "../shared/types.ts";
 import type { Line } from "../shared/types.ts";
@@ -100,8 +100,10 @@ function place(): void {
     hot();
 }
 
-/** What it was told to say, or a part of it. */
+/** What it was told to say, or a part of it. last: when it said the last of it. */
+let last = 0;
 function said(l: Line): void {
+    last = l.at;
     const text = l.text.trim(), flat = plain(text), long = flat.length > LONG || !!l.files?.length || !!l.shown;
     const words = flat.length > LONG ? h("div", h("p", `${flat.slice(0, LONG).replace(/\s\S*$/, "")}…`)) : h("div", { html: md(text) });
     if (l.files?.length) words.append(h("p.with-files", icon("file", 14), l.files.length > 1 ? `${l.files.length} files` : "A file"));
@@ -135,7 +137,7 @@ on("cast unread look", () => { if (!unread.has(who)) { missed = false; if (visit
 
 // ---------- it only came to say something ----------
 
-/** With nothing more to say, and nobody who does anything with it, it goes back in. arrived: it has begun to say it. */
+/** With nothing more to say, and nobody who does anything with it, it goes back in. arrived: it stands there. */
 const visits = (): boolean => !!out[who]?.visit;
 let arrived = false, off = 0;
 function rests(): void {
@@ -285,8 +287,14 @@ bridge.onDesk((what, data) => {
         }
         case "scale": { const to = (k?: number): string => `scale(${(k ?? body.k) / body.k})`; body.el.animate([{ transform: to(d.from) }, { transform: to(d.to) }], { duration: d.ms, easing: "ease-in-out", fill: d.to ? "forwards" : "none" }); break; }
         case "lands": body.boop(); break;
-        // (what came after that is said already, and then this one is still to be read)
-        case "brings": arrived = true; if (data && unread.has(who)) { if (bubble) missed = true; else said(data as Line); } hot(); break;
+        // It stands there. What it came for, or what it said while this page was being made, hasn't been said over its head.
+        case "arrives": {
+            arrived = true;
+            const from = (data as Line | null)?.at ?? Date.now() - 6000, news = (lines.get(who) ?? []).filter((l) => l.at >= from && l.at > last && !l.quiet && isNews(who, l));
+            if (news.length && unread.has(who) && settings.tell !== "nothing") { if (!bubble) said(news.pop()!); if (news.length) missed = true; }
+            hot();
+            break;
+        }
         case "pop": body.acting.popOut(now()); crumbs(8, body.feet().x, body.feet().y - body.tall / 2); break;
         case "leave": void goes(d.how).then(done); break;
         case "hand":

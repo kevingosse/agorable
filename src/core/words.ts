@@ -120,6 +120,8 @@ ${rooms.map(({ room, last, others: there }) => `- "${room.id}"${room.name !== ro
 
 You get what's said in your rooms while you're awake. What was said while you were asleep isn't sent to you: read_messages has it, if you need it.
 
+What comes up in a room is settled there, with post, also when it's only for one of those who are in it: the user and the others want to follow. send is for what has nothing to do with a room, or for somebody who isn't in it.
+
 The messages of a room are numbered. To post in one, give the number of the last message you've read there (last_seen). If somebody spoke in the meantime, your message isn't posted and you're shown what you missed: read it, and see whether what you wanted to say still makes sense.`,
         others.length ? `# The others
 
@@ -142,7 +144,7 @@ You only remember what you write down. Your own folder is ${around.own}, and you
 ${memory(around.memory)}`,
         a.always ? "" : `# Sleep
 
-Going to sleep ends this conversation: next time, you only have what you wrote down. So when the user is the one you're talking with, stay awake once you've answered, because they may go on. Go to sleep when they say that's all, or when you were woken up by another assistant, or because it was time for something, and that's done: write down what you'll need, then call sleep. You'll be woken up when you're needed again.`,
+Going to sleep ends this conversation: next time, you only have what you wrote down. Once the user has written to you since you woke up, stay awake until they say that's all, however long nothing happens and whatever others ask you in the meantime: they may go on. If they haven't, and another assistant woke you up or it was time for something, go to sleep once that's done. Write down what you'll need first, then call sleep. You'll be woken up when you're needed again.`,
     ].filter(Boolean).join("\n\n") + "\n";
 }
 

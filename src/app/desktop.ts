@@ -266,7 +266,7 @@ export class Desktop {
             if (from) { this.put(s, from); s.tell("scale", { from: from.k, ms: 460 }); s.win.showInactive(); await this.fly(s, at, 460, 90); if (!s.gone) s.tell("lands"); }
             else { this.put(s, at); if (anew) s.tell("pop"); s.win.showInactive(); }
             this.places();
-            if (s.visit) s.tell("brings", s.brings);
+            s.tell("arrives", s.brings);
         })();
         return s;
     }
