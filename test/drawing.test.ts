@@ -11,10 +11,18 @@ import { suite, test } from "node:test";
 import { sketched, sketching } from "../src/core/drawing.ts";
 import { FARS, KEPT, kept, PIECES, reads } from "../src/shared/scene.ts";
 import type { Drawing } from "../src/shared/scene.ts";
-import { agora } from "./help.ts";
+import { agora, until } from "./help.ts";
 
 const POND = { name: "The pond", light: "night", where: "outside", air: ["fireflies"], far: [{ is: "forest", h: 40 }], ground: { is: "grass", flowers: true }, own: { frog: { w: 20, h: 14, art: [{ oval: [10, 8, 9, 6], c: "#5FA04A" }, { box: [5, 1, 3, 3], c: "#5FA04A", times: [2, 1], step: [7, 0] }] } }, things: [{ is: "frog", x: 0.2, y: 0.6 }, { is: "tree", x: 0.9, y: 0, h: 90 }] };
 const pond = (more: object = {}): Drawing => reads({ ...POND, ...more })!;
+/** Words that have that drawn. */
+const words = (more: object = {}): string => `!draft ${JSON.stringify({ ...POND, ...more })}`;
+
+type T = Awaited<ReturnType<typeof agora>>;
+const uses = (t: T, id: string, tool: string, args: object): void => t.a.write(id, `!tool ${tool} ${JSON.stringify(args)}`);
+const told = (t: T, tool: string, n = 1) => until(() => t.entries("Boo").filter((e) => e.tool === tool)[n - 1]);
+const question = async (t: T, id: string) => (await until(() => t.a.live(id).ask))!;
+const heard = (t: T, what: RegExp) => until(() => t.entries("Boo").some((e) => e.got && what.test(e.got)));
 
 suite("drawings", { concurrency: 4 }, () => {
 
@@ -83,6 +91,67 @@ test("it's drawn by what's on this computer, that can do nothing else meanwhile"
     // (what they've seen is told again, with what it was asked for with)
     await t.a.draw(`!draft ${JSON.stringify(POND)}`, d);
     assert.match(t.entries("task").at(-1)!.got!, /<seen>\n\{"name":"The pond"/);
+});
+
+test("an assistant has one drawn: the user sees it before it's behind their room", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" }), id = t.a.open({ name: "Garden", members: [boo] }), room = () => t.a.room(id);
+    uses(t, boo, "change", { what: "Garden", to: { draw: words() } });
+    assert.match((await told(t, "change")).text!, /^It's being drawn.*The user sees it then, and says whether it goes there\. You'll be told/);
+    const q = await question(t, boo);
+    assert.deepEqual([q.kind, q.what, q.detail, q.picture?.color, q.picture?.drawing.name, q.always], ["change", "Put this behind Garden", words(), room().color, "The pond", false]);
+    assert.deepEqual([room().scene, room().drawn], ["square", []]);
+    t.a.answer(boo, q.id, "no");
+    await heard(t, /The user doesn't want what was drawn for the room "garden".*what they've seen is known/s);
+    assert.deepEqual([room().scene, room().drawn], ["square", []]);
+    // What should be different is about the one that they've just seen.
+    uses(t, boo, "change", { what: "Garden", to: { draw: words({ name: "The pond by day", light: "day" }) } });
+    const other = await question(t, boo);
+    assert.match(t.entries("task").at(-1)!.got!, /<seen>\n\{"name":"The pond","light":"night"/);
+    t.a.answer(boo, other.id, "yes");
+    await heard(t, /The user agreed: what was drawn is now behind the room "garden"/);
+    assert.deepEqual([room().scene, room().drawn.map((d) => d.name)], [other.picture!.drawing.id, ["The pond by day"]]);
+    assert.deepEqual(t.lines(boo).filter((l) => l.asked).map((l) => [l.asked!.what, l.asked!.answer]), [["Put this behind Garden", "no"], ["Put this behind Garden", "yes"]]);
+    // Those that were drawn for a room are among its pictures: that only changes how it looks.
+    uses(t, boo, "change", { what: "Garden", to: { scene: "quay" } });
+    await until(() => room().scene === "quay");
+    uses(t, boo, "look_up", { what: "Garden" });
+    assert.match((await told(t, "look_up")).text!, new RegExp(`- scene \\(.*${other.picture!.drawing.id} \\(The pond by day\\)\\): "quay"[\\s\\S]*- draw \\(`));
+    uses(t, boo, "change", { what: "Garden", to: { scene: other.picture!.drawing.id } });
+    await until(() => room().scene === other.picture!.drawing.id);
+    assert.equal(t.lines(boo).at(-1)!.asked!.detail, "Picture: The pond by day");
+    // What makes no sense is said to it at once, and what couldn't be drawn once that's known.
+    for (const [n, to, says] of [[5, { draw: " " }, /Say in draw/], [6, { draw: "x", scene: "quay" }, /Either scene.*or draw/], [7, { draw: "nothing that can be drawn" }, /being drawn/]] as const) { uses(t, boo, "change", { what: "Garden", to }); assert.match((await told(t, "change", n)).text!, says); }
+    await heard(t, /What you asked to have drawn for the room "garden" couldn't be: What came back can't be drawn/);
+    assert.equal(t.a.live(boo).ask, null);
+});
+
+test("with nothing asked, or nobody to ask any more, and for a room that's made with it", async () => {
+    await using t = await agora({ env: { PRETEND_THINKS: "700" } });
+    const boo = t.a.hatch({ name: "Boo", permissions: "never" }), id = t.a.open({ name: "Garden" }), room = (of = id) => t.a.room(of);
+    // (the user has accepted that it asks nothing: it goes there, and they can see in its conversation that it did)
+    uses(t, boo, "change", { what: "Garden", to: { draw: words() } });
+    t.a.answer(boo, (await question(t, boo)).id, "yes");
+    assert.match((await told(t, "change")).text!, /It goes there by itself/);
+    await heard(t, /What you asked to have drawn is behind the room "garden" now/);
+    assert.deepEqual([room().drawn.map((d) => d.name), room().scene, t.lines(boo).at(-1)!.asked!.answer], [["The pond"], room().drawn[0]!.id, "unasked"]);
+    // Asleep before it's drawn: it isn't lost.
+    const pip = t.a.hatch({ name: "Pip" });
+    uses(t, pip, "change", { what: "Garden", to: { draw: words({ name: "Another pond" }) } });
+    await until(() => t.entries("Pip").some((e) => e.tool === "change"));
+    t.a.stop(pip);
+    await until(() => t.lines(pip).some((l) => /“Another pond” is drawn\. It's among the pictures of Garden, in its settings\./.test(l.text)));
+    assert.deepEqual([room().drawn.map((d) => d.name), room().scene], [["The pond", "Another pond"], room().drawn[0]!.id]);
+    // A room that comes with one: the user has read what it'll be, and has nothing more to say.
+    const obol = t.a.hatch({ name: "Obol" });
+    uses(t, obol, "make_room", { name: "Kitchen", members: ["obol"], more: { draw: words({ name: "The kitchen" }), view: "place" } });
+    const q = await question(t, obol);
+    assert.deepEqual([q.what, q.detail], ["Make a room, Kitchen", `With you and Obol\nWhat's behind it, once it's drawn: ${words({ name: "The kitchen" })}`]);
+    t.a.answer(obol, q.id, "yes");
+    await until(() => t.a.allRooms().length === 2);
+    assert.deepEqual([room("kitchen").scene, room("kitchen").view], ["square", "place"]);
+    await until(() => room("kitchen").scene === room("kitchen").drawn[0]?.id);
+    assert.equal(t.a.live(obol).ask, null);
 });
 
 test("a room keeps what was drawn for it, and one from before has nothing", async () => {

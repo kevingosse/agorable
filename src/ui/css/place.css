@@ -23,6 +23,8 @@
 /* the chat, which lets the sky through */
 .talk[data-mode="place"] > .talk-log { container-type: inline-size; position: relative; flex: none; height: var(--sky, 32%); padding: 0; color: var(--t1); background: color-mix(in srgb, var(--bg) 80%, transparent); transition: background .15s; }
 .talk[data-mode="place"] > .talk-log:is(:hover, :focus-within) { background: color-mix(in srgb, var(--bg) 93%, transparent); }
+/* (with nothing said yet, there's only the sky) */
+.talk[data-mode="place"] > .talk-log:not(:has(.msg)) { background: none; } .talk-log:not(:has(.msg)) + .sky-edge { visibility: hidden; }
 .talk[data-kind][data-mode="place"] .talk-lines { gap: 0; max-width: none; padding: 6px 0 5px; }
 .talk[data-mode="place"] > .talk-foot { margin-top: auto; }
 .talk[data-mode="place"] .composer { background: color-mix(in srgb, var(--raised) 94%, transparent); box-shadow: 0 0 0 1px var(--line2), 0 6px 22px rgba(20, 12, 30, .16); }
@@ -67,4 +69,4 @@
 .tag b { font: 600 14px/1 var(--pixel); } .tag span { overflow: hidden; text-overflow: ellipsis; opacity: .78; }
 
 /* (a cloud that's held where it is, and not back where it starts from) */
-@media (prefers-reduced-motion: reduce) { .place .scene > .cloud { animation-play-state: paused; } .place .scene > .bobs, .place :is(.weather, .spark, .flickers, .sways), .mine { animation: none; } .place .spark { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .place .scene > .cloud { animation-play-state: paused; } .place .scene > .bobs, .place :is(.weather, .spark, .flickers, .sways), .mine { animation: none !important; } .place .spark { opacity: 1; } }

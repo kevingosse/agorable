@@ -431,7 +431,7 @@ export class Agora {
         this.sketches.set(room, d);
         const s = this.awake.get(who), what = `Put this behind ${place()}`, put = (use = true): void => { const r = this.room(room); this.changeRoom(room, { drawn: [...r.drawn, d], ...(use ? { scene: d.id } : {}) }); };
         if (agreed) return put();
-        if (s?.live.permissions === "never") { put(); this.add(who, { at: Date.now(), from: "app", text: "", asked: { what, detail: d.words, answer: "unasked", here: true } }); return; }
+        if (s?.live.permissions === "never") { put(); this.add(who, { at: Date.now(), from: "app", text: "", asked: { what, detail: d.words, answer: "unasked", here: true } }); return this.note(who, `What you asked to have drawn is behind the room "${room}" now.`); }
         // (it fell asleep before it was drawn: there's nobody to ask, and it isn't lost)
         if (!s) { put(false); return says(`“${d.name}” is drawn. It's among the pictures of ${place()}, in its settings.`); }
         s.ask({ kind: "change", what, detail: d.words, picture: { drawing: d, color: this.room(room).color }, always: false }, (said) => {

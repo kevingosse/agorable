@@ -285,7 +285,7 @@ function rename(c: Asked): void {
 export const lastSaid = (id: string) => lines.get(id)?.findLast((l) => l.from === "you" || l.from === id) ?? null;
 
 let toasted: HTMLElement | null = null;
-function toast(text: string): void {
+export function toast(text: string): void {
     toasted?.remove();
     const el = toasted = h("div.toast", { role: "status" }, text);
     main.append(el);

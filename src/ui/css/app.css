@@ -329,6 +329,7 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
 .ask-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; }
 .ask-cmd small { color: var(--t3); white-space: nowrap; }
 .ask-said { margin: 8px 0 11px; padding: 8px 11px; border-radius: 7px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+.sight { position: relative; max-width: 480px; aspect-ratio: 8 / 5; margin-top: 9px; border-radius: 8px; overflow: hidden; background: var(--sunk); }
 .to-change .ask-change { margin-top: 8px; font: inherit; line-height: 1.5; }
 .ask-buttons { display: flex; flex-wrap: wrap; gap: 7px; }
 .ask-buttons .btn { height: 28px; padding: 0 12px; font-size: 12.5px; }
@@ -415,6 +416,19 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .weather.bubbles { inset: 0 0 calc(-1 * var(--t)); }
 .spark { position: absolute; z-index: 400; background: #FFE58A; pointer-events: none; }
 .draws .view { display: grid; place-items: center; color: var(--t2); background: var(--hover); box-shadow: inset 0 0 0 1.5px var(--line2); }
+/* where one is drawn from a few words */
+.easel { position: relative; height: clamp(150px, calc(100vh - 322px), 380px); margin-bottom: 11px; border-radius: 11px; overflow: hidden; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); }
+.easel > canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; }
+.easel > .body { z-index: 1; }
+.easel-hint { position: absolute; inset: 22% 20px auto; text-align: center; color: var(--t3); }
+.atelier-line { display: flex; gap: 8px; margin-bottom: 10px; }
+.atelier-line input { flex: 1; min-width: 0; height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); }
+.atelier-line input:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--a-line); }
+.atelier-line .btn { height: 34px; }
+.atelier .chip:disabled { opacity: .5; cursor: default; }
+.easel-state { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; font-size: 12.5px; }
+.easel-state.wrong { color: #9A6408; }
+[data-look="dark"] .easel-state.wrong { color: #F2C766; }
 .quiet-danger { box-shadow: none; background: none; color: #C5394F; padding: 0 8px; margin-left: -8px; }
 [data-look="dark"] .quiet-danger { color: #F08A98; }
 

@@ -11,7 +11,7 @@ import { brief, flat, isShort } from "./asks.ts";
 import { composer, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
 import { attached } from "./files.ts";
-import { accentOf, face, tile } from "./look.ts";
+import { accentOf, face, sight, tile } from "./look.ts";
 import { there as home } from "./there.ts";
 import type { Part as Piece } from "./there.ts";
 import { Place } from "./place.ts";
@@ -352,7 +352,7 @@ export class Talk {
         if (unchecked) return h("div.msg.ask-card", h("p", h("b", `Should ${p.name} never ask? `), "You chose that on its card or in the settings, and the program it runs on wants to be sure. Nothing it does will be checked, and what it breaks stays broken."),
             h("div.ask-buttons", h("button.btn", { onclick: say("no") }, "No"), h("button.btn.danger", { onclick: say("yes") }, "Yes, I accept")));
         const diff = q.change ? h("div.ask-change", lines(q.change.before, "out"), lines(q.change.after, "in")) : null;
-        if (q.kind === "change") return h("div.msg.ask-card.to-change", h("p", h("b", "May I? "), `${q.what}${q.detail || diff ? ":" : "?"}`), q.detail ? h("div.ask-said", q.detail) : null, diff,
+        if (q.kind === "change") return h("div.msg.ask-card.to-change", h("p", h("b", "May I? "), `${q.what}${q.detail || diff ? ":" : "?"}`), q.picture ? sight(q.picture.drawing, q.picture.color) : null, q.detail ? h("div.ask-said", q.detail) : null, diff,
             h("div.ask-buttons", h("button.btn.main", { onclick: say("yes") }, "Go ahead"), h("button.btn", { onclick: say("no") }, "No")));
         return h("div.msg.ask-card",
             h("p", h("b", "May I? "), trust ? "Work in this folder. Say yes only if you trust what's in it: some files can run commands without asking." : `${q.what}:`),

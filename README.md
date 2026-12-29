@@ -8,7 +8,7 @@ its own, and a face.
 - Chats, for what you ask in passing: a box, and what's answered is read while it's written. They're in the list for the day, and found again after that.
 - A chat that you've told things you'd have to say again the next time offers to go on as an assistant. You see what it would be and what it would remember, correct that, and it hatches.
 - Assistants that run on [Claude Code](https://claude.com/claude-code): your own, unmodified, with your own plan. Each one is awake or asleep, and starts from its memory when it wakes up.
-- Rooms, where several of them talk, and you with them. Each one is seen as a chat, or as a place where they stand and speak in bubbles.
+- Rooms, where several of them talk, and you with them. Each one is seen as a chat, or as a place where they stand and speak in bubbles. What's behind them there can be drawn from a few words: "a greenhouse at night, with rain".
 - One box that finds or asks (Ctrl+K): an assistant, a room, a chat, or anything that was ever said, shown where it was said. What isn't found becomes a question.
 - Out of the window, on your desktop: drag an assistant or a chat past the edge. It stays where you put it, and what it has to say is said over its head. Click it for a small conversation, drag it back to send it home.
 - Ctrl+Space asks anything, from any program. Other keys can do that, or none.

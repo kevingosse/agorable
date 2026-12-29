@@ -145,17 +145,24 @@
         for (let y = y0 + 3, d = 5; y < H; y += d, d *= 1.35) p(0, y, W, 1, c);
     }
     function puffs(p, disc, W, H, y0, [a, b, c], seed) {
-        p(0, y0 + 3, W, H - y0, b);
-        for (let y = y0 + 5, r = 13, n = 0; y < H + r; y += r * 0.62, r *= 1.13, n++) for (let x = -r * noise(n, seed), i = 0; x < W + r; x += r * 1.35, i++) { const q = r * (0.8 + 0.4 * noise(i, n + seed)); disc(x, y + 1.6, q, c, q * 0.5); disc(x, y, q, b, q * 0.5); disc(x - q * 0.22, y - q * 0.12, q * 0.62, a, q * 0.26); }
+        // (a few lumps make one, and there's some shade under it)
+        const under = mix(b, c, 0.62);
+        p(0, y0 + 3, W, H - y0, mix(b, c, 0.34));
+        for (let y = y0 + 6, r = 12, n = 0; y < H + r; y += r * 0.74, r *= 1.17, n++) for (let x = -3 * r * noise(n, seed + 3), i = 0; x < W + 2 * r; x += r * (2.5 + noise(i, n + seed + 9)), i++) {
+            const lumps = [0, 1, 2, 3].map((j) => [x + (j - 1.5) * r * 0.66, y + (noise(j + i * 5, n + seed) - 0.5) * r * 0.36, r * (0.5 + 0.42 * noise(j + i * 7, n + seed + 2))]);
+            for (const [u, v, q] of lumps) disc(u, v + 1 + r * 0.09, q, under, q * 0.48);
+            for (const [u, v, q] of lumps) disc(u, v, q, b, q * 0.48);
+            for (const [u, v, q] of lumps) disc(u - q * 0.18, v - q * 0.14, q * 0.62, a, q * 0.24);
+        }
     }
     const HARD = ["paving", "boards", "tiles", "metal", "carpet"], USUAL = { sand: "#F3DCA6", earth: "#B98B62", dust: "#A6A9CC", paving: "", boards: "", tiles: "#E9E2D2", carpet: "#9C4F5C", metal: "#5B608F", clouds: "#F1F5FC" };
     // y0: where it begins.
     function under(p, disc, o, y0) {
-        const { W, H, foot, seed, horizon, d } = o, { is, color: own, flowers, craters } = d.ground, c = own ? hue(own) : USUAL[is], [a, b, dark] = c ? three(c) : [];
+        const { W, H, foot, seed, horizon, d } = o, { is, color: own, flowers, craters } = d.ground, c = own ? hue(own) : USUAL[is], [a, b, dark] = c ? three(c) : is === "grass" ? C.grass : is === "snow" ? [C.white[0], ...C.white] : is === "boards" ? C.wood : [C.stone, C.ground, C.joint];
         if (is === "grass") grass(p, W, H, y0, foot, seed, !!flowers);
         else if (is === "snow") plain(p, W, H, y0, [C.white[0], mix(C.white[0], "#FFFFFF", 0.7), C.white[1]], seed);
         else if (["sand", "earth", "dust"].includes(is)) plain(p, W, H, y0, [b, a, dark], seed, is === "dust" ? 0.03 : 0.02);
-        else if (is === "boards") boards(p, W, H, y0, c ? [a, b, dark] : C.wood);
+        else if (is === "boards") boards(p, W, H, y0, [a, b, dark]);
         else if (is === "paving") K.paving(p, W, H, y0, horizon - 40, { wide: 34, tufts: d.where !== "inside" && !craters, ...(c ? { plain: b, light: a, joint: dark } : {}) });
         else if (is === "tiles") checks(p, W, H, y0, horizon - 50, [b, lit(mix(c, INK, 0.2)), dark]);
         else if (is === "carpet") { p(0, y0, W, H - y0, b); for (let y = y0 + 5, r = 0, s = 5; y < H; y += s, s *= 1.12, r++) for (let x = (r % 2) * s * 1.1 - s; x < W; x += s * 2.2) { p(x, y, 2, 1, a); p(x + 3, y + 1, 1, 1, dark); } p(0, y0, W, 1, dark); }
@@ -293,7 +300,7 @@
     const sofa = (c) => art(82, 36, (p, disc) => { const t = three(c); disc(41, 34, 40, SHADOW, 1.8); for (const x of [8, 71]) p(x, 31, 3, 5, C.wood[2]); p(6, 2, 70, 22, t[1]); p(6, 2, 70, 2, t[0]); p(40, 4, 1, 13, t[2]); p(6, 17, 70, 9, t[0]); p(40, 17, 1, 9, t[2]); p(6, 25, 70, 7, t[2]); for (const x of [1, 71]) { p(x, 11, 10, 21, t[1]); p(x + 1, 10, 8, 2, t[0]); p(x + 8, 12, 2, 20, t[2]); } p(16, 9, 11, 9, C.cream); p(16, 17, 11, 1, C.pillar[2]); });
     const bed = (c) => art(86, 36, (p, disc) => { const t = three(c); disc(43, 34, 42, SHADOW, 1.8); p(0, 0, 5, 34, C.wood[1]); p(0, 0, 1, 34, C.wood[0]); p(4, 0, 1, 34, C.wood[2]); p(80, 12, 5, 22, C.wood[1]); p(80, 12, 1, 22, C.wood[0]); p(5, 24, 75, 6, C.wood[1]); p(5, 29, 75, 1, C.wood[2]); p(5, 15, 75, 9, C.cream); p(7, 9, 17, 8, C.cream); p(7, 9, 17, 1, lit("#FFFFFF")); p(9, 16, 15, 1, C.pillar[2]); p(27, 12, 53, 14, t[1]); p(27, 12, 53, 2, t[0]); p(27, 25, 53, 1, t[2]); p(27, 12, 6, 14, t[0]); for (let x = 42; x < 78; x += 11) p(x, 15, 1, 10, t[2]); });
     const table = (w, c) => art(w, 28, (p, disc) => { const t = c ? three(c) : C.wood; disc(w / 2, 26, w * 0.48, SHADOW, 1.6); for (const x of [3, w - 7]) { p(x, 6, 4, 21, t[1]); p(x + 3, 6, 1, 21, t[2]); } p(0, 2, w, 5, t[1]); p(0, 1, w, 2, t[0]); p(0, 6, w, 1, t[2]); });
-    const rug = (w, c) => art(w, 16, (p) => { const t = three(c); for (let y = 0; y < 16; y++) { const a = (15 - y) * 0.7, n = w - 2 * a, edge = y < 1 || y > 14; p(a, y, n, 1, edge ? C.cream : t[1]); if (!edge) { p(a + 3, y, 2, 1, C.cream); p(a + n - 5, y, 2, 1, C.cream); if (y === 3 || y === 12) p(a + 7, y, n - 14, 1, t[0]); else if (y > 4 && y < 11) for (let x = 14; x < n - 14; x += 16) p(a + x + Math.abs(7.5 - y), y, 8 - 2 * Math.abs(7.5 - y), 1, t[y < 8 ? 0 : 2]); } } });
+    const rug = (w, c) => art(w, 16, (p) => { const t = three(c), motif = mix(t[1], C.cream, 0.34), many = Math.floor((w / 2 - 20) / 16); for (let y = 0; y < 16; y++) { const a = (15 - y) * 0.7, n = w - 2 * a, edge = y < 1 || y > 14; p(a, y, n, 1, edge ? C.cream : t[1]); if (!edge) { p(a + 3, y, 2, 1, C.cream); p(a + n - 5, y, 2, 1, C.cream); if (y === 3 || y === 12) p(a + 7, y, n - 14, 1, t[0]); else if (y > 4 && y < 11) for (let i = -many; i <= many; i++) { const half = 5 - 1.5 * Math.abs(7.5 - y); p(w / 2 + i * 16 * (n / w) - half, y, 2 * half, 1, motif); } } } });
     const picture = (w, hh, c) => art(w, hh, (p, disc) => { const s = three(c); p(0, 0, w, hh, C.wood[2]); p(0, 0, w, 1, C.wood[0]); p(0, 0, 1, hh, C.wood[0]); p(2, 2, w - 4, hh - 4, s[0]); p(2, 2, w - 4, (hh - 4) * 0.4, s[1]); disc(w * 0.68, hh * 0.38, 2, "#FFF0C4"); for (let x = 2; x < w - 2; x++) { const y = hh * 0.66 - Math.sin(x * 0.24 + w) * 2; p(x, y, 1, hh - 2 - y, C.leaf[2]); } });
     // It hangs from the top of the picture, however far that is.
     const lamp = (tall) => art(26, tall, (p, disc) => { const y = tall - 13; p(12, 0, 1, y, C.wood[2]); if (C.lamp) disc(12.5, y + 6, 12, clear(C.lamp, 0.16), 8); p(9, y - 2, 7, 2, C.clay[1]); for (let i = 0; i < 5; i++) p(9 - i, y + i, 7 + 2 * i, 1, C.clay[i < 2 ? 0 : 1]); p(8, y + 5, 9, 3, C.lamp || C.cream); });

@@ -27,6 +27,7 @@ export const WINDOW: Record<string, Way> = {
     join: { by: "change" },
     leave: { by: "change" },
     closeRoom: { by: "remove" },
+    draw: { by: "change", tells: true },
     // out on the desktop
     takeOut: { by: "change" },
     callBack: { by: "change" },
