@@ -32,6 +32,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { PARTS } from "../shared/parts.ts";
 import { reads } from "../shared/scene.ts";
 import type { Assistant, Chat, Out, RoomInfo, Settings } from "../shared/types.ts";
 import { isSlug, read, readJson, write, writeJson } from "./files.ts";
@@ -94,7 +95,7 @@ export class Home {
     trusts(folder: string): boolean { return (readJson<string[]>(path.join(this.root, "trusted.json")) ?? []).includes(path.resolve(folder)); }
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
-    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings { return { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
 
     up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }

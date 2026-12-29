@@ -17,7 +17,7 @@ import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isSaid } from "../shared/types.ts";
-import type { ExtensionInfo } from "../shared/types.ts";
+import type { ExtensionInfo, Row } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { readJson, writeJson } from "./files.ts";
 import type { Programs } from "./programs.ts";
@@ -29,7 +29,7 @@ const NEEDS = ["people", "read", "talks", "post", "rooms", "write", "wake", "tas
 const TAKES: Record<string, string | null> = { ready: null, people: "people", rooms: "read", read: "read", talk: "talks", post: "post", room: "rooms", send: "write", wake: "wake", sleep: "wake", stop: "wake", notify: "notify" };
 const WAIT = 10 * 60_000, LOG = 512 * 1024;
 
-interface Manifest { name: string; icon: string; what: string; page?: string; glance?: string; panel?: string; style?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[] }
+interface Manifest { name: string; icon: string; what: string; page?: string; glance?: string; panel?: string; style?: string; rows?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[] }
 interface Kept { on: boolean; agreed: string[]; by: string | null; no?: boolean }
 interface One {
     id: string;
@@ -41,6 +41,7 @@ interface One {
     /** Another one each time it's loaded again. */
     version: number;
     count: number;
+    rows: Row[];
     busy: string | null;
     program: Program | null;
     /** When it was loaded, and when its program fell over: some do that all the time. */
@@ -69,8 +70,25 @@ export function manifest(dir: string): Manifest {
     if (site) say(`"sites" has "${site}". One looks like "https://api.example.com".`);
     const tools = (Array.isArray(x.tools) ? x.tools : []).map((t: Partial<Tool>) => (/^[a-z][a-z0-9_]{0,39}$/.test(t.name ?? "") && t.description ? { name: t.name!, description: t.description, inputSchema: t.inputSchema ?? { type: "object" as const, properties: {} } } : say(`each of "tools" has a name (small letters, digits and _) and a description.`)));
     if (tools.length && !program.length) say('"tools" are answered by its "program", and it has none.');
-    const it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...file("page"), ...file("glance"), ...file("panel"), ...file("style"), ...(program.length ? { program } : {}), tools, needs, sites };
+    const rows = String(x.rows ?? "").replace(/\s+/g, " ").trim();
+    if (rows.length > 30) say('"rows" is what\'s written above them in the list: 30 letters at most.');
+    if (rows && !program.length && x.page === undefined && x.glance === undefined) say('"rows" are said by its "program" or by a page, and it has none.');
+    const it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...file("page"), ...file("glance"), ...file("panel"), ...file("style"), ...(rows ? { rows } : {}), ...(program.length ? { program } : {}), tools, needs, sites };
     return Object.keys(it).some((k) => ["page", "glance", "panel", "style", "program"].includes(k)) ? it : say('it adds nothing. It has a "page", a "glance", a "panel", a "style" or a "program".');
+}
+const ROWS = 40;
+/** The rows it wants in the list, as they can be shown, or what's wrong with them. */
+function asRows(all: unknown): Row[] {
+    if (!Array.isArray(all)) throw new Error("The rows are a list: [{ id, text }].");
+    if (all.length > ROWS) throw new Error(`That's ${all.length} rows, and there's room for ${ROWS}. Put the rest on a page.`);
+    const short = (v: unknown, most: number): string => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, most), ids = new Set<string>();
+    return (all as Partial<Record<keyof Row, unknown>>[]).map((r) => {
+        const id = String(r?.id ?? "").slice(0, 200), text = short(r?.text, 80);
+        if (!id || !text) throw new Error('Each row has an "id" and a "text".');
+        if (ids.has(id)) throw new Error(`There are two rows with the id "${id}".`);
+        ids.add(id);
+        return { id, text, note: short(r.note, 120), icon: String(r.icon ?? ""), count: Math.max(0, Math.floor(Number(r.count) || 0)), busy: r.busy === true, go: typeof r.go === "string" ? r.go : null };
+    });
 }
 /** Everything the user has to agree to. */
 const wants = (m: Manifest): string[] => [...m.needs, ...m.sites.map((s) => `site:${s}`), ...m.tools.map((t) => `tool:${t.name}`), ...(m.program ? ["program"] : []), ...(m.style ? ["style"] : [])];
@@ -156,7 +174,7 @@ export class Extensions {
             if (was) { void this.end(was); this.all.delete(id); this.changed(); }
             return;
         }
-        const now = Date.now(), x: One = { id, is: null, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, count: 0, busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
+        const now = Date.now(), x: One = { id, is: null, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, count: 0, rows: [], busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
         try {
             if (!isId(id)) throw new Error(`Its folder is called "${id}". It has to be small letters, digits and dashes, 40 at most, and begin with a letter.`);
             x.is = manifest(dir);
@@ -198,9 +216,9 @@ export class Extensions {
 
     list(): ExtensionInfo[] {
         return [...this.all.values()].sort((a, b) => a.id.localeCompare(b.id)).map((x) => {
-            const k = this.kept[x.id], { icon = "puzzle", what = "", page, glance, panel, style, needs = [] } = x.is ?? {}, more = k?.on && x.is ? wants(x.is).filter((w) => !k.agreed.includes(w)) : [];
+            const k = this.kept[x.id], { icon = "puzzle", what = "", page, glance, panel, style, rows, needs = [] } = x.is ?? {}, more = k?.on && x.is ? wants(x.is).filter((w) => !k.agreed.includes(w)) : [];
             // (one that's on and can't be read any more is still there, to say so)
-            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...(page ? { page } : {}), ...(glance ? { glance } : {}), ...(panel ? { panel } : {}), ...(style ? { style } : {}), wrong: x.wrong, version: x.version, count: x.count, runs: !!x.program };
+            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...(page ? { page } : {}), ...(glance ? { glance } : {}), ...(panel ? { panel } : {}), ...(style ? { style } : {}), ...(rows ? { rows: { title: rows, all: x.rows } } : {}), wrong: x.wrong, version: x.version, count: x.count, runs: !!x.program };
         });
     }
     has(id: string): boolean { return this.all.has(id); }
@@ -212,7 +230,7 @@ export class Extensions {
         const x = this.all.get(id);
         if (!x || (on && !x.is)) return;
         this.keep(id, { on, no: !on, ...(on ? { agreed: wants(x.is!) } : {}) });
-        if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.busy = null; }
+        if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.rows = []; x.busy = null; }
         this.changed();
     }
     private keep(id: string, what: Partial<Kept>): void {
@@ -257,6 +275,12 @@ export class Extensions {
             case "store.get": return (this.store(id)[String(args.key)] ?? null);
             case "store.set": { const { [String(args.key)]: _, ...all } = this.store(id); writeJson(path.join(this.dataOf(id), "store.json"), args.value === undefined || args.value === null ? all : { ...all, [String(args.key)]: args.value }); return null; }
             case "count": x.count = Math.max(0, Math.floor(Number(args.n) || 0)); this.changed(); return null;
+            case "rows": {
+                if (!x.is.rows) throw new Error('That takes "rows" in extension.json: what\'s written above them in the list.');
+                const rows = asRows(args.all);
+                if (JSON.stringify(rows) !== JSON.stringify(x.rows)) { x.rows = rows; this.changed(); }
+                return null;
+            }
             case "busy": x.busy = args.what ? String(args.what) : null; return null;
             case "task": if (!this.may(x, "tasks")) throw new Error('That takes "tasks" in "needs".'); return this.a.task({ name: x.is.name, id }, args);
         }
@@ -281,12 +305,20 @@ export class Extensions {
         if (!x.program) throw new Error(x.wrong ?? `The program of "${x.name}" isn't running.`);
         return x.program;
     }
+    /** The user clicked one of its rows. */
+    row(id: string, row: string): void {
+        const x = this.all.get(id);
+        if (!x || !this.isOn(x) || !x.rows.some((r) => r.id === row)) return;
+        x.program?.send({ event: "row", data: row });
+        this.a.tell({ type: "extension-says", id, what: "row", data: row });
+    }
     private heard(x: One, m: Record<string, unknown>, p: Program): void {
         if (!this.all.has(x.id)) return;
         // (one that's finishing may still save something, and that's all)
         if (x.program !== p) m = { id: m.id, call: m.call, args: m.args, ..."log" in m ? { log: m.log } : {} };
         if (typeof m.tell === "string") this.a.tell({ type: "extension-says", id: x.id, what: m.tell, data: m.data ?? null });
         if ("count" in m) void this.does(x.id, "count", { n: m.count }).catch(() => {});
+        if ("rows" in m) void this.does(x.id, "rows", { all: m.rows }).catch((err: Error) => this.log(x.id, err.message));
         if ("busy" in m) void this.does(x.id, "busy", { what: m.busy }).catch(() => {});
         if ("log" in m) this.log(x.id, String(m.log));
         if (typeof m.call === "string") {

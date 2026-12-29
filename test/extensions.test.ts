@@ -51,6 +51,44 @@ suite("Extensions", { concurrency: 4 }, () => {
         assert.ok(t.news.some((n) => n.type === "extension-says" && n.what === "changed" && (n.data as string[]).length === 2));
     });
 
+    test("rows of its own in the list, and what's clicked there", async () => {
+        await using t = await agora();
+        const files = { "extension.json": { name: "Services", rows: "Services", program: ["node", "program.js"] }, "program.js": `const a = require(process.env.AGORABLE_LIB); let n = 1;
+            const all = () => a.rows([{ id: "api", text: "  The\\n API ", note: "Slow", icon: "warn", count: n, busy: true }, { id: "site", text: "The site", go: "room:garden" }]);
+            a.on("row", (id) => { if (id === "api") { n++; all(); } }); a.answers({ do: (x) => a.rows(x), log: () => 1 }); all();` };
+        extension(t.home, "services", files);
+        await until(() => is(t, "services"));
+        assert.deepEqual([is(t, "services")!.rows, is(t, "services")!.wants], [{ title: "Services", all: [] }, ["program"]]);
+        t.a.turnExtension("services", true);
+        const rows = () => is(t, "services")!.rows!.all;
+        await until(() => rows().length === 2);
+        assert.deepEqual(rows(), [{ id: "api", text: "The API", note: "Slow", icon: "warn", count: 1, busy: true, go: null }, { id: "site", text: "The site", note: "", icon: "", count: 0, busy: false, go: "room:garden" }]);
+        t.a.extensionRow("services", "api");
+        await until(() => rows()[0]!.count === 2);
+        assert.ok(t.news.some((n) => n.type === "extension-says" && n.what === "row" && n.data === "api"), "its page hears it too");
+        t.a.extensionRow("services", "nothing");
+        // what can't be shown is said in its log, and what was there stays
+        for (const wrong of [[{ id: "x" }], [{ id: "x", text: "1" }, { id: "x", text: "2" }], Array.from({ length: 41 }, (_, i) => ({ id: String(i), text: "x" })), "x"]) await t.a.extensionAsk("services", "do", wrong);
+        await until(() => /two rows[^]*41 rows[^]*a list/.test(t.a.extensions.logged("services")) && /"id" and a "text"/.test(t.a.extensions.logged("services")));
+        assert.equal(rows().length, 2);
+        // the user has it where they like
+        const boo = t.a.hatch({ name: "Boo" });
+        t.a.write(boo, '!tool change {"what":"settings","to":{"order":"services, chats"}}');
+        await until(() => t.a.settings.order[0] === "x:services");
+        assert.deepEqual(t.a.settings.order, ["x:services", "rooms", "assistants", "chats"]);
+        t.a.write(boo, '!tool change {"what":"settings","to":{"order":"kitchen"}}');
+        await until(() => t.entries("Boo").some((e) => e.failed && /no part called “kitchen”. It has: Rooms, Assistants, Chats, Services/.test(e.text ?? "")));
+        t.a.turnExtension("services", false);
+        assert.deepEqual(rows(), []);
+        // and it needs somebody to say which ones there are
+        extension(t.home, "services", { "extension.json": { name: "Services", rows: "Services", style: "s.css" }, "s.css": "" });
+        await until(() => /it has none/.test(is(t, "services")?.wrong ?? ""));
+        extension(t.home, "other", { "extension.json": { name: "Other", program: ["node", "program.js"] }, "program.js": files["program.js"] });
+        await until(() => is(t, "other"));
+        t.a.turnExtension("other", true);
+        await until(() => /takes "rows" in extension.json/.test(t.a.extensions.logged("other")));
+    });
+
     test("it does what it's allowed to, and nothing else", async () => {
         await using t = await agora();
         extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"], needs: ["post", "read"] } });

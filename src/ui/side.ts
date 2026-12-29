@@ -5,17 +5,20 @@
 // The left side: the rooms, the assistants, and the chats. Whoever's pinned or awake is in the list, and the others are asleep,
 // behind its last line. Chats are there for the day. Folded, it's a rail of pictures and numbers.
 
-import { button, fill, h, icon, menu, near, paint, redraws } from "./dom.ts";
+import { button, fill, h, hasIcon, icon, menu, near, paint, redraws } from "./dom.ts";
 import type { Icon } from "./dom.ts";
 import { accentOf, owl, stamp, tile } from "./look.ts";
 import { lifts, takes } from "./drag.ts";
+import { get, itsMenu } from "./extensions.ts";
 import { find } from "./find.ts";
+import { picked } from "./frames.ts";
 import { start } from "./hatch.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, chatAt, chats, cmd, on, out, people, read, roomAt, rooms, settings, unread } from "./state.ts";
+import { ask, awake, chatAt, chats, cmd, extensions, isThere, on, out, people, read, roomAt, rooms, settings, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
-import type { RoomInfo } from "../shared/types.ts";
+import { arranged, partOf } from "../shared/parts.ts";
+import type { ExtensionInfo, RoomInfo, Row } from "../shared/types.ts";
 import { chatKey, isRecent, roomKey } from "../shared/types.ts";
 
 let side: HTMLElement, list: HTMLElement;
@@ -25,6 +28,8 @@ export function build(): HTMLElement {
     dress();
     on("cast unread look", dress);
     on("person", (id) => { const p = people.get(id), c = chatAt(id), row = list.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`); if (row && (p || c)) redraws(list, () => row.replaceWith(p ? personRow(p) : chatRow(c!))); });
+    // (they tell each time that anything about them changes: most of that isn't in here)
+    on("extensions", () => { if (JSON.stringify(theirs()) !== rowsWere) dress(); });
     // (those of yesterday go away by themselves)
     setInterval(() => { const now = recent().map((c) => c.id).join(); if (now !== listed) dress(); }, 60_000);
     return side;
@@ -44,24 +49,55 @@ function draw(): void {
 }
 
 const recent = (): Asked[] => [...chats.values()].filter((c) => isRecent(c)).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
-let listed = "";
+let listed = "", rowsWere = "";
+const MOVES = "Drag it to put this part of the list somewhere else";
+/** The extensions that have rows here, and those. */
+const theirs = (): [string, string, Row[]][] => extensions.flatMap((x) => (x.on && !x.wrong && x.rows?.all.length ? [[x.id, x.rows.title, x.rows.all]] : []));
 
 function sections(): HTMLElement[] {
     const all = [...people.values()].sort((a, b) => Number(b.always) - Number(a.always) || a.name.localeCompare(b.name));
     const pinned = all.filter((p) => p.pinned), up = all.filter((p) => !p.pinned && awake(p)), rest = all.length - pinned.length - up.length;
-    const title = (name: string, add: string, i: Icon, act: () => void): HTMLElement => h("h3", h("span", name), button(add, settings.side === "rail" ? "plus" : i, act));
-    const out: HTMLElement[] = [], mine = [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const title = (name: string, add: string, i: Icon, act: () => void): HTMLElement => h("h3", h("span", { title: MOVES }, name), button(add, settings.side === "rail" ? "plus" : i, act));
+    const parts: Record<string, HTMLElement> = {}, added = theirs(), mine = [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name));
     // (always there, even with nobody to put in one yet: how else would anybody know that there are rooms?)
-    out.push(h("section.sec", { data: { sec: "channels" } }, title("Rooms", "New room", "plus", () => sheets.room()), mine.map(roomRow), mine.length ? null : h("p.none-yet", "None yet. That's where several assistants talk, and you with them.")));
-    out.push(h("section.sec", { data: { sec: "agents" } }, title("Assistants", "New assistant", "plus", () => sheets.ideas()),
+    parts.rooms = h("section.sec", { data: { sec: "channels" } }, title("Rooms", "New room", "plus", () => sheets.room()), mine.map(roomRow), mine.length ? null : h("p.none-yet", "None yet. That's where several assistants talk, and you with them."));
+    parts.assistants = h("section.sec", { data: { sec: "agents" } }, title("Assistants", "New assistant", "plus", () => sheets.ideas()),
         pinned.map(personRow), pinned.length && up.length ? h("hr", { title: "Below: not pinned, but awake" }) : null, up.map(personRow),
         rest ? h("button.row.others", { class: home.view() === "all" ? "here" : "", title: "All your assistants", onclick: () => home.show("all") }, icon("moon", 14), h("span", settings.side === "rail" ? String(rest) : `${rest}${pinned.length + up.length ? " more" : ""}, asleep`)) : null,
-        all.length ? null : h("p.none-yet", "Nobody yet. Each has a job, and remembers what goes with it.")));
+        all.length ? null : h("p.none-yet", "Nobody yet. Each has a job, and remembers what goes with it."));
     const now = recent();
     listed = now.map((c) => c.id).join();
-    out.push(h("section.sec", { data: { sec: "chats" } }, title("Chats", `New chat (${cmd("N")})`, "plus", () => home.show("new")), now.map(chatRow),
-        chats.size ? null : h("p.none-yet", "What you ask in passing. It's in this list for the day, and can be found again after that.")));
-    return out;
+    parts.chats = h("section.sec", { data: { sec: "chats" } }, title("Chats", `New chat (${cmd("N")})`, "plus", () => home.show("new")), now.map(chatRow),
+        chats.size ? null : h("p.none-yet", "What you ask in passing. It's in this list for the day, and can be found again after that."));
+    rowsWere = JSON.stringify(added);
+    for (const [id, name, its] of added) parts[partOf(id)] = h("section.sec", { data: { sec: "added", ext: id } }, h("h3", h("span", { title: MOVES }, name)), its.map((r) => addedRow(id, r)));
+    const order = arranged(settings.order, added.map(([id]) => partOf(id)));
+    return order.map((id, i) => { const el = parts[id]!; el.dataset.part = id; moves(el, order, i); return el; });
+}
+/** A part of the list goes somewhere else in it, by its title. */
+function moves(sec: HTMLElement, order: string[], at: number): void {
+    const title = sec.querySelector<HTMLElement>("h3")!, swap = (to: number): void => ask.set({ order: order.map((x, i) => (i === at ? order[to]! : i === to ? order[at]! : x)) });
+    title.addEventListener("contextmenu", (e) => { e.preventDefault(); const x = get(sec.dataset.ext ?? null); menu([at ? { label: "Move it up", icon: "up", act: () => swap(at - 1) } : null, at < order.length - 1 ? { label: "Move it down", icon: "down", act: () => swap(at + 1) } : null, ...(x ? ["-" as const, ...itsMenu(x)] : [])], { x: e.clientX, y: e.clientY }); });
+    title.addEventListener("pointerdown", (down) => {
+        if (down.button !== 0 || (down.target as Element).closest("button")) return;
+        let held = false;
+        const move = (e: PointerEvent): void => {
+            if (!held && Math.abs(e.clientY - down.clientY) < 6) return;
+            if (!sec.isConnected) return end();
+            held = true;
+            list.classList.add("sorting");
+            sec.classList.add("held");
+            // (by where the title is: what's under it can be long)
+            const next = [...list.children].find((o) => { const r = o.getBoundingClientRect(); return o !== sec && e.clientY < r.top + Math.min(r.height / 2, 60); }) ?? null;
+            if (sec.nextElementSibling !== next) list.insertBefore(sec, next);
+        };
+        const end = (): void => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("keydown", key, true); list.classList.remove("sorting"); sec.classList.remove("held"); };
+        const up = (): void => { end(); const now = [...list.children].map((s) => (s as HTMLElement).dataset.part!); if (held && now.join() !== order.join()) ask.set({ order: now }); };
+        const key = (e: KeyboardEvent): void => { if (e.key !== "Escape" || !held) return; e.preventDefault(); e.stopPropagation(); end(); dress(); };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+        window.addEventListener("keydown", key, true);
+    });
 }
 
 function row(id: string, cls: string, act: () => void, more: (e: MouseEvent) => void, ...inside: Parameters<typeof h>[2][]): HTMLElement {
@@ -96,6 +132,14 @@ function chatRow(c: Asked): HTMLElement {
     el.dataset.is = status;
     el.title = c.title;
     lifts(el, id, () => ({ species: "egg", coat: c.shell }));
+    return el;
+}
+/** One that an extension has there. It leads to a conversation, or to its own page. */
+function addedRow(ext: string, r: Row): HTMLElement {
+    const x = get(ext)!, act = (): void => { picked.set(ext, r.id); ask.extensionRow(ext, r.id); if (r.go && isThere(r.go)) home.show(r.go); else if (x.page) home.tab(ext); };
+    const el = row(`${partOf(ext)}/${r.id}`, "added", act, (e) => menu(itsMenu(x), { x: e.clientX, y: e.clientY }),
+        h("span.row-mark", icon((hasIcon(r.icon) ? r.icon : hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)), h("span.row-words", h("b.row-name", r.text), h("span.row-line", r.note)), h("span.row-end", r.busy ? h("i.dots3") : null, h("i.unread", r.count ? String(r.count) : "")));
+    el.title = settings.side === "rail" && r.note ? `${r.text}: ${r.note}` : r.note || r.text;
     return el;
 }
 function roomRow(r: RoomInfo): HTMLElement {

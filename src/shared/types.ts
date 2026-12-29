@@ -213,6 +213,8 @@ export interface Settings {
     look: "system" | "light" | "dark";
     /** The list at the left: whole, or folded into pictures. */
     side: "wide" | "rail";
+    /** Its parts, from the top (see parts.ts). */
+    order: string[];
     /** For the assistants that have nothing else on their card. */
     permissions: Permissions;
     /** What the user is told about when the window isn't in front. mine: what's said to them, and what needs their OK. */
@@ -259,6 +261,9 @@ export interface Snapshot {
     out: Out;
 }
 /** Something that was added to Agorable: a folder with pages, a program, or both. */
+/** A row that an extension has in the list. go: the conversation that's shown when it's clicked. */
+export interface Row { id: string; text: string; note: string; icon: string; count: number; busy: boolean; go: string | null }
+
 export interface ExtensionInfo {
     id: string;
     name: string;
@@ -280,6 +285,8 @@ export interface ExtensionInfo {
     glance?: string;
     panel?: string;
     style?: string;
+    /** Its part of the list: what's written above it, and its rows. */
+    rows?: { title: string; all: Row[] };
     /** What's wrong with it, if anything is. */
     wrong: string | null;
     /** Another one each time it was loaded again. */

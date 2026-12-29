@@ -58,7 +58,7 @@ export const people = new Map<string, Person>(), rooms = new Map<string, RoomInf
 export let out: Out = {};
 /** The program that was started ahead, for the next thing that's asked. */
 export let ahead: { harness: string; live: Live } | null = null;
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", tell: "mine", sound: true, stays: true, chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
 /** Whether there's such a conversation: an assistant's, a room's, or a chat. */
@@ -115,6 +115,8 @@ export const ask = {
     turnExtension: call("turnExtension") as (id: string, on: boolean) => void,
     againExtension: call("againExtension") as (id: string) => void,
     removeExtension: call("removeExtension") as (id: string) => void,
+    /** One of its rows in the list was clicked. */
+    extensionRow: call("extensionRow") as (id: string, row: string) => void,
     /** To the program it runs on, in its terminal. */
     signIn: call("signIn") as (id: string) => void,
     movesIn: (folder: string) => bridge.call("movesIn", folder) as Promise<Brought>,

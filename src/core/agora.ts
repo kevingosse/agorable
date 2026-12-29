@@ -206,6 +206,7 @@ export class Agora {
         return this.extensions.does(id, method, args);
     }
     extensionAsk(id: string, what: string, data: unknown): Promise<unknown> { return this.extensions.ask(id, what, data); }
+    extensionRow(id: string, row: string): void { this.extensions.row(id, row); }
 
     // ---------- one task, and nothing else ----------
 

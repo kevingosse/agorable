@@ -62,11 +62,12 @@ than what they agreed to, it's off until they agree again.
 | | |
 |---|---|
 | `name` | What it's called: letters, digits and spaces |
-| `icon` | One of: calendar, chart, gauge, book, bell, bolt, globe, heart, star, list, chat, folder, gear, search, puzzle |
+| `icon` | One of: calendar, chart, gauge, book, bell, bolt, globe, heart, star, list, chat, folder, gear, search, puzzle, check, clock, warn |
 | `what` | What it's for, in a few words. The user reads that before they say yes |
 | `page` | A page of its own, in a tab at the top of the window, with all the room there is |
 | `glance` | Something small that's always there, at the right end of the tabs. It's 30 px high, and as wide as what's in it, 320 px at most |
 | `panel` | Something beside a conversation, 300 px wide. The user opens it with a button above that conversation |
+| `rows` | Rows of its own in the list at the left: what's written above them, as in `"Services"`. A program or a page says which ones there are |
 | `style` | A style sheet for Agorable's own window. Its colours are variables (`--bg`, `--side`, `--t1`, `--a`...), on `[data-look="light"]` and `[data-look="dark"]` |
 | `program` | A program that runs as long as Agorable does: `["node", "program.js"]`, or anything else that's on this computer. Node is always there |
 | `tools` | What it lets assistants do: a list of `{ "name", "description", "inputSchema" }`, as in MCP. Its program answers them. Assistants find a new one the next time they wake up, as `<folder>_<name>` |
@@ -104,6 +105,10 @@ agorable.on("where", (where) => {});           // they opened another conversati
 await agorable.store.set("port", "Brest");     // kept from one time to the next: anything that can be JSON
 await agorable.store.get("port", "nothing yet");
 await agorable.count(3);                       // the number on its tab. 0 takes it away
+await agorable.rows([{ id: "api", text: "The API", note: "Slow since 14:02", icon: "warn", count: 2, busy: false }]);
+                                               // all of its rows in the list, 40 at most. go: "room:garden" shows that conversation
+                                               // when it's clicked. Without it, its page is shown
+agorable.on("row", (id) => {});                // one of them was clicked. agorable.me.row: the last one, for a page that only begins
 agorable.open("https://example.com");          // in the user's browser. Links with target="_blank" do the same
 await agorable.copy("some text");
 agorable.go("room:garden");                    // shows a conversation
@@ -204,12 +209,12 @@ agorable.store.get("list", []).then((list) => agorable.count(list.length));
 </script>
 ```
 
-What `require(process.env.AGORABLE_LIB)` gives has everything a page has from `store` to `task`, and:
+What `require(process.env.AGORABLE_LIB)` gives has everything a page has from `store` to `task`, `rows` too, and:
 
 - `answers({ name: (data) => ... })`: what its pages ask. It can take up to ten minutes, and the others don't wait for it.
 - `tools({ name: (args, who) => ... })`: what assistants call. The answer is a text. who is `{ id, name }`.
 - `tell(name, data)`: to its pages. When there's a lot that rarely changes, tell only what changed.
-- `on("message" | "said" | "assistant", fn)`: as in a page. `on("stop", fn)`: Agorable closes, or loads it again. It has 4 seconds.
+- `on("message" | "said" | "assistant" | "row", fn)`: as in a page. `on("stop", fn)`: Agorable closes, or loads it again. It has 4 seconds.
 - `busy("Reading 12 papers")`: Agorable says so before it quits. `busy(null)` when that's over.
 - `data`: the folder for what it keeps. **Never write in your own folder**: each change there loads it again.
 
@@ -218,7 +223,7 @@ once, and after that the user is told that it has stopped working.
 
 In another language, it's lines of JSON. On its input: `{"id":"a1","ask":"list","data":...}`,
 `{"id":"a2","tool":"add","args":{...},"who":{...}}`, `{"event":"message","data":{...}}`, `{"stop":true}`. On its output:
-`{"id":"a1","answer":...}` or `{"id":"a1","error":"..."}`, `{"tell":"changed","data":...}`, `{"count":3}`, `{"busy":"..."}`,
+`{"id":"a1","answer":...}` or `{"id":"a1","error":"..."}`, `{"tell":"changed","data":...}`, `{"count":3}`, `{"rows":[...]}`, `{"busy":"..."}`,
 and `{"id":"c1","call":"post","args":{"room":"garden","text":"..."}}`, that's answered with `{"id":"c1","answer":...}`. Its
 folders are in `AGORABLE_DATA`, and the folder it starts in.
 

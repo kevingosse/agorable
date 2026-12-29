@@ -13,6 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { BODIES, bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
 import { keysOf, written } from "../shared/keys.ts";
+import { arranged, partOf, PARTS } from "../shared/parts.ts";
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
 import { roomKey } from "../shared/types.ts";
@@ -139,6 +140,17 @@ const CHAT: Record<Exclude<keyof Chat, "id" | "named" | "shell" | "began" | "at"
     model: { about: "the model it runs on", choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => one(models(a, is.harness), v) },
 };
 
+/** What the parts of the list are called: those that are always there, and those of extensions. */
+const parts = (a: Agora): Record<string, string> => ({ ...PARTS, ...Object.fromEntries(a.extensions.list().flatMap((x) => (x.on && x.rows ? [[partOf(x.id), x.rows.title]] : []))) });
+function inOrder(a: Agora, v: unknown): string[] {
+    const is = parts(a), said = all(v).map((s) => {
+        const it = Object.keys(is).find((id) => [id, is[id]!].some((n) => n.toLowerCase() === s.toLowerCase()));
+        if (!it) throw new Error(`the list has no part called “${s}”. It has: ${Object.values(is).join(", ")}`);
+        return it;
+    });
+    return arranged(said, Object.keys(is));
+}
+
 /** Of an assistant, and of a chat. */
 const PLACE: Record<"out", Field<{ out: boolean }>> = {
     out: { about: "whether it's out on the user's desktop: it stands there, and what it says to the user is over its head too", free: true, as: yes, show: truth("on the desktop", "in the window") },
@@ -148,6 +160,7 @@ const SIZES: Record<string, string> = { 2: "Small", 3: "Medium", 4: "Big" };
 const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     look: { about: "light or dark", free: true, choices: () => ({ system: "As the system", light: "Light", dark: "Dark" }), as: (v) => one(["system", "light", "dark"], v) },
     side: { about: "the list at the left", free: true, choices: () => ({ wide: "Whole", rail: "Folded into pictures" }), as: (v) => one(["wide", "rail"], v) },
+    order: { about: 'the parts of that list, from the top, as in "Assistants, Rooms, Chats". What isn\'t said comes after', free: true, as: (v, { a }) => inOrder(a, v), show: (v: string[], a) => { const is = parts(a); return list(arranged(v, Object.keys(is)).map((x) => is[x]!)); } },
     title: { about: "what this Agorable is called, when there are several on this computer", free: true, as: line(24) },
     owl: { about: "the colour of the owl on its icon", free: true, choices: () => Object.keys(OWLS), as: (v) => one(Object.keys(OWLS), v) },
     sound: { about: "whether there's a sound when the user is told something", free: true, as: yes, show: truth("yes", "no") },
@@ -167,7 +180,7 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "When it starts by itself", folder: "Works on", harness: "Runs on", wakes: "Can wake up", ownMemory: "Memory", config: "Config folder", env: "Environment",
-    about: "What it's about", scene: "Picture", view: "Shown as", color: "Colour", side: "List", sound: "With a sound", tell: "Tell me", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", offers: "Offer to become an assistant", size: "Size on the desktop", askKeys: "Ask from anywhere", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "What it's about", scene: "Picture", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "With a sound", tell: "Tell me", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", offers: "Offer to become an assistant", size: "Size on the desktop", askKeys: "Ask from anywhere", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 

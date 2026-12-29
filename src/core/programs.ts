@@ -158,7 +158,7 @@ export class Programs {
             }
             case "extensions": {
                 const all = a.extensions.list();
-                return { text: all.map((x) => `${x.name} (${x.id}): ${x.wrong ? `broken. ${x.wrong}` : x.on ? "on" : x.more.length ? "off, until the user agrees to what it wants now" : "off"}`).join("\n") || "None yet.", data: all };
+                return { text: all.map((x) => `${x.name} (${x.id}): ${x.wrong ? `broken. ${x.wrong}` : x.on ? `on${x.rows ? `, with ${x.rows.all.length} rows in the list` : ""}` : x.more.length ? "off, until the user agrees to what it wants now" : "off"}`).join("\n") || "None yet.", data: all };
             }
             case "log": return { text: a.extensions.logged(this.extension(args.id)) || "Nothing went wrong." };
             case "look": {

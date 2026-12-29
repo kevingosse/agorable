@@ -192,7 +192,7 @@ export class Offer {
         if (!x) return fill(this.el, icon("close", 13), h("span", "It isn't there any more"));
         if (x.on) return fill(this.el, icon("check", 13), h("span", `${x.name} is on`), x.page ? h("button.inline", { onclick: () => home.tab(x.id) }, "Show it") : null, h("button.inline", { onclick: () => ask.turnExtension(x.id, false) }, "Turn it off"));
         if (x.no) return fill(this.el, icon("close", 13), h("span", `${x.name} is off`), h("button.inline", { onclick: () => ask.turnExtension(x.id, true) }, "Turn it on"));
-        const shows = x.page ? "page" : x.glance ? "glance" : x.panel ? "panel" : null, where = [x.page ? "a tab at the top" : "", x.glance ? "something at the end of the tabs" : "", x.panel ? "a panel beside a conversation" : "", x.style ? "another look" : ""].filter(Boolean);
+        const shows = x.page ? "page" : x.glance ? "glance" : x.panel ? "panel" : null, where = [x.page ? "a tab at the top" : "", x.glance ? "something at the end of the tabs" : "", x.panel ? "a panel beside a conversation" : "", x.rows ? `“${x.rows.title}” in the list` : "", x.style ? "another look" : ""].filter(Boolean);
         if (shows && !x.wrong) {
             const f = this.frame = new Frame(x.id, shows), i = f.el.firstElementChild as HTMLElement;
             f.el.inert = true;

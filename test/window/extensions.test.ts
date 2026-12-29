@@ -23,7 +23,90 @@ const on = async (t: T, id: string): Promise<void> => { await there(t, id); awai
 const page = (t: T, id: string): FrameLocator => t.page.frameLocator(`.x-pages .x-page[data-ext="${id}"] iframe`);
 const HEAD = '<!DOCTYPE html><meta charset="utf-8"><link rel="stylesheet" href="agorable.css"><script src="agorable.js"></script>';
 
+/** Rows in the list, that say what was clicked. */
+const SERVICES = {
+    "extension.json": { name: "Services", icon: "bolt", what: "What runs, and what doesn't", rows: "Services", page: "page.html", program: ["node", "program.js"] },
+    "program.js": `const a = require(process.env.AGORABLE_LIB); let n = 2;
+        const all = () => a.rows([{ id: "api", text: "The API", note: "Slow since 14:02", icon: "warn", count: n }, { id: "site", text: "The site", icon: "globe", busy: true }, { id: "talk", text: "What's said about it", go: "room:garden" }]);
+        a.on("row", (id) => { if (id === "api") { n = 0; all(); } }); all();`,
+    "page.html": `${HEAD}<h1 id="is"></h1><script type="module">const is = document.getElementById("is"); let n = 0; agorable.on("row", (id) => { is.textContent = id + " again " + ++n; }); await agorable.ready; is.textContent = "First " + agorable.me.row;</script>`,
+};
+
 suite("Extensions in the window", { concurrency: 3 }, () => {
+    test("rows of its own in the list: they lead to its page, or to a conversation", async () => {
+        const t = await start(), { page: p } = t;
+        try {
+            await t.call("open", { name: "Garden" });
+            extension(t.home, "services", SERVICES);
+            await on(t, "services");
+            await p.waitForSelector('.sec[data-sec="added"] .row >> nth=2');
+            const parts = (): Promise<string[]> => p.locator(".side-list h3 > span").allInnerTexts();
+            assert.deepEqual(await parts(), ["Rooms", "Assistants", "Services", "Chats"], "not under the chats: there are more of them every day");
+            assert.deepEqual(await p.locator(".row.added .row-name").allInnerTexts(), ["The API", "The site", "What's said about it"]);
+            assert.deepEqual(await p.locator(".row.added .unread:visible").allInnerTexts(), ["2"]);
+            await p.click(".row.added >> text=The API");
+            await page(t, "services").locator("#is", { hasText: "First api" }).waitFor();
+            await p.click('.top-tab[data-tab=""]');
+            await p.waitForFunction(() => !document.querySelector(".row.added .unread:not(:empty)"));
+            await p.click(".row.added >> text=The site");
+            await page(t, "services").locator("#is", { hasText: "site again 1" }).waitFor();
+            await p.click('.top-tab[data-tab=""]');
+            await p.click(".row.added >> text=What's said about it");
+            await p.waitForSelector(".head >> text=Garden");
+            assert.ok(await p.locator(".pane .head").isVisible(), "that one leads to a room");
+            await p.click(".row.added >> text=The API", { button: "right" });
+            await p.waitForSelector(".menus >> text=Ask for a change…");
+            await p.keyboard.press("Escape");
+            await t.call("turnExtension", "services", false);
+            await p.waitForSelector('.sec[data-sec="added"]', { state: "detached" });
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
+    test("the parts of the list are where the user puts them", async () => {
+        const t = await start(), { page: p } = t;
+        try {
+            await t.call("hatch", { name: "Boo" });
+            await t.call("open", { name: "Garden", members: ["boo"] });
+            extension(t.home, "services", SERVICES);
+            await on(t, "services");
+            await p.waitForSelector('.sec[data-sec="added"] .row');
+            const parts = (): Promise<string[]> => p.locator(".side-list h3 > span").allInnerTexts(), title = async (name: string) => (await p.locator(`.side-list h3 > span:text-is("${name}")`).boundingBox())!;
+            const now = async (is: string[]): Promise<void> => { for (let left = 60; left && (await parts()).join() !== is.join(); left--) await p.waitForTimeout(30); assert.deepEqual(await parts(), is); };
+            // carried by its title, over the one that was first
+            const from = await title("Assistants"), to = await title("Rooms");
+            await p.mouse.move(from.x + 20, from.y + 8);
+            await p.mouse.down();
+            await p.mouse.move(from.x + 22, from.y - 10, { steps: 3 });
+            await p.waitForSelector('.sec.held[data-sec="agents"]');
+            await p.mouse.move(to.x + 20, to.y + 2, { steps: 6 });
+            await p.mouse.up();
+            await now(["Assistants", "Rooms", "Services", "Chats"]);
+            assert.deepEqual((await t.call("snapshot")).settings.order, ["assistants", "rooms", "x:services", "chats"]);
+            // not if it's let go of with Escape
+            const again = await title("Chats");
+            await p.mouse.move(again.x + 10, again.y + 8);
+            await p.mouse.down();
+            await p.mouse.move(again.x + 10, to.y - 20, { steps: 6 });
+            await now(["Chats", "Assistants", "Rooms", "Services"]);
+            await p.keyboard.press("Escape");
+            await p.mouse.up();
+            await now(["Assistants", "Rooms", "Services", "Chats"]);
+            // one step at a time, with its menu
+            await p.click('.side-list h3 > span:text-is("Services")', { button: "right" });
+            await p.click(".menus >> text=Move it down");
+            await now(["Assistants", "Rooms", "Chats", "Services"]);
+            await p.click('.side-list h3 > span:text-is("Assistants")', { button: "right" });
+            assert.equal(await p.locator(".menus >> text=Move it up").count(), 0);
+            await p.keyboard.press("Escape");
+            // a click on a title does nothing, and what's in there still works
+            await p.click('.side-list h3 > span:text-is("Rooms")');
+            await p.click(".row.channel");
+            await p.waitForSelector(".head >> text=Garden");
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
     test("the examples of the guide: a tab with a number on it, a glance, and what they keep", async () => {
         const t = await start();
         try {

@@ -14,8 +14,9 @@ window.agorable = (() => {
     const wrong = (err) => { console.error(err); post({ do: "log", args: { text: `${api.me.place}: ${(err && (err.stack || err.message)) || err}` } }); };
 
     const api = {
-        /** id, name, place (page, glance, panel, popover), look (light, dark), and where: the conversation that's shown. */
-        me: { id: location.host, name: "", place: "", look: "light", where: null },
+        /** id, name, place (page, glance, panel, popover), look (light, dark), where: the conversation that's shown, and row: the one
+         *  of its rows in the list that was clicked last. */
+        me: { id: location.host, name: "", place: "", look: "light", where: null, row: null },
         ready: null,
         on(event, fn) { if (!ears.has(event)) ears.set(event, new Set()); ears.get(event).add(fn); return () => ears.get(event).delete(fn); },
         /** Asks its own program. */
@@ -34,6 +35,7 @@ window.agorable = (() => {
         notify: (text, more = {}) => does("notify", { text, ...more }),
         task: (text, more = {}) => does("task", { text, ...more }).then((r) => r.text),
         count: (many) => does("count", { n: many }),
+        rows: (all) => does("rows", { all }),
         log: (text) => does("log", { text: String(text) }),
         copy: (text) => does("copy", { text }),
         open: (url) => does("open", { url: String(url) }),
@@ -50,6 +52,7 @@ window.agorable = (() => {
         if (m.event) {
             if (m.event === "look") { api.me.look = m.data; root.dataset.look = m.data; }
             if (m.event === "where") api.me.where = m.data;
+            if (m.event === "row") api.me.row = m.data;
             return emit(m.event, m.data);
         }
         const w = waiting.get(m.id);

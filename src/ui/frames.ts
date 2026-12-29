@@ -22,6 +22,9 @@ export const around = {
     key(_key: string): void {},
 };
 
+/** The row of each one that was clicked last: its page may only begin with that. */
+export const picked = new Map<string, string>();
+
 const all = new Set<Frame>(), EVERY = 4000, LOADS = 20_000;
 /** Another conversation is shown. */
 export function moved(): void { for (const f of all) f.event("where", around.where()); }
@@ -89,7 +92,7 @@ export class Frame {
     }
     private async does(what: string, args: Record<string, unknown>): Promise<unknown> {
         switch (what) {
-            case "hello": this.hello = true; setTimeout(this.isReady); return { id: this.id, name: this.of()?.name ?? this.id, place: this.place, look: dark() ? "dark" : "light", where: around.where() };
+            case "hello": this.hello = true; setTimeout(this.isReady); return { id: this.id, name: this.of()?.name ?? this.id, place: this.place, look: dark() ? "dark" : "light", where: around.where(), row: picked.get(this.id) ?? null };
             case "fit": this.onfit?.(Number(args.width) || 0, Number(args.height) || 0); return null;
             case "close": this.onclose?.(); return null;
             case "ask": return bridge.call("extensionAsk", this.id, String(args.what), args.data);

@@ -81,6 +81,9 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 .row.channel small { color: var(--t3); }
 .stamp { border-radius: 7px; flex: none; }
 .row-mark { display: grid; place-items: center; width: 26px; flex: none; color: var(--a-text); }
+.row.added { height: 32px; } .row.added:hover .row-end { visibility: visible; } .row.added .row-name { flex: none; max-width: 75%; } .row.added .dots3 { color: var(--t3); }
+/* (a part that's being moved, by its title) */
+.sec h3 > span:first-child { flex: 1; } .sorting, .sorting * { cursor: grabbing !important; } .sec.held { background: var(--hover); box-shadow: 0 0 0 1px var(--line2); }
 .row.others { height: 31px; gap: 9px; color: var(--t3); font-size: 12.5px; cursor: pointer; }
 .row.others .icon { width: 26px; }
 .row.others:hover { color: var(--t1); }

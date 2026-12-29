@@ -50,7 +50,8 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 ### 5. Extensions
 
-- [x] A page in a tab, with a number on it; something to see at a glance; a panel beside what's said; a style for the window
+- [x] A page in a tab, with a number on it; something to see at a glance; a panel beside what's said; rows of its own in the list; a style for the window
+- [x] The parts of the list are where the user puts them: by dragging a title, or by asking
 - [x] Each runs apart from the window, and one that fails or never ends only takes its own place with it
 - [x] It's there as soon as its files are saved, without a restart
 - [x] What it may do, asked before it's on: rooms, assistants, commands
