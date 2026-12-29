@@ -7,6 +7,7 @@
 
 import type { Who } from "./bodies.ts";
 import type { Items } from "./dom.ts";
+import type { Run } from "./runs.ts";
 import type { Person } from "./state.ts";
 import type { RoomInfo } from "../shared/types.ts";
 
@@ -24,7 +25,7 @@ export interface There {
     /** What a room is, and who's in it. */
     room?(r: RoomInfo): void;
     /** What it runs on, to be changed. */
-    modelChip?(d: { harness: string; model: string }, change: (x: { harness: string; model: string }) => void): HTMLElement;
+    modelChip?(d: Run, change: (x: Run) => void): HTMLElement;
     /** An extension that somebody made, to be turned on. */
     offer?(id: string): Part & { id: string };
     /** What a chat could become. grows: does what makes it longer, and keeps the end in sight. */

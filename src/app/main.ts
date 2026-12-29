@@ -14,8 +14,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notificati
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { Agora } from "../core/agora.ts";
 import type { Picture } from "../core/agora.ts";
-import { claude } from "../core/claude.ts";
 import { readJson, writeJson } from "../core/files.ts";
+import { harnesses } from "../core/harnesses.ts";
 import { Terminals } from "../core/terminals.ts";
 import type { FromHost, Port } from "../core/terminals.ts";
 import { badge, SIZE } from "./badge.ts";
@@ -353,7 +353,7 @@ else {
         serve();
         serveExtensions();
         await findPath();
-        const a: Agora = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: RESOURCES, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
+        const a: Agora = new Agora({ home, harnesses, terminals: new Terminals(port()), resources: RESOURCES, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
         listen(a);
         desktop = new Desktop(a, { window: () => win, front, tell: (what, data) => { const w = win, go = (): void => w?.webContents.send("desk", what, data); if (w?.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go(); }, icon: () => tray?.getBounds() ?? null, pages: { origin: ORIGIN, preferences: preferences() }, aside: ASIDE });
         await a.start();

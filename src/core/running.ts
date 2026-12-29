@@ -17,11 +17,13 @@ export const A_DAY = 86_400;
 
 // ---------- finding it, and starting it ----------
 
-/** Where it is: in the PATH, or where installers put such things. said: a variable that says otherwise. */
+/** Where it is: in the PATH, or where installers put such things. said: a variable that says otherwise, and then that's all there is. */
 export function locate(name: string, said: string, more: string[] = []): string | null {
+    const told = process.env[said];
+    if (told) return fs.existsSync(told) ? told : null;
     const names = WINDOWS ? [`${name}.exe`, `${name}.cmd`] : [name], home = os.homedir();
     const dirs = [...(process.env.PATH ?? "").split(path.delimiter), path.join(home, ".local", "bin"), ...more, ...(WINDOWS ? [path.join(process.env.APPDATA ?? home, "npm"), path.join(process.env.LOCALAPPDATA ?? home, "Microsoft", "WinGet", "Links")] : ["/opt/homebrew/bin", "/usr/local/bin"])];
-    return [process.env[said], ...dirs.filter(Boolean).flatMap((d) => names.map((n) => path.join(d, n)))].find((f) => f && fs.existsSync(f)) ?? null;
+    return dirs.filter(Boolean).flatMap((d) => names.map((n) => path.join(d, n))).find((f) => fs.existsSync(f)) ?? null;
 }
 
 /** A script, for tests, or a .cmd have to be run by something. */

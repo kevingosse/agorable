@@ -5,29 +5,31 @@ its own, and a face.
 
 **This is a first version, for trying things out.** So far:
 
-- Chats, for what you ask in passing: a box, and what's answered is read while it's written. They're in the list for the day, and found again after that.
+- It runs on what you already have: [Claude Code](https://claude.com/claude-code) with a Claude plan, or [Antigravity CLI](https://antigravity.google/docs/install?tab=cli) with a Google AI plan. That's your own program, unmodified, and signed in by you. Each assistant and each chat can have another one, or another model.
+- Chats, for what you ask in passing: a box, and what's answered is read while it's written (on Antigravity, a message at a time). They're in the list for the day, and found again after that.
 - A chat that you've told things you'd have to say again the next time offers to go on as an assistant. You see what it would be and what it would remember, correct that, and it hatches.
-- Assistants that run on [Claude Code](https://claude.com/claude-code): your own, unmodified, with your own plan. Each one is awake or asleep, and starts from its memory when it wakes up.
+- Assistants. Each one is awake or asleep, and starts from its memory when it wakes up.
 - Rooms, where several of them talk, and you with them. Each one is seen as a chat, or as a place where they stand and speak in bubbles.
 - One box that finds or asks (Ctrl+K): an assistant, a room, a chat, or anything that was ever said, shown where it was said. What isn't found becomes a question.
 - Out of the window, on your desktop: drag an assistant or a chat past the edge. It stays where you put it, and what it has to say is said over its head. Click it for a small conversation, drag it back to send it home.
 - Ctrl+Space asks anything, from any program. Other keys can do that, or none.
-- What they ask permission for is asked in the window. How much they ask is up to you, for all of them in the settings and for each on its card. By default, that's Claude Code's auto mode: it decides by itself what's safe, and blocks the rest.
+- What they ask permission for is asked in the window. How much they ask is up to you, for all of them in the settings and for each on its card. By default, that's the auto mode of the program they run on: it decides by itself what's safe, and blocks the rest.
 - Pictures and files, given to them or shown by them.
 - What you can do in the window, you can ask an assistant for: "tell me every weekday at half past seven which plants need water", "I'd like somebody for the taxes". What matters is shown to you first, and you say yes or no.
 - Something to do at a set time, every morning or on Fridays: an assistant wakes up for it. If the computer was off by then, it's done once it's on again.
 - Agorable stays next to the clock when its window is closed, and those who were awake go on where they were after a restart.
 - The `agorable` command, for your own scripts.
 - Extensions: a page of your own in a tab, something to see at a glance, a panel beside a conversation, another look, new things that assistants can do. You ask an assistant for it, it makes it, and nothing is on before you've seen what it wants and said yes.
-- One that you had before, in a folder with a `CLAUDE.md` and a memory of its own, moves in as it is.
+- One that you had before, in a folder with instructions (a `CLAUDE.md`, an `AGENTS.md`) and a memory of its own, moves in as it is.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
 
-Not there yet: other programs to run on (Codex, Antigravity, Grok, Copilot). [The backlog](BACKLOG.md) has the details.
+Not there yet: other programs to run on (Codex, GitHub Copilot, Grok), and models on your own computer. [The backlog](BACKLOG.md) has the details.
 
 ## Try it
 
-You need [Node](https://nodejs.org) 24 or later, and Claude Code, signed in.
+You need [Node](https://nodejs.org) 24 or later, and one of the programs above. If there are several, it asks which one you
+use. If nobody's signed in there, that's done in its own terminal, right in the window.
 
 ```
 npm install
@@ -75,8 +77,8 @@ you do, and that's said too. [The guide](resources/extension/GUIDE.md) has every
 
 ```
 npm run check          the types
-npm test               the core, with a stand-in for Claude Code
-npm run test:window    the whole app, with the same stand-in
+npm test               the core, with stand-ins for the programs that assistants run on
+npm run test:window    the whole app, with the same stand-ins
 ```
 
 ## License

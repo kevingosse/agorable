@@ -55,6 +55,8 @@ export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`)
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), chats = new Map<string, Asked>(), saying = new Map<string, Saying>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
 /** Who's out on the desktop. */
 export let out: Out = {};
+/** The program that was started ahead, for the next thing that's asked. */
+export let ahead: { harness: string; live: Live } | null = null;
 export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
@@ -121,8 +123,9 @@ export const ask = {
 // ---------- what changes ----------
 // extensions: one was added, changed, or turned on or off.
 // line: something was said (where). saying: a chat goes on writing (where). person: somebody, or a chat, is up to something else
-// (where). cast: somebody, a room or a chat came, went or changed. look.
-type Kind = "line" | "saying" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "extensions";
+// (where). cast: somebody, a room or a chat came, went or changed. look. ahead: what will answer the next question is up to
+// something else, or it ended (and why).
+type Kind = "line" | "saying" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "extensions" | "ahead";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -180,6 +183,7 @@ export async function begin(): Promise<void> {
             case "saying": saying.set(n.where, n.saying); emit("saying", n.where); break;
             case "settings": settings = n.settings; dress(); emit("cast", ""); break;
             case "harnesses": harnesses = n.harnesses; emit("cast", ""); break;
+            case "ahead": ahead = n.live && { harness: n.harness, live: n.live }; emit("ahead", n.why ?? ""); break;
             case "line": {
                 const all = lines.get(n.where), here = reading(n.where);
                 all?.push(n.line);

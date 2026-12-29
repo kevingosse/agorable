@@ -15,9 +15,10 @@ import type { Page } from "./home.ts";
 import { WHAT, ideas, ideaTile } from "./ideas.ts";
 import { accentOf, face, tile } from "./look.ts";
 import * as sheets from "./sheets.ts";
-import { modelChip } from "./sheets.ts";
-import { ask, awake, bridge, chats, failed, harnesses, lines, on, out, people, settings } from "./state.ts";
+import { modelChip, usual } from "./runs.ts";
+import { ask, awake, bridge, chats, failed, lines, on, out, people } from "./state.ts";
 import type { Person } from "./state.ts";
+import { asksFirst, justAnswered, needs, welcome } from "./welcome.ts";
 import { nextDue } from "../shared/times.ts";
 import { chatKey } from "../shared/types.ts";
 
@@ -31,19 +32,6 @@ function nest(who: Who, doing: Doing): { stage: HTMLElement; body: Body; dress(w
 }
 const reads = (body: Body, box: Box): void => { const at = caretOf(box.text); body.look(at.x, at.y); };
 
-/** Nothing's there to run on. */
-function nothing(): Page {
-    const again = h("button.btn.main", { onclick: () => { again.textContent = "Looking…"; void ask.look(); } }, "Look again");
-    const el = h("div.begin.welcome", h("div.begin-in", nest(EGG, "attentive").stage, h("h2", "Something to run on"), h("p.dim.lead", "Agorable is free. It runs on a program of yours, with your own plan, and none was found on this computer."),
-        harnesses.map((x) => h("p.lead", h("b", x.program), " ", h("a", { href: x.site, target: "_blank" }, "Where to get it"))), h("p.dim.lead", "Install it, and come back."), again));
-    paint(el, accentOf(EGG.species, EGG.coat));
-    return { el };
-}
-/** What a chat runs on when nobody says. Null: nothing's there to run on. */
-function usual(): { harness: string; model: string } | null {
-    const there = harnesses.filter((x) => x.version !== null), mine = there.find((x) => x.id === settings.chatsOn);
-    return there.length ? { harness: (mine ?? there[0]!).id, model: mine || !settings.chatsOn ? settings.chatsModel : "default" } : null;
-}
 /** Asks something, in a chat of its own. */
 export function askNew(text: string, files: string[] = [], run = usual(), done: (id: string) => void = (id) => home.show(chatKey(id))): void {
     // (what can't be asked is still there, to be sent another way)
@@ -54,7 +42,7 @@ export function askNew(text: string, files: string[] = [], run = usual(), done: 
  *  could be for. */
 export function beginning(): Page {
     const run = usual(), runs = h("span.runs-on"), hint = h("div.hint"), under = h("div.under");
-    if (!run) return nothing();
+    if (!run || asksFirst()) { const first = welcome(nest(EGG, "attentive").stage, home.again); paint(first.el, accentOf(EGG.species, EGG.coat)); return first; }
     const chip = (): void => fill(runs, modelChip(run, (x) => { Object.assign(run, x); ask.set({ chatsOn: x.harness, chatsModel: x.model }); chip(); ready(true); }));
     // (what will answer is started with the first letter: it's there by the time the question is)
     let told = 0, all = false;
@@ -77,8 +65,11 @@ export function beginning(): Page {
     const box = composer({ id: "new", placeholder: "Ask anything", chips: [runs], send });
     const { stage, body } = nest(EGG, "attentive");
     box.text.addEventListener("input", () => { ready(); suggest(); reads(body, box); });
-    const el = h("div.begin", h("div.begin-in", stage, h("h2", "What do you need?"), box.el, hint, under));
+    const el = h("div.begin", h("div.begin-in", stage, h("h2", "What do you need?"), box.el, hint, under)), first = needs(el, () => run, box.focus);
+    box.el.after(first.el);
+    if (justAnswered()) ask.getReady(run);
     const refresh = (): void => {
+        chip();
         const before = [...chats.values()].sort((a, b) => b.at - a.at);
         if (before.length) return fill(under, h("div.lately", h("h3", "Lately"), before.slice(0, all ? undefined : 5).map((c) => { const el = h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", c.title), h("time", when(c.at))); lifts(el, chatKey(c.id), () => ({ species: "egg", coat: c.shell })); return el; }),
             !all && before.length > 5 ? h("button.more-of", { onclick: () => { all = true; refresh(); } }, `${before.length - 5} more`) : null));
@@ -87,9 +78,8 @@ export function beginning(): Page {
     };
     paint(el, accentOf(EGG.species, EGG.coat));
     drops(el, box.tray);
-    chip();
     refresh();
-    return { el, refresh, focus: box.focus };
+    return { el, refresh, focus: box.focus, dispose: first.dispose };
 }
 /** The box goes down to where it will stay, from where it was typed in. */
 function comeDown(from: DOMRect): void {

@@ -98,8 +98,9 @@ export class Session {
     private why = "";
     /** Its screen is for the user: it's being set up, or somebody signs in there. */
     private setting = false;
-    /** Nobody's signed in, and this is what it couldn't answer because of that. */
+    /** Nobody's signed in, and this is what it couldn't answer because of that. fresh: it hasn't read anything yet. */
     private out = false;
+    private fresh = true;
     private missed: Letter[] = [];
     private turn: Letter[] = [];
     private doing = "";
@@ -198,6 +199,8 @@ export class Session {
         const screen = await this.terminal.look();
         if (this.ended) return false;
         if (this.harness.setup(screen)) { this.sets(); return true; }
+        // (that's known before anything was asked then. Later on, the end of a turn says it)
+        if (this.fresh && !this.out && this.harness.out(screen)) { this.out = true; this.doors.changed(); }
         const g = this.harness.gate(screen);
         if (!g || this.asked || this.choosing) return false;
         // (that's one more thing to set up, and the user is there already)
@@ -245,7 +248,9 @@ export class Session {
     }
     /** Begins to sign in, where the program does that: in its terminal, with the user. */
     async signIn(): Promise<void> {
-        if (!this.ready || this.busy || this.setting) return;
+        // (it may say that nobody's signed in before it listens to anything)
+        while (!this.ready && !this.setting && !this.ended) await wait(200);
+        if (this.busy || this.setting || this.ended) return;
         const words = this.harness.signIn;
         // (one that only asks for that when it starts is started again, and gets what it couldn't answer)
         if (words === null) { this.letters.unshift(...this.missed.splice(0)); this.back = true; this.stop(true); return; }
@@ -424,7 +429,7 @@ export class Session {
             case "read":
                 if (!this.busy) { this.did = []; this.turn = []; }
                 this.busy = true;
-                this.out = this.halted = false;
+                this.out = this.halted = this.fresh = false;
                 this.why = this.doing = this.refused = "";
                 this.words = null;
                 this.receives(r.text);

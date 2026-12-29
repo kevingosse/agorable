@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { args, call, input, journal, option, options, pretend, wait } from "./pretending.mjs";
 
 if (args.includes("--version")) { console.log("1.6.5"); process.exit(0); }
-if (args[0] === "models") { console.log("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-hydrogen-low\tGemini Hydrogen (Low)"); process.exit(0); }
+if (args[0] === "models") { console.log("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-4-hydrogen-low\tGemini Hydrogen (Low)"); process.exit(0); }
 const settings = JSON.parse(option("--settings").startsWith("{") ? option("--settings") : fs.readFileSync(option("--settings"), "utf8"));
 if (args.includes("--input-format")) {
     const text = JSON.parse((await input()).split("\n")[0]).message.content;

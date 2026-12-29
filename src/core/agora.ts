@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { bodies, freshBody } from "../shared/looks.ts";
 import { isTime, lastDue } from "../shared/times.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
@@ -125,7 +126,9 @@ export class Agora {
     }
     /** Looks again for the programs that assistants can run on. Those that can say which models they have are asked meanwhile. */
     async look(): Promise<HarnessInfo[]> {
-        this.found = await Promise.all(this.o.harnesses.map(async (h) => ({ ...h.info, models: this.found.find((f) => f.id === h.info.id)?.models ?? h.info.models, version: await h.find() })));
+        const found = await Promise.all(this.o.harnesses.map(async (h) => ({ ...h.info, models: this.found.find((f) => f.id === h.info.id)?.models ?? h.info.models, version: await h.find() }))), news = this.found.length && JSON.stringify(found) !== JSON.stringify(this.found);
+        this.found = found;
+        if (news) this.tell({ type: "harnesses", harnesses: found });
         for (const h of this.o.harnesses) if (h.models && this.found.some((f) => f.id === h.info.id && f.version !== null)) void h.models().then((models) => {
             if (this.closing || JSON.stringify(this.found.find((f) => f.id === h.info.id)?.models) === JSON.stringify(models)) return;
             this.found = this.found.map((f) => (f.id === h.info.id ? { ...f, models } : f));
@@ -316,13 +319,20 @@ export class Agora {
         return id;
     }
     /** What's in a folder where an assistant worked before. It stays as it is: Agorable only gives it a name and a face. */
-    movesIn(folder: string, harness = this.usual): Brought {
-        const at = path.resolve(folder), reads = this.o.harnesses.find((h) => h.info.id === harness)?.reads ?? [], words = path.basename(at).replace(/[-_.]+/g, " ").trim();
-        return { folder: at, name: (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 18).trim(), says: reads.filter((f) => fs.existsSync(path.join(at, f))), there: [...this.all.values()].filter((a) => a.folder && path.resolve(a.folder) === at).map((a) => a.name) };
+    movesIn(folder: string): Brought {
+        const at = path.resolve(folder), words = path.basename(at).replace(/[-_.]+/g, " ").trim(), says = (id: string): string[] => (this.o.harnesses.find((h) => h.info.id === id)?.reads ?? []).filter((f) => fs.existsSync(path.join(at, f)));
+        // (what's written there may be for another program than the usual one: it goes on with that one, if it's here)
+        const harness = [this.usual, ...this.found.filter((f) => f.version !== null).map((f) => f.id)].find((id) => says(id).length) ?? this.usual;
+        return { folder: at, name: (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 18).trim(), says: says(harness), harness, there: [...this.all.values()].filter((a) => a.folder && path.resolve(a.folder) === at).map((a) => a.name) };
     }
     change(id: string, patch: Partial<Omit<Assistant, "id">>): void {
         const before = this.get(id), a = { ...before, ...patch, id };
         a.name = a.name.trim() || this.get(id).name;
+        if (a.harness !== before.harness) {
+            a.model = patch.model ?? "default";
+            // (some bodies come with one program only)
+            if (!bodies(a.harness).includes(a.species)) Object.assign(a, freshBody(a.harness, [...this.all.values()].filter((o) => o.id !== id)));
+        }
         this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);

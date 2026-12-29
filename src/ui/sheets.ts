@@ -4,7 +4,7 @@
 
 // The few forms: somebody new, or another name and body; a room and its settings; letting somebody go; and the settings.
 
-import { ahead, fill, h, icon, list, menu, near, paint } from "./dom.ts";
+import { ahead, fill, h, icon, list, low, menu, near, paint } from "./dom.ts";
 import type { Items } from "./dom.ts";
 import * as extensions from "./extensions.ts";
 import * as home from "./home.ts";
@@ -13,6 +13,7 @@ import type { Idea } from "./ideas.ts";
 import { freshBody, freshColor } from "../shared/looks.ts";
 import { OWLS } from "../shared/owl.ts";
 import { accentOf, choices, owl, scenes, standing, still, tile, view } from "./look.ts";
+import { installed, missingNames, modelChip, toGet, usual } from "./runs.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings } from "./state.ts";
 import type { Person } from "./state.ts";
 import type { Assistant, Brought, Chat, ExtensionInfo, Permissions, RoomInfo, Settings, Time } from "../shared/types.ts";
@@ -62,12 +63,7 @@ export function folderChip(folder: string | null, change: (folder: string | null
         { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) change(f); }); } }];
     return h("button.chip.folder", { type: "button", title: folder ?? "", onclick: (e: MouseEvent) => menu(items(), near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.6 })) }, icon("folder", 14), h("span", folder ?? "Nothing in particular"), icon("down", 12));
 }
-/** What it runs on. */
-export function modelChip(d: { harness: string; model: string }, change: (x: { harness: string; model: string }) => void): HTMLElement {
-    const x = harnesses.find((y) => y.id === d.harness), model = x?.models.find((m) => m.id === d.model)?.name ?? d.model;
-    return h("button.chip", { type: "button", title: x?.version ? `${x.program} ${x.version}` : `${x?.program ?? d.harness} isn't on this computer`, onclick: (e: MouseEvent) => menu(harnesses.flatMap((y) => [{ title: y.version === null ? `${y.program}: not on this computer` : y.program }, ...y.models.map((m) => ({ label: m.name, check: y.id === d.harness && m.id === d.model, act: () => change({ harness: y.id, model: m.id }) }))]), near(e, { up: true })) },
-        `${x?.name ?? d.harness}, ${model.toLowerCase() === "your usual model" ? "your usual model" : model}`, icon("down", 12));
-}
+export { modelChip };
 
 /** Its own options and environment, and another place for what the program has set up. For few people. */
 export function startedWith(p: Person): void {
@@ -128,9 +124,9 @@ export function toneField(is: () => string, set: (to: string) => void, enter: ()
     return [tones, own];
 }
 export function agent(who: Person | null = null, idea: Idea | null = null, brought: Brought | null = null): void {
-    const runs = harnesses.find((x) => x.version !== null) ?? harnesses[0]!;
-    const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : freshBody(runs.id, [...people.values()]));
-    const d = { species: look.species, coat: look.coat, name: who?.name ?? (brought?.name || freshName()), harness: who?.harness ?? runs.id, model: who?.model ?? "default", job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: brought?.folder ?? null as string | null, ownMemory: !!brought };
+    const runs = usual() ?? { harness: harnesses[0]!.id, model: "default" }, program = brought?.harness ?? runs.harness;
+    const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : freshBody(program, [...people.values()]));
+    const d = { species: look.species, coat: look.coat, name: who?.name ?? (brought?.name || freshName()), harness: who?.harness ?? program, model: who?.model ?? "default", job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: brought?.folder ?? null as string | null, ownMemory: !!brought };
     const into = new Set<string>();
 
     const go = h("button.btn.main", { onclick: () => (who ? save() : void create()) }) as HTMLButtonElement;
@@ -310,7 +306,9 @@ export function settingsSheet(): void {
     const body = h("div.set-main"), row = (name: string, note: string | null, end: Node | null): HTMLElement => h("div.set-row", h("span", h("b", name), note ? h("small", note) : null), end);
     const draw = (): void => fill(body,
         row("Look", null, choice<Settings["look"]>([["system", "As the system"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
-        harnesses.map((x) => row(x.program, x.version === null ? "What assistants run on. It isn't on this computer" : `What assistants run on, with your own plan. Version ${x.version}`, x.version === null ? h("button.btn.small", { onclick: () => void ask.look() }, "Look again") : h("span.ok", icon("check", 14), "Ready"))),
+        installed().map((x) => row(x.program, `What assistants run on, with ${low(x.plan)}. ${x.version ? `Version ${x.version}` : "It's on this computer"}`, h("span.ok", icon("check", 14), "Found"))),
+        missingNames() ? row(installed().length ? "Something else to run on" : "Something to run on", missingNames(), h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, "Where to get it")) : null,
+        installed().length > 1 ? row("New chats run on", "New assistants run on the same program. Each one can have another", modelChip(usual()!, (x) => ask.set({ chatsOn: x.harness, chatsModel: x.model }))) : null,
         row("Before they do something", "For the assistants that have nothing else on their card", permissionsChip(settings.permissions, (p) => ask.set({ permissions: p ?? "auto" }))),
         row("A chat can offer to become an assistant", "Once, when you've told it things that you'd have to say again", choice<boolean>([[true, "Yes"], [false, "No"]], settings.offers, (offers) => ask.set({ offers }))),
         row("Tell me", "When the window isn't in front", choice<Settings["tell"]>([["mine", "What's for me"], ["all", "Everything"], ["nothing", "Nothing"]], settings.tell, (tell) => ask.set({ tell }))),

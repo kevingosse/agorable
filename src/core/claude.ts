@@ -67,7 +67,7 @@ const WHY: Record<string, string> = {
 
 export const claude: Harness = {
     info: {
-        id: "claude", name: "Claude", program: "Claude Code", site: "https://claude.com/claude-code", config: "CLAUDE_CONFIG_DIR",
+        id: "claude", name: "Claude", program: "Claude Code", plan: "Your Claude plan", site: "https://claude.com/claude-code", config: "CLAUDE_CONFIG_DIR",
         models: [{ id: "default", name: "Your usual model" }, { id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }, { id: "fable", name: "Fable" }],
     },
 

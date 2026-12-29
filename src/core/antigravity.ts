@@ -72,7 +72,7 @@ const lastLine = (screen: string): string => screen.split("\n").findLast((l) => 
 const OURS = new Set(["--settings", "--conversation", "--continue", "-c", "--print", "-p", "--prompt", "--prompt-interactive", "-i", "--output-format", "--input-format", "--json-schema", "--print-timeout", "--hub", "--hub-port", "--server", "--no-server", "--remote-agent", "--version", "--help", "-h"]);
 
 export const antigravity: Harness = {
-    info: { id: "antigravity", name: "Google AI", program: NAME, site: "https://antigravity.google/docs/install?tab=cli", config: null, models: [{ id: "default", name: "Your usual model" }] },
+    info: { id: "antigravity", name: "Google AI", program: NAME, plan: "Your Google AI plan", site: "https://antigravity.google/docs/install?tab=cli", config: null, models: [{ id: "default", name: "Your usual model" }] },
 
     async find() {
         program = locate("agy", "AGORABLE_ANTIGRAVITY", process.platform === "win32" ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "agy", "bin")] : []);
