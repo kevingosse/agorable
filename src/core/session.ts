@@ -14,12 +14,15 @@
 //
 // Not all programs tell everything with their hooks. For those that don't, their screen is looked at while they work, and what
 // they write down is read as it comes (see watches).
+//
+// And with some, nothing of that is needed: they have a server that Agorable joins, and all of it goes through there (see joins).
 
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import type { Answer, Ask, Live, Permissions, Saying } from "../shared/types.ts";
-import type { Gate, Harness, Launch, Report, Seen } from "./harness.ts";
-import type { Terminal, Terminals } from "./terminals.ts";
+import type { Gate, Harness, Launch, Link, Report, Seen, Served } from "./harness.ts";
+import { short } from "./running.ts";
+import type { Ears, Terminal, Terminals } from "./terminals.ts";
 
 export interface Letter {
     /** What it's called outside of here, to say whether it has arrived. */
@@ -107,6 +110,10 @@ export class Session {
     private turn: Letter[] = [];
     private doing = "";
     private push: ((text: string) => Promise<void>) | null = null;
+    /** The way to the server of its own, for those that have one. */
+    private link: Link | null = null;
+    /** Starts its terminal again, if it's shown. */
+    private anew: () => void = () => {};
     private letters: Letter[] = [];
     private sent: Sent[] = [];
     /** What runs, and how it was put in what it did. When the last of those was over. And when those that were asked for together
@@ -144,22 +151,22 @@ export class Session {
 
     /** trusted: whether its folder is Agorable's own, or one that the user has agreed to before, so that nobody has to be asked about
      *  it. trust: they do now. */
-    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch, { permissions, trusted, trust }: { permissions: Permissions; trusted: boolean; trust: () => void }, doors: Doors) {
+    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch & { served?: Served }, { permissions, trusted, trust }: { permissions: Permissions; trusted: boolean; trust: () => void }, doors: Doors) {
         this.who = who;
         this.harness = harness;
         this.permissions = permissions;
         this.trusted = trusted;
         this.trust = trust;
         this.doors = doors;
-        const how = launch(this.key);
-        this.env = how.env;
-        this.terminal = terminals.start(this.key, how, {
+        const { served, ...how } = launch(this.key), ears: Ears = {
             data: (d, whole) => doors.data(d, whole),
             title: (t) => { const about = harness.title(t); if (about) doors.titled?.(about); },
             exit: (code, why) => this.exit(why ?? `${harness.info.program} ended by itself${code ? ` (code ${code})` : ""}.`),
-        });
+        };
+        this.env = how.env;
+        this.terminal = served ? this.joins(terminals, how, served, ears) : terminals.start(this.key, how, ears);
         this.clock = setInterval(() => { doors.changed(); void this.lost(); if (this.ready && !this.busy) void this.dialog(); }, pace.look);
-        void this.begin();
+        if (!served) void this.begin();
     }
 
     /** Whether it ever got as far as listening. */
@@ -196,11 +203,13 @@ export class Session {
     private starts(): void {
         if (this.took) return;
         this.took = Math.max(1, Date.now() - this.began);
+        if (this.link) { this.ready = true; this.doors.changed(); void this.pump(); return; }
         setTimeout(() => { this.ready = true; this.setting = false; this.halfTyped = false; this.asks = this.asks.filter((a) => a.ask.kind !== "tool"); this.doors.changed(); void this.pump(); }, 400);
     }
     private choosing = false;
     /** Whether there's a question on its screen that no hook has told about. The user gets it, and their answer is picked there. */
     private async dialog(): Promise<boolean> {
+        if (this.link) return false;
         if (this.choosing || this.asked) return true;
         const screen = await this.terminal.look();
         if (this.ended) return false;
@@ -247,16 +256,20 @@ export class Session {
             // (between two of its screens there may be nothing for a moment; and before it has started, there's more to come)
             if (!this.ready || Date.now() - seen < 1500) return;
             this.halfTyped = false;
-            if (this.out && !this.harness.out(screen)) { this.out = false; this.why = ""; this.letters.unshift(...this.missed.splice(0)); }
+            if (this.out && !this.harness.out(screen)) this.isIn();
             over();
             void this.pump();
         }), 400);
     }
+    /** Somebody has signed in. What couldn't be answered before that can be now. */
+    private isIn(): void { this.out = false; this.why = ""; this.letters.unshift(...this.missed.splice(0)); }
     /** Begins to sign in, where the program does that: in its terminal, with the user. */
     async signIn(): Promise<void> {
         // (it may say that nobody's signed in before it listens to anything)
         while (!this.ready && !this.setting && !this.ended) await wait(200);
         if (this.busy || this.setting || this.ended) return;
+        // (its terminal asks for that when it starts, and what comes of it is told)
+        if (this.link) { this.setting = true; this.anew(); this.doors.changed(); return; }
         const words = this.harness.signIn;
         // (one that only asks for that when it starts is started again, and gets what it couldn't answer)
         if (words === null) { this.letters.unshift(...this.missed.splice(0)); this.back = true; this.stop(true); return; }
@@ -325,6 +338,60 @@ export class Session {
         }
     }
 
+    // ---------- one that has a server ----------
+
+    /** Starts that server, and joins it. What it gives is its terminal, which isn't started before somebody wants to see it: it
+     *  weighs as much as all the rest, and nothing depends on it. */
+    private joins(terminals: Terminals, how: Launch, served: Served, ears: Ears): Terminal {
+        let view: Terminal | null = null, shown = false, size: [number, number] = [110, 34], said = "", coming = false;
+        const server = terminals.start(`${this.key}:server`, how, { data: () => {}, title: () => {}, exit: (code, why) => ears.exit(code, why ?? (this.link ? undefined : said.split("\n").find((l) => /error/i.test(l))?.trim())) });
+        const show = async (): Promise<void> => {
+            if (!this.link || view || coming || this.ended) return;
+            coming = true;
+            try {
+                const it: Terminal = terminals.start(this.key, await this.link.view(), { ...ears, exit: (code) => {
+                    // (whoever leaves from there means it, as in any other terminal. If it couldn't even join, it's not missed)
+                    if (view !== it) return;
+                    view = null;
+                    if (!code) this.stop();
+                } }, ...size);
+                view = it;
+                if (shown) it.watch(true);
+            } catch { /* it's gone, and that's told anyway */ } finally { coming = false; }
+        };
+        this.anew = () => { const old = view; view = null; old?.kill(); if (shown) void show(); };
+        void (async () => {
+            await null;
+            // (nobody asks about the folder there, and it would begin to read in it at once)
+            if (!this.trusted) {
+                const yes = await new Promise<Answer | number>((done) => this.ask({ kind: "trust", what: "Work in this folder", detail: this.who.folder ?? how.cwd, always: false }, done));
+                if (yes !== "yes" && yes !== 0) return this.stop();
+                this.trusted = true;
+                this.trust();
+            }
+            // (its end takes a moment to be told, and says more than that nobody answers there any more)
+            const lost = (): void => { this.ready = false; setTimeout(() => this.exit(`The connection to ${this.harness.info.program} is broken.`), 5000); };
+            let at: string | null = null;
+            while (!this.ended && !(at = served.at(said = (await server.look()) || said))) await wait(100);
+            if (!at || this.ended) return;
+            try {
+                const link = await served.join(at, { tell: (r, gone = new AbortController().signal) => this.hears(r, gone), lost });
+                if (this.ended) return link.close();
+                this.link = link;
+                this.talk = link.talk;
+            } catch (err) { await wait(1500); this.exit(`${this.harness.info.program} couldn't start: ${short(err instanceof Error ? err.message : String(err), 400)}`); return; }
+            this.starts();
+            if (shown) void show();
+        })();
+        return {
+            write: (data) => view?.write(data),
+            size: (cols, rows) => { size = [cols, rows]; view?.size(cols, rows); },
+            look: async () => (await view?.look()) ?? "",
+            watch: (on) => { shown = on; if (on) void show(); view?.watch(on); },
+            kill: () => { this.link?.close(); view?.kill(); server.kill(); },
+        };
+    }
+
     // ---------- what's on its way ----------
 
     deliver(letter: Letter): void {
@@ -349,6 +416,8 @@ export class Session {
     // and nothing comes of it. Its receipt is quick, so when there's none and it does nothing, that's sent again: once, and
     // after that the user is told.
     private async lost(): Promise<void> {
+        // (a server says at once whether it has taken it)
+        if (this.link) return;
         const long = Math.min(pace.late, Math.max(pace.lost, 2 * this.took)), quiet = (): boolean => this.ready && !this.ended && !this.busy && !this.pumping && this.mayType && this.sent.some((l) => !l.twice && Date.now() - l.sent > long);
         if (!quiet() || this.harness.busy(await this.terminal.look()) || !quiet()) return;
         this.sent = this.sent.map((l) => ({ ...l, twice: true }));
@@ -369,6 +438,16 @@ export class Session {
         this.pumping = true;
         try {
             for (let l = this.next; l && this.ready && !this.ended; l = this.next) {
+                if (this.link) {
+                    if (this.out) break;
+                    this.letters = this.letters.filter((x) => x !== l);
+                    this.sent.push({ ...l, sent: Date.now() });
+                    // (when it's only the connection that's gone, what was written comes back at the end: see exit)
+                    const taken = (): void => { this.sent = this.sent.filter((s) => s.id !== l!.id); };
+                    try { if (l.how === "push") await this.link.push(l.text); else if (!await this.link.say(l.text)) taken(); } catch (err) { if (!this.ended && this.ready) { taken(); this.why = short(err instanceof Error ? err.message : String(err), 240); this.doors.failed(this.why); } }
+                    this.doors.changed();
+                    continue;
+                }
                 const typed = l.how === "type" || !this.push;
                 if (typed) {
                     if (!this.mayType) break;   // (as soon as it can be: see hook)
@@ -427,6 +506,10 @@ export class Session {
         const r = this.harness.report(event, body);
         this.permissions = this.harness.permissions(body) ?? this.permissions;
         this.talk = this.harness.session(body) ?? this.talk;
+        return this.hears(r, gone);
+    }
+    /** One thing that it tells, and what it's answered. gone: nobody waits for that any more. */
+    private async hears(r: Report, gone: AbortSignal): Promise<unknown> {
         switch (r.is) {
             case "ready":
                 this.push = r.push;
@@ -467,6 +550,13 @@ export class Session {
                 void this.pump();
                 break;
             case "writes": this.writes(r); break;
+            case "titled": this.doors.titled?.(r.title); break;
+            case "account":
+                if (r.out) { this.out = true; break; }
+                this.setting = false;
+                if (this.out) this.isIn();
+                void this.pump();
+                break;
             case "blocked": {
                 const at = this.did.lastIndexOf(this.tools.get(r.id) ?? "");
                 if (at >= 0) this.did.splice(at, 1);
@@ -532,10 +622,12 @@ export class Session {
         this.doing = "";
         this.did = [];
         this.owed = false;
+        const { turn } = this;
+        this.turn = [];
         this.tools.clear();
         this.may.clear();
         this.asks = this.asks.filter((a) => a.ask.kind !== "tool");
-        if (r.is === "failed") { this.why = r.why; this.out = !!r.out; if (r.out) this.missed.push(...this.turn.map((l) => ({ ...l, twice: false }))); this.doors.failed(r.why); }
+        if (r.is === "failed") { this.why = r.why; this.out = !!r.out; if (r.out) this.missed.push(...turn.map((l) => ({ ...l, twice: false }))); this.doors.failed(r.why); }
         if (r.is === "done") this.doors.done(last, did, owed);
         if (r.is === "stopped") this.doors.stopped?.();
         // (one that has asked for something hears what the user says first)
@@ -662,7 +754,11 @@ export class Session {
     }
 
     /** Stops what it's doing, and it stays awake. */
-    interrupt(): void { if (this.busy) { this.halted = true; this.terminal.write(this.harness.keys.stop); } }
+    interrupt(): void {
+        if (!this.busy) return;
+        this.halted = true;
+        if (this.link) this.link.stop(); else this.terminal.write(this.harness.keys.stop);
+    }
 
     // ---------- the end ----------
 
@@ -679,6 +775,8 @@ export class Session {
         if (this.ended) return;
         this.ended = true;
         clearInterval(this.clock);
+        // (one part of it may have ended without the other)
+        this.terminal.kill();
         this.asks = [];
         this.settle(false);
         this.doors.over(this.stopping ? null : why, [...this.sent.map(({ sent: _, ...l }) => l), ...this.letters], this.resumes, this.back);

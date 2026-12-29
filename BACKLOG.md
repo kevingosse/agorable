@@ -93,7 +93,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 ### 10. Other programs to run on
 
-- [ ] Codex, with a ChatGPT plan
+- [ ] Codex, with a ChatGPT plan. It's there: assistants, chats, rooms, its questions, stopping it, going on where it was, its terminal, tasks. All of that was tried with the real program, but on a pretend model, as nobody was signed in to it. Still to be tried with a plan: signing in, what its own judge says in "Auto", its models, and what it says when a limit is reached
 - [x] Antigravity, with a Google AI plan. Tried with the real one: assistants, chats, a room, its questions, stopping it, going on where it was. Not tried: signing in, "Asks, except for files" and "Never asks"
 - [ ] GitHub Copilot, and Grok
 - [ ] Models that are paid for by the word, or that run on this computer

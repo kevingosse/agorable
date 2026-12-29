@@ -6,8 +6,9 @@
 
 import { antigravity } from "./antigravity.ts";
 import { claude } from "./claude.ts";
+import { codex } from "./codex.ts";
 import type { Harness } from "./harness.ts";
 
-export const harnesses: Harness[] = [claude, antigravity];
+export const harnesses: Harness[] = [claude, codex, antigravity];
 /** The variable that says where one of them is. Then it's looked for nowhere else. */
 export const saysWhere = (id: string): string => `AGORABLE_${id.toUpperCase()}`;

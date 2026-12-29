@@ -186,7 +186,7 @@ export class Agora {
         if (this.clockwork) clearInterval(this.clockwork);
         this.home.saveDoor(null);
         for (const s of this.awake.values()) s.stop();
-        for (const pid of this.tasks.keys()) endAll(pid);
+        for (const pid of [...this.tasks.keys(), ...this.leaving]) endAll(pid);
         await Promise.all([this.o.terminals.close(), this.extensions.close()]);
         this.server.close();
     }
@@ -211,6 +211,8 @@ export class Agora {
     // ---------- one task, and nothing else ----------
 
     private tasks = new Map<number, string>();
+    /** Those that have said all they had to say, and only have to end. */
+    private leaving = new Set<number>();
     /** Has something done by an assistant that's only there for that: no name, no memory, no room. */
     task(by: { id: string; name: string }, args: Record<string, unknown>): Promise<{ text: string }> {
         const words = String(args.text ?? "").trim(), harness = this.o.harnesses.find((h) => h.info.id === (args.harness ?? this.usual)), cwd = args.folder ? String(args.folder) : this.extensions.dataOf(by.id), minutes = Math.min(240, Number(args.minutes) || 45);
@@ -239,13 +241,20 @@ export class Agora {
         return d;
     }
     private once(by: string, words: string, minutes: number, harness: Harness, o: Parameters<Harness["once"]>[0]): Promise<{ text: string }> {
-        const { file, args: how, env, cwd, read, gives } = harness.once({ ...o, env: { ...this.o.env, ...o.env } });
+        const { file, args: how, env, cwd, read, gives, whole } = harness.once({ ...o, env: { ...this.o.env, ...o.env } });
         return new Promise((done, fail) => {
             const p = spawn(file, how, { cwd, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
-            let out = "", err = "", late = false;
-            const timer = setTimeout(() => { late = true; endAll(p.pid!); }, minutes * 60_000), over = (then: () => void): void => { clearTimeout(timer); this.tasks.delete(p.pid ?? 0); then(); };
+            let out = "", err = "", late = false, told = false, timer = setTimeout(() => { late = true; endAll(p.pid!); }, minutes * 60_000);
+            const over = (then: () => void): void => { clearTimeout(timer); this.tasks.delete(p.pid ?? 0); this.leaving.delete(p.pid ?? 0); if (!told) then(); told = true; };
             if (p.pid) this.tasks.set(p.pid, by);
-            p.stdout.setEncoding("utf8").on("data", (d: string) => { out += d; });
+            p.stdout.setEncoding("utf8").on("data", (d: string) => {
+                out += d;
+                if (told || !whole?.(out)) return;
+                // (nobody has to wait until it has gone, but it does have to go)
+                over(() => { const r = read(out); if ("text" in r) done(r); else fail(new Error(r.wrong)); });
+                this.leaving.add(p.pid!);
+                timer = setTimeout(() => endAll(p.pid!), 60_000);
+            });
             p.stderr.setEncoding("utf8").on("data", (d: string) => { err = (err + d).slice(-2000); });
             p.on("error", (e) => over(() => fail(e)));
             p.on("close", () => over(() => { if (late) return fail(new Error(`It wasn't done after ${minutes} minutes.`)); const r = read(out); if ("text" in r) done(r); else fail(new Error(err.trim() || r.wrong)); }));

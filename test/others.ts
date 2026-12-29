@@ -31,7 +31,11 @@ export const linesOf = <T = Record<string, unknown>>(id: string, name: string): 
 
 export const standIn = (id: string): string => path.join(import.meta.dirname, `pretend-${id}.mjs`);
 
-export const works = (on: Harness): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
+/** Its terminal, once there's something in it: some only start it when somebody looks. */
+export async function shown(t: Awaited<ReturnType<typeof begin>>, id: string): Promise<void> { let there = false; t.a.watch(id, (d) => { there ||= /\w{3}/.test(d.replace(/\x1b(\[[\d;?]*[a-zA-Z]|\][^\x07]*\x07)/g, "")); }); await until(() => there); }
+
+/** goesOn: whether it goes on by itself when it isn't allowed to do something. Those that don't are told. */
+export const works = (on: Harness, { goesOn = false } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
 
 test("an assistant gets the user's words as they are, and says something back in its first turn", async () => {
     await using t = await begin(on);
@@ -74,7 +78,7 @@ test("what the user writes in the middle of a turn is read once", async () => {
 test("it asks in the window: yes, always, and no, which it's told about", async () => {
     await using t = await begin(on);
     const boo = t.hatch({ permissions: "ask" }), asked = async () => until(() => t.a.live(boo).ask);
-    t.a.write(boo, "!run echo one\n!run echo two\n!run echo two\n!write cake.txt yes\n!run echo three\n!say not that far");
+    t.a.write(boo, "!run echo one\n!run echo two\n!run echo two\n!write ../cake.txt yes\n!run echo three\n!say not that far");
     const one = await asked();
     assert.deepEqual([one.kind, one.what, one.detail, one.always], ["tool", "Run a command", "echo one", true]);
     t.a.answer(boo, one.id, "yes");
@@ -86,11 +90,11 @@ test("it asks in the window: yes, always, and no, which it's told about", async 
     t.a.answer(boo, file.id, "yes");
     const three = await until(() => { const q = t.a.live(boo).ask; return q && q.id !== file.id && q; });
     t.a.answer(boo, three.id, "no");
-    const told = await until(() => t.all().find((e) => /The user said no to this/.test(String(e.got ?? e.given ?? ""))));
-    assert.match(String(told.got ?? told.given), /Run a command: echo three/);
-    assert.deepEqual(t.all().flatMap((e) => (e.ran ? [[e.ran, e.yes]] : [])), [["echo one", true], ["echo two", true], ["cake.txt", true], ["echo three", false]], "always was asked once");
-    assert.ok(!t.lines(boo).some((l) => l.text === "not that far"));
+    if (goesOn) await until(() => t.lines(boo).some((l) => l.text === "not that far"));
+    else assert.match(await until(() => t.all().map((e) => String(e.got ?? e.given ?? "")).find((g) => /The user said no to this/.test(g))), /Run a command: echo three/);
+    assert.deepEqual(t.all().flatMap((e) => (e.ran ? [[e.ran, e.yes]] : [])), [["echo one", true], ["echo two", true], ["../cake.txt", true], ["echo three", false]], "always was asked once");
     await t.idle(boo);
+    assert.equal(t.lines(boo).some((l) => l.text === "not that far"), goesOn);
 });
 
 test("two questions that look the same are two questions, and two at once each say what they're about", async () => {
@@ -116,6 +120,7 @@ test("a question can be answered in its terminal too", async () => {
     const boo = t.hatch({ permissions: "ask" });
     t.a.write(boo, "!run echo hello\n!say after");
     await until(() => t.a.live(boo).ask);
+    await shown(t, boo);
     t.a.input(boo, on.keys.enter);
     await until(() => t.lines(boo).some((l) => l.text === "after"));
     assert.equal(t.a.live(boo).ask, null);
@@ -145,6 +150,7 @@ test("a key that only closed something in its terminal didn't stop it, and what'
     await using t = await begin(on);
     const chat = t.chat("!busy 1500\n!calm 1500\n!text One.");
     await until(() => t.a.live(chat).status === "working");
+    await shown(t, chat);
     t.a.input(chat, "/");
     await pause(900);
     assert.equal(t.a.live(chat).ask, null);

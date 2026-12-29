@@ -50,7 +50,7 @@ test("with nothing to run on, it asks what you use already, and goes on once tha
     const home = folder(), t = await start({ home, on: [], env: { USERPROFILE: home, HOME: home } }), { page } = t;
     try {
         await page.waitForSelector("text=Which one do you already use?");
-        assert.deepEqual((await page.locator(".run").allTextContents()).slice(0, 2), ["ClaudeYour Claude plan", "Google AIYour Google AI plan"]);
+        assert.deepEqual((await page.locator(".run").allTextContents()).slice(0, 3), ["ClaudeYour Claude plan", "ChatGPTYour ChatGPT plan", "Google AIYour Google AI plan"]);
         await page.click('.run[data-id="claude"]');
         assert.equal(await page.getAttribute(".run-missing a", "href"), "https://claude.com/claude-code");
         // (somebody who's there already says why it can't start, after what it was told)
@@ -79,9 +79,9 @@ test("with more than one, it asks which one, once; and any of them can be picked
         await page.click('.run[data-id="antigravity"]');
         await page.waitForSelector(".chip.runs-with:has-text('Google AI, your usual model')");
         // (its models come once it has said which there are, and the strengths of one are together)
-        while ((await t.call("snapshot")).harnesses[1].models.length < 2) await page.waitForTimeout(50);
+        while ((await t.call("snapshot")).harnesses.find((h: { id: string }) => h.id === "antigravity").models.length < 2) await page.waitForTimeout(50);
         await page.click(".chip.runs-with");
-        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude\nClaude Code"]);
+        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude\nClaude Code", "Others\nChatGPT"]);
         await page.click(".menu-item:has-text('Gemini Neon')");
         await page.click(".menu-item:has-text('Low')");
         await page.waitForSelector(".chip.runs-with:has-text('Google AI, Gemini Neon (Low)')");
@@ -122,6 +122,26 @@ test("nobody's signed in yet: that's done right there, and what was being writte
         assert.equal(await page.inputValue(".composer textarea"), "Hello");
         await page.press(".composer textarea", "Enter");
         await page.waitForSelector(".msg.it >> text=You said: Hello");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("on one with a server of its own: its terminal is there to sign in, and to look at", async () => {
+    const t = await start({ on: ["codex"], env: { PRETEND_SIGNED: "out" } }), { page } = t;
+    try {
+        await page.fill(".composer textarea", "Hello");
+        await page.click(".needs-first:has-text(\"Nobody's signed in to Codex\") >> text=Sign in");
+        await page.waitForSelector(".first-shell .xterm >> text=Sign in with ChatGPT");
+        await page.waitForTimeout(300);
+        await page.keyboard.type("1234");
+        await page.keyboard.press("Enter");
+        await page.waitForSelector(".first-shell", { state: "detached" });
+        assert.equal(await page.inputValue(".composer textarea"), "Hello");
+        await page.press(".composer textarea", "Enter");
+        await page.waitForSelector(".msg.it >> text=You said: Hello");
+        await page.click('.head [aria-label="More"]');
+        await page.click(".menu-item:has-text('terminal')");
+        await page.waitForSelector(".xterm >> text=Ask Codex to do anything");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
