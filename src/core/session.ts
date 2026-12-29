@@ -63,6 +63,8 @@ export interface Doors {
 
 /** How long it takes to worry, in milliseconds. (Shorter in some tests.) */
 export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000, watch: 400 };
+/** Nobody has read what a tool said and begun to answer in less than that. */
+const THINKS = 300;
 /** How it says that it has nothing to say. */
 export const isDot = (text: string): boolean => /^[.\s]*$/.test(text);
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -107,8 +109,11 @@ export class Session {
     private push: ((text: string) => Promise<void>) | null = null;
     private letters: Letter[] = [];
     private sent: Sent[] = [];
-    /** What runs, and how it was put in what it did. */
+    /** What runs, and how it was put in what it did. When the last of those was over. And when those that were asked for together
+     *  began, with how much it had done before. */
     private tools = new Map<string, string | null>();
+    private ran = 0;
+    private batch: { at: number; did: number } | null = null;
     private asks: { ask: Ask; answer: (a: Answer | number) => void }[] = [];
     /** What it's writing now, and the last thing it wrote before that. */
     private writing: Saying | null = null;
@@ -433,6 +438,7 @@ export class Session {
                 this.out = this.halted = this.fresh = false;
                 this.why = this.doing = this.refused = "";
                 this.words = null;
+                this.batch = null;
                 this.receives(r.text);
                 void this.watches();
                 break;
@@ -444,6 +450,7 @@ export class Session {
             case "tool":
                 while (this.typing) await this.typing;
                 this.halted = false;
+                if (!this.batch || (!this.tools.size && Date.now() - this.ran > THINKS)) this.batch = { at: Date.now(), did: this.did.length };
                 this.tools.set(r.id, r.what);
                 if (r.asks) this.may.set(r.id, r.asks);
                 this.words = null;
@@ -454,6 +461,7 @@ export class Session {
                 this.halted = false;
                 if (this.about === r.id) this.gone();
                 this.tools.delete(r.id);
+                this.ran = Date.now();
                 this.may.delete(r.id);
                 if (!this.tools.size) this.doing = "";
                 void this.pump();
@@ -463,6 +471,7 @@ export class Session {
                 const at = this.did.lastIndexOf(this.tools.get(r.id) ?? "");
                 if (at >= 0) this.did.splice(at, 1);
                 this.tools.delete(r.id);
+                this.ran = Date.now();
                 if (!this.tools.size) this.doing = "";
                 this.doors.blocked(r.what, r.detail, r.why);
                 void this.pump();
@@ -503,7 +512,10 @@ export class Session {
             this.dot = { id: r.id, text: (this.dot?.id === r.id ? this.dot.text : "") + r.text };
             if (isDot(this.dot.text)) return;
             if (this.writing) this.settle(true);
-            this.writing = { id: r.id, text: this.dot.text, did: this.did.splice(0) };
+            // (the end of a message may only be told once what it leads to has begun: it goes before that)
+            const b = this.tools.size || Date.now() - this.ran < THINKS ? this.batch : null;
+            this.batch = null;
+            this.writing = { id: r.id, text: this.dot.text, did: this.did.splice(0, b?.did ?? this.did.length), at: b ? b.at - 1 : Date.now() };
         } else this.writing.text += r.text;
         this.doors.writing?.(this.writing);
     }
@@ -513,7 +525,7 @@ export class Session {
         if (r.is === "stopped" && !this.busy && this.harness.rests) return;
         const last = r.is === "done" ? r.last ?? "" : "";
         // (not every program tells what it writes as it comes, and what it wrote last is the end of it for all of them)
-        if (!this.writing && !isDot(last) && last.trim() !== this.wrote?.text) this.writing = { id: randomUUID(), text: last, did: this.doors.wrote ? this.did.splice(0) : [] };
+        if (!this.writing && !isDot(last) && last.trim() !== this.wrote?.text) this.writing = { id: randomUUID(), text: last, did: this.doors.wrote ? this.did.splice(0) : [], at: Date.now() };
         this.settle(false, last);
         const { did, owed } = this;
         this.busy = false;

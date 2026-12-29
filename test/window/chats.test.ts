@@ -132,4 +132,40 @@ test("a question in a chat is answered in it, and its terminal is there for who 
     } finally { await t.close(); }
 });
 
+test("what comes while it's writing is put after that, also when it's read again", async () => {
+    const t = await start(), { page } = t;
+    try {
+        await page.waitForSelector(".begin");
+        const all = (): Promise<string[]> => page.$$eval(".talk-lines .msg", (els) => els.map((el) => (el.querySelector(".msg-text") ?? el).textContent!.trim())), before = [/^!text I'll run/, "I'll run them.", /^You said yes: run a command/i, "All fine."];
+        const like = (is: string[], x: (RegExp | string)[]): void => { assert.equal(is.length, x.length, is.join(" | ")); is.forEach((s, i) => { const e = x[i]!; if (typeof e === "string") assert.equal(s, e); else assert.match(s, e); }); };
+        await t.write("!text I'll run them.\n!run npm test\n!text All fine.");
+        await page.click(".ask-card >> text=Go ahead");
+        await page.waitForSelector(".msg.note:has-text('You said yes')");
+        await page.waitForSelector(".msg.it:has-text('All fine.')");
+        await page.waitForSelector(".now-line:not(:has(button))", { state: "attached" });
+        like(await all(), before);
+        // The user goes on in the middle of an answer: that's below what's being written, and it stays there.
+        await t.write("!half A long");
+        await page.waitForSelector(".msg.it.writing:has-text('A long')");
+        await t.write("And quickly!");
+        await page.waitForSelector(".msg.you:has-text('And quickly!')");
+        const middle = [...before, "!half A long", "A long", "And quickly!"];
+        like(await all(), middle);
+        // (drawn again in the middle of it)
+        await t.call("set", { look: "dark" });
+        await page.waitForFunction(() => document.documentElement.dataset.look === "dark");
+        like(await all(), middle);
+        await page.click(".now-line >> text=Stop");
+        await page.waitForSelector(".msg.it:has-text('You said: And quickly!')");
+        const now = await all();
+        like(now.slice(0, middle.length), middle);
+        await page.waitForSelector(".now-line:not(:has(button))", { state: "attached" });
+        await page.reload();
+        await page.click(".row.chat");
+        await page.waitForSelector(".msg.it:has-text('You said: And quickly!')");
+        like(await all(), now);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 });

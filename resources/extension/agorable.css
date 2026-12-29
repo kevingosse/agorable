@@ -24,6 +24,7 @@ body { min-height: 100%; margin: 0; padding: 22px 26px; font: 13.5px/1.5 var(--u
 [data-place="glance"] { background: var(--side); overflow: hidden; } [data-place="glance"] body { display: inline-flex; align-items: center; gap: 8px; height: 30px; min-height: 0; padding: 0 9px; white-space: nowrap; font-size: 12.5px; color: var(--t2); border-radius: 8px; cursor: default; user-select: none; }
 [data-place="glance"] body:hover { background: var(--hover); }
 [data-place="popover"] { height: auto; background: var(--raised); } [data-place="popover"] body { min-height: 0; padding: 14px 16px; }
+[data-place="answer"] { height: auto; background: var(--raised); } [data-place="answer"] body { min-height: 0; padding: 14px 16px; }
 [data-place="panel"] body { padding: 14px 16px; }
 h1 { margin: 0 0 14px; font-size: 20px; font-weight: 600; line-height: 1.25; } h2 { margin: 22px 0 8px; font-size: 14.5px; font-weight: 600; } h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; color: var(--t2); } p { margin: 0 0 10px; }
 body > :is(h1, h2, h3):first-of-type, .card > :first-child, .row > * { margin-top: 0; } .row > * { margin-bottom: 0; }

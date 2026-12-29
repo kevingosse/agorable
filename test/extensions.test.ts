@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { reason } from "../src/core/extensions.ts";
+import { chatKey, inOrder } from "../src/shared/types.ts";
 import { agora, extension, fromGuide, remove, until } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof agora>>;
@@ -38,7 +39,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         await using t = await agora();
         fromGuide(t.home, "errands");
         const x = await until(() => is(t, "errands"));
-        assert.deepEqual([x.name, x.on, x.wrong, x.wants], ["Errands", false, null, ["tool:add", "program"]]);
+        assert.deepEqual([x.name, x.on, x.wrong, x.wants], ["Errands", false, null, ["tool:add", "tool:show", "program"]]);
         await assert.rejects(t.a.extensionAsk("errands", "list", null), /isn't running/);
         t.a.turnExtension("errands", true);
         await ready(t, "errands");
@@ -49,6 +50,33 @@ suite("Extensions", { concurrency: 4 }, () => {
         await until(() => t.entries("Boo").some((e) => e.tool === "errands_add" && e.text === "It's on the list."));
         assert.deepEqual(await t.a.extensionAsk("errands", "list", null), ["Eggs", "Milk (Boo)"]);
         assert.ok(t.news.some((n) => n.type === "extension-says" && n.what === "changed" && (n.data as string[]).length === 2));
+        // and what there's to see is in the conversation of whoever asked for it
+        await t.a.write(boo, "!tool errands_show {}");
+        await until(() => t.lines(boo).some((l) => l.shown));
+        const { from, text, shown } = t.lines(boo).find((l) => l.shown)!;
+        assert.deepEqual([from, text, shown], [boo, "What there is to buy", { ext: "errands", name: "Errands", file: "list.html", data: ["Eggs", "Milk (Boo)"] }]);
+        await until(() => t.entries("Boo").some((e) => e.tool === "errands_show" && /^Eggs, Milk \(Boo\) \(The user sees it/.test(e.text ?? "")));
+    });
+
+    test("a tool can draw its answer: only with a page of its own, and where there's somebody to see it", async () => {
+        await using t = await agora();
+        extension(t.home, "charts", { "extension.json": { name: "Charts", program: ["node", "program.js"], tools: [{ name: "draw", description: "Draws." }] }, "chart.html": "<h1>Chart</h1>",
+            "program.js": 'const a = require(process.env.AGORABLE_LIB); a.tools({ draw: (x) => ({ text: "All of it", title: "  Spending\\n in May ", ...x, ...(x.long ? { data: "x".repeat(x.long) } : {}) }) });' });
+        await until(() => is(t, "charts"));
+        t.a.turnExtension("charts", true);
+        await ready(t, "charts");
+        const draw = (args: object, id = "boo") => t.a.extensions.tool("charts_draw", args as Record<string, unknown>, { id, name: "Boo" })!, boo = t.a.hatch({ name: "Boo" }), drawn = (where: string) => t.lines(where).filter((l) => l.shown).length;
+        assert.match(await draw({ show: "chart.html", data: { a: [1, 2] } }), /^All of it \(The user sees it/);
+        assert.deepEqual(t.lines(boo).find((l) => l.shown), { ...t.lines(boo).find((l) => l.shown)!, text: "Spending in May", from: boo });
+        for (const [args, why] of [[{ show: "other.html" }, /no file "other.html"/], [{ show: "../../agorable.json" }, /no file/], [{ show: path.join(t.home, "agorable.json") }, /no file/], [{ show: "chart.html", long: 200_001 }, /longer than 200000/]] as const) await assert.rejects(draw(args), why);
+        assert.equal(await draw({ data: 1 }).then((r) => JSON.parse(r).data), 1, "without a page, it's only an answer");
+        assert.match(await draw({ show: "chart.html", data: 7 }, "nobody"), /^All of it \(There's no conversation here/);
+        assert.equal(drawn(boo), 1);
+        // a chat has it too, between what it writes
+        const chat = chatKey(t.a.begins("!text Here it is.\n!tool charts_draw {\"show\":\"chart.html\",\"data\":[3]}\n!text That was May.", [], {}));
+        await until(() => t.lines(chat).some((l) => l.text === "That was May."));
+        assert.deepEqual(inOrder(t.lines(chat)).filter((l) => l.from === "it").map((l) => [l.text, !!l.shown]), [["Here it is.", false], ["Spending in May", true], ["That was May.", false]]);
+        assert.deepEqual((await t.a.search("spending")).map((x) => x.where).sort(), [boo, chat].sort(), "and it's found by what it is");
     });
 
     test("rows of its own in the list, and what's clicked there", async () => {

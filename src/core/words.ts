@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { which } from "../shared/times.ts";
+import { inOrder } from "../shared/types.ts";
 import type { Assistant, Line, RoomInfo, Time } from "../shared/types.ts";
 
 // ---------- a message ----------
@@ -152,7 +153,7 @@ const BEFORE = 24_000;   // characters of what was said in a chat, for a program
 export function chatting(before: Line[], offers = false): string {
     const said: string[] = [];
     let left = BEFORE;
-    for (const l of before.filter((x) => x.from === "you" || x.from === "it").reverse()) {
+    for (const l of inOrder(before).filter((x) => x.from === "you" || x.from === "it").reverse()) {
         const one = `<message from="${l.from === "you" ? "the user" : "you"}">\n${withFiles(l.text, l.files)}\n</message>`;
         if ((left -= one.length) < 0) break;
         said.unshift(one);

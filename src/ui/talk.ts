@@ -18,6 +18,7 @@ import { Place } from "./place.ts";
 import { ask, awake, chatAt, harnesses, lines, members, nameOf, on, people, roomAt, saying, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { query } from "../shared/find.ts";
+import { inOrder } from "../shared/types.ts";
 import type { Hit, Line, Live, Part, RoomInfo, Saying } from "../shared/types.ts";
 
 const MINUTE = 60_000;
@@ -85,11 +86,10 @@ export class Talk {
             on("person", (who) => { if (who === this.id || this.room?.members.includes(who)) this.update(); }),
             on("cast", () => { if (this.shape()) this.redraw(); else if (this.room || this.person || this.chat) this.update(); }),
             on("look", () => this.redraw()),
-            on("extensions", () => { const { near } = this; for (const o of this.offers) o.refresh(); if (near) this.bottom(); }),
+            on("extensions", () => { const { near } = this; for (const o of [...this.offers, ...this.drawn]) o.refresh(); if (near) this.bottom(); }),
         ];
         // (when somebody goes back up to what was said long ago)
-        this.log.addEventListener("scroll", () => { if (this.log.scrollTop < 60) void this.earlier(); else if (this.past && this.near) void this.later(); });
-        this.log.addEventListener("wheel", () => { this.follow = false; }, { passive: true });
+        this.log.addEventListener("scroll", () => { const { top } = this; this.top = this.log.scrollTop; if (this.top < top && !this.near) this.follow = false; if (this.log.scrollTop < 60) void this.earlier(); else if (this.past && this.near) void this.later(); });
         requestAnimationFrame(() => { if (this.follow) this.bottom(); });
         // (what was said in a chat of another day isn't here yet)
         if (!lines.has(id)) void ask.earlier(id, 0).then((all) => { if (!lines.has(id)) lines.set(id, all); if (!this.past) this.redraw(); });
@@ -102,9 +102,10 @@ export class Talk {
         return p ? { id, name: p.name, live: p.live, harness: p.harness, rests: !p.always } : c ? { id, name: "it", live: c.live, harness: c.harness, rests: false } : null;
     }
     private offers: (Piece & { id: string })[] = [];
+    private drawn: Piece[] = [];
     /** Of a chat: what it could become. */
     private end: Piece | null = null;
-    dispose(): void { this.end?.dispose(); this.place?.dispose(); CSS.highlights.delete("found"); this.offs.forEach((f) => f()); this.offers.forEach((o) => o.dispose()); this.el.remove(); }
+    dispose(): void { this.end?.dispose(); this.place?.dispose(); CSS.highlights.delete("found"); this.offs.forEach((f) => f()); [...this.offers, ...this.drawn].forEach((o) => o.dispose()); this.el.remove(); }
 
     // ---------- as a chat, or as a place ----------
     /** True: it wasn't shown that way before. */
@@ -140,20 +141,22 @@ export class Talk {
 
     // (a picture has no size before it's there, and pushes the end away once it has)
     private follow = true;
+    private top = 0;
     bottom(): void { this.follow = true; this.log.scrollTop = this.log.scrollHeight; }
     focus(): void { this.box.focus(); }
     /** Something to send, or to change first. */
     private draft(text: string): void { this.box.text.value = text; this.box.text.dispatchEvent(new Event("input")); this.box.focus(); }
     private get near(): boolean { return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 80; }
     private redraw(): void {
-        const color = this.room?.color ?? (this.person ? accentOf(this.person.species, this.person.coat) : null), all = this.past?.lines ?? lines.get(this.id) ?? [];
+        const color = this.room?.color ?? (this.person ? accentOf(this.person.species, this.person.coat) : null), all = inOrder(this.past?.lines ?? lines.get(this.id) ?? []);
         if (color) paint(this.el, color);
         if (color && this.place) paint(this.log, color, this.night);
         this.odd = false;
         fill(this.lines, this.tail, this.past ? null : this.end?.el);
         this.now = this.nobody = null;
-        this.offers.forEach((o) => o.dispose());
+        [...this.offers, ...this.drawn].forEach((o) => o.dispose());
         this.offers = [];
+        this.drawn = [];
         this.prev = null;
         this.back.hidden = !this.past;
         const first = !this.past && this.missed && this.missed < all.length ? all.length - this.missed : -1;
@@ -236,9 +239,9 @@ export class Talk {
         if (text) more(text as HTMLElement, md(s.text));
         else {
             this.now?.remove();
-            this.now = this.said({ at: Date.now(), from: "it", id: s.id, text: s.text, did: s.did });
+            this.now = this.said({ at: s.at, from: "it", id: s.id, text: s.text, did: s.did });
             this.now.classList.add("writing");
-            this.tail.before(this.now);
+            ([...this.lines.children].find((x) => x instanceof HTMLElement && Number(x.dataset.at) > s.at) ?? this.tail).before(this.now);
             this.update();
         }
         if (near) this.bottom();
@@ -249,12 +252,12 @@ export class Talk {
         if (fresh) this.place?.said(l);
         if (fresh && this.past) return;
         // (where the end is has to be measured, which takes long with hundreds of lines: only for those that come one by one)
-        const { prev } = this, near = fresh && this.near, written = !!this.now && this.now.dataset.line === l.id;
-        // (what it was writing is all there now)
-        if (written) { this.now!.remove(); this.now = null; }
+        // (what it was writing is all there now, and stays where it is: something else may have come after it)
+        const { prev } = this, near = fresh && this.near, written = this.now?.dataset.line === l.id ? this.now : null;
+        if (written) this.now = null;
         // (the one before gives way to it)
         if (fresh && l.offer && this.offers.some((o) => o.id === l.offer)) return this.redraw();
-        if (prev ? !sameDay(prev.at, l.at) : !sameDay(l.at, Date.now())) { this.tail.before(h("div.msg.day", h("span", when(l.at, false)))); this.prev = null; }
+        if (prev ? !sameDay(prev.at, l.at) : !sameDay(l.at, Date.now())) { (written ?? this.tail).before(h("div.msg.day", h("span", when(l.at, false)))); this.prev = null; }
         // (somebody can be woken up for the last thing you said, not for an older one)
         if (l.from === "you") this.lines.querySelectorAll(".wake").forEach((b) => b.remove());
         const el = l.from === "app" ? this.aside(l) : this.place ? this.tiny(l) : this.said(l);
@@ -265,7 +268,7 @@ export class Talk {
         if (l.wake || l.from !== "you") this.nobody = l.wake ? el : null;
         el.dataset.at = String(l.at);
         if (fresh && !written) el.classList.add("new");
-        (this.now ?? this.tail).before(el);
+        if (written) written.replaceWith(el); else this.tail.before(el);
         if (fresh && (near || l.from === "you")) this.bottom();
     }
     private aside(l: Line): HTMLElement | null {
@@ -306,7 +309,7 @@ export class Talk {
         return el;
     }
     private said(l: Line): HTMLElement {
-        const goes = this.goesOn(l), text = [l.text ? h("div.msg-text", { html: md(l.text) }) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null];
+        const goes = this.goesOn(l), text = [l.shown ? this.draws(l) : l.text ? h("div.msg-text", { html: md(l.text) }) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null];
         if (l.from === "you") return h("div.msg.you", { title: when(l.at) === time(l.at) ? time(l.at) : `${when(l.at)}, ${time(l.at)}`, data: { line: l.id ?? (l.n ? `${this.id.slice(5)}:${l.n}` : "") } }, l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, text);
         const did = l.did?.length ? h("details.did", h("summary", icon("right", 12), l.did.length === 1 ? h("span", { html: inline(l.did[0]!) }) : `Did ${l.did.length} things`), l.did.length > 1 ? h("ul", l.did.map((d) => h("li", { html: inline(d) }))) : null) : null;
         if (l.from === "it") return h("div.msg.it", { class: l.onTheWay ? "on-the-way" : "", title: time(l.at), data: { line: l.id ?? "" } }, did, text, l.onTheWay ? null : h("div.msg-acts", button("Copy", "copy", (e) => { void navigator.clipboard.writeText(l.text); const b = e.currentTarget as HTMLElement; fill(b, icon("check")); setTimeout(() => fill(b, icon("copy")), 1400); })));
@@ -316,6 +319,13 @@ export class Talk {
                 did, text));
         paint(el, who ? accentOf(who.species, who.coat) : "#8A8296");
         return el;
+    }
+    /** Something to see, that an extension draws. In the small window there's only room for what it is. */
+    private draws(l: Line): HTMLElement {
+        if (!home.drawn) return h("p.msg-text", l.text, " ", h("button.inline", { onclick: () => home.show(this.id) }, "Look at it"));
+        const d = home.drawn(l, (change) => { const { near } = this; change(); if (near || this.follow) this.bottom(); });
+        this.drawn.push(d);
+        return d.el;
     }
     private portrait(p: Person): HTMLElement {
         const el = tile(p, 36);

@@ -14,9 +14,9 @@ window.agorable = (() => {
     const wrong = (err) => { console.error(err); post({ do: "log", args: { text: `${api.me.place}: ${(err && (err.stack || err.message)) || err}` } }); };
 
     const api = {
-        /** id, name, place (page, glance, panel, popover), look (light, dark), where: the conversation that's shown, and row: the one
-         *  of its rows in the list that was clicked last. */
-        me: { id: location.host, name: "", place: "", look: "light", where: null, row: null },
+        /** id, name, place (page, glance, panel, popover, answer), look (light, dark), where: the conversation that's shown, row: the
+         *  one of its rows in the list that was clicked last, and data: what an answer is drawn from. */
+        me: { id: location.host, name: "", place: "", look: "light", where: null, row: null, data: null },
         ready: null,
         on(event, fn) { if (!ears.has(event)) ears.set(event, new Set()); ears.get(event).add(fn); return () => ears.get(event).delete(fn); },
         /** Asks its own program. */
@@ -69,7 +69,7 @@ window.agorable = (() => {
     addEventListener("unhandledrejection", (e) => wrong(e.reason));
 
     // (a small one is as large as what's in it)
-    const fit = () => { const { place } = api.me, b = document.body; if (b && (place === "glance" || place === "popover")) { const r = b.getBoundingClientRect(); post({ do: "fit", args: { width: Math.ceil(Math.max(r.width, b.scrollWidth)), height: Math.ceil(Math.max(r.height, b.scrollHeight)) } }); } };
+    const fit = () => { const { place } = api.me, b = document.body; if (b && ["glance", "popover", "answer"].includes(place)) { const r = b.getBoundingClientRect(); post({ do: "fit", args: { width: Math.ceil(Math.max(r.width, b.scrollWidth)), height: Math.ceil(Math.max(r.height, b.scrollHeight)) } }); } };
     api.ready = does("hello").then((me) => {
         Object.assign(api.me, me);
         root.dataset.look = me.look;

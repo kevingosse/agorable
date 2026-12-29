@@ -69,13 +69,18 @@ const print = (s) => process.stdout.write(`${s.replaceAll("\n", "\r\n")}\r\n`);
 // ---------- hooks ----------
 async function hook(event, body = {}, signal) {
     const out = [];
+    if (event === "PostToolUse") ran = Date.now();
     for (const { hooks } of settings.hooks[event] ?? []) for (const x of hooks) {
         const input = JSON.stringify({ hook_event_name: event, session_id: session, permission_mode: mode, ...body });
         if (x.type === "command") await new Promise((done) => { const p = spawn(x.command, x.args, { env: { ...process.env, CLAUDE_CODE_MESSAGING_SOCKET: inbox, CLAUDE_CODE_MESSAGING_TOKEN: token }, stdio: ["pipe", "ignore", "ignore"] }); p.on("close", done).on("error", done); p.stdin.end(input); });
         else try { const r = await fetch(x.url, { method: "POST", body: input, signal, headers: Object.fromEntries(Object.entries(x.headers).map(([k, v]) => [k, known(v)])) }); if (r.ok) out.push(await r.json()); else journal({ hook: event, status: r.status }); } catch { /* as the real one: it goes on */ }
     }
+    if (event === "PreToolUse" && end) { const tells = end; end = null; told = wait(40).then(tells); }
     return out[0] ?? {};
 }
+// The end of what it writes is only told once the tool that it calls after that has begun. And it thinks for a moment about what a
+// tool has said.
+let end = null, told = Promise.resolve(), ran = 0;
 
 // ---------- the keyboard ----------
 let box = "", dialog = null, slow = 0;
@@ -145,12 +150,16 @@ async function tool(name, input, act) {
     await act();
     await hook("PostToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
 }
-/** What it writes is told as it's written: a line at a time, and which of them is the last one. */
-async function writes(text, whole = true) {
-    const message = randomUUID(), pieces = text.match(/[^\n]*\n|[^\n]+$/g) ?? [""];
-    for (const [i, delta] of pieces.entries()) await hook("MessageDisplay", { turn_id: "1", message_id: message, index: i, final: whole && i === pieces.length - 1, delta });
+/** What it writes is told as it's written: a line at a time, and which of them is the last one. on: a tool follows. */
+async function writes(text, { whole = true, on = false } = {}) {
+    await told;
+    await wait(ran + 350 - Date.now());
+    const message = randomUUID(), pieces = text.match(/[^\n]*\n|[^\n]+$/g) ?? [""], tell = (i) => hook("MessageDisplay", { turn_id: "1", message_id: message, index: i, final: whole && i === pieces.length - 1, delta: pieces[i] });
+    for (let i = 0; i < pieces.length - 1; i++) await tell(i);
+    if (on) end = () => tell(pieces.length - 1); else await tell(pieces.length - 1);
     print(text);
 }
+const TOOLS = ["say", "post", "tool", "sh", "busy", "block", "run", "write", "hurry"];
 async function run() {
     turn = {};
     let last = chat ? "" : ".";
@@ -160,16 +169,16 @@ async function run() {
         journal({ got: text });
         print(`> ${text}`);
         if (!signed) { turn = null; print("Not logged in · run /login"); await hook("StopFailure", { error: "authentication_failed" }); if (queue.length) void run(); return; }
-        for (const line of text.split("\n")) {
-            const [, order, rest = ""] = /^!(\w+) ?(.*)$/.exec(line.trim()) ?? [];
+        const all = text.split("\n").map((line) => /^!(\w+) ?(.*)$/.exec(line.trim()) ?? []);
+        for (const [i, [, order, rest = ""]] of all.entries()) {
             if (!order || turn.stop) continue;
             const [a, b, ...more] = rest.split(" ");
             if (order === "say") await tool("mcp__agorable__say", {}, () => mcp("say", { text: rest }));
             if (order === "post") await tool("mcp__agorable__post", {}, () => mcp("post", { room: a, last_seen: Number(b), text: more.join(" ") }));
             if (order === "tool") await tool(`mcp__agorable__${a}`, {}, () => mcp(a, JSON.parse([b, ...more].join(" ") || "{}")));
             if (order === "sh") await tool("Bash", { command: rest }, async () => { const r = spawnSync(rest, { shell: true, encoding: "utf8" }); journal({ sh: rest, code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }); });
-            if (order === "text") await writes(last = rest.replaceAll("\\n", "\n"));
-            if (order === "half") { await writes(`${rest.replaceAll("\\n", "\n")}\n`, false); while (!turn.stop) await wait(30); }
+            if (order === "text") await writes(last = rest.replaceAll("\\n", "\n"), { on: TOOLS.includes(all[i + 1]?.[1]) });
+            if (order === "half") { await writes(`${rest.replaceAll("\\n", "\n")}\n`, { whole: false }); while (!turn.stop) await wait(30); }
             if (order === "title") process.stdout.write(`\x1b]0;◐ ${rest}\x07`);
             if (order === "deaf") deaf = true;
             if (order === "last") last = rest;
@@ -197,6 +206,7 @@ async function run() {
         }
         if (chat && !last && !turn.stop) await writes(last = `You said: ${text}`);
     }
+    await told;
     const stopped = turn.stop;
     turn = null;
     if (stopped) await hook("Interrupt", { source: "user" }); else { if (!chat) print(last); await hook("Stop", { last_assistant_message: last }); }

@@ -101,10 +101,10 @@ function place(): void {
 
 /** What it was told to say, or a part of it. */
 function said(l: Line): void {
-    const text = l.text.trim(), flat = plain(text), long = flat.length > LONG || !!l.files?.length;
+    const text = l.text.trim(), flat = plain(text), long = flat.length > LONG || !!l.files?.length || !!l.shown;
     const words = flat.length > LONG ? h("div", h("p", `${flat.slice(0, LONG).replace(/\s\S*$/, "")}…`)) : h("div", { html: md(text) });
     if (l.files?.length) words.append(h("p.with-files", icon("file", 14), l.files.length > 1 ? `${l.files.length} files` : "A file"));
-    const rest: Offer[] = long ? [{ label: l.files?.length ? "Look" : "Read the rest", main: !isChat, act: talk }] : [];
+    const rest: Offer[] = long ? [{ label: l.files?.length || l.shown ? "Look" : "Read the rest", main: !isChat, act: l.shown ? () => desk("show", { where: who }) : talk }] : [];
     // (a chat is only there for an answer: it can go once that's read)
     say(words, "said", isChat ? { offers: [...rest, ...(long ? [] : [{ label: "Reply", act: talk }]), { label: "Done", main: !long, act: leave }], seconds: 60 } : { offers: rest, seconds: clamp(5 + 0.06 * Math.min(flat.length, LONG), 6, 24) });
 }

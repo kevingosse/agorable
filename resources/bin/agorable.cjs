@@ -28,6 +28,7 @@ const HELP = `agorable: talk with the assistants in Agorable, from a script or a
   open [who or which room] [text]   brings the window up, with that in the box for the user to send, or not
   extensions                     what was added to Agorable, and whether it's on
   look <extension>               takes a picture of it. --place page, glance or panel, --dark, --width, --height
+                                 --draws <its file> --data <JSON>: what an answer looks like, in a conversation
   log <extension>                what went wrong with it lately
   offer <extension>              only in an assistant's terminal: shows it to the user, who decides
   ready                          says whether Agorable runs
@@ -51,7 +52,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- the command line ----------
 
-const TAKES = ["as", "home", "from", "last", "seen", "about", "members", "add", "remove", "rooms", "title", "to", "place", "width", "height", "in"], MANY = ["file", "after"], MAYBE = ["wait", "read"], ALONE = ["json", "people", "help", "dark", "all"];
+const TAKES = ["as", "home", "from", "last", "seen", "about", "members", "add", "remove", "rooms", "title", "to", "place", "width", "height", "draws", "data", "in"], MANY = ["file", "after"], MAYBE = ["wait", "read"], ALONE = ["json", "people", "help", "dark", "all"];
 function parse(args) {
     const words = [], o = { file: [], after: [] };
     for (let i = 0; i < args.length; i++) {
@@ -126,7 +127,7 @@ async function main() {
     if (first && words.length) args[first] = words.shift();
     if (first && args[first] === undefined && !["open", "sleep"].includes(command)) end(2, `agorable ${command} needs to know ${first === "room" ? "which room" : first === "name" ? "what it's called" : first === "id" ? "which extension" : "who"}.`);
     if (words.length === 1 && words[0] === "-") { let text = ""; process.stdin.setEncoding("utf8"); for await (const d of process.stdin) text += d; args.text = text; } else if (words.length) args.text = words.join(" ");
-    for (const k of ["from", "last", "seen", "about", "members", "add", "remove", "title", "read", "place", "width", "height", "dark"]) if (o[k] !== undefined) args[k] = o[k];
+    for (const k of ["from", "last", "seen", "about", "members", "add", "remove", "title", "read", "place", "width", "height", "dark", "draws", "data"]) if (o[k] !== undefined) args[k] = o[k];
     if (o.to !== undefined && args.to === undefined) args.to = o.to;
     if (command === "search") { if (!args.text) end(2, "agorable search needs to know which words."); if (o.in !== undefined) args.room = o.in; if (o.all) args.all = true; }
     for (const k of ["from", "last", "seen", "width", "height"]) if (args[k] !== undefined && !/^\d+$/.test(args[k])) end(2, `--${k} takes a number.`);

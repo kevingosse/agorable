@@ -206,7 +206,7 @@ export class Chats {
             changed: () => (whose.id ? this.changed(whose.id) : this.aheadIs()),
             data: (d, whole) => a.shows(where(), d, whole),
             writing: (w) => { this.saying.set(where(), { ...w }); a.tell({ type: "saying", where: where(), saying: { ...w } }); },
-            wrote: ({ id, text, did }, more) => { this.saying.delete(where()); if (this.has(whose.id)) this.add(whose.id, { from: "it", id, text, ...(did.length ? { did } : {}), ...(more ? { onTheWay: true } : {}) }); },
+            wrote: ({ id, text, did, at }, more) => { this.saying.delete(where()); if (this.has(whose.id)) this.add(whose.id, { from: "it", id, text, ...(did.length ? { did } : {}), ...(more ? { onTheWay: true } : {}), ...((a.log(where()).lines.at(-1)?.at ?? 0) > at ? { began: at } : {}) }); },
             titled: (title) => { const c = this.all.get(whose.id); if (c && !c.named && c.title !== title) this.keep({ ...c, title }); },
             done: () => {},
             got: () => {},

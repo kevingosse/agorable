@@ -13,7 +13,7 @@ import { owl } from "./look.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
 import { ask, bridge, extensions, on, people, settings, unread } from "./state.ts";
-import type { ExtensionInfo } from "../shared/types.ts";
+import type { ExtensionInfo, Line } from "../shared/types.ts";
 
 const WIDE = 320;
 export const get = (id: string | null): ExtensionInfo | null => extensions.find((x) => x.id === id) ?? null;
@@ -201,6 +201,67 @@ export class Offer {
         fill(this.el, h("header", mark(x, 18), h("b", x.name), where.length ? h("span.dim", `Adds ${list(where)}`) : null), x.what ? h("p", x.what) : null, this.frame ? h("div.x-preview", { data: { place: shows! } }, this.frame.el) : null,
             x.wrong ? h("p.wrong", x.wrong) : [h("h4", x.more.length ? "It wants more than before" : "What it wants"), wants(x.more.length ? x.more : x.wants)],
             h("div.offers", h("button.btn.small.main", { disabled: !!x.wrong, onclick: () => ask.turnExtension(x.id, true) }, "Add it"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No")));
+    }
+}
+
+// ---------- something it has drawn, in a conversation ----------
+
+const HIGH = 640, heights = new Map<string, number>();
+/** What a tool has answered, drawn by one of its pages. A long conversation can have many of those: each is only there while it's
+ *  about to be seen, and leaves its room behind when it goes. */
+export class Drawn {
+    readonly el = h("figure.x-drawn");
+    private what: NonNullable<Line["shown"]>;
+    private text: string;
+    private key: string;
+    private grows: (change: () => void) => void;
+    private room = h("div.x-drawing");
+    private frame: Frame | null = null;
+    private near = false;
+    private is = "";
+    private high = 0;
+    private begun = 0;
+    private later: ReturnType<typeof setTimeout> | undefined;
+    private seen: IntersectionObserver;
+    constructor(l: Line, grows: (change: () => void) => void) {
+        this.what = l.shown!;
+        this.text = l.text;
+        this.key = `${l.at}/${l.from}`;
+        this.grows = grows;
+        this.tall(heights.get(this.key) ?? 120);
+        this.seen = new IntersectionObserver(([e]) => { this.near = !!e?.isIntersecting; this.refresh(); }, { scrollMargin: "900px" } as IntersectionObserverInit);
+        this.refresh();
+        this.seen.observe(this.el);
+    }
+    dispose(): void { clearTimeout(this.later); this.seen.disconnect(); this.frame?.dispose(); }
+    private tall(high: number): void { this.high = high; this.room.style.height = `${high}px`; }
+    /** (a page has nothing in it yet when it begins, and what's below would jump up and down again: it only gets smaller once it
+     *  has had the time to draw itself) */
+    private fits(high: number): void {
+        clearTimeout(this.later);
+        this.begun ||= Date.now();
+        const left = this.begun + 700 - Date.now();
+        if (high < this.high && left > 0) { this.later = setTimeout(() => this.fits(high), left); return; }
+        heights.set(this.key, high);
+        if (high !== this.high) this.grows(() => this.tall(high));
+    }
+    refresh(): void {
+        const x = get(this.what.ext), there = !!x?.on && !x.wrong, is = JSON.stringify([there, x?.version, this.near]);
+        if (is === this.is) return;
+        this.is = is;
+        clearTimeout(this.later);
+        this.frame?.dispose();
+        this.frame = null;
+        if (!there) return this.grows(() => fill(this.el, h("p.x-gone", icon("puzzle", 14), h("b", this.text), h("span.dim", `${this.what.name} drew that, and it isn't on.`))));
+        if (this.near) {
+            const f = this.frame = new Frame(this.what.ext, "answer", this.what.file, this.what.data);
+            this.begun = 0;
+            f.onfit = (_, high) => this.fits(Math.max(24, Math.min(HIGH, high)));
+            f.onstuck = () => fill(this.room, h("p.x-gone", icon("warn", 14), "It doesn't answer any more.", h("button.inline", { onclick: () => ask.againExtension(this.what.ext) }, "Load it again")));
+            fill(this.room, f.el);
+        } else fill(this.room);
+        this.el.ariaLabel = this.text;
+        if (this.room.parentElement !== this.el) fill(this.el, this.room);
     }
 }
 

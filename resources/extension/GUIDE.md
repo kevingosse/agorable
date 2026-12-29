@@ -97,7 +97,7 @@ missing.
 ```js
 await agorable.ready;                          // before anything's shown: it has its look, and `me`
 agorable.me                                    // { id, name, place, look, where }
-                                               // place: page, glance, panel or popover. look: light or dark
+                                               // place: page, glance, panel, popover or answer. look: light or dark
                                                // where: the conversation that's shown, "obol" or "room:garden"
 agorable.on("look", (look) => {});             // the user went from light to dark. The style follows by itself
 agorable.on("where", (where) => {});           // they opened another conversation
@@ -159,7 +159,8 @@ It starts with Agorable, and ends with it.
             "name": "add",
             "description": "Adds something to the user's shopping list.",
             "inputSchema": { "type": "object", "properties": { "what": { "type": "string" } }, "required": ["what"] }
-        }
+        },
+        { "name": "show", "description": "Shows the user their shopping list, in your conversation with them." }
     ]
 }
 ```
@@ -182,6 +183,10 @@ agorable.answers({
 });
 agorable.tools({
     add: async ({ what }, who) => { await add(`${what} (${who.name})`); return "It's on the list."; },
+    show: async () => {
+        const list = await agorable.store.get("list", []);
+        return { text: list.join(", ") || "Nothing.", show: "list.html", title: "What there is to buy", data: list };
+    },
 });
 agorable.store.get("list", []).then((list) => agorable.count(list.length));
 ```
@@ -209,10 +214,27 @@ agorable.store.get("list", []).then((list) => agorable.count(list.length));
 </script>
 ```
 
+`errands/list.html`:
+
+```html
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="agorable.css">
+<script src="agorable.js"></script>
+<ul id="list"></ul>
+<script type="module">
+    await agorable.ready;
+    document.getElementById("list").append(...agorable.me.data.map((x) => Object.assign(document.createElement("li"), { textContent: x })));
+</script>
+```
+
 What `require(process.env.AGORABLE_LIB)` gives has everything a page has from `store` to `task`, `rows` too, and:
 
 - `answers({ name: (data) => ... })`: what its pages ask. It can take up to ten minutes, and the others don't wait for it.
-- `tools({ name: (args, who) => ... })`: what assistants call. The answer is a text. who is `{ id, name }`.
+- `tools({ name: (args, who) => ... })`: what assistants call. The answer is a text, for them. who is `{ id, name }`.
+  When there's more to see than to read, it's `{ text, show, title, data }`: `show` is one of its pages, that's drawn in their
+  conversation with the user, and finds `data` in `agorable.me.data`. It's as high as what's in it, 640 px at most, and it's
+  still there tomorrow: `data` has all it needs. `title` says what it is, in a few words, wherever it can't be drawn.
 - `tell(name, data)`: to its pages. When there's a lot that rarely changes, tell only what changed.
 - `on("message" | "said" | "assistant" | "row", fn)`: as in a page. `on("stop", fn)`: Agorable closes, or loads it again. It has 4 seconds.
 - `busy("Reading 12 papers")`: Agorable says so before it quits. `busy(null)` when that's over.
@@ -230,7 +252,8 @@ folders are in `AGORABLE_DATA`, and the folder it starts in.
 ## Before you offer it
 
 - **Look at it.** `agorable look <folder>` takes a picture of it, says where that is, and gives the end of its log. `--place
-  glance` or `--place panel` for the others, `--dark`, and `--width 700`. As long as it's off, all it asks for is refused:
+  glance` or `--place panel` for the others, `--draws list.html --data '["Eggs"]'` for what a tool shows, `--dark`, and
+  `--width 700`. As long as it's off, all it asks for is refused:
   have it show something sensible then. Once it's on, look again.
 - Look at it in light and in dark, wide and narrow, with nothing to show and with a lot.
 - `agorable log <folder>` has what went wrong. `agorable extensions` says which ones there are, and what's wrong with them.

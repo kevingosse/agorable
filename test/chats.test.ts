@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { IDLE, QUIET, titleOf } from "../src/core/chats.ts";
-import { chatKey } from "../src/shared/types.ts";
+import { chatKey, inOrder } from "../src/shared/types.ts";
 import { agora, until } from "./help.ts";
 
 const starts = (t: Awaited<ReturnType<typeof agora>>) => t.entries("chat").filter((e) => e.args);
@@ -57,6 +57,16 @@ test("it's read as it's written, and what comes on the way isn't the answer", as
     assert.deepEqual(t.a.snapshot().saying, {});
     t.a.read(where);
     assert.deepEqual(t.a.unread(), {});
+});
+
+test("what a tool shows comes after the words that go before it, though their end is told later", async () => {
+    await using t = await agora();
+    const id = t.a.begins("!text I'll have a look.\n!busy 10\n!text Two of them.\n!tool change {\"what\":\"settings\",\"to\":{\"side\":\"rail\"}}\n!busy 10\n!text There."), where = chatKey(id);
+    await until(() => t.lines(where).some((l) => l.text === "There."));
+    await t.idle(where);
+    const is = inOrder(t.lines(where)).slice(1).map((l) => [l.asked?.answer ?? l.text, l.did]);
+    assert.deepEqual(is, [["I'll have a look.", undefined], ["Two of them.", ["Wait a little"]], ["unasked", undefined], ["There.", ["Wait a little"]]]);
+    assert.ok(t.lines(where).find((l) => l.text === "Two of them.")!.began, "it was only all there once the setting had been changed");
 });
 
 test("stopped halfway, what it had written stays", async () => {

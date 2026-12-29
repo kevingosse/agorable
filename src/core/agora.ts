@@ -16,7 +16,7 @@ import { isTime, lastDue } from "../shared/times.ts";
 import { Memory } from "./memory.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
-import type { Answer, Assistant, Brought, Draft, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Snapshot, Time } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Draft, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Time } from "../shared/types.ts";
 import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
@@ -68,7 +68,7 @@ export interface Options {
 }
 
 /** What a picture of an extension shows. 0: as wide, or as high, as it usually is. */
-export interface Picture { id: string; place: string; dark: boolean; width: number; height: number }
+export interface Picture { id: string; place: string; dark: boolean; width: number; height: number; /** For an answer: what draws it, and from what. */ file?: string; data?: unknown }
 
 export class Agora {
     readonly home: Home;
@@ -487,6 +487,12 @@ export class Agora {
         this.log(where).add(line);
         this.tell({ type: "line", where, line });
         return line;
+    }
+    /** Something to see in an assistant's own conversation, or in a chat. False: that's neither. */
+    shown(who: string, text: string, shown: Shown): boolean {
+        if (!this.isHere(who)) return false;
+        this.add(who, { at: Date.now(), ...(isChat(who) ? { from: "it", id: randomUUID() } : { from: who, name: this.name(who) }), text, shown });
+        return true;
     }
     /** What was said before the last lines, for whoever has that many already. */
     earlier(where: string, have: number): Line[] {

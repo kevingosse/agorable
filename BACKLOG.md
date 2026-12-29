@@ -57,7 +57,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] What it may do, asked before it's on: rooms, assistants, commands
 - [x] A program behind it: started and ended with Agorable, asked to finish first, with a log. It works while its page is closed, and tells the page what changed
 - [x] An assistant for one task only, started from an extension
-- [x] Tools for the assistants
+- [x] Tools for the assistants. What one answers can be drawn, in the conversation where it was asked for
 - [x] A guide that comes with the app, so that any assistant can make one
 
 ### 6. Moving in
@@ -109,6 +109,11 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] An assistant or a chat can be taken out of the window. It stays where it's put, and says there what it has to say
 - [x] A small conversation next to it, without opening the window
 - [x] Ctrl+Space asks anything from anywhere; it can be another key, or none
+
+## Not there, for when somebody needs it
+
+- [ ] More places for extensions: a page in a window of its own, a line above the box, something in the +, in the search or on a card
+- [ ] Mascots, or programs to run on, that come from an extension
 
 ## What takes something that isn't here
 

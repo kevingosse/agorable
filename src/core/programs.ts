@@ -162,7 +162,10 @@ export class Programs {
             }
             case "log": return { text: a.extensions.logged(this.extension(args.id)) || "Nothing went wrong." };
             case "look": {
-                const id = this.extension(args.id), file = await a.picture({ id, place: String(args.place ?? "page"), dark: !!args.dark, width: Number(args.width) || 0, height: Number(args.height) || 0 }), log = a.extensions.logged(id);
+                const id = this.extension(args.id), draws = args.draws === undefined ? undefined : String(args.draws);
+                let data: unknown = null;
+                if (args.data !== undefined) try { data = JSON.parse(String(args.data)); } catch { throw new Error("--data takes JSON."); }
+                const file = await a.picture({ id, ...(draws ? { file: draws, data } : {}), place: draws ? "answer" : String(args.place ?? "page"), dark: !!args.dark, width: Number(args.width) || 0, height: Number(args.height) || 0 }), log = a.extensions.logged(id);
                 return { text: `Here's a picture of it: ${file}${log ? `\n\nThe end of its log:\n${log.split("\n").slice(-12).join("\n")}` : ""}`, data: { file } };
             }
             default: throw new Error(`There's no command called "${command}". "agorable help" has them all.`);

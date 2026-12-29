@@ -11,7 +11,7 @@ import { stamp, tile } from "./look.ts";
 import { draft } from "./composer.ts";
 import { asleep, beginning, everybody } from "./pages.ts";
 import { Card } from "./card.ts";
-import { Bar, get, Offer, Slot, tabs } from "./extensions.ts";
+import { Bar, Drawn, get, Offer, Slot, tabs } from "./extensions.ts";
 import { find, isOpen } from "./find.ts";
 import { around, moved } from "./frames.ts";
 import * as hatch from "./hatch.ts";
@@ -45,7 +45,7 @@ const room = () => roomAt(at);
 const chat = () => chatAt(at);
 
 export function build(root: HTMLElement): void {
-    there.is({ view, show, terminal, card, personMenu, lifts, room: sheets.room, modelChip: sheets.modelChip, offer: (id) => new Offer(id), end: (id, grows) => new hatch.End(id, grows) });
+    there.is({ view, show, terminal, card, personMenu, lifts, room: sheets.room, modelChip: sheets.modelChip, offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), end: (id, grows) => new hatch.End(id, grows) });
     head = h("header.head", { data: { drag: "" } });
     main = h("main.pane");
     app = h("div.app", side.build(), main);

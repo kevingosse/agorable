@@ -9,7 +9,7 @@ import type { Who } from "./bodies.ts";
 import type { Items } from "./dom.ts";
 import type { Run } from "./runs.ts";
 import type { Person } from "./state.ts";
-import type { RoomInfo } from "../shared/types.ts";
+import type { Line, RoomInfo } from "../shared/types.ts";
 
 /** Something of its own at the end of a conversation, or in the middle of it. */
 export interface Part { el: HTMLElement; refresh(): void; dispose(): void }
@@ -28,6 +28,8 @@ export interface There {
     modelChip?(d: Run, change: (x: Run) => void): HTMLElement;
     /** An extension that somebody made, to be turned on. */
     offer?(id: string): Part & { id: string };
+    /** Something that an extension has drawn. grows: as above. */
+    drawn?(l: Line, grows: (change: () => void) => void): Part;
     /** What a chat could become. grows: does what makes it longer, and keeps the end in sight. */
     end?(chat: string, grows: (change: () => void) => void): Part;
 }

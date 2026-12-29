@@ -116,12 +116,15 @@ export async function pretend(its) {
         const r = await fetch(its.server.url, { method: "POST", headers: { "Content-Type": "application/json", ...Object.fromEntries(Object.entries(its.server.headers).map(([k, v]) => [k, known(v)])) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: input } }) }), { result } = await r.json();
         journal({ tool: name, input, failed: !!result.isError, text: result.content[0].text });
     }
+    // (it thinks for a moment about what a tool has said, before it writes)
+    let ran = 0;
     async function tool(about, act) {
         const id = randomUUID();
         await its.hook("tool", { id, ...about });
         const went = await act(id);
         // (nothing comes about one that was stopped, nor about one that it wasn't allowed to use)
         if (turn.stop) { its.wrote({ halted: null }); return false; }
+        ran = Date.now();
         if (went !== false) take(await its.hook("tool-over", { id, ...about }));
         return went;
     }
@@ -170,7 +173,7 @@ export async function pretend(its) {
             }
             if (order === "write") await tool({ write: a, text: [b, ...more].join(" ") }, () => asks(its.questions.write(a, [b, ...more].join(" ")), a));
             if (order === "busy") await tool({ run: "sleep" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });
-            if (order === "text") { last = rest.replaceAll("\\n", "\n"); s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); }
+            if (order === "text") { await wait(ran + 350 - Date.now()); last = rest.replaceAll("\\n", "\n"); s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); }
             if (order === "half") { s.said.push(rest); draw(); while (!turn.stop) await wait(30); its.wrote({ halted: rest }); }
             if (order === "calm") { s.busy = false; draw(); for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); s.busy = true; }
             if (order === "title") title(its.title(rest));

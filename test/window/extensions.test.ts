@@ -63,6 +63,45 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         } finally { await t.close(); }
     });
 
+    test("what a tool answers is drawn in the conversation, and only while it can be seen", async () => {
+        const t = await start(), { page: p } = t;
+        try {
+            const boo = await t.call("hatch", { name: "Boo" });
+            extension(t.home, "charts", { "extension.json": { name: "Charts", icon: "chart", program: ["node", "program.js"], tools: [{ name: "draw", description: "Draws." }] },
+                "program.js": 'const a = require(process.env.AGORABLE_LIB); a.tools({ draw: ({ many = 1, high = 90 }) => ({ text: "Drawn", title: "Spending in May", show: "chart.html", data: { many, high } }) });',
+                "chart.html": `${HEAD}<div id="is"></div><button id="more">More</button><script type="module">await agorable.ready; const is = document.getElementById("is"), { many, high } = agorable.me.data; is.textContent = many + " in " + agorable.me.place; is.style.height = high + "px"; document.getElementById("more").onclick = () => { is.style.height = "300px"; };</script>` });
+            await on(t, "charts");
+            await p.click('.row[data-id="boo"]');
+            await t.write('!tool charts_draw {"many":12}\n!say There.');
+            await p.waitForSelector(".x-drawn iframe");
+            const first = p.frameLocator(".x-drawn iframe").first(), height = (): Promise<number> => p.locator(".x-drawing").first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
+            await first.locator("#is", { hasText: "12 in answer" }).waitFor();
+            const is = async (low: number, high: number): Promise<void> => { for (let left = 60; left; left--) { const h = await height(); if (h >= low && h <= high) return; await p.waitForTimeout(30); } assert.fail(`it's ${await height()} px high`); };
+            await is(120, 170);
+            assert.equal(await p.locator(".msg.it.named:has(.x-drawn) .msg-name").innerText(), "Boo");
+            // it grows with what's in it, and the end stays in sight
+            await first.locator("#more").click();
+            await is(330, 380);
+            await p.waitForFunction(() => { const l = document.querySelector(".talk-log")!; return l.scrollHeight - l.scrollTop - l.clientHeight < 4; });
+            // with many of them, only those that are about to be seen are there, and nothing jumps when they come back
+            await t.idle(boo);
+            await t.write(Array.from({ length: 9 }, (_, i) => `!tool charts_draw {"many":${100 + i},"high":600}`).join("\n"));
+            await p.waitForFunction(() => document.querySelectorAll(".x-drawn").length === 10);
+            await p.waitForFunction(() => [...document.querySelectorAll<HTMLElement>(".x-drawing")].slice(-3).every((el) => el.offsetHeight === 640));
+            await p.waitForFunction(() => !document.querySelector(".x-drawn iframe") || document.querySelectorAll(".x-drawn iframe").length < 6);
+            const all = (): Promise<number> => p.locator(".talk-log").evaluate((el) => el.scrollHeight), was = await all();
+            await p.locator(".talk-log").evaluate((el) => { el.scrollTop = 0; });
+            await first.locator("#is", { hasText: "12 in answer" }).waitFor();
+            await p.waitForTimeout(400);
+            assert.ok(Math.abs(await all() - was) < 700, `${was} then ${await all()}`);
+            // without it, there's still what it was
+            await t.call("turnExtension", "charts", false);
+            await p.waitForSelector(".x-gone >> text=Spending in May");
+            assert.equal(await p.locator(".x-drawn iframe").count(), 0);
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
     test("the parts of the list are where the user puts them", async () => {
         const t = await start(), { page: p } = t;
         try {
@@ -132,6 +171,12 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await t.page.click('.top-tab[data-tab=""]');
             assert.ok(await t.page.locator(".pane .head").isVisible());
             // a change is there at once, on the tab that's open
+            // and an assistant can show what's in there
+            await t.page.click('.top-tab[data-tab=""]');
+            await t.call("hatch", { name: "Boo" });
+            await t.page.click('.row[data-id="boo"]');
+            await t.write("!tool errands_show {}");
+            await t.page.frameLocator(".x-drawn iframe").locator("li", { hasText: "Eggs" }).waitFor();
             await t.page.click('.top-tab[data-tab="tides"]');
             extension(t.home, "tides", { "page.html": `${HEAD}<h1>Other tides</h1>` });
             await tides.locator("text=Other tides").waitFor();

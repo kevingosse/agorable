@@ -158,6 +158,8 @@ export interface Line {
     quiet?: boolean;
     /** In a chat: it went on after that, so it isn't its answer yet. */
     onTheWay?: boolean;
+    /** In a chat: when it began to write that, if something else came before it was done. See inOrder. */
+    began?: number;
     /** It woke up, or went to sleep. */
     turn?: "up" | "down";
     /** In an assistant's own conversation: the time that this was set for. Nobody wrote it just then. */
@@ -168,10 +170,15 @@ export interface Line {
     hatched?: string;
     /** In an assistant's own conversation: an extension that it made, or changed, for the user to look at. */
     offer?: string;
+    /** What a tool of an extension has answered, drawn by one of its pages from what's in data. The text says what it is. */
+    shown?: Shown;
     /** A question that has been answered; or something that the program blocked by itself, and the text says why; or
      *  something that the assistant changed in Agorable, with nothing to ask. */
     asked?: { what: string; detail: string; answer: Answer | "blocked" | "unasked"; /** What was picked, when there was more than yes or no. */ chose?: string; /** It was about Agorable, and what's in detail is only words. */ here?: boolean };
 }
+
+/** name: what the extension was called then: it may be gone. */
+export interface Shown { ext: string; name: string; file: string; data: unknown }
 
 export type Answer = "yes" | "no" | "always";
 
@@ -301,7 +308,14 @@ export interface ExtensionInfo {
 export interface Guest { id: string; name: string; rooms: string[] | "all" }
 
 /** Something that a chat is writing: all of it so far, and what it did before. It becomes a line with the same id. */
-export interface Saying { id: string; text: string; did: string[] }
+export interface Saying { id: string; text: string; did: string[]; /** When it began. */ at: number }
+/** What a chat writes is only kept once it's all there, and something else may have come in the meantime: a question that was
+ *  answered, something that was drawn, or more from the user. It's read where it began. */
+export function inOrder(lines: Line[]): Line[] {
+    const all: Line[] = [];
+    for (const l of lines) { let i = all.length; if (l.began) while (i && (all[i - 1]!.began ?? all[i - 1]!.at) > l.began) i--; all.splice(i, 0, l); }
+    return all;
+}
 
 /** What the window is told as it happens. */
 /** Something that was said, as it's found. */

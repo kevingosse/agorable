@@ -27,7 +27,7 @@ import type { Tool } from "./server.ts";
 const NEEDS = ["people", "read", "talks", "post", "rooms", "write", "wake", "tasks", "notify"];
 /** What each of its calls takes. */
 const TAKES: Record<string, string | null> = { ready: null, people: "people", rooms: "read", read: "read", talk: "talks", post: "post", room: "rooms", send: "write", wake: "wake", sleep: "wake", stop: "wake", notify: "notify" };
-const WAIT = 10 * 60_000, LOG = 512 * 1024;
+const WAIT = 10 * 60_000, LOG = 512 * 1024, SHOWN = 200_000;
 
 interface Manifest { name: string; icon: string; what: string; page?: string; glance?: string; panel?: string; style?: string; rows?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[] }
 interface Kept { on: boolean; agreed: string[]; by: string | null; no?: boolean }
@@ -335,9 +335,21 @@ export class Extensions {
         for (const x of this.all.values()) {
             const t = this.isOn(x) ? x.is!.tools.find((o) => `${x.id.replaceAll("-", "_")}_${o.name}` === name) : undefined;
             if (!t) continue;
-            return this.up(x).then((p) => p.ask({ tool: t.name, args, who })).then((r) => (typeof r === "string" ? r : JSON.stringify(r, null, 1) ?? "Done."));
+            return this.up(x).then((p) => p.ask({ tool: t.name, args, who })).then((r) => this.answered(x, r, who));
         }
         return null;
+    }
+
+    /** What a tool answers: words for whoever called it, and maybe something for the user to see, that one of its pages draws in
+     *  that conversation. */
+    private answered(x: One, r: unknown, who: { id: string }): string {
+        const { show, text, title, data = null } = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+        if (typeof show !== "string") return typeof r === "string" ? r : JSON.stringify(r, null, 1) ?? "Done.";
+        const file = path.normalize(show), wrong = (why: string): never => { this.log(x.id, `What it answered couldn't be shown: ${why}`); throw new Error(`Its answer couldn't be shown: ${why}`); };
+        if (path.isAbsolute(file) || file.startsWith("..") || !fs.existsSync(path.join(this.dir, x.id, file))) wrong(`it has no file "${show}".`);
+        if ((JSON.stringify(data)?.length ?? 0) > SHOWN) wrong(`what's in "data" is longer than ${SHOWN} characters.`);
+        if (!this.a.shown(who.id, String(title ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || x.name, { ext: x.id, name: x.name, file: show, data })) return `${typeof text === "string" ? text : JSON.stringify(data)} (There's no conversation here to draw it in.)`;
+        return `${typeof text === "string" && text.trim() ? text : "It's done."} (The user sees it, drawn, in your conversation with them.)`;
     }
 
     // ---------- what went wrong ----------

@@ -6,6 +6,7 @@
 // else to do reads the chat back, and says what that assistant would be for, how it'd talk, and what it'd know from the start.
 // The user corrects that, and only then does anybody hatch. The chat stays as it is.
 
+import { inOrder } from "../shared/types.ts";
 import type { Draft, Line } from "../shared/types.ts";
 
 const MANY = 90_000;   // characters of what was said
@@ -14,7 +15,7 @@ const LONG = { you: 6000, it: 1500 };
 
 /** What was said, as it's read back: the end of it when it's very long, and how it began. */
 export function transcript(lines: Line[]): string {
-    const all = lines.filter((l) => (l.from === "you" || l.from === "it") && l.text.trim()), one = (l: Line): string => { const who = l.from === "you" ? "you" : "it", long = LONG[who]; return `<message from="${who === "you" ? "the user" : "the AI"}">\n${l.text.length > long ? `${l.text.slice(0, long)} […]` : l.text}\n</message>`; };
+    const all = inOrder(lines).filter((l) => (l.from === "you" || l.from === "it") && l.text.trim()), one = (l: Line): string => { const who = l.from === "you" ? "you" : "it", long = LONG[who]; return `<message from="${who === "you" ? "the user" : "the AI"}">\n${l.text.length > long ? `${l.text.slice(0, long)} […]` : l.text}\n</message>`; };
     const out: string[] = [], first = all[0];
     let left = MANY;
     for (const l of all.slice(1).reverse()) { const s = one(l); if ((left -= s.length) < 0) { out.unshift("[…]"); break; } out.unshift(s); }

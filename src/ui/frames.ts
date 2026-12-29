@@ -10,7 +10,7 @@ import { dark, h } from "./dom.ts";
 import { bridge, extensions, on, says } from "./state.ts";
 import type { ExtensionInfo } from "../shared/types.ts";
 
-export type Place = "page" | "glance" | "panel" | "popover";
+export type Place = "page" | "glance" | "panel" | "popover" | "answer";
 
 /** What the pages can ask of the window around them. home.ts says how. */
 export const around = {
@@ -42,6 +42,7 @@ export class Frame {
     onstuck: (() => void) | null = null;
     onclose: (() => void) | null = null;
     private frame: HTMLIFrameElement;
+    private data: unknown;
     private isReady = (): void => {};
     private hello = false;
     private loaded = false;
@@ -49,9 +50,10 @@ export class Frame {
     private begun = Date.now();
     private timer: ReturnType<typeof setInterval>;
 
-    /** file: another one than the one its manifest has for that place. */
-    constructor(id: string, place: Place, file?: string) {
+    /** file: another one than the one its manifest has for that place. data: what it draws. */
+    constructor(id: string, place: Place, file?: string, data: unknown = null) {
         const x = this.of(id)!;
+        this.data = data;
         this.id = id;
         this.place = place;
         this.version = x.version;
@@ -92,7 +94,7 @@ export class Frame {
     }
     private async does(what: string, args: Record<string, unknown>): Promise<unknown> {
         switch (what) {
-            case "hello": this.hello = true; setTimeout(this.isReady); return { id: this.id, name: this.of()?.name ?? this.id, place: this.place, look: dark() ? "dark" : "light", where: around.where(), row: picked.get(this.id) ?? null };
+            case "hello": this.hello = true; setTimeout(this.isReady); return { id: this.id, name: this.of()?.name ?? this.id, place: this.place, look: dark() ? "dark" : "light", where: around.where(), row: picked.get(this.id) ?? null, data: this.data };
             case "fit": this.onfit?.(Number(args.width) || 0, Number(args.height) || 0); return null;
             case "close": this.onclose?.(); return null;
             case "ask": return bridge.call("extensionAsk", this.id, String(args.what), args.data);
