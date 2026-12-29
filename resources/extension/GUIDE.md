@@ -124,7 +124,7 @@ agorable.on("row", (id) => {});                // one of them was clicked. agora
 agorable.open("https://example.com");          // in the user's browser. Links with target="_blank" do the same
 await agorable.copy("some text");
 agorable.go("room:garden");                    // shows a conversation
-agorable.draft("obol", "Look at this");        // puts that in the box of a conversation, for the user to send
+agorable.draft("obol", "Look at this");        // puts that in the box of a conversation, for the user to send. "new": a new chat
 agorable.popover("more.html", { width: 420 }); // from a glance: another page of its own, under it
 await agorable.attach({ text: "Look at this:", files: ["D:\\notes\\may.md", { name: "list.md", text: "- eggs" }] });
                                                // from attach: into the box, and it closes. What it has made itself is { name, text },

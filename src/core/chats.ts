@@ -201,7 +201,7 @@ export class Chats {
         fs.mkdirSync(home.scratch, { recursive: true });
         const s: Session = a.begin(where(), {
             called: "This chat", folder: null, config: null, harness, permissions: a.settings.permissions,
-            start: { name: null, model, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before, this.mayOffer(whose.id)) },
+            start: { name: null, model, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before, path.join(a.extensions.dir, "GUIDE.md"), this.mayOffer(whose.id)) },
         }, {
             changed: () => (whose.id ? this.changed(whose.id) : this.aheadIs()),
             data: (d, whole) => a.shows(where(), d, whole),

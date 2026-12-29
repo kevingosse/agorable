@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { reason } from "../src/core/extensions.ts";
+import { chatting } from "../src/core/words.ts";
 import { chatKey, inOrder, SPOTS } from "../src/shared/types.ts";
 import { agora, extension, fromGuide, remove, until } from "./help.ts";
 
@@ -374,6 +375,19 @@ a.on("stop", async () => { await new Promise((r) => setTimeout(r, 700)); await a
         }
         extension(t.home, "Bad Name", { "extension.json": { name: "T", page: "x" } });
         assert.match((await until(() => is(t, "Bad Name"))).wrong!, /small letters/);
+    });
+
+    test("a chat can make one too: it knows where the guide is, and the user is asked there", async () => {
+        await using t = await agora();
+        extension(t.home, "tides", { "extension.json": { name: "Tides", page: "page.html" }, "page.html": "<h1>Tides</h1>" });
+        await until(() => is(t, "tides"));
+        const where = chatKey(t.a.begins("!sh agorable offer tides"));
+        const r = await until(() => t.entries("chat").find((e) => e.sh));
+        assert.equal(r.code, 0, r.err);
+        assert.match(chatting([], "D:/there/GUIDE.md"), /read D:\/there\/GUIDE\.md first/);
+        assert.ok(fs.existsSync(path.join(t.home, "extensions", "GUIDE.md")));
+        assert.equal(t.lines(where).findLast((l) => l.offer)!.offer, "tides");
+        assert.equal(is(t, "tides")!.by, where);
     });
 
     test("it's still on after a restart, with what it kept; and gone when it's removed", async () => {

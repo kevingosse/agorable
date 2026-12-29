@@ -13,6 +13,7 @@ import type { Box } from "./composer.ts";
 import { around, Frame, picked } from "./frames.ts";
 import { owl } from "./look.ts";
 import * as home from "./home.ts";
+import * as map from "./map.ts";
 import * as sheets from "./sheets.ts";
 import { ails, get, itsMenu, mark, Slot, tell, wants } from "./slot.ts";
 import { ask, bridge, extensions, isThere, mac, on, people, settings, unread } from "./state.ts";
@@ -90,6 +91,7 @@ export class Bar {
     });
     private was = "";
     private at: () => string | null;
+    always = false;
 
     /** at: which tab is shown. */
     constructor(at: () => string | null) {
@@ -99,7 +101,7 @@ export class Bar {
         this.dress();
     }
     dress(): void {
-        const all = tabs(), shown = all.length > 0 || extensions.some((x) => x.on && x.glance && !x.wrong);
+        const all = tabs(), shown = this.always || all.length > 0 || extensions.some((x) => x.on && x.glance && !x.wrong);
         if (this.el.hidden === shown) this.el.hidden = !shown;
         document.documentElement.toggleAttribute("data-tabs", shown);
         if (!shown) this.was = "";
@@ -274,7 +276,7 @@ export function rows(): HTMLElement[] {
         ...extensions.map((x) => h("div.set-row.ext", { data: { ext: x.id } }, h("span.x-mark", mark(x)), h("span", h("b", x.name), h("small", { class: ails(x) ? "bad" : "" }, x.wrong ? "It has stopped working" : x.more.length ? "It wants more than before" : x.what || "It doesn't say what it's for")),
             h("button.switch", { role: "switch", "aria-checked": String(x.on), "aria-label": x.name, onclick: () => (x.on ? ask.turnExtension(x.id, false) : sheets.turnOn(x)) }, h("i")),
             h("button.icon-btn", { "aria-label": `More about ${x.name}`, onclick: (e: MouseEvent) => menu(its(x), near(e, { right: true })) }, icon("dots", 16)))),
-        h("div.set-row", h("span", h("b", extensions.length ? "Something more" : "A page of your own, another look…"), h("small", "Say what you'd like, and one of your assistants makes it")), h("button.btn.small", { disabled: !people.size, onclick: create }, "Ask")),
+        h("div.set-row", h("span", h("b", extensions.length ? "Something more" : "A page of your own, another look…"), h("small", "You point at where you'd like it, and you say what")), h("button.btn.small", { onclick: () => void map.show() }, "Show me where…")),
     ];
 }
 /** What the user agrees to, when it's turned on from there. */

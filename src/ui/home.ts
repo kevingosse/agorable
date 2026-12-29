@@ -55,7 +55,7 @@ export function build(root: HTMLElement): void {
     root.append(h("div.window", bar.el, app, pages));
     around.where = () => (isThere(at) ? at : null);
     around.go = (where) => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); show(where); };
-    around.draft = (to, text) => { if (!isThere(to)) throw new Error(`There's no conversation called "${to}".`); sheets.close(); draftTo(to, text); };
+    around.draft = (to, text) => { if (to !== "new" && !isThere(to)) throw new Error(`There's no conversation called "${to}".`); sheets.close(); draftTo(to, text); };
     on("extensions", follow);
     whatIsRead((where) => where === at && !front && kind === "talk" && document.hasFocus());
     window.addEventListener("focus", () => { if (kind === "talk" && !front) read(at); });
@@ -144,6 +144,8 @@ function panel(id: string | null): void {
     app.classList.toggle("has-card", !!about || !!beside);
     dressHead();
 }
+/** With the tabs, also when there are none: that's where one would be. */
+export function whole(is: boolean): void { bar.always = is; bar.dress(); }
 /** Puts something in the box of a conversation, for the user to go on with. */
 export function draftTo(id: string, text: string): void { draft(id, text, []); tab(null); open(id, people.has(id) ? "write" : "talk"); }
 

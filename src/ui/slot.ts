@@ -7,9 +7,9 @@
 // itself (apart.ts).
 
 import { fill, h, hasIcon, icon, list, menu, near } from "./dom.ts";
-import type { Icon, Items } from "./dom.ts";
+import type { Icon, Items, Where } from "./dom.ts";
 import { around, Frame } from "./frames.ts";
-import { ask, bridge, extensions, people } from "./state.ts";
+import { ask, bridge, chatAt, extensions, isThere, people } from "./state.ts";
 import type { ExtensionInfo } from "../shared/types.ts";
 
 export const get = (id: string | null): ExtensionInfo | null => extensions.find((x) => x.id === id) ?? null;
@@ -33,19 +33,20 @@ export function wants(all: string[]): HTMLElement {
 
 // ---------- having one made, or changed ----------
 
-/** Puts something in the box of whoever made it. When nobody did, or they're gone, the user says who. */
-export function tell(e: Event | HTMLElement, by: string | null, text: string): void {
+/** Puts something in the box of whoever made it. When nobody did, or they're gone, the user says who: anybody can, and so can
+ *  somebody new, in a chat. */
+export function tell(e: Event | HTMLElement | Where, by: string | null, text: string): void {
     const go = (id: string): void => around.draft(id, text);
-    if (by && people.has(by)) return go(by);
-    if (people.size === 1) return go([...people.keys()][0]!);
-    menu([{ title: "Ask" }, ...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, note: p.job, act: () => go(p.id) }))], near(e));
+    if (by && isThere(by)) return go(by);
+    if (!people.size) return go("new");
+    menu([{ title: "Ask" }, ...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, note: p.job, act: () => go(p.id) })), "-", { label: "Somebody new", note: "In a chat", icon: "chat", act: () => go("new") }], "x" in e ? e : near(e));
 }
-const maker = (x: ExtensionInfo): string | null => (x.by ? people.get(x.by)?.name ?? null : null);
+const maker = (x: ExtensionInfo): string | null => { const c = x.by && chatAt(x.by); return c ? `“${c.title}”` : x.by ? people.get(x.by)?.name ?? null : null; };
 const fix = (x: ExtensionInfo, why: string, cls = ""): HTMLElement => h("button.btn.small", { class: cls, onclick: (e: MouseEvent) => tell(e, x.by, `“${x.name}” has stopped working. This is what it says:\n${why}`) }, maker(x) ? `Ask ${maker(x)} to fix it` : "Have it fixed");
 /** remove: asks whether it should be removed, where that can be asked. */
 export function itsMenu(x: ExtensionInfo, remove?: () => void): Items {
     return [
-        { label: "Ask for a change…", note: maker(x) ? `${maker(x)} made it` : "Any of your assistants can do it", icon: "pencil", act: () => tell(document.querySelector<HTMLElement>(`[data-tab="${x.id}"]`) ?? document.body, x.by, `About “${x.name}”: `) },
+        { label: "Ask for a change…", note: maker(x) ? `${maker(x)} made it` : people.size ? "Any of your assistants can do it" : "In a new chat", icon: "pencil", act: () => tell(document.querySelector<HTMLElement>(`[data-tab="${x.id}"]`) ?? document.body, x.by, `About “${x.name}”: `) },
         x.page ? { label: x.apart ? "Back among the tabs" : "In a window of its own", note: x.apart ? null : "For another screen, for instance", icon: x.apart ? "home" : "out", act: () => ask.apartExtension(x.id, !x.apart) } : null,
         { label: "Load it again", icon: "again", act: () => ask.againExtension(x.id) },
         { label: "Look inside", note: "Its files", icon: "folder", act: () => bridge.openFolder("extension", x.id) },

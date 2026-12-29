@@ -266,6 +266,44 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         } finally { await t.close(); }
     });
 
+    test("the places where something can be added: the user points at one, and says what", async () => {
+        const t = await start(), { page: p } = t;
+        const marks = () => p.locator(".map-place").evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.place!));
+        const opens = async (): Promise<void> => { await p.click(".side-foot >> text=Settings"); await p.click("text=Show me where…"); await p.waitForSelector(".map-about b"); };
+        try {
+            // with nobody there and nothing said yet, it's for a new chat
+            await opens();
+            assert.deepEqual(await marks(), ["page", "glance", "finds", "rows", "attach"]);
+            assert.ok(await p.locator(".topbar").isVisible(), "where a tab would be");
+            await p.click('.map-place[data-place="finds"]');
+            await p.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".pane textarea")?.value === "In the search box, I'd like to find ");
+            assert.deepEqual([await p.locator(".map").count(), await p.locator(".topbar").isVisible()], [0, false]);
+            // with a room, there's more to point at
+            for (const name of ["Boo", "Pip"]) await t.call("hatch", { name });
+            await t.call("open", { name: "Garden", members: ["boo", "pip"] });
+            await t.call("speak", "garden", "Hello", null, []);
+            await opens();
+            assert.deepEqual(await marks(), ["page", "glance", "finds", "rows", "view", "answer", "line", "attach", "panel"]);
+            const names = await p.locator(".map-place b").evaluateAll((all) => all.map((el) => { const { left, top, right, bottom } = el.getBoundingClientRect(); return { left, top, right, bottom }; }));
+            names.forEach((a, i) => { assert.ok(a.left >= 0 && a.top >= 0 && a.right <= 1180, JSON.stringify(a)); for (const b of names.slice(i + 1)) assert.ok(!(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom), "two names are one over the other"); });
+            await p.hover('.map-place[data-place="line"]');
+            await p.waitForSelector('.map-about b:text-is("Above the box")');
+            await p.keyboard.press("Escape");
+            assert.equal(await p.locator(".map").count(), 0);
+            // and there are several who could do it
+            await opens();
+            await p.click(".map-about .chip >> text=Next to the clock");
+            await p.click(".menus >> text=Pip");
+            await p.waitForSelector('.row.here[data-id="pip"]');
+            assert.equal(await p.locator(".pane textarea").inputValue(), "Next to the clock, also when the window is closed, show me ");
+            await opens();
+            await p.click(".map-about .btn.main");
+            await p.click(".menus >> text=Somebody new");
+            await p.waitForFunction(() => /I'd like a page in Agorable/.test(document.querySelector<HTMLTextAreaElement>(".pane .begin textarea")?.value ?? ""));
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
     test("what it finds is in the search box, and leads to its page", async () => {
         const t = await start(), { page: p } = t;
         try {

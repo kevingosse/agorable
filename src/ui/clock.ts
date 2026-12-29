@@ -16,7 +16,7 @@ import type { ExtensionInfo, Shows } from "../shared/types.ts";
 const id = new URLSearchParams(location.search).get("id")!, { desk } = bridge, FONT = '"Segoe UI Variable Text", "Segoe UI", -apple-system, "Inter", sans-serif';
 const there = (where: string): string => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); return where; };
 around.go = (where) => bridge.front({ where: there(where) });
-around.draft = (to, text) => bridge.front({ where: there(to), text });
+around.draft = (to, text) => bridge.front({ where: to === "new" ? to : there(to), text });
 
 let frame: Frame | null = null, version = 0, look = { size: 16, dark: true }, drawn = "";
 const INK = { dark: { "": "#FFFFFF", good: "#6CCB8F", warn: "#F2C766", bad: "#FF8A99" }, light: { "": "#1F1A24", good: "#1F7A45", warn: "#9A5B00", bad: "#C42B45" } };

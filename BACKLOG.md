@@ -62,6 +62,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] An assistant for one task only, started from an extension
 - [x] Tools for the assistants. What one answers can be drawn, in the conversation where it was asked for
 - [x] A guide that comes with the app, so that any assistant can make one
+- [x] The places where something can be added, shown over the window: the user points at one, and says what
 
 ### 6. Moving in
 
