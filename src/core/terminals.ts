@@ -12,7 +12,9 @@ export type ToHost =
     | { t: "size"; id: string; cols: number; rows: number }
     | { t: "look"; id: string; q: number }
     | { t: "watch"; id: string; on: boolean }
-    | { t: "kill"; id: string };
+    | { t: "kill"; id: string }
+    /** All of it ends, and that process too. */
+    | { t: "close" };
 export type FromHost =
     | { t: "data"; id: string; data: string; whole?: boolean }
     | { t: "title"; id: string; title: string }
@@ -87,7 +89,10 @@ export class Terminals {
     async close(): Promise<void> {
         for (const id of this.open.keys()) this.post({ t: "kill", id });
         for (let left = 40; left && this.open.size; left--) await new Promise((r) => setTimeout(r, 50));
-        this.port?.close();
+        const { port } = this;
+        // (what hasn't listened by then is ended by that process: it knows which ones they are)
+        if (port) await new Promise<void>((done) => { port.lost(done); port.post({ t: "close" }); setTimeout(done, 1000); });
+        port?.close();
         this.forget();
     }
     /** Nobody will answer those any more. */

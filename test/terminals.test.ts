@@ -5,12 +5,59 @@
 // The process that holds all the terminals: what happens to one of them isn't felt by the others.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { test } from "node:test";
 import { Terminals } from "../src/core/terminals.ts";
 import type { Port } from "../src/core/terminals.ts";
-import { manyEnds, port, run, until } from "./help.ts";
+import { folder, manyEnds, port, remove, run, until } from "./help.ts";
 
 test("however one of them ends, the others go on", () => manyEnds(() => port()));
+
+test("one that's ended is told, so it has the time to end what it has started", async () => {
+    const t = new Terminals(() => port()), dir = folder(), file = path.join(dir, "told");
+    try {
+        const one = run(t, "one", `process.on("SIGHUP", () => { require("fs").writeFileSync(${JSON.stringify(file)}, "yes"); process.exit(0); }); console.log("here"); setInterval(() => {}, 1000)`);
+        await one.shows("here");
+        one.at.kill();
+        await until(() => one.ended && fs.existsSync(file));
+    } finally { await t.close(); await remove(dir); }
+});
+
+test("one that ends by itself leaves nothing behind, and one that can't be started says so", { skip: process.platform !== "win32" }, async () => {
+    const p = port(), t = new Terminals(() => p), below = (): number => Number(execFileSync("powershell", ["-NoProfile", "-Command", `@(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${p.pid}').Count`], { encoding: "utf8" }));
+    try {
+        const stays = run(t, "stays", "console.log('here'); setInterval(() => {}, 1000)");
+        await stays.shows("here");
+        const before = below(), all = [1, 2, 3].map((n) => run(t, String(n), "console.log('here')"));
+        await until(() => all.every((x) => x.ended));
+        await until(() => below() === before);
+        const nowhere = { ended: false, why: "" };
+        t.start("nowhere", { file: process.execPath, args: [], cwd: "C:/no/such/folder", env: {} }, { data: () => {}, title: () => {}, exit: (_, why) => { nowhere.ended = true; nowhere.why = why ?? ""; } });
+        await until(() => nowhere.ended);
+        assert.match(nowhere.why, /couldn't be started/);
+        assert.equal(stays.ended, false);
+    } finally { await t.close(); }
+});
+
+test("whatever was still starting when it all closes doesn't go on by itself", async () => {
+    const dir = folder(), pids = (): number[] => fs.readdirSync(dir).map(Number), runs = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    try {
+        await Promise.all([0, 60, 100, 200, 300].map(async (ms) => {
+            const p = port();
+            p.post({ t: "look", id: "nobody", q: 1 });
+            await new Promise<void>((r) => p.listen(() => r()));   // (it's there)
+            p.post({ t: "open", id: "one", launch: { file: process.execPath, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(dir)} + "/" + process.pid, ""); setInterval(() => {}, 1000)`], cwd: dir, env: process.env as Record<string, string> }, cols: 80, rows: 30 });
+            await new Promise((r) => setTimeout(r, ms));
+            const over = new Promise<void>((r) => p.lost(r));
+            p.post({ t: "close" });
+            await over;
+        }));
+        await new Promise((r) => setTimeout(r, 1000));
+        assert.deepEqual(pids().filter(runs), []);
+    } finally { for (const pid of pids()) if (runs(pid)) process.kill(pid); await remove(dir); }
+});
 
 test("when they're all lost, that's said, and the next one is there again", async () => {
     const made: Port[] = [], t = new Terminals(() => { const p = port(); made.push(p); return p; });

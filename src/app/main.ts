@@ -54,7 +54,7 @@ function port(): Port {
     const child = utilityProcess.fork(path.join(import.meta.dirname, "../host/pty.cjs"), [], { serviceName: "Agorable terminals" });
     let done = false;
     child.on("exit", (code) => { if (!done) console.error(`The process that holds the terminals ended by itself, with ${code}.`); });
-    return { post: (m) => child.postMessage(m), listen: (fn) => { child.on("message", (m: FromHost) => fn(m)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { done = true; child.kill(); } };
+    return { post: (m) => { done ||= m.t === "close"; child.postMessage(m); }, listen: (fn) => { child.on("message", (m: FromHost) => fn(m)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
 }
 
 /** An app that isn't started from a terminal has a short PATH on a Mac, without the user's own programs. Their shell knows. */

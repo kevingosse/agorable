@@ -96,14 +96,15 @@ test("less motion: they hold still, and still show what they're up to", async ()
         await page.click('.row[data-id="boo"]');
         await page.waitForSelector(".begin.asleep .nest canvas");
         const moves = async (): Promise<boolean> => { const all = new Set<string>(); for (let i = 0; i < 12; i++) { all.add(await picture(page, ".nest")); await page.waitForTimeout(110); } return all.size > 1; };
+        // (on a busy computer, the last thing it did is drawn a moment later)
+        const still = async (): Promise<boolean> => { for (let i = 0; i < 5; i++) if (!await moves()) return true; return false; };
         assert.ok(await moves());
         await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.waitForTimeout(100);
-        assert.ok(!await moves());
+        assert.ok(await still());
         const asleep = await picture(page, ".nest");
         await page.fill(".composer textarea", "Are you there?");
         assert.notEqual(await picture(page, ".nest"), asleep, "awake, at once");
-        assert.ok(!await moves());
+        assert.ok(await still());
         await page.emulateMedia({ reducedMotion: "no-preference" });
         assert.ok(await moves());
         assert.deepEqual(t.errors, []);
