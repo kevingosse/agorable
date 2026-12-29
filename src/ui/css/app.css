@@ -406,7 +406,13 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .scene { position: absolute; inset: 0; isolation: isolate; }
 .scene > canvas { position: absolute; left: 0; top: 0; display: block; image-rendering: pixelated; }
 .view .scene { inset: auto; left: 0; top: 0; width: 300px; height: 190px; transform: scale(.37); transform-origin: 0 0; }
-.view .cloud, .view .bobs, .view .weather, .view .spark, .view .flickers, .view .sways { animation: none; }
+/* what falls there, or floats about: one square of it, again and again. (It only moves in a place that one is in: place.css) */
+.weather { position: absolute; z-index: 500; image-rendering: pixelated; pointer-events: none; }
+.weather.behind { z-index: 0; }
+.weather.rain { inset: calc(-3 * var(--t)) calc(-1 * var(--t)) 0 0; }
+.weather:is(.snow, .petals, .leaves) { inset: calc(-1 * var(--t)) calc(-1 * var(--t)) 0 0; }
+.weather.bubbles { inset: 0 0 calc(-1 * var(--t)); }
+.spark { position: absolute; z-index: 400; background: #FFE58A; pointer-events: none; }
 .draws .view { display: grid; place-items: center; color: var(--t2); background: var(--hover); box-shadow: inset 0 0 0 1.5px var(--line2); }
 .quiet-danger { box-shadow: none; background: none; color: #C5394F; padding: 0 8px; margin-left: -8px; }
 [data-look="dark"] .quiet-danger { color: #F08A98; }

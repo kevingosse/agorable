@@ -9,6 +9,8 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { kept, reads } from "../shared/scene.ts";
+import type { Drawing } from "../shared/scene.ts";
 import { isTime, lastDue } from "../shared/times.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
@@ -16,6 +18,7 @@ import type { Answer, Assistant, Brought, Draft, HarnessInfo, Hit, Line, Live, N
 import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
+import { DRAWS_WITH, sketched, sketching } from "./drawing.ts";
 import { endAll, Extensions } from "./extensions.ts";
 import { slug, write } from "./files.ts";
 import { find, suits } from "./find.ts";
@@ -209,6 +212,15 @@ export class Agora {
         fs.mkdirSync(cwd, { recursive: true });
         return (await this.once("Agorable", words, 5, on, { cwd, model, permissions: "ask", options: [], env: {}, plain: true })).text;
     }
+    /** What's behind a room, from a few words. was: what they've just seen, to have it changed. */
+    async draw(words: string, was: unknown = null): Promise<Drawing> {
+        const asked = String(words ?? "").replace(/\s+/g, " ").trim().slice(0, 600), there = this.found.filter((x) => x.version !== null), on = there.find((x) => x.id === this.kept.chatsOn) ?? there[0];
+        if (!asked) throw new Error("Say what it looks like.");
+        if (!on) throw new Error("There's nothing on this computer that could draw it.");
+        const d = sketched(await this.think(sketching(asked, was ? reads(was) : null), { harness: on.id, model: DRAWS_WITH[on.id] ?? "default", cwd: this.home.scratch }), asked);
+        if (!d) throw new Error("What came back can't be drawn. Try again, or with other words.");
+        return d;
+    }
     private once(by: string, words: string, minutes: number, harness: Harness, o: Parameters<Harness["once"]>[0]): Promise<{ text: string }> {
         const { file, args: how, env, cwd, read } = harness.once({ ...o, env: { ...this.o.env, ...o.env } });
         return new Promise((done, fail) => {
@@ -355,16 +367,18 @@ export class Agora {
 
     open(r: { name: string } & Partial<Omit<RoomInfo, "id">>): string {
         const id = slug(r.name, (x) => this.rooms.has(x) || fs.existsSync(this.home.roomOf(x)));
-        this.keep({ about: "", color: "#4E73D2", scene: "square", view: "chat", ...r, members: (r.members ?? []).filter((m) => this.all.has(m)), name: r.name.trim() || id, id });
+        this.keep({ about: "", color: "#4E73D2", scene: "square", view: "chat", drawn: [], ...r, members: (r.members ?? []).filter((m) => this.all.has(m)), name: r.name.trim() || id, id });
         for (const m of this.room(id).members) this.introduce(id, m);
         return id;
     }
-    private keep(r: RoomInfo): void { this.rooms.set(r.id, r); this.home.saveRoom(r); this.tell({ type: "room", room: r }); }
-    changeRoom(id: string, patch: Partial<Omit<RoomInfo, "id" | "members">>): void { const r = this.room(id); this.keep({ ...r, ...patch, name: patch.name?.trim() || r.name, members: r.members, id }); }
+    // (what's drawn is read again each time: whoever gave it, only what can be drawn gets into the room's file)
+    private keep(x: RoomInfo): void { const r = { ...x, drawn: kept(x.drawn.flatMap((d) => reads(d) ?? []), x.scene) }; this.rooms.set(r.id, r); this.home.saveRoom(r); this.tell({ type: "room", room: r }); }
+    changeRoom(id: string, patch: Partial<Omit<RoomInfo, "id" | "members">>): void { const r = this.room(id); if (patch.scene && patch.scene !== r.scene) this.sketches.delete(id); this.keep({ ...r, ...patch, name: patch.name?.trim() || r.name, members: r.members, id }); }
     async closeRoom(id: string): Promise<void> {
         for (const m of this.room(id).members) this.note(m, `The room "${id}" is gone.`);
         await this.discard(this.home.roomOf(id));
         this.rooms.delete(id);
+        this.sketches.delete(id);
         this.forget(roomKey(id));
         this.tell({ type: "room-gone", id });
     }
@@ -381,6 +395,32 @@ export class Agora {
         this.keep({ ...r, members: r.members.filter((m) => m !== who) });
         this.add(roomKey(room), { at: Date.now(), from: "app", text: `${this.name(who)} left` });
         this.note(who, `You aren't in the room "${room}" any more.`);
+    }
+    /** What was drawn for a room, and isn't behind it: that's what "the same, but by night" is about, until there's something else. */
+    private sketches = new Map<string, Drawing>();
+    /** Somebody wants something to be drawn for a room. That takes a while. The user sees it then, and says whether it goes there:
+     *  unless they have already, or nothing is asked for that one. */
+    async drawFor(who: string, room: string, words: string, agreed = false): Promise<void> {
+        const says = (text: string): void => { this.add(who, { at: Date.now(), from: "app", text }); }, place = (): string => this.rooms.get(room)?.name ?? "";
+        let d: Drawing;
+        try { const { drawn, scene } = this.room(room); d = await this.draw(words, this.sketches.get(room) ?? drawn.find((x) => x.id === scene)); } catch (err) {
+            const why = err instanceof Error ? err.message : String(err);
+            if (agreed && this.isHere(who)) says(`The picture for ${place()} couldn't be drawn: ${why}`);
+            return this.note(who, `What you asked to have drawn for the room "${room}" couldn't be: ${why}`);
+        }
+        if (!this.rooms.has(room) || !this.isHere(who)) return;
+        this.sketches.set(room, d);
+        const s = this.awake.get(who), what = `Put this behind ${place()}`, put = (use = true): void => { const r = this.room(room); this.changeRoom(room, { drawn: [...r.drawn, d], ...(use ? { scene: d.id } : {}) }); };
+        if (agreed) return put();
+        if (s?.live.permissions === "never") { put(); this.add(who, { at: Date.now(), from: "app", text: "", asked: { what, detail: d.words, answer: "unasked", here: true } }); return; }
+        // (it fell asleep before it was drawn: there's nobody to ask, and it isn't lost)
+        if (!s) { put(false); return says(`“${d.name}” is drawn. It's among the pictures of ${place()}, in its settings.`); }
+        s.ask({ kind: "change", what, detail: d.words, picture: { drawing: d, color: this.room(room).color }, always: false }, (said) => {
+            if (said === "no") return this.note(who, `The user doesn't want what was drawn for the room "${room}". If they say what should be different, ask for it again with just that: what they've seen is known.`);
+            if (!this.rooms.has(room)) return;
+            put();
+            this.note(who, `The user agreed: what was drawn is now behind the room "${room}". They see it when that room is shown as a place.`);
+        });
     }
     // Nobody else is told when somebody comes or goes: that would be a turn for each of them, to say nothing.
     private introduce(room: string, who: string): void {

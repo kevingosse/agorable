@@ -4,6 +4,7 @@
 
 // What the drawings (engine/) find when they load: they're plain scripts, older than the rest, that share two objects.
 
+import type { Drawing } from "../shared/scene.ts";
 import { dark, h } from "./dom.ts";
 
 export interface Species { id: string; label: string; coats: { id: string; accent: string }[] }
@@ -17,7 +18,9 @@ interface Kit {
     choices(harness: string): Species[];
     accentOf(species: string, coat: string): string;
     SPECIES: Record<string, { coats: Record<string, { accent: string; colors?: Record<string, string> }> }>;
-    scenes: { all: Record<string, { name: string; about?: string }>; stamp(id: string, color: string, size?: number): HTMLElement; build(id: string, o: { w: number; h: number; foot: number; color: string; scale?: number }): Scene };
+    scenes: { all: Record<string, { name: string; about?: string }>; stamp(id: string, color: string, size?: number): HTMLElement; build(id: string, o: { w: number; h: number; foot: number; color: string; scale?: number }): Scene; flat(s: Scene): HTMLCanvasElement;
+        /** From then on, that one can be built too, by its id. */
+        know(d: Drawing): void; things: string[]; fars: string[]; walls: string[]; places: string[] };
 }
 /** A place that's drawn for some width and height, in its own pixels but for k: how big those are on the page. One can stand from
  *  `floor`, the farthest, to `foot`. stands: what's on the floor there, so that nobody ends up behind it. dark: it's night there. */

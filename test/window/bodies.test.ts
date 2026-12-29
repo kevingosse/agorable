@@ -98,7 +98,8 @@ test("less motion: they hold still, and still show what they're up to", async ()
         const moves = async (): Promise<boolean> => { const all = new Set<string>(); for (let i = 0; i < 12; i++) { all.add(await picture(page, ".nest")); await page.waitForTimeout(110); } return all.size > 1; };
         assert.ok(await moves());
         await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.waitForTimeout(100);
+        await page.waitForFunction(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+        await page.waitForTimeout(200);
         assert.ok(!await moves());
         const asleep = await picture(page, ".nest");
         await page.fill(".composer textarea", "Are you there?");
