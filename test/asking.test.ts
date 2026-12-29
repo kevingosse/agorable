@@ -188,11 +188,11 @@ test("one that wants to sleep waits for what the user says to what it asked", as
 
 test("the others are put to sleep, and extensions turned on or off, if the user agrees; also from its terminal", async () => {
     await using t = await agora();
-    extension(t.home, "tally", { "extension.json": { name: "Tally", page: "page.html" }, "page.html": "<p>1</p>" });
+    extension(t.home, "marks", { "extension.json": { name: "Marks", page: "page.html" }, "page.html": "<p>1</p>" });
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" });
     t.a.wake(pip);
     await t.idle(pip);
-    await until(() => t.a.extensions.has("tally"));
+    await until(() => t.a.extensions.has("marks"));
     t.a.write(boo, "!sh agorable sleep pip");
     const q = await question(t, boo);
     assert.equal(q.what, "Put Pip to sleep");
@@ -202,15 +202,15 @@ test("the others are put to sleep, and extensions turned on or off, if the user 
     t.a.answer(boo, (await question(t, boo)).id, "yes");
     await until(() => t.a.allRooms()[0]?.members.length === 2);
     // (one that's turned on shows what it wants first, as it always does)
-    uses(t, boo, "change", { what: "tally", to: { on: true } });
-    await until(() => t.lines(boo).some((l) => l.offer === "tally"));
-    t.a.turnExtension("tally", true);
+    uses(t, boo, "change", { what: "marks", to: { on: true } });
+    await until(() => t.lines(boo).some((l) => l.offer === "marks"));
+    t.a.turnExtension("marks", true);
     // (what could run a command isn't for a page to give)
-    for (const more of [{ options: ["--x"] }, { config: t.home }]) assert.throws(() => t.a.extensionDoes("tally", "task", { text: "x", ...more }), /Only its program/);
-    uses(t, boo, "change", { what: "tally", to: { on: false } });
+    for (const more of [{ options: ["--x"] }, { config: t.home }]) assert.throws(() => t.a.extensionDoes("marks", "task", { text: "x", ...more }), /Only its program/);
+    uses(t, boo, "change", { what: "marks", to: { on: false } });
     t.a.answer(boo, (await question(t, boo)).id, "yes");
     await until(() => !t.a.extensions.list()[0]!.on);
-    assert.ok(fs.existsSync(path.join(t.home, "extensions", "tally")));
+    assert.ok(fs.existsSync(path.join(t.home, "extensions", "marks")));
 });
 
 });
