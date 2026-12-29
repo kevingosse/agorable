@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, screen, session, shell, Tray, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, session, shell, Tray, utilityProcess } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { Agora } from "../core/agora.ts";
 import type { Picture } from "../core/agora.ts";
@@ -20,6 +20,7 @@ import { Terminals } from "../core/terminals.ts";
 import type { FromHost, Port } from "../core/terminals.ts";
 import { SPOTS } from "../shared/types.ts";
 import type { Line, Spot } from "../shared/types.ts";
+import { Apart } from "./apart.ts";
 import { badge, SIZE } from "./badge.ts";
 import { Desktop } from "./desktop.ts";
 import { owl } from "./icon.ts";
@@ -27,10 +28,12 @@ import { notices } from "./notices.ts";
 import type { Notice } from "./notices.ts";
 import { another, idOf, openOther, others, shortcut } from "./others.ts";
 import { within, writeCommand } from "./reach.ts";
+import { bare, MAC, now, steady, there, tint } from "./windows.ts";
+import type { Was } from "./windows.ts";
 import { written } from "../shared/keys.ts";
 import { WINDOW } from "../shared/window.ts";
 
-const ORIGIN = "app://agorable", MAC = process.platform === "darwin", BAR = 46;
+const ORIGIN = "app://agorable";
 
 // Another folder is another Agorable: it can run next to the first one, and neither knows about the other.
 const asked = process.argv.find((a) => a.startsWith("--home="))?.slice(7) || process.env.AGORABLE_HOME;
@@ -48,7 +51,7 @@ const NEAR = ASIDE ? home : os.homedir();
 /** Started with the computer: it stays next to the clock until it's asked for. */
 const HIDDEN = process.argv.includes("--hidden");
 
-let win: BrowserWindow | null = null, agora: Agora | null = null, desktop: Desktop | null = null, closed = false;
+let win: BrowserWindow | null = null, agora: Agora | null = null, desktop: Desktop | null = null, apart: Apart | null = null, closed = false;
 /** What every page of Agorable is opened with. */
 const preferences = () => ({ preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: [`--region=${app.getSystemLocale()}`] });
 
@@ -163,13 +166,9 @@ const outside = (url: string): void => { if (/^https?:\/\//i.test(url)) void she
 /** What it's called, also in the taskbar. */
 const called = (): string => (agora?.settings.title ? `${agora.settings.title}: Agorable` : "Agorable");
 function show(): void {
-    const file = path.join(app.getPath("userData"), "window.json"), was = readJson<{ width: number; height: number; x?: number; y?: number; max?: boolean }>(file);
-    // (the screen it was on may be gone)
-    const seen = was?.x !== undefined && was.y !== undefined && screen.getAllDisplays().some(({ workArea: a }) => was.x! + was.width > a.x + 80 && was.x! < a.x + a.width - 80 && was.y! >= a.y - 10 && was.y! < a.y + a.height - 80);
+    const file = path.join(app.getPath("userData"), "window.json"), was = readJson<Was>(file);
     const w = win = new BrowserWindow({
-        width: was?.width ?? 1180, height: was?.height ?? 800, ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true, focusable: false } : seen ? { x: was!.x, y: was!.y } : {}), minWidth: 700, minHeight: 460, show: false, title: called(), backgroundColor: "#211B28", icon: owl(64, false, agora?.settings.owl),
-        titleBarStyle: MAC ? "hiddenInset" : "hidden", ...(MAC ? { trafficLightPosition: { x: 16, y: 16 } } : { titleBarOverlay: { color: "#00000000", symbolColor: "#808080", height: BAR - 2 } }),
-        webPreferences: preferences(),
+        ...bare(), width: was?.width ?? 1180, height: was?.height ?? 800, ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true, focusable: false } : there(was)), minWidth: 700, minHeight: 460, show: false, title: called(), icon: owl(64, false, agora?.settings.owl), webPreferences: preferences(),
     });
     if (was?.max) w.maximize();
     w.on("page-title-updated", (e) => e.preventDefault());
@@ -177,12 +176,10 @@ function show(): void {
     counted = -1;
     if (agora) count(agora);
     if (process.platform === "win32") w.on("session-end", () => { down = true; });
-    // (a page that has crashed is loaded again, but not over and over)
-    let fell = 0;
-    w.webContents.on("render-process-gone", (_, { reason }) => { if (reason === "clean-exit" || Date.now() - fell < 5000) return; fell = Date.now(); setTimeout(() => { if (!w.isDestroyed()) w.webContents.reload(); }, 200); });
-    w.once("ready-to-show", () => (ASIDE ? w.showInactive() : w.show()));
+    steady(w);
+    w.once("ready-to-show", () => { if (ASIDE) w.showInactive(); else w.show(); apart?.begin(); });
     w.on("close", (e) => {
-        try { writeJson(file, { ...w.getNormalBounds(), max: w.isMaximized() }); } catch { /* it opens where it wants next time */ }
+        try { writeJson(file, now(w)); } catch { /* it opens where it wants next time */ }
         // (that's leaving, if the user wants it to be. If somebody's at work and they'd rather stay after all, it's still there)
         if (agora && !agora.settings.stays && !leaving) { e.preventDefault(); app.quit(); }
     });
@@ -308,11 +305,13 @@ function listen(a: Agora): void {
     });
     ipcMain.handle("open-other", (e, dir: string) => { mine(e); if (others(NEAR, home).some((o) => o.home === dir)) openOther(dir); });
     ipcMain.handle("starts", (e, on?: boolean) => { mine(e); return starts(on); });
-    ipcMain.handle("frame", (e, dark: boolean) => { mine(e); if (e.sender !== win?.webContents) return; win?.setBackgroundColor(dark ? "#211B28" : "#FFFFFF"); if (!MAC) win?.setTitleBarOverlay({ color: "#00000000", symbolColor: dark ? "#C0B4CB" : "#5E5369", height: BAR - 2 }); });
+    ipcMain.handle("frame", (e, dark: boolean) => { mine(e); const w = BrowserWindow.fromWebContents(e.sender); if (w && (w === win || apart?.has(w))) tint(w, dark); });
+    ipcMain.handle("front", (e, { page, where, text }: { page?: string; where?: string; text?: string }) => { mine(e); if (page) apart?.front(page); else front(where, text ? { text, files: [] } : undefined); });
     const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id), chat: (id) => (a.chats.has(id) ? a.chats.get(id) : null) }));
     a.on((n) => {
         win?.webContents.send("news", n);
         desktop?.hears(n);
+        apart?.hears(n);
         const notice = worth(n);
         if (notice) tell(a, notice, n.type === "line" ? n.line : null);
         // (another program asked for those: the window may be right there)
@@ -355,6 +354,7 @@ else {
         win?.hide();
         tray?.destroy();
         desktop?.close();
+        apart?.close();
         void agora.close().finally(() => { closed = true; app.quit(); });
     });
     void app.whenReady().then(async () => {
@@ -366,7 +366,9 @@ else {
         const a: Agora = new Agora({ home, harnesses, terminals: new Terminals(port), resources: RESOURCES, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
         listen(a);
         desktop = new Desktop(a, { window: () => win, front, tell: (what, data) => { const w = win, go = (): void => w?.webContents.send("desk", what, data); if (w?.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go(); }, icon: () => tray?.getBounds() ?? null, pages: { origin: ORIGIN, preferences: preferences() }, aside: ASIDE });
+        apart = new Apart({ pages: { origin: ORIGIN, preferences }, file: path.join(app.getPath("userData"), "apart.json"), window: () => win, icon: () => owl(64, false, a.settings.owl), back: (id) => { if (!down) a.apartExtension(id, false); }, aside: ASIDE });
         await a.start();
+        apart.follow(a.extensions.list());
         agora = a;
         if (ASIDE) Object.assign(globalThis, { picture: (o: Picture) => picture(a, o), desktop });
         try { writeCommand(a.home.root, process.execPath, path.join(RESOURCES, "bin")); } catch (err) { console.error(err); }

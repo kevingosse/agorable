@@ -1,0 +1,108 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The page of an extension with all that there is around it: what's there instead when something is wrong, what it wants, in
+// words, and what can be done with it. It's in Agorable's window (extensions.ts), and in the one that a page can have for
+// itself (apart.ts).
+
+import { fill, h, hasIcon, icon, list, menu, near } from "./dom.ts";
+import type { Icon, Items } from "./dom.ts";
+import { around, Frame } from "./frames.ts";
+import { ask, bridge, extensions, people } from "./state.ts";
+import type { ExtensionInfo } from "../shared/types.ts";
+
+export const get = (id: string | null): ExtensionInfo | null => extensions.find((x) => x.id === id) ?? null;
+export const mark = (x: ExtensionInfo, size = 16): SVGSVGElement => icon((hasIcon(x.icon) ? x.icon : "puzzle") as Icon, size);
+/** Something's the matter with it, and the user has to know. */
+export const ails = (x: ExtensionInfo): boolean => (x.on && !!x.wrong) || x.more.length > 0;
+
+// ---------- in words ----------
+
+const NEEDS: Record<string, string> = {
+    people: "See who's there, and what they're doing", read: "Read what's said in the rooms", talks: "Read what's said in private, between you and your assistants", post: "Speak in the rooms, under its own name", rooms: "Make rooms, and change who's in them",
+    write: "Write to your assistants", wake: "Wake them up, and put them to sleep", tasks: "Have tasks done by assistants of its own, on your plan", notify: "Tell you something when you're looking elsewhere",
+    finds: "See what you look for in the search box, and add what it finds", program: "Run a program on this computer, that can do all that you can", style: "Change how Agorable looks",
+};
+/** What it wants, the way the user reads it. */
+export function wants(all: string[]): HTMLElement {
+    const tools = all.filter((w) => w.startsWith("tool:")).map((w) => w.slice(5).replaceAll("_", " ")), sites = all.filter((w) => w.startsWith("site:")).map((w) => w.slice(5).replace(/^(https|wss):\/\//, ""));
+    const said = [...all.flatMap((w) => NEEDS[w] ?? []), ...(sites.length ? [`Load things from ${list(sites)}`] : []), ...(tools.length ? [`Give your assistants something more they can do: ${list(tools)}`] : [])];
+    return said.length ? h("ul.x-wants", said.map((s) => h("li", { class: s === NEEDS.program ? "much" : "" }, s))) : h("p.dim", "It can't see anything of yours.");
+}
+
+// ---------- having one made, or changed ----------
+
+/** Puts something in the box of whoever made it. When nobody did, or they're gone, the user says who. */
+export function tell(e: Event | HTMLElement, by: string | null, text: string): void {
+    const go = (id: string): void => around.draft(id, text);
+    if (by && people.has(by)) return go(by);
+    if (people.size === 1) return go([...people.keys()][0]!);
+    menu([{ title: "Ask" }, ...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, note: p.job, act: () => go(p.id) }))], near(e));
+}
+const maker = (x: ExtensionInfo): string | null => (x.by ? people.get(x.by)?.name ?? null : null);
+const fix = (x: ExtensionInfo, why: string, cls = ""): HTMLElement => h("button.btn.small", { class: cls, onclick: (e: MouseEvent) => tell(e, x.by, `“${x.name}” has stopped working. This is what it says:\n${why}`) }, maker(x) ? `Ask ${maker(x)} to fix it` : "Have it fixed");
+/** remove: asks whether it should be removed, where that can be asked. */
+export function itsMenu(x: ExtensionInfo, remove?: () => void): Items {
+    return [
+        { label: "Ask for a change…", note: maker(x) ? `${maker(x)} made it` : "Any of your assistants can do it", icon: "pencil", act: () => tell(document.querySelector<HTMLElement>(`[data-tab="${x.id}"]`) ?? document.body, x.by, `About “${x.name}”: `) },
+        x.page ? { label: x.apart ? "Back among the tabs" : "In a window of its own", note: x.apart ? null : "For another screen, for instance", icon: x.apart ? "home" : "out", act: () => ask.apartExtension(x.id, !x.apart) } : null,
+        { label: "Load it again", icon: "again", act: () => ask.againExtension(x.id) },
+        { label: "Look inside", note: "Its files", icon: "folder", act: () => bridge.openFolder("extension", x.id) },
+        "-",
+        x.on || x.more.length ? { label: "Turn it off", icon: "close", act: () => ask.turnExtension(x.id, false) } : null,
+        remove ? { label: "Remove it…", icon: "trash", danger: true, act: remove } : null,
+    ];
+}
+
+// ---------- a page, and what's there instead ----------
+
+/** One place of one extension: its page, or what's wrong with it. It follows what happens to it. */
+export class Slot {
+    readonly el = h("div.x-slot");
+    readonly id: string;
+    private place: "page" | "panel" | "view";
+    private frame: Frame | null = null;
+    private is = "";
+    private stuck = 0;
+    constructor(id: string, place: "page" | "panel" | "view") { this.id = id; this.place = place; this.refresh(); }
+    refresh(): void {
+        const x = get(this.id);
+        if (!x) return;
+        const is = JSON.stringify([x.version, x.on, x.more, x.wrong, x[this.place], this.stuck === x.version]);
+        if (is === this.is) return;
+        this.is = is;
+        this.frame?.dispose();
+        this.frame = null;
+        if (x.more.length) return fill(this.el, this.changed(x));
+        if (x.wrong) return fill(this.el, this.wreck(x, `${x.name} has stopped working`, x.wrong));
+        if (this.stuck === x.version) return fill(this.el, this.wreck(x, `${x.name} doesn't answer any more`, "Its page is in the middle of something that never ends."));
+        const f = this.frame = new Frame(x.id, this.place);
+        f.onstuck = () => { this.stuck = x.version; this.refresh(); };
+        fill(this.el, f.el);
+    }
+    dispose(): void { this.frame?.dispose(); this.el.remove(); }
+    private wreck(x: ExtensionInfo, title: string, why: string): HTMLElement {
+        return h("div.x-wreck", icon("warn", 24), h("b", title), h("p", "Everything else is fine. This is what it ran into:"), h("pre", h("code", why)),
+            h("div.offers", fix(x, why, "main"), h("button.btn.small", { onclick: () => { this.stuck = 0; ask.againExtension(x.id); } }, "Load it again"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "Turn it off")));
+    }
+    private changed(x: ExtensionInfo): HTMLElement {
+        return h("div.x-wreck.x-more", mark(x, 24), h("b", `${x.name} has changed`), h("p", "It wants something more than before. It's off until you've said what you think of that."), wants(x.more),
+            h("div.offers", h("button.btn.small.main", { onclick: () => ask.turnExtension(x.id, true) }, "All right"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No, leave it off")));
+    }
+}
+
+// ---------- what they change in the look of a window ----------
+
+/** Puts that on, or takes it off again, as they come, go, and change. */
+export function looks(): void {
+    for (const x of extensions) look(x.id, x.on && x.style && !x.wrong ? x.version : null);
+    for (const el of document.head.querySelectorAll<HTMLElement>("link[data-look-of]")) if (!get(el.dataset.lookOf!)) el.remove();
+}
+function look(id: string, version: number | null): void {
+    const was = document.head.querySelector<HTMLLinkElement>(`link[data-look-of="${id}"]`);
+    if (was?.dataset.version === String(version ?? "")) return;
+    if (version === null) return was?.remove();
+    // (the one before stays until this one is there, so that nothing blinks)
+    document.head.append(h("link", { rel: "stylesheet", href: `/extension-style?id=${id}&v=${version}`, data: { lookOf: id, version: String(version) }, onload: () => was?.remove(), onerror: () => was?.remove() }));
+}

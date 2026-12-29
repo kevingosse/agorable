@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import type { FrameLocator } from "playwright-core";
+import type { FrameLocator, Page } from "playwright-core";
 import { extension, fromGuide } from "../help.ts";
 import { start } from "./help.ts";
 
@@ -173,6 +173,53 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await p.waitForSelector('.talk[data-mode="place"]');
             assert.equal(await p.locator(".talk-shown").count(), 0);
             assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
+    test("a page in a window of its own: its tab leads there, and closing it brings the page back", async () => {
+        let t = await start();
+        const errors: string[] = [], opens = async (does: () => Promise<unknown>): Promise<Page> => { const [w] = await Promise.all([t.app.waitForEvent("window"), does()]); w.on("pageerror", (e) => errors.push(e.message)); await w.waitForSelector(".topbar b"); return w; };
+        const own = (w: Page): FrameLocator => w.frameLocator('.x-page[data-ext="maps"] iframe'), tab = '.top-tab[data-tab="maps"]';
+        try {
+            await t.call("hatch", { name: "Boo" });
+            extension(t.home, "maps", { "extension.json": { name: "Maps", icon: "globe", page: "page.html" }, "page.html": `${HEAD}<h1 id="is"></h1><button onclick="agorable.go('boo')">Boo</button><button onclick="agorable.draft('boo', 'Where is this?')">Ask</button><script type="module">await agorable.ready; const { me } = agorable; document.getElementById("is").textContent = me.place + " " + me.where; agorable.on("extra", () => {});</script>` });
+            await on(t, "maps");
+            await t.page.click(tab);
+            await page(t, "maps").locator("#is", { hasText: /^page / }).waitFor();
+            await t.page.click(tab, { button: "right" });
+            const w = await opens(() => t.page.click(".menus >> text=In a window of its own"));
+            assert.equal(await w.locator(".topbar b").innerText(), "Maps");
+            await own(w).locator("#is", { hasText: "page null" }).waitFor();
+            // here, it's only a tab that leads there
+            await t.page.waitForSelector(`${tab}[title="In a window of its own"]`);
+            assert.equal(await t.page.locator(".x-pages iframe").count(), 0, "it isn't in two places");
+            await t.page.waitForSelector(".pane .head", { state: "visible" });
+            await t.page.click(tab);
+            assert.ok(await t.page.locator(".pane .head").isVisible());
+            // what it leads to is in Agorable's window
+            await own(w).locator("text=Ask").click();
+            await t.page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".pane textarea")?.value === "Where is this?");
+            await own(w).locator("text=Boo").click();
+            await t.page.waitForSelector('.row.here[data-id="boo"]');
+            // it's there again after a restart, and gone while it's off
+            await t.close(true);
+            const kept = t.home;
+            t = await start({ home: kept });
+            const again = t.app.windows().find((x) => x.url().includes("apart.html")) ?? await t.app.waitForEvent("window", (x) => x.url().includes("apart.html"));
+            await own(again).locator("#is", { hasText: "page null" }).waitFor();
+            await Promise.all([again.waitForEvent("close"), t.call("turnExtension", "maps", false)]);
+            const back = await opens(() => t.call("turnExtension", "maps", true));
+            // whatever is wrong with it is said there
+            fs.writeFileSync(path.join(t.home, "extensions", "maps", "extension.json"), "{");
+            await back.waitForSelector(".x-wreck >> text=Maps has stopped working");
+            extension(t.home, "maps", { "extension.json": { name: "Maps", icon: "globe", page: "page.html" } });
+            await own(back).locator("#is", { hasText: "page null" }).waitFor();
+            // the user closes it: its page is back among the tabs
+            await Promise.all([back.waitForEvent("close"), back.evaluate(() => window.close())]);
+            await there(t, "maps", (x) => !x.apart);
+            await t.page.click(tab);
+            await page(t, "maps").locator("#is", { hasText: /^page / }).waitFor();
+            assert.deepEqual([t.errors, errors], [[], []]);
         } finally { await t.close(); }
     });
 

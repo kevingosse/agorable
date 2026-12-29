@@ -46,4 +46,6 @@ contextBridge.exposeInMainWorld("agorable", {
     onDesk(fn: (what: string, data: unknown) => void) { ipcRenderer.on("desk", (_, what: string, data: unknown) => fn(what, data)); },
     keys: (suspend?: boolean) => ipcRenderer.invoke("keys", suspend),
     frame(dark: boolean) { void ipcRenderer.invoke("frame", dark); },
+    /** Another window: the one that a page has for itself, or Agorable's own, on a conversation and with something in its box. */
+    front(which: { page?: string; where?: string; text?: string }) { void ipcRenderer.invoke("front", which); },
 });

@@ -64,7 +64,7 @@ than what they agreed to, it's off until they agree again.
 | `name` | What it's called: letters, digits and spaces |
 | `icon` | One of: calendar, chart, gauge, book, bell, bolt, globe, heart, star, list, chat, folder, gear, search, puzzle, check, clock, warn |
 | `what` | What it's for, in a few words. The user reads that before they say yes |
-| `page` | A page of its own, in a tab at the top of the window, with all the room there is |
+| `page` | A page of its own, in a tab at the top of the window, with all the room there is. The user can have it in a window of its own, for another screen: from the menu of that tab, or you do it, with `change` and `{"window": true}` |
 | `glance` | Something small that's always there, at the right end of the tabs. It's 30 px high, and as wide as what's in it, 320 px at most |
 | `panel` | Something beside a conversation, 300 px wide. The user opens it with a button above that conversation |
 | `view` | Another way to see a room, next to Chat and Place. What's said there stays beside it. `agorable.me.where` says which room |
@@ -104,7 +104,8 @@ await agorable.ready;                          // before anything's shown: it ha
 agorable.me                                    // { id, name, place, look, where, who }
                                                // place: page, view, glance, panel, line, card, attach, popover or answer
                                                // look: light or dark. who: whose card it's on
-                                               // where: the conversation that's shown, "obol" or "room:garden"
+                                               // where: the conversation that's shown, "obol" or "room:garden".
+                                               // Nothing in a window of its own
 agorable.on("look", (look) => {});             // the user went from light to dark. The style follows by itself
 agorable.on("where", (where) => {});           // they opened another conversation
 

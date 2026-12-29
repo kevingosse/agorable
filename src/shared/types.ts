@@ -309,6 +309,8 @@ export interface ExtensionInfo extends Partial<Record<Spot, string>> {
     version: number;
     /** The number on its tab. */
     count: number;
+    /** Its page is in a window of its own. */
+    apart: boolean;
     /** Whether it has a program, and that's running. */
     runs: boolean;
 }

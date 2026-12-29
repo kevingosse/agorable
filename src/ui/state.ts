@@ -29,6 +29,9 @@ export interface Bridge {
     /** Ends what runs the pages of an extension. */
     endFrames(id: string): Promise<void>;
     frame(dark: boolean): void;
+    /** Brings another window to the front: the one that a page has for itself, or Agorable's own, on a conversation and with
+     *  something in its box. */
+    front(which: { page: string } | { where: string; text?: string }): void;
     /** Whether terminals find the "agorable" command; or decides it. */
     within(on?: boolean): Promise<boolean>;
     /** The Agorables that are there besides this one. */
@@ -114,6 +117,8 @@ export const ask = {
     look: async () => { harnesses = await bridge.call("look") as HarnessInfo[]; emit("cast", ""); },
     turnExtension: call("turnExtension") as (id: string, on: boolean) => void,
     againExtension: call("againExtension") as (id: string) => void,
+    /** Its page: in a window of its own, or back among the tabs. */
+    apartExtension: call("apartExtension") as (id: string, apart: boolean) => void,
     removeExtension: call("removeExtension") as (id: string) => void,
     /** What extensions have for what's typed in the search box. */
     finds: (words: string) => bridge.call("finds", words) as Promise<Found[]>,

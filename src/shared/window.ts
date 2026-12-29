@@ -68,6 +68,7 @@ export const WINDOW: Record<string, Way> = {
     look: { by: "look_up", tells: true },
     turnExtension: { by: "change" },
     againExtension: { by: "change" },
+    apartExtension: { by: "change" },
     removeExtension: { by: "remove" },
     extensionDoes: { only: "That's how the page of an extension talks with it.", tells: true },
     extensionRow: { only: "It's a click on something that an extension shows." },

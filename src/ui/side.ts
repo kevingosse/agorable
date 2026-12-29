@@ -9,11 +9,12 @@ import { button, fill, h, hasIcon, icon, menu, near, paint, redraws } from "./do
 import type { Icon } from "./dom.ts";
 import { accentOf, owl, stamp, tile } from "./look.ts";
 import { lifts, takes } from "./drag.ts";
-import { follow, get, itsMenu } from "./extensions.ts";
+import { follow, its } from "./extensions.ts";
 import { find } from "./find.ts";
 import { start } from "./hatch.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
+import { get } from "./slot.ts";
 import { ask, awake, chatAt, chats, cmd, extensions, on, out, people, read, roomAt, rooms, settings, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { arranged, partOf } from "../shared/parts.ts";
@@ -76,7 +77,7 @@ function sections(): HTMLElement[] {
 /** A part of the list goes somewhere else in it, by its title. */
 function moves(sec: HTMLElement, order: string[], at: number): void {
     const title = sec.querySelector<HTMLElement>("h3")!, swap = (to: number): void => ask.set({ order: order.map((x, i) => (i === at ? order[to]! : i === to ? order[at]! : x)) });
-    title.addEventListener("contextmenu", (e) => { e.preventDefault(); const x = get(sec.dataset.ext ?? null); menu([at ? { label: "Move it up", icon: "up", act: () => swap(at - 1) } : null, at < order.length - 1 ? { label: "Move it down", icon: "down", act: () => swap(at + 1) } : null, ...(x ? ["-" as const, ...itsMenu(x)] : [])], { x: e.clientX, y: e.clientY }); });
+    title.addEventListener("contextmenu", (e) => { e.preventDefault(); const x = get(sec.dataset.ext ?? null); menu([at ? { label: "Move it up", icon: "up", act: () => swap(at - 1) } : null, at < order.length - 1 ? { label: "Move it down", icon: "down", act: () => swap(at + 1) } : null, ...(x ? ["-" as const, ...its(x)] : [])], { x: e.clientX, y: e.clientY }); });
     title.addEventListener("pointerdown", (down) => {
         if (down.button !== 0 || (down.target as Element).closest("button")) return;
         let held = false;
@@ -136,7 +137,7 @@ function chatRow(c: Asked): HTMLElement {
 /** One that an extension has there. It leads to a conversation, or to its own page. */
 function addedRow(ext: string, r: Row): HTMLElement {
     const x = get(ext)!, act = (): void => follow(ext, r);
-    const el = row(`${partOf(ext)}/${r.id}`, "added", act, (e) => menu(itsMenu(x), { x: e.clientX, y: e.clientY }),
+    const el = row(`${partOf(ext)}/${r.id}`, "added", act, (e) => menu(its(x), { x: e.clientX, y: e.clientY }),
         h("span.row-mark", icon((hasIcon(r.icon) ? r.icon : hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)), h("span.row-words", h("b.row-name", r.text), h("span.row-line", r.note)), h("span.row-end", r.busy ? h("i.dots3") : null, h("i.unread", r.count ? String(r.count) : "")));
     el.title = settings.side === "rail" && r.note ? `${r.text}: ${r.note}` : r.note || r.text;
     return el;

@@ -11,12 +11,13 @@ import { stamp, tile } from "./look.ts";
 import { draft } from "./composer.ts";
 import { asleep, beginning, everybody } from "./pages.ts";
 import { Card } from "./card.ts";
-import { above, Bar, brings, Drawn, get, Offer, shown as asShown, Slot, tabs, ways } from "./extensions.ts";
+import { above, Bar, brings, Drawn, Offer, shown as asShown, tabs, ways } from "./extensions.ts";
 import { find, isOpen } from "./find.ts";
 import { around, moved } from "./frames.ts";
 import * as hatch from "./hatch.ts";
 import * as sheets from "./sheets.ts";
 import * as side from "./side.ts";
+import { get, looks, Slot } from "./slot.ts";
 import { ask, awake, bridge, chatAt, cmd, extensions, guests, harnesses, isThere, lines, mac, members, on, out, people, read, roomAt, unread, whatIsRead } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
@@ -54,7 +55,7 @@ export function build(root: HTMLElement): void {
     root.append(h("div.window", bar.el, app, pages));
     around.where = () => (isThere(at) ? at : null);
     around.go = (where) => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); show(where); };
-    around.draft = (to, text) => { if (!isThere(to)) throw new Error(`There's no conversation called "${to}".`); draftTo(to, text); };
+    around.draft = (to, text) => { if (!isThere(to)) throw new Error(`There's no conversation called "${to}".`); sheets.close(); draftTo(to, text); };
     on("extensions", follow);
     whatIsRead((where) => where === at && !front && kind === "talk" && document.hasFocus());
     window.addEventListener("focus", () => { if (kind === "talk" && !front) read(at); });
@@ -103,9 +104,12 @@ function pictureOf(who: string): { x: number; y: number; k: number } | null {
 }
 const first = (): string => [...people.values()].find(awake)?.id ?? [...people.values()].find((p) => p.pinned)?.id ?? (people.size ? "all" : "new");
 
+/** Which pages are here, and not in a window of their own. */
+const here = (id: string | null): boolean => tabs().some((x) => x.id === id && !x.apart);
 /** Brings a tab in front: the page of an extension, or Agorable itself. */
 export function tab(id: string | null): void {
-    front = tabs().some((x) => x.id === id) ? id : null;
+    if (id && get(id)?.apart) return bridge.front({ page: id });
+    front = here(id) ? id : null;
     localStorage.setItem("tab", front ?? "");
     if (front && !opened.has(front)) { const s = new Slot(front, "page"); opened.set(front, s); pages.append(s.el); }
     app.hidden = !!front;
@@ -119,20 +123,11 @@ export function tab(id: string | null): void {
 /** Some of them came, went, or changed. */
 function follow(): void {
     // (one that's off is gone, with what it was doing)
-    for (const [id, s] of opened) if (tabs().some((x) => x.id === id)) s.refresh(); else { s.dispose(); opened.delete(id); }
+    for (const [id, s] of opened) if (here(id)) s.refresh(); else { s.dispose(); opened.delete(id); }
     if (front && !opened.has(front)) tab(null);
     if (beside) { const x = get(beside.slot.id); if (x?.panel && (x.on || x.more.length)) beside.slot.refresh(); else panel(null); }
     dressHead();
-    for (const x of extensions) look(x.id, x.on && x.style && !x.wrong ? x.version : null);
-    for (const el of document.head.querySelectorAll<HTMLElement>("link[data-look-of]")) if (!get(el.dataset.lookOf!)) el.remove();
-}
-/** What one of them changes in the look of the window. */
-function look(id: string, version: number | null): void {
-    const was = document.head.querySelector<HTMLLinkElement>(`link[data-look-of="${id}"]`);
-    if (was?.dataset.version === String(version ?? "")) return;
-    if (version === null) return was?.remove();
-    // (the one before stays until this one is there, so that nothing blinks)
-    document.head.append(h("link", { rel: "stylesheet", href: `/extension-style?id=${id}&v=${version}`, data: { lookOf: id, version: String(version) }, onload: () => was?.remove(), onerror: () => was?.remove() }));
+    looks();
 }
 /** Opens a panel beside the conversation, or closes the one that's there. */
 function panel(id: string | null): void {

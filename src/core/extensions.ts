@@ -32,7 +32,7 @@ const WAIT = 10 * 60_000, LOG = 512 * 1024, SHOWN = 200_000;
 const FOUND = 8, SOON = 4000;
 
 interface Manifest extends Partial<Record<Spot, string>> { name: string; icon: string; what: string; style?: string; rows?: string; finds?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[] }
-interface Kept { on: boolean; agreed: string[]; by: string | null; no?: boolean }
+interface Kept { on: boolean; agreed: string[]; by: string | null; no?: boolean; apart?: boolean }
 interface One {
     id: string;
     is: Manifest | null;
@@ -224,7 +224,7 @@ export class Extensions {
         return [...this.all.values()].sort((a, b) => a.id.localeCompare(b.id)).map((x) => {
             const k = this.kept[x.id], { icon = "puzzle", what = "", rows, needs = [] } = x.is ?? {}, files = Object.fromEntries(([...SPOTS, "style", "finds"] as const).flatMap((s) => (x.is?.[s] ? [[s, x.is[s]]] : []))), more = k?.on && x.is ? wants(x.is).filter((w) => !k.agreed.includes(w)) : [];
             // (one that's on and can't be read any more is still there, to say so)
-            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...files, ...(rows ? { rows: { title: rows, all: x.rows } } : {}), wrong: x.wrong, version: x.version, count: x.count, runs: !!x.program };
+            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...files, ...(rows ? { rows: { title: rows, all: x.rows } } : {}), wrong: x.wrong, version: x.version, count: x.count, apart: !!k?.apart, runs: !!x.program };
         });
     }
     has(id: string): boolean { return this.all.has(id); }
@@ -237,6 +237,14 @@ export class Extensions {
         if (!x || (on && !x.is)) return;
         this.keep(id, { on, no: !on, ...(on ? { agreed: wants(x.is!) } : {}) });
         if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.rows = []; x.busy = null; }
+        this.changed();
+    }
+    /** Its page: in a window of its own, or back among the tabs. */
+    apart(id: string, is: boolean): void {
+        const x = this.all.get(id);
+        if (!x) return;
+        if (is && !x.is?.page) throw new Error(`${x.name} has no page.`);
+        this.keep(id, { apart: is });
         this.changed();
     }
     private keep(id: string, what: Partial<Kept>): void {

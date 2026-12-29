@@ -198,6 +198,7 @@ export class Agora {
     async picture(o: Picture): Promise<string> { if (!this.o.picture) throw new Error("There's no window to take a picture of."); return this.o.picture(o); }
     turnExtension(id: string, on: boolean): void { this.extensions.turn(id, on); }
     againExtension(id: string): void { this.extensions.again(id); }
+    apartExtension(id: string, apart: boolean): void { this.extensions.apart(id, apart); }
     removeExtension(id: string): Promise<void> { return this.extensions.remove(id, (d) => this.discard(d)); }
     /** For its pages. (Options of a program can run commands, and so can what's in its config folder. A page can't: only a program
      *  of its own may give some.) */

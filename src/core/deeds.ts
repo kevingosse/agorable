@@ -257,7 +257,7 @@ export class Deeds {
             const r = a.room(m.id);
             return [`${r.name} (id: ${r.id}). With change:`, ...this.fields(ROOM, r, false), "- draw (another picture behind it, that isn't there yet: what it should look like, or what should be different from the one it has, in the user's words. It's drawn in half a minute or so, and they see it before it goes there)", `- members (who's in it besides the user, as a list of ids; or add and remove, for some of them): ${JSON.stringify(r.members)}`].join("\n");
         }
-        if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
+        if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.page ? `\n- window (whether its page is in a window of its own, for another screen, and not among the tabs): ${x.apart}` : ""}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
         return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : [])].join("\n");
     }
     private isOut(who: string): { out: boolean } { return { out: who in this.a.out }; }
@@ -333,8 +333,11 @@ export class Deeds {
             };
         }
         if (m.kind === "extension") {
-            const x = a.extensions.list().find((e) => e.id === m.id)!, on = "on" in to ? yes((to as Args).on) : null;
-            if (on === null) throw new Error('An extension is on or off: {"on": false}. Its files are for you to change.');
+            const x = a.extensions.list().find((e) => e.id === m.id)!, given = to as Args, on = "on" in given ? yes(given.on) : null, apart = "window" in given ? yes(given.window) : null;
+            if (on === null && apart === null) throw new Error('An extension is on or off: {"on": false}. Its page can be in a window of its own: {"window": true}. Its files are for you to change.');
+            // (closing that window undoes it)
+            if (apart !== null) a.apartExtension(x.id, apart);
+            if (on === null) return apart === x.apart ? SAME : `The page of ${x.name} is ${apart ? "in a window of its own. When the user closes that, it's back" : "back"} among the tabs.${x.on ? "" : " It isn't on yet, though."}`;
             if (on === x.on && !x.wrong) return SAME;
             // (what it wants is shown to the user, and that's where they say yes)
             if (on && x.on) { a.againExtension(x.id); return `${x.name} is loaded again. The "agorable log" command says what goes wrong with it, if it does again.`; }

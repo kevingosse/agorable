@@ -14,92 +14,19 @@ import { around, Frame, picked } from "./frames.ts";
 import { owl } from "./look.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
+import { ails, get, itsMenu, mark, Slot, tell, wants } from "./slot.ts";
 import { ask, bridge, extensions, isThere, on, people, settings, unread } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
 import { isPath } from "../shared/md.ts";
 import type { ExtensionInfo, Line, Row, Spot } from "../shared/types.ts";
 
 const WIDE = 320;
-export const get = (id: string | null): ExtensionInfo | null => extensions.find((x) => x.id === id) ?? null;
-const mark = (x: ExtensionInfo, size = 16): SVGSVGElement => icon((hasIcon(x.icon) ? x.icon : "puzzle") as Icon, size);
-/** Something's the matter with it, and the user has to know. */
-const ails = (x: ExtensionInfo): boolean => (x.on && !!x.wrong) || x.more.length > 0;
+/** Something new, that one of them is asked for. */
+export const create = (e: Event | HTMLElement): void => tell(e, null, "I'd like a page in Agorable that shows ");
+/** Its menu, with all that's in it. */
+export const its = (x: ExtensionInfo): Items => itsMenu(x, () => sheets.removeExtension(x));
 /** Those with a tab: a page, or something to say. */
 export const tabs = (): ExtensionInfo[] => extensions.filter((x) => (x.on && x.page) || ails(x));
-
-// ---------- in words ----------
-
-const NEEDS: Record<string, string> = {
-    people: "See who's there, and what they're doing", read: "Read what's said in the rooms", talks: "Read what's said in private, between you and your assistants", post: "Speak in the rooms, under its own name", rooms: "Make rooms, and change who's in them",
-    write: "Write to your assistants", wake: "Wake them up, and put them to sleep", tasks: "Have tasks done by assistants of its own, on your plan", notify: "Tell you something when you're looking elsewhere",
-    finds: "See what you look for in the search box, and add what it finds", program: "Run a program on this computer, that can do all that you can", style: "Change how Agorable looks",
-};
-/** What it wants, the way the user reads it. */
-function wants(all: string[]): HTMLElement {
-    const tools = all.filter((w) => w.startsWith("tool:")).map((w) => w.slice(5).replaceAll("_", " ")), sites = all.filter((w) => w.startsWith("site:")).map((w) => w.slice(5).replace(/^(https|wss):\/\//, ""));
-    const said = [...all.flatMap((w) => NEEDS[w] ?? []), ...(sites.length ? [`Load things from ${list(sites)}`] : []), ...(tools.length ? [`Give your assistants something more they can do: ${list(tools)}`] : [])];
-    return said.length ? h("ul.x-wants", said.map((s) => h("li", { class: s === NEEDS.program ? "much" : "" }, s))) : h("p.dim", "It can't see anything of yours.");
-}
-
-// ---------- having one made, or changed ----------
-
-/** Puts something in the box of whoever made it. When nobody did, or they're gone, the user says who. */
-function tell(e: Event | HTMLElement, by: string | null, text: string): void {
-    const go = (id: string): void => { sheets.close(); home.draftTo(id, text); };
-    if (by && people.has(by)) return go(by);
-    if (people.size === 1) return go([...people.keys()][0]!);
-    menu([{ title: "Ask" }, ...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, note: p.job, act: () => go(p.id) }))], near(e));
-}
-export const create = (e: Event | HTMLElement): void => tell(e, null, "I'd like a page in Agorable that shows ");
-const maker = (x: ExtensionInfo): string | null => (x.by ? people.get(x.by)?.name ?? null : null);
-const fix = (x: ExtensionInfo, why: string, cls = ""): HTMLElement => h("button.btn.small", { class: cls, onclick: (e: MouseEvent) => tell(e, x.by, `“${x.name}” has stopped working. This is what it says:\n${why}`) }, maker(x) ? `Ask ${maker(x)} to fix it` : "Have it fixed");
-export function itsMenu(x: ExtensionInfo): Items {
-    return [
-        { label: "Ask for a change…", note: maker(x) ? `${maker(x)} made it` : "Any of your assistants can do it", icon: "pencil", act: () => tell(document.querySelector<HTMLElement>(`[data-tab="${x.id}"]`) ?? document.body, x.by, `About “${x.name}”: `) },
-        { label: "Load it again", icon: "again", act: () => ask.againExtension(x.id) },
-        { label: "Look inside", note: "Its files", icon: "folder", act: () => bridge.openFolder("extension", x.id) },
-        "-",
-        x.on || x.more.length ? { label: "Turn it off", icon: "close", act: () => ask.turnExtension(x.id, false) } : null,
-        { label: "Remove it…", icon: "trash", danger: true, act: () => sheets.removeExtension(x) },
-    ];
-}
-
-// ---------- a page, and what's there instead ----------
-
-/** One place of one extension: its page, or what's wrong with it. It follows what happens to it. */
-export class Slot {
-    readonly el = h("div.x-slot");
-    readonly id: string;
-    private place: "page" | "panel" | "view";
-    private frame: Frame | null = null;
-    private is = "";
-    private stuck = 0;
-    constructor(id: string, place: "page" | "panel" | "view") { this.id = id; this.place = place; this.refresh(); }
-    refresh(): void {
-        const x = get(this.id);
-        if (!x) return;
-        const is = JSON.stringify([x.version, x.on, x.more, x.wrong, x[this.place], this.stuck === x.version]);
-        if (is === this.is) return;
-        this.is = is;
-        this.frame?.dispose();
-        this.frame = null;
-        if (x.more.length) return fill(this.el, this.changed(x));
-        if (x.wrong) return fill(this.el, this.wreck(x, `${x.name} has stopped working`, x.wrong));
-        if (this.stuck === x.version) return fill(this.el, this.wreck(x, `${x.name} doesn't answer any more`, "Its page is in the middle of something that never ends."));
-        const f = this.frame = new Frame(x.id, this.place);
-        f.onstuck = () => { this.stuck = x.version; this.refresh(); };
-        fill(this.el, f.el);
-    }
-    dispose(): void { this.frame?.dispose(); this.el.remove(); }
-    private wreck(x: ExtensionInfo, title: string, why: string): HTMLElement {
-        return h("div.x-wreck", icon("warn", 24), h("b", title), h("p", "Everything else is fine. This is what it ran into:"), h("pre", h("code", why)),
-            h("div.offers", fix(x, why, "main"), h("button.btn.small", { onclick: () => { this.stuck = 0; ask.againExtension(x.id); } }, "Load it again"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "Turn it off")));
-    }
-    private changed(x: ExtensionInfo): HTMLElement {
-        return h("div.x-wreck.x-more", mark(x, 24), h("b", `${x.name} has changed`), h("p", "It wants something more than before. It's off until you've said what you think of that."), wants(x.more),
-            h("div.offers", h("button.btn.small.main", { onclick: () => ask.turnExtension(x.id, true) }, "All right"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No, leave it off")));
-    }
-}
 
 /** How a room can be seen, besides the ways there always are. */
 export const ways = (): ExtensionInfo[] => extensions.filter((x) => x.view && (x.on || x.more.length));
@@ -123,7 +50,7 @@ class Each {
             if (this.there.has(x.id)) continue;
             const frame = new Frame(x.id, this.spot, this.who ? { who: this.who } : {}), el = this.around(x, frame);
             frame.onstuck = () => fill(frame.el, h("button.icon-btn", { type: "button", title: `${x.name} doesn't answer any more. Click to load it again`, onclick: () => ask.againExtension(x.id) }, icon("warn", 15)));
-            frame.el.addEventListener("contextmenu", (e) => { e.preventDefault(); menu(itsMenu(x), { x: e.clientX, y: e.clientY }); });
+            frame.el.addEventListener("contextmenu", (e) => { e.preventDefault(); menu(its(x), { x: e.clientX, y: e.clientY }); });
             this.there.set(x.id, { version: x.version, frame, el });
             this.el.append(el);
         }
@@ -178,12 +105,12 @@ export class Bar {
         if (!shown) this.was = "";
         this.glances.refresh();
         if (!shown) return;
-        const n = [...unread.values()].reduce((a, b) => a + b, 0), at = this.at(), is = JSON.stringify([at, n, settings.title, settings.owl, all.map((x) => [x.id, x.name, x.icon, x.count, ails(x)])]);
+        const n = [...unread.values()].reduce((a, b) => a + b, 0), at = this.at(), is = JSON.stringify([at, n, settings.title, settings.owl, all.map((x) => [x.id, x.name, x.icon, x.count, x.apart, ails(x)])]);
         // (drawn again only if it isn't the same: a click that began on a tab still ends on it)
         if (is === this.was) return;
         this.was = is;
-        const tab = (id: string | null, pic: Node, name: string, count: number, more: Items | null): HTMLElement => h("button.top-tab", { role: "tab", "aria-selected": String(at === id), class: at === id ? "on" : "", data: { tab: id ?? "" }, onclick: () => home.tab(id), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); if (more) menu(more, { x: e.clientX, y: e.clientY }); } }, pic, h("span", name), count ? h("i.unread", String(count)) : null);
-        fill(this.tabs, tab(null, owl(), settings.title || "Agorable", n, null), all.map((x) => tab(x.id, ails(x) ? icon("warn", 15) : mark(x), x.name, x.wrong ? 0 : x.count, itsMenu(x))),
+        const tab = (id: string | null, pic: Node, name: string, count: number, more: Items | null, apart = false): HTMLElement => h("button.top-tab", { role: "tab", title: apart ? "In a window of its own" : "", "aria-selected": String(at === id), class: at === id ? "on" : "", data: { tab: id ?? "" }, onclick: () => home.tab(id), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); if (more) menu(more, { x: e.clientX, y: e.clientY }); } }, pic, h("span", name), count ? h("i.unread", String(count)) : null, apart ? icon("out", 13) : null);
+        fill(this.tabs, tab(null, owl(), settings.title || "Agorable", n, null), all.map((x) => tab(x.id, ails(x) ? icon("warn", 15) : mark(x), x.name, x.wrong ? 0 : x.count, its(x), x.apart)),
             button("Something more", "plus", create));
     }
 }
@@ -346,7 +273,7 @@ export function rows(): HTMLElement[] {
         h("h3.set-title", "Added to Agorable"),
         ...extensions.map((x) => h("div.set-row.ext", { data: { ext: x.id } }, h("span.x-mark", mark(x)), h("span", h("b", x.name), h("small", { class: ails(x) ? "bad" : "" }, x.wrong ? "It has stopped working" : x.more.length ? "It wants more than before" : x.what || "It doesn't say what it's for")),
             h("button.switch", { role: "switch", "aria-checked": String(x.on), "aria-label": x.name, onclick: () => (x.on ? ask.turnExtension(x.id, false) : sheets.turnOn(x)) }, h("i")),
-            h("button.icon-btn", { "aria-label": `More about ${x.name}`, onclick: (e: MouseEvent) => menu(itsMenu(x), near(e, { right: true })) }, icon("dots", 16)))),
+            h("button.icon-btn", { "aria-label": `More about ${x.name}`, onclick: (e: MouseEvent) => menu(its(x), near(e, { right: true })) }, icon("dots", 16)))),
         h("div.set-row", h("span", h("b", extensions.length ? "Something more" : "A page of your own, another look…"), h("small", "Say what you'd like, and one of your assistants makes it")), h("button.btn.small", { disabled: !people.size, onclick: create }, "Ask")),
     ];
 }

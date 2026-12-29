@@ -168,6 +168,27 @@ suite("Extensions", { concurrency: 4 }, () => {
         await until(() => /"line" is "nowhere.html", and there's no such file/.test(is(t, "board")?.wrong ?? ""));
     });
 
+    test("its page has a window of its own when the user asks for that, and keeps it", async () => {
+        const t = await agora();
+        const boo = t.a.hatch({ name: "Boo" });
+        extension(t.home, "maps", { "extension.json": { name: "Maps", page: "page.html" }, "page.html": "<p>" });
+        extension(t.home, "looks", { "extension.json": { name: "Looks", style: "style.css" }, "style.css": "" });
+        await until(() => t.a.extensions.has("maps") && t.a.extensions.has("looks"));
+        t.a.turnExtension("maps", true);
+        assert.equal(is(t, "maps")!.apart, false);
+        t.a.write(boo, '!tool look_up {"what":"maps"}');
+        assert.match((await until(() => t.entries("Boo").find((e) => e.tool === "look_up"))).text!, /- window \(.*\): false/);
+        // (nobody has to say yes to that: closing the window undoes it)
+        t.a.write(boo, '!tool change {"what":"maps","to":{"window":true}}');
+        await until(() => is(t, "maps")!.apart);
+        assert.match((await until(() => t.entries("Boo").find((e) => e.tool === "change"))).text!, /in a window of its own\. When the user closes that/);
+        assert.throws(() => t.a.apartExtension("looks", true), /Looks has no page/);
+        await using after = await t.again();
+        assert.equal(is(after, "maps")!.apart, true);
+        after.a.apartExtension("maps", false);
+        assert.equal(is(after, "maps")!.apart, false);
+    });
+
     test("it does what it's allowed to, and nothing else", async () => {
         await using t = await agora();
         extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"], needs: ["post", "read"] } });

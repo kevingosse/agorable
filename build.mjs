@@ -17,9 +17,9 @@ const node = { ...all, platform: "node", format: "cjs", outExtension: { ".js": "
 await Promise.all([
     build({ ...node, entryPoints: ["src/app/main.ts", "src/app/preload.ts"], outdir: "dist/app" }),
     build({ ...node, entryPoints: ["src/host/pty.ts"], outdir: "dist/host" }),
-    build({ ...all, format: "esm", entryPoints: ["src/ui/main.ts", "src/ui/out.ts", "src/ui/small.ts", "src/ui/picture.ts"], splitting: true, outdir: "dist/ui", loader: { ".woff2": "file" }, assetNames: "[name]", define: { VERSION: JSON.stringify(version), HOMEPAGE: JSON.stringify(homepage) } }),
+    build({ ...all, format: "esm", entryPoints: ["src/ui/main.ts", "src/ui/out.ts", "src/ui/small.ts", "src/ui/apart.ts", "src/ui/picture.ts"], splitting: true, outdir: "dist/ui", loader: { ".woff2": "file" }, assetNames: "[name]", define: { VERSION: JSON.stringify(version), HOMEPAGE: JSON.stringify(homepage) } }),
 ]);
-for (const page of ["index.html", "out.html", "small.html", "picture.html"]) fs.copyFileSync(`src/ui/${page}`, `dist/ui/${page}`);
+for (const page of ["index.html", "out.html", "small.html", "apart.html", "picture.html"]) fs.copyFileSync(`src/ui/${page}`, `dist/ui/${page}`);
 fs.writeFileSync("dist/icon.png", icon(1024));
 fs.writeFileSync("dist/licenses.txt", licenses());
 
