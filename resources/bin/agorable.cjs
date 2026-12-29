@@ -102,9 +102,20 @@ async function hello() {
     if (assistant) await ask({ url: AGORABLE_URL, key: AGORABLE_KEY }, "/hook/SessionStart", { ...what, inbox: process.env.CLAUDE_CODE_MESSAGING_SOCKET, token: process.env.CLAUDE_CODE_MESSAGING_TOKEN }).catch(() => {});
 }
 
+async function hook(event) {
+    // The same for the programs whose hooks are all commands. What's answered there goes back to them. If that goes wrong, they
+    // go on as if nobody had said anything.
+    let body = "", said = "{}";
+    process.stdin.setEncoding("utf8");
+    for await (const d of process.stdin) body += d;
+    try { const r = await ask({ url: AGORABLE_URL, key: AGORABLE_KEY }, `/hook/${event}`, JSON.parse(body || "{}")); if (r.status === 200) said = r.text; } catch { /* as if there were none */ }
+    process.stdout.write(said);
+}
+
 async function main() {
     const { words: [command, ...words], o } = parse(process.argv.slice(2));
     if (command === "hello") return hello();
+    if (command === "hook") return hook(words[0]);
     if (!command || command === "help" || o.help) return say(HELP);
     const home = path.resolve(o.home ?? process.env.AGORABLE_HOME ?? path.join(os.homedir(), "agorable"));
     if (assistant && (o.as || o.home)) end(1, "In an assistant's terminal, it's that assistant who speaks, and nobody else.");

@@ -1,0 +1,167 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What the programs that assistants run on have in common, whoever made them: how they're found and started, how what they do
+// is said in Agorable's words, and how a question on their screen is read.
+
+import * as cp from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import type { Gate, Seen } from "./harness.ts";
+
+export const WINDOWS = process.platform === "win32";
+/** In seconds: a question can wait for the user that long. */
+export const A_DAY = 86_400;
+
+// ---------- finding it, and starting it ----------
+
+/** Where it is: in the PATH, or where installers put such things. said: a variable that says otherwise. */
+export function locate(name: string, said: string, more: string[] = []): string | null {
+    const names = WINDOWS ? [`${name}.exe`, `${name}.cmd`] : [name], home = os.homedir();
+    const dirs = [...(process.env.PATH ?? "").split(path.delimiter), path.join(home, ".local", "bin"), ...more, ...(WINDOWS ? [path.join(process.env.APPDATA ?? home, "npm"), path.join(process.env.LOCALAPPDATA ?? home, "Microsoft", "WinGet", "Links")] : ["/opt/homebrew/bin", "/usr/local/bin"])];
+    return [process.env[said], ...dirs.filter(Boolean).flatMap((d) => names.map((n) => path.join(d, n)))].find((f) => f && fs.existsSync(f)) ?? null;
+}
+
+/** A script, for tests, or a .cmd have to be run by something. */
+export function runWith(file: string, args: string[]): { file: string; args: string[] } {
+    if (/\.[cm]?js$/.test(file)) return { file: process.execPath, args: [file, ...args] };
+    if (/\.cmd$/i.test(file)) return { file: "cmd.exe", args: ["/d", "/c", file, ...args] };
+    return { file, args };
+}
+
+/** What it prints when it's asked something, and nothing if that goes wrong. */
+export function printed(file: string, args: string[], { env = {}, ms = 15_000 }: { env?: Record<string, string>; ms?: number } = {}): Promise<{ ok: boolean; out: string }> {
+    const run = runWith(file, args);
+    return new Promise((done) => { cp.execFile(run.file, run.args, { timeout: ms, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1", ...env } }, (err, out) => done({ ok: !err, out })).stdin?.end(); });
+}
+/** Its version, empty when it doesn't say, or null when it doesn't even start. */
+export async function versionOf(file: string): Promise<string | null> {
+    const { ok, out } = await printed(file, ["--version"]);
+    return ok ? /\d[\d.]*/.exec(out)?.[0] ?? "" : null;
+}
+
+/** One on top of the other. On Windows, Path and PATH are the same. */
+export function withEnv(env: Record<string, string>, more: Record<string, string>): Record<string, string> {
+    const names = new Set(Object.keys(more).map((k) => k.toUpperCase()));
+    return { ...(WINDOWS ? Object.fromEntries(Object.entries(env).filter(([k]) => !names.has(k.toUpperCase()))) : env), ...more };
+}
+/** What a program is started with. If Agorable was itself started from a Claude Code session, that session left things about
+ *  itself there, which would be wrong for another one. What the user set on purpose stays. */
+export function cleanEnv(from: NodeJS.ProcessEnv = process.env): Record<string, string> {
+    const theirs = (k: string): boolean => /^(CLAUDE_CODE_|CLAUDE_AGENT|CLAUDECODE$|CLAUDE_PID$|CLAUDE_EFFORT$|CLAUDE_AFK_|AI_AGENT)/i.test(k) && !/^CLAUDE_CODE_(USE_|SKIP_|OAUTH_TOKEN$|GIT_BASH_PATH$)/i.test(k);
+    return Object.fromEntries(Object.entries(from).filter((e): e is [string, string] => e[1] !== undefined && e[0] !== "ELECTRON_RUN_AS_NODE" && !(from.CLAUDECODE && theirs(e[0]))));
+}
+/** All that one finds around it in a terminal of Agorable's: the "agorable" command, and the way back to here. */
+export function around(more: Record<string, string>, { bin, url, key }: { bin: string; url: string; key: string }): Record<string, string> {
+    const env = withEnv(cleanEnv(), more), PATH = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+    env[PATH] = `${bin}${path.delimiter}${env[PATH] ?? ""}`;
+    return { ...env, AGORABLE_URL: url, AGORABLE_KEY: key, AGORABLE_NODE: process.execPath };
+}
+/** For the programs whose hooks are commands: one that brings what a hook says here, and prints the answer. */
+export const hookCommand = (bin: string, event: string): string => (WINDOWS ? `agorable hook ${event}` : `/bin/sh '${path.join(bin, "agorable").replaceAll("'", "'\\''")}' hook ${event}`);
+
+// ---------- words ----------
+
+export const str = (v: unknown): string => (typeof v === "string" ? v : "");
+export const short = (s: string, n = 80): string => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one; };
+export const base = (file: string): string => file.split(/[\\/]/).pop() ?? file;
+const LONG = 4000, some = (s: string): string => (s.length > LONG ? `${s.slice(0, LONG)}\n(and ${s.length - LONG} more characters)` : s);
+
+/** Something that a program does with one of its tools. Each has names of its own for those. */
+export type Act =
+    /** about: what it says about it itself. */
+    | { does: "run"; command: string; about?: string }
+    | { does: "read"; file: string }
+    /** before: empty, or left out, when the file is new or all of it changes. */
+    | { does: "write"; file: string; before?: string; after?: string; whole?: boolean }
+    | { does: "find"; what: string }
+    | { does: "search"; what: string }
+    | { does: "page"; url: string }
+    /** It has somebody help. */
+    | { does: "help"; about: string }
+    | { does: "use"; tool: string; input: unknown }
+    /** Agorable's own tools: what they do is seen anyway. Or something that only concerns itself. */
+    | { does: "nothing" };
+
+/** What it's doing, in a few words, or null when that's nobody's business. */
+export function doing(a: Act): string | null {
+    switch (a.does) {
+        case "run": return a.about ? short(a.about) : `Running \`${short(a.command, 60)}\``;
+        case "read": return `Reading ${base(a.file)}`;
+        case "write": return `Writing in ${base(a.file)}`;
+        case "find": return `Looking for \`${short(a.what, 50)}\``;
+        case "search": return `Searching the web for “${short(a.what, 50)}”`;
+        case "page": { let host = a.url; try { host = new URL(a.url).hostname; } catch { /* as it is */ } return `Reading a page of ${short(host, 50)}`; }
+        case "help": return a.about ? `Having somebody help: ${short(a.about, 50)}` : "Having somebody help";
+        case "use": return `Using ${a.tool}`;
+        case "nothing": return null;
+    }
+}
+/** What the user is shown when it asks whether it may. */
+export function asking(a: Act): Seen {
+    switch (a.does) {
+        case "run": return { what: "Run a command", detail: a.command };
+        case "read": return { what: "Read a file", detail: a.file };
+        case "write": return { what: a.whole ? "Write a file" : "Change a file", detail: a.file, change: { before: some(a.before ?? ""), after: some(a.after ?? "") } };
+        case "find": return { what: "Look through files", detail: a.what };
+        case "search": return { what: "Search the web", detail: a.what };
+        case "page": return { what: "Read a web page", detail: a.url };
+        case "help": return { what: "Have somebody help", detail: a.about };
+        case "use": return { what: `Use ${a.tool}`, detail: short(JSON.stringify(a.input ?? {}), 400) };
+        case "nothing": return { what: "Use a tool of Agorable's", detail: "" };
+    }
+}
+
+// ---------- its screen ----------
+
+export interface Menu { text: string; options: string[]; at: number }
+
+/** A menu on its screen: what's above it, its options, and where the cursor is. foot: what's written under a menu, and nowhere else. */
+export function menu(screen: string, cursor: string, foot: RegExp): Menu | null {
+    const lines = screen.split("\n").map((l) => l.replace(/[│┃|]\s*$/, "").replace(/^\s*[│┃|](?= )/, " ").trimEnd()), first = new RegExp(`^\\s*${cursor} +(?=\\S)`);
+    const end = lines.findLastIndex((l) => foot.test(l));
+    // (a real one is the last thing there: a menu in what was said has the box under it)
+    if (end < 0 || lines.slice(end + 1).filter((l) => l.replace(/[\s─╰╯━]/g, "")).length > 1) return null;
+    const on = lines.findLastIndex((l, i) => i < end && first.test(l));
+    if (on < 0) return null;
+    const bare = (l: string): string => l.replace(cursor, " "), col = first.exec(lines[on]!)![0].length, option = (l: string): boolean => bare(l).search(/\S/) === col, inside = (l: string): boolean => !l || bare(l).search(/\S/) >= col;
+    let top = on, last = on, at: number[] = [];
+    const numbers = lines.map((l) => (option(l) ? Number(/^\s*(\d+)[.)] /.exec(bare(l))?.[1] ?? 0) : 0)), its = numbers[on]!;
+    if (its) {
+        // (they're numbered: what's between two of them is the rest of a long one, wherever that starts)
+        at = [on];
+        for (let n = its - 1, i = on - 1; n > 0 && i >= 0; i--) if (numbers[i] === n) { at.unshift(i); n--; }
+        for (let n = its + 1, i = on + 1; i < end; i++) if (numbers[i] === n) { at.push(i); n++; }
+        top = at[0]!;
+        last = end - 1;
+    } else {
+        while (top > 0 && inside(lines[top - 1]!) && (lines[top - 1] || (top > 1 && lines[top - 2] && inside(lines[top - 2]!)))) top--;
+        while (last + 1 < end && inside(lines[last + 1]!)) last++;
+        at = lines.slice(top, last + 1).flatMap((l, i) => (l && option(l) ? [top + i] : []));
+    }
+    if (at.length < 2) return null;
+    // (what's further to the right explains an option, and what's further to the left is the rest of it)
+    const whole = at.map((i, k) => [bare(lines[i]!), ...lines.slice(i + 1, at[k + 1] ?? last + 1).filter((l) => l && l.search(/\S/) < col)].map((l) => l.trim()).join(" "));
+    const text = lines.slice(0, top).map((l) => l.replace(/^[\s─╭╮╰╯━═]+|[─╭╮╰╯━═]+$/g, ""));
+    // (what was on the screen before the question, if a line was drawn between them)
+    const from = lines.slice(0, top).findLastIndex((l) => /^\s*[─━═╭]{10,}/.test(l));
+    return { text: text.slice(from + 1).join("\n").replace(/\n{3,}/g, "\n\n").trim(), options: whole.map((o) => o.replace(/^\d+[.)]\s+/, "")), at: at.indexOf(on) };
+}
+
+/** A menu that asks whether it may do something: which answer is yes, which is no, and which is yes until it goes to sleep. Some
+ *  answers would be kept in the program's own settings: those are for the user to pick there, and Agorable doesn't. */
+export function mayIt({ text, options, at }: Menu): Gate {
+    const find = (is: RegExp, not: RegExp): number => options.findIndex((o) => is.test(o) && !not.test(o)), more = /\b(always|never|again|remember|persist|session|conversation|allow edits)\b/i;
+    const yes = find(/^yes\b/i, more), no = find(/^no\b/i, more), always = find(/^yes\b.*\bthis (session|conversation)\b/i, /persist|anything/i);
+    return yes >= 0 && no >= 0 ? { what: "tool", detail: text, options, at, means: { yes, no, always } } : { what: "other", detail: text, options, at };
+}
+/** The folder that a question of trust is about. */
+export const folderIn = (text: string): string => text.split("\n").map((l) => l.trim()).find((l) => /^([A-Za-z]:[\\/]|[~/]|\\\\)/.test(l)) ?? "";
+
+/** For one task: what's there to start, when it isn't. */
+export function there(program: string | null, name: string): string {
+    if (!program) throw new Error(`${name} isn't on this computer.`);
+    return program;
+}

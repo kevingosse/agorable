@@ -182,6 +182,7 @@ export async function begin(): Promise<void> {
             case "chat-gone": { const where = chatKey(n.id); chats.delete(n.id); lines.delete(where); saying.delete(where); unread.delete(where); emit("cast", where); break; }
             case "saying": saying.set(n.where, n.saying); emit("saying", n.where); break;
             case "settings": settings = n.settings; dress(); emit("cast", ""); break;
+            case "harnesses": harnesses = n.harnesses; emit("cast", ""); break;
             case "line": {
                 const all = lines.get(n.where), here = reading(n.where);
                 all?.push(n.line);

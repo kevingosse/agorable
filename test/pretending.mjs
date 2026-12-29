@@ -1,0 +1,193 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What the stand-ins have in common for the programs that ask their questions on their screen, and tell nobody but the user.
+// Each has a small file of its own (pretend-antigravity.mjs…) with what's particular to it: how it's started, how its hooks
+// talk, and what its screen looks like. They do what the messages say, one order per line:
+//
+//   !say <text>             !post <room> <last_seen> <text>      !tool <name> <json>
+//   !run <command>          asks first, on its screen
+//   !both <a> && <b>        two commands at once: it asks about one, then about the other
+//   !write <file> <text>    asks too
+//   !busy <ms>              a tool that takes that long, and that it doesn't ask about
+//   !text <text>            writes that (\n is a new line), and goes on
+//   !half <text>            writes that, and doesn't come to the end of it until it's stopped
+//   !fail <why>             the turn ends with an error
+//   !title <text>           what it calls this, in the title of its terminal
+//
+// At the end of its turn it writes what it was told, unless it has written something else. PRETEND_SIGNED is "out" when nobody's
+// signed in, and "fresh" when it was never started before. What it got goes to the file PRETEND_JOURNAL.
+
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import { randomUUID } from "node:crypto";
+
+export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+export const args = process.argv.slice(2);
+export const option = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
+export const options = (n) => args.flatMap((a, i) => (a === n ? [args[i + 1]] : []));
+const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? "");
+export const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify(what)}\n`); };
+export async function input() { let text = ""; for await (const d of process.stdin.setEncoding("utf8")) text += d; return text; }
+
+/** One of its hooks: a command that gets it on its input and prints the answer, or an address. */
+export async function call(hook, body) {
+    try {
+        if (hook.url) { const r = await fetch(known(hook.url), { method: "POST", body: JSON.stringify(body), headers: Object.fromEntries(Object.entries(hook.headers ?? {}).map(([k, v]) => [k, known(v)])) }); return r.ok ? await r.json() : (journal({ hook: hook.url, status: r.status }), {}); }
+        const [file, ...rest] = process.platform === "win32" ? ["cmd.exe", "/d", "/c", hook.command] : ["/bin/sh", "-c", hook.command];
+        const out = await new Promise((done, fail) => { let out = ""; const p = spawn(file, rest, { stdio: ["pipe", "pipe", "inherit"] }); p.stdout.setEncoding("utf8").on("data", (d) => { out += d; }); p.on("close", () => done(out)).on("error", fail); p.stdin.end(JSON.stringify(body)); });
+        return JSON.parse(out);
+    } catch (err) { journal({ hook: hook.command ?? hook.url, wrong: String(err) }); return {}; }
+}
+
+/**
+ * its.server          { url, headers } of its tools
+ * its.hook(event, x)  tells one of these, and resolves to what others wrote in the meantime (a list): "start" (only when its hooks say
+ *                     so) "message" {text} "step" "tool" {id, name, input} "tool-over" {id, name, input} "done" {last} "failed" {why} "stopped"
+ * its.wrote(what)     writes that down: { text, more } what it wrote, { user } what it got, { halted } what it was writing when it was stopped
+ * its.draw(state)     its whole screen: { said, typed, busy, waiting, question, page }
+ * its.questions       what it asks: { run(command), write(file, text) } → { title, options, at, yes, always }
+ * its.stopKey         what stops it, and its.refusing: whether its turn is over when it isn't allowed to do something
+ */
+export async function pretend(its) {
+    const s = { said: [], typed: "", busy: false, waiting: [], question: null, page: null };
+    let drawn = "";
+    const draw = () => { const now = its.draw(s); if (now !== drawn) { drawn = now; process.stdout.write(`\x1b[2J\x1b[H${now.replaceAll("\n", "\r\n")}`); } };
+    const title = (t) => process.stdout.write(`\x1b]0;${t}\x07`);
+
+    // ---------- the keyboard ----------
+    let keys = "", key = null;
+    process.stdin.setRawMode?.(true);
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (d) => {
+        keys += d;
+        for (;;) {
+            const paste = /^\x1b\[200~([\s\S]*?)\x1b\[201~/.exec(keys);
+            if (paste) { keys = keys.slice(paste[0].length); if (s.question || s.page) journal({ typedInDialog: paste[1] }); else s.typed += paste[1]; draw(); continue; }
+            if (keys.startsWith("\x1b[200~")) return;
+            const k = /^(\x1b\[[A-D]|[\s\S])/.exec(keys)?.[0];
+            if (!k) return;
+            if (k === "\x1b" && keys[1] === "[") return;
+            keys = keys.slice(k.length);
+            if (key) key(k);
+            else if (its.shortcut?.(k, s)) { /* that was one of its own */ }
+            else if (k === "\r") { const text = s.typed.replaceAll("\r", "\n"); s.typed = ""; if (text.trim()) got(text); }
+            else if (k === its.stopKey) { if (turn) turn.stop = true; }
+            else if (k === "\x7f") s.typed = s.typed.slice(0, -1);
+            else if (k >= " ") s.typed += k;
+            draw();
+        }
+    });
+    async function choose(q) {
+        s.question = { ...q };
+        draw();
+        const chose = await new Promise((done) => {
+            key = (k) => {
+                if (k === "\x1b[A") s.question.at = Math.max(0, s.question.at - 1);
+                else if (k === "\x1b[B") s.question.at = Math.min(q.options.length - 1, s.question.at + 1);
+                else if (k === "\r") { key = null; done(s.question.at); }
+                draw();
+            };
+        });
+        s.question = null;
+        draw();
+        await wait(60);
+        return chose;
+    }
+    /** A page of its own that waits for Enter, or for another key, with whatever is typed there until then. */
+    async function page(text, until = "\r") {
+        s.page = text;
+        draw();
+        const typed = await new Promise((done) => { let typed = ""; key = (k) => { if (k === until) { key = null; done(typed); } else typed += k; }; });
+        s.page = null;
+        draw();
+        return typed;
+    }
+
+    // ---------- turns ----------
+    let turn = null, calls = 0;
+    const allowed = new Set();
+    function got(text) { if (its.command?.(text, { page, s, draw, journal })) return; s.waiting.push(text); if (!turn) void run(); }
+    async function mcp(name, input) {
+        if (its.connected && !turn.tools) { journal({ tool: name, input, without: true }); return; }
+        const r = await fetch(its.server.url, { method: "POST", headers: { "Content-Type": "application/json", ...Object.fromEntries(Object.entries(its.server.headers).map(([k, v]) => [k, known(v)])) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: input } }) }), { result } = await r.json();
+        journal({ tool: name, input, failed: !!result.isError, text: result.content[0].text });
+    }
+    async function tool(about, act) {
+        const id = randomUUID();
+        await its.hook("tool", { id, ...about });
+        const went = await act(id);
+        // (nothing comes about one that it wasn't allowed to use)
+        if (went !== false) take(await its.hook("tool-over", { id, ...about }));
+        return went;
+    }
+    /** What others wrote, as it comes with the answer to a hook. */
+    function take(texts) { for (const text of texts ?? []) { journal({ given: text }); turn.orders.push(...text.split("\n")); } }
+    async function asks(q, what) {
+        if (allowed.has(what)) return true;
+        journal({ asks: what });
+        const chose = await choose(q), yes = q.yes.includes(chose);
+        if (chose === q.always) allowed.add(what);
+        journal({ ran: what, yes });
+        if (!yes && its.refusing) turn.refused = true;
+        return yes;
+    }
+    async function run() {
+        const first = s.waiting.shift();
+        turn = { orders: first.split("\n"), tools: its.connected?.() ?? true };
+        s.busy = true;
+        s.said.push(first);
+        draw();
+        its.wrote({ user: first });
+        await its.hook("message", { text: first });
+        journal({ got: first });
+        let last = "", failed = null;
+        const over = () => turn.stop || turn.refused || failed;
+        while (!over()) {
+            if (!turn.orders.length) {
+                // (what was typed in the meantime is read as soon as there's a moment for it)
+                if (!s.waiting.length || !its.joins) break;
+                const text = s.waiting.shift();
+                its.wrote({ user: text });
+                journal({ got: text, joined: true });
+                turn.orders.push(...text.split("\n"));
+                continue;
+            }
+            const [, order, rest = ""] = /^!(\w+) ?(.*)$/.exec(turn.orders.shift().trim()) ?? [], [a, b, ...more] = rest.split(" ");
+            if (!order) continue;
+            if (order === "say") await tool({ name: "say", input: { text: rest }, ours: true }, () => mcp("say", { text: rest }));
+            if (order === "post") await tool({ name: "post", input: {}, ours: true }, () => mcp("post", { room: a, last_seen: Number(b), text: more.join(" ") }));
+            if (order === "tool") await tool({ name: a, input: {}, ours: true }, () => mcp(a, JSON.parse([b, ...more].join(" ") || "{}")));
+            if (order === "run") await tool({ run: rest }, () => asks(its.questions.run(rest), rest));
+            if (order === "both") {
+                const two = rest.split(" && ").map((c) => ({ c, id: randomUUID() }));
+                for (const { c, id } of two) await its.hook("tool", { id, run: c });
+                for (const { c, id } of two) if (!over() && await asks(its.questions.run(c), c)) take(await its.hook("tool-over", { id, run: c }));
+            }
+            if (order === "write") await tool({ write: a, text: [b, ...more].join(" ") }, () => asks(its.questions.write(a, [b, ...more].join(" ")), a));
+            if (order === "busy") await tool({ run: "sleep" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });
+            if (order === "text") { last = rest.replaceAll("\\n", "\n"); s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); }
+            if (order === "half") { s.said.push(rest); draw(); while (!turn.stop) await wait(30); its.wrote({ halted: rest }); }
+            if (order === "title") title(its.title(rest));
+            if (order === "fail") failed = rest;
+            take(await its.hook("step"));
+            draw();
+        }
+        const { stop, refused } = turn;
+        if (!over() && !last) { last = its.chat ? `You said: ${first}` : "."; s.said.push(last); its.wrote({ text: last }); }
+        if (stop || refused) s.said.push(its.interrupted);
+        s.busy = false;
+        turn = null;
+        draw();
+        if (stop) await its.hook("stopped"); else if (refused) await its.hook("refused"); else if (failed !== null) await its.hook("failed", { why: failed }); else await its.hook("done", { last });
+        if (s.waiting.length) void run();
+    }
+
+    // ---------- the beginning ----------
+    await its.begin?.({ page, choose, journal });
+    title(its.title(""));
+    journal({ args, cwd: process.cwd(), started: true, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|COPILOT_|GROK_|CODEX_)/.test(k))) });
+    draw();
+    await its.hook("start");
+}

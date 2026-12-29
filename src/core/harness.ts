@@ -2,8 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What Agorable needs to know about a program that assistants and chats can run on. One file for each (claude.ts); the rest
-// of Agorable doesn't know which one it's talking to.
+// What Agorable needs to know about a program that assistants and chats can run on. One file for each (claude.ts,
+// antigravity.ts…); the rest of Agorable doesn't know which one it's talking to.
+//
+// They're not alike. Some tell all they do with hooks, for others a part of it is only on their screen, or in what they write
+// down as they go. Some take a message at any time, some along with the answer to a hook, and some only when it's typed.
 
 import type { Ask, HarnessInfo, Permissions } from "../shared/types.ts";
 
@@ -38,6 +41,10 @@ export interface Start {
     hidden: string[];
     /** Where this start may put its files. */
     run: string;
+    /** Whether the folder it works in can be trusted: it's Agorable's own, or the user has said so (see Harness.trusts). */
+    trusted: boolean;
+    /** Where the program can keep what it has to find again another time: one folder for all that run on it. */
+    keeps: string;
     /** Where the "agorable" command is. */
     bin: string;
     /** The session it goes on with, as `session` gave it, or null for a new one. */
@@ -49,23 +56,29 @@ export interface Start {
     key: string;
 }
 
-/** What a program tells, in Agorable's words. */
-export type Report =
+/** What the user is shown when it asks about something. */
+export type Seen = Pick<Ask, "what" | "detail" | "change">;
+
+/** What a program tells, in Agorable's words. answer: what this hook is answered, whatever happens. give: its answer can carry
+ *  what others wrote in the meantime, and this makes one with that in it. */
+export type Report = Told & { answer?: unknown; give?(texts: string[]): unknown };
+type Told =
     | { is: "ready"; push: ((text: string) => Promise<void>) | null }
     /** It got something: the text as the model has it. */
     | { is: "read"; text: string }
-    /** It's about to do something. what: in a few words, or null when that's nobody's business. */
-    | { is: "tool"; id: string; what: string | null }
+    /** It's about to do something. what: in a few words, or null when that's nobody's business. asks: what its question would be
+     *  about, for the programs that only ask on their screen. */
+    | { is: "tool"; id: string; what: string | null; asks?: Seen }
     /** That's over, whether it went well or not. */
     | { is: "tool-over"; id: string }
     /** It asks for permission. The answer goes back to it. */
     | { is: "asks"; what: string; detail: string; always: boolean; change?: Ask["change"]; reply: (yes: "yes" | "no" | "always") => unknown }
     /** It wanted to do that, and the program blocked it without asking anybody. */
     | { is: "blocked"; id: string; what: string; detail: string; why: string }
-    /** In a chat: it's writing. text: what comes after the piece before. Another id is another message. */
+    /** It's writing. text: what comes after the piece before. Another id is another message. */
     | { is: "writes"; id: string; text: string }
-    /** Its turn is over. last: what it wrote at the end. */
-    | { is: "done"; last: string }
+    /** Its turn is over. last: what it wrote at the end. Null: that's in what it writes down (see log). */
+    | { is: "done"; last: string | null }
     /** out: because nobody's signed in. */
     | { is: "failed"; why: string; out?: boolean }
     | { is: "stopped" }
@@ -73,14 +86,25 @@ export type Report =
 
 /** A question that the program asks on its screen, and that no hook tells about. Most come before it starts. */
 export interface Gate {
-    /** trust: whether it may work in that folder. unchecked: whether it's really to work with nothing checked. */
-    what: "trust" | "unchecked" | "other";
+    /** trust: whether it may work in that folder. unchecked: whether it's really to work with nothing checked. tool: whether it may
+     *  do what it's about to. */
+    what: "trust" | "unchecked" | "tool" | "other";
     /** What's written there. For a folder, only where it is. */
     detail: string;
     options: string[];
     /** The one that Enter would pick now. */
     at: number;
+    /** About a tool: which of them is yes, which is no, and which is yes until it goes to sleep (-1: there's none). */
+    means?: { yes: number; no: number; always: number };
 }
+
+/** How one task is given to a program, and what it made of it. */
+export type Once = Launch & {
+    /** What it answered, out of all that it printed. */
+    read(out: string): { text: string } | { wrong: string };
+    /** What's written on its standard input, when that isn't the words as they are. */
+    gives?(words: string): string;
+};
 
 export interface Harness {
     info: Omit<HarnessInfo, "version">;
@@ -92,15 +116,15 @@ export interface Harness {
     setup(screen: string): boolean;
     /** Whether its screen says that nobody's signed in. */
     out(screen: string): boolean;
-    /** What's typed there to sign in. */
-    signIn: string;
+    /** What's typed there to sign in. Null: it only asks for that when it starts. */
+    signIn: string | null;
     /** Why one of those options can't be used, or null. Some would cut Agorable off from the program. */
     refuses(options: string[]): string | null;
     /** The files of a folder that this program reads by itself when it starts there. */
     reads: string[];
     /** For one task and nothing else: it's given on its standard input, and the program ends once it's done. read: what it
      *  answered, out of all that it printed. plain: it only has that to read and to answer, and nothing that it could do. */
-    once(o: { cwd: string; model: string; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }): Launch & { read(out: string): { text: string } | { wrong: string } };
+    once(o: { cwd: string; model: string; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }): Once;
     /** What one of its hooks means. */
     report(event: string, body: Record<string, unknown>): Report;
     gate(screen: string): Gate | null;
@@ -116,5 +140,21 @@ export interface Harness {
     busy(screen: string): boolean;
     /** Whether the question on its screen answers itself after a while. An arrow key stops that. */
     hurries(screen: string): boolean;
+    /** Whether its screen shows that it waits for the user, and does nothing else. Only for those whose hooks don't always tell that
+     *  they've started, that they were stopped, or that something went wrong. */
+    rests?(screen: string): boolean;
+    /** What has to be done in its terminal once it's there, before anybody writes to it. */
+    prepare?(terminal: { look(): Promise<string>; write(keys: string): void; wait(ms: number): Promise<void> }): Promise<void>;
+    /** When it asks whether it can trust a folder, a yes isn't remembered as it should be. So Agorable remembers it. once: it only
+     *  counts until the program ends, and it asks again the next time. told: it would go to the user's own settings, together
+     *  with folders that are none of their business. So it isn't answered there: the program is started again, and told. */
+    trusts?: "once" | "told";
+    /** The answers to its hooks can carry what others wrote while it works (see Report). When it does nothing, that's typed. */
+    gives?: boolean;
+    /** What it writes down as it goes, for what its hooks don't tell: which file that is, if this hook says so, and what a line of
+     *  it means. */
+    log?: { at(body: Record<string, unknown>, env: Record<string, string>): string | null; means(line: Record<string, unknown>): Report[] };
+    /** The models it can run on, when it can say. */
+    models?(): Promise<HarnessInfo["models"]>;
     keys: { down: string; up: string; enter: string; stop: string };
 }

@@ -1,0 +1,23 @@
+      ▄▀▀▄
+     ▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.6.5
+  somebody@example.com (Google AI Pro)
+  Gemini Helium (Low)
+  D:/somewhere
+
+────────────────────────────────────────────────────────────
+> Read the file notes.txt in
+  D:\somewhere
+  ow\work
+  and tell me what's in it, in one sentence.
+⣟ Generating...
+▸ And say plum at the end.
+  ⎿  Sending to agent...
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Press up to edit queued messages                                                  auto · Gemini Helium · low

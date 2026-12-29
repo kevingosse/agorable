@@ -35,7 +35,7 @@ import { Session } from "./session.ts";
 import type { Doors } from "./session.ts";
 import type { Terminals } from "./terminals.ts";
 import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
-import { frame, frameRoom, instructions, notice, onTime, REST, split, what, withFiles, written } from "./words.ts";
+import { frame, frameRoom, instructions, notice, onTime, refused, REST, split, what, withFiles, written } from "./words.ts";
 
 const ASLEEP: Live = { status: "asleep", line: "Asleep", ask: null, waiting: [], stuck: false, needs: null, terminal: false, permissions: null };
 const SHOWN = 200, PAGE = 20, MISSED = 10, LATE = 5 * 60_000;
@@ -126,11 +126,19 @@ export class Agora {
         this.clock();
         this.clockwork = setInterval(() => this.clock(), 10_000);
     }
-    /** Looks again for the programs that assistants can run on. */
+    /** Looks again for the programs that assistants can run on. Those that can say which models they have are asked meanwhile. */
     async look(): Promise<HarnessInfo[]> {
-        this.found = await Promise.all(this.o.harnesses.map(async (h) => ({ ...h.info, version: await h.find() })));
+        this.found = await Promise.all(this.o.harnesses.map(async (h) => ({ ...h.info, models: this.found.find((f) => f.id === h.info.id)?.models ?? h.info.models, version: await h.find() })));
+        for (const h of this.o.harnesses) if (h.models && this.found.some((f) => f.id === h.info.id && f.version !== null)) void h.models().then((models) => {
+            if (this.closing || JSON.stringify(this.found.find((f) => f.id === h.info.id)?.models) === JSON.stringify(models)) return;
+            this.found = this.found.map((f) => (f.id === h.info.id ? { ...f, models } : f));
+            this.tell({ type: "harnesses", harnesses: this.found });
+        }).catch(() => { /* there's still the user's usual one */ });
         return this.found;
     }
+    /** The one that's used when nobody has said which: the one that the user picked, or else the first that's there. */
+    get usual(): string { return (this.found.find((f) => f.id === this.kept.chatsOn && f.version !== null) ?? this.found.find((f) => f.version !== null) ?? this.o.harnesses[0]!.info).id; }
+
     // ---------- at set times ----------
 
     private done: Record<string, Record<string, number>>;
@@ -198,7 +206,7 @@ export class Agora {
     private tasks = new Map<number, string>();
     /** Has something done by an assistant that's only there for that: no name, no memory, no room. */
     task(by: { id: string; name: string }, args: Record<string, unknown>): Promise<{ text: string }> {
-        const words = String(args.text ?? "").trim(), harness = this.o.harnesses.find((h) => h.info.id === (args.harness ?? "claude")), cwd = args.folder ? String(args.folder) : this.extensions.dataOf(by.id), minutes = Math.min(240, Number(args.minutes) || 45);
+        const words = String(args.text ?? "").trim(), harness = this.o.harnesses.find((h) => h.info.id === (args.harness ?? this.usual)), cwd = args.folder ? String(args.folder) : this.extensions.dataOf(by.id), minutes = Math.min(240, Number(args.minutes) || 45);
         if (!words) throw new Error("What's the task? It goes in text.");
         if (!harness) throw new Error(`There's no "${String(args.harness)}" to run on.`);
         const options = Array.isArray(args.options) ? args.options.map(String) : [], wrong = harness.refuses(options);
@@ -223,7 +231,7 @@ export class Agora {
         return d;
     }
     private once(by: string, words: string, minutes: number, harness: Harness, o: Parameters<Harness["once"]>[0]): Promise<{ text: string }> {
-        const { file, args: how, env, cwd, read } = harness.once({ ...o, env: { ...this.o.env, ...o.env } });
+        const { file, args: how, env, cwd, read, gives } = harness.once({ ...o, env: { ...this.o.env, ...o.env } });
         return new Promise((done, fail) => {
             const p = spawn(file, how, { cwd, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
             let out = "", err = "", late = false;
@@ -234,7 +242,7 @@ export class Agora {
             p.on("error", (e) => over(() => fail(e)));
             p.on("close", () => over(() => { if (late) return fail(new Error(`It wasn't done after ${minutes} minutes.`)); const r = read(out); if ("text" in r) done(r); else fail(new Error(err.trim() || r.wrong)); }));
             p.stdin.on("error", () => {});
-            p.stdin.end(words);
+            p.stdin.end(gives ? gives(words) : words);
         });
     }
 
@@ -304,7 +312,7 @@ export class Agora {
     }
 
     /** One that nobody has said anything about. */
-    blank(): Assistant { return { id: "", name: "", job: "", role: "", personality: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, ownMemory: false, always: false, resumes: true, pinned: true, ...NOTHING }; }
+    blank(): Assistant { return { id: "", name: "", job: "", role: "", personality: "", species: "mochi", coat: "ginger", harness: this.usual, model: "default", folder: null, ownMemory: false, always: false, resumes: true, pinned: true, ...NOTHING }; }
     /** notes: what it knows from the start. chat: where those come from. */
     hatch(who: Partial<Omit<Assistant, "id">> & { name: string }, { notes = [], chat = null }: { notes?: string[]; chat?: string | null } = {}): string {
         const id = slug(who.name, (x) => this.all.has(x) || fs.existsSync(this.home.folderOf(x)));
@@ -320,7 +328,7 @@ export class Agora {
         return id;
     }
     /** What's in a folder where an assistant worked before. It stays as it is: Agorable only gives it a name and a face. */
-    movesIn(folder: string, harness = "claude"): Brought {
+    movesIn(folder: string, harness = this.usual): Brought {
         const at = path.resolve(folder), reads = this.o.harnesses.find((h) => h.info.id === harness)?.reads ?? [], words = path.basename(at).replace(/[-_.]+/g, " ").trim();
         return { folder: at, name: (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 18).trim(), says: reads.filter((f) => fs.existsSync(path.join(at, f))), there: [...this.all.values()].filter((a) => a.folder && path.resolve(a.folder) === at).map((a) => a.name) };
     }
@@ -612,8 +620,8 @@ export class Agora {
         if (!harness || this.found.find((f) => f.id === x.harness)?.version == null) throw new Error(`${x.called} runs on ${harness?.info.program ?? x.harness}, and that isn't on this computer.`);
         if (!fs.existsSync(cwd)) throw new Error(`${x.called} works in ${cwd}, and that folder isn't there any more.`);
         if (x.config && !fs.existsSync(x.config)) throw new Error(`${x.called} has its config folder in ${x.config}, and that isn't there any more.`);
-        const start = (key: string) => harness.launch({ ...x.start, env: { ...this.o.env, ...elsewhere(harness, x.config), ...x.start.env }, permissions: x.permissions, reads: [this.home.files, this.extensions.dir], guarded: this.home.guarded, hidden: this.home.hidden, cwd, bin: path.join(this.o.resources, "bin"), url: this.server.url, key });
-        const s = new Session({ id: where, folder: x.folder }, harness, this.o.terminals, start, { permissions: x.permissions, trusted: !x.folder }, doors);
+        const trusted = !x.folder || this.home.trusts(x.folder), start = (key: string) => harness.launch({ ...x.start, trusted, env: { ...this.o.env, ...elsewhere(harness, x.config), ...x.start.env }, permissions: x.permissions, reads: [this.home.files, this.extensions.dir], guarded: this.home.guarded, hidden: this.home.hidden, cwd, keeps: this.home.programOf(harness.info.id), bin: path.join(this.o.resources, "bin"), url: this.server.url, key });
+        const s = new Session({ id: where, folder: x.folder }, harness, this.o.terminals, start, { permissions: x.permissions, trusted, trust: () => this.home.trust(cwd) }, doors);
         this.awake.set(where, s);
         return s;
     }
@@ -622,8 +630,9 @@ export class Agora {
     wake(id: string): void { this.rise(id, { begin: true }); }
 
     /** Starts the program behind an assistant. Always something that somebody does: nothing else wakes one up. If it can't
-     *  be started, that's said in its conversation, after what `say` has to add there. was: it goes on where it was. */
-    rise(id: string, { say = () => {}, begin = false, was }: { say?: () => void; begin?: boolean; was?: Up } = {}): Session | null {
+     *  be started, that's said in its conversation, after what `say` has to add there. was: it goes on where it was. back: it was
+     *  only gone for a second, which is nobody's business. */
+    rise(id: string, { say = () => {}, begin = false, was, back = false }: { say?: () => void; begin?: boolean; was?: Up; back?: boolean } = {}): Session | null {
         const a = this.get(id), before = this.awake.get(id);
         if (before) return before;
         const own = this.home.folderOf(id), run = path.join(this.home.run, id), others = [...this.all.values()].filter((o) => o.id !== id);
@@ -640,8 +649,9 @@ export class Agora {
                 done: (last, did, owed) => { if (owed && last.trim() && last.trim() !== ".") this.add(id, { at: Date.now(), from: id, name: this.name(id), text: last.trim(), quiet: true, ...(did.length ? { did } : {}) }); },
                 got: (ids) => { const mine = ids.filter((x) => x.startsWith("mail:")).map((x) => x.slice(5)); if (mine.length) this.home.saveMail(id, this.home.mail(id).filter((m) => !mine.includes(m.id))); for (const m of mine) this.arrivals.get(m)?.(); },
                 failed: (why) => { this.add(id, { at: Date.now(), from: "app", text: why }); },
+                refused: (what) => this.note(id, refused(what)),
                 blocked: (what, detail, reason) => { this.add(id, { at: Date.now(), from: "app", text: reason, asked: { what, detail, answer: "blocked" } }); },
-                over: (why, left, again) => {
+                over: (why, left, again, back) => {
                     if (this.awake.get(id) !== s) return;
                     this.awake.delete(id);
                     fs.rmSync(run, { recursive: true, force: true });
@@ -649,10 +659,10 @@ export class Agora {
                     // (what it was at can't be found any more: it begins again)
                     if (was && !s.listened && why && !this.closing && this.all.has(id)) { const next = this.rise(id, { begin: a.always }); for (const l of late) next?.deliver(l); return; }
                     if (this.closing && late.length && a.resumes) { const all = this.home.up(); if (all[id]) this.home.saveUp({ ...all, [id]: { ...all[id], left: late.map((l) => ({ text: l.text, id: l.id })) } }); }
-                    if (this.all.has(id)) this.add(id, { at: Date.now(), from: "app", turn: "down", text: why ?? (this.closing ? "Agorable was closed" : late.length && !again ? "Went to sleep, and hasn't read your last message" : "Went to sleep") });
+                    if (this.all.has(id) && !back) this.add(id, { at: Date.now(), from: "app", turn: "down", text: why ?? (this.closing ? "Agorable was closed" : late.length && !again ? "Went to sleep, and hasn't read your last message" : "Went to sleep") });
                     this.changed(id);
                     // (the user wrote to it while it was going to sleep: that's the same as waking it up)
-                    if (late.length && again && this.all.has(id) && !this.closing) { const next = this.rise(id); for (const l of late) next?.deliver(l); }
+                    if ((late.length && again || back) && this.all.has(id) && !this.closing) { const next = this.rise(id, back ? { was: { talk: s.talk, busy: false }, back } : {}); for (const l of late) next?.deliver(l); }
                 },
             });
         } catch (err) {
@@ -662,7 +672,7 @@ export class Agora {
             return null;
         }
         const first = begin && a.first.trim();
-        this.add(id, { at: Date.now(), from: "app", turn: "up", text: was ? "Woke up, and goes on where it was" : first ? `Woke up, with this to do: ${first}` : "Woke up" });
+        if (!back) this.add(id, { at: Date.now(), from: "app", turn: "up", text: was ? "Woke up, and goes on where it was" : first ? `Woke up, with this to do: ${first}` : "Woke up" });
         for (const m of this.home.mail(id)) this.bring(s, m);
         for (const l of was?.left ?? []) s.deliver({ id: l.id, text: l.text, how: "type", proof: l.text, direct: true });
         if (was?.busy && !was.left?.length) this.note(id, "Agorable was restarted while you were in the middle of something. Go on with it if it still makes sense.");
