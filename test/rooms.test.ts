@@ -5,8 +5,10 @@
 // Rooms: who gets what, the numbers, and messages that pretend to be somebody else's.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { suite, test } from "node:test";
 import { agora, until } from "./help.ts";
+
+suite("rooms", { concurrency: 4 }, () => {
 
 test("those who are awake read what's said, and nobody else", async () => {
     await using t = await agora();
@@ -68,4 +70,6 @@ test("a code is never the same twice, and its writer can't know it", async () =>
     const codes = await until(() => { const c = t.entries("Boo").flatMap((e) => /\((\w{8})\) ---$/.exec(e.got ?? "")?.[1] ?? []); return c.length === 2 && c; });
     assert.notEqual(codes[0], codes[1]);
     assert.ok(!t.entries("Pip").some((e) => codes.some((c) => JSON.stringify(e).includes(c))));
+});
+
 });

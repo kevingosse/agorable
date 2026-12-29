@@ -27,6 +27,7 @@ export async function start(o: { home?: string; claude?: string; trust?: "known"
     delete env.ELECTRON_RUN_AS_NODE;
     const app = await _electron.launch({ executablePath: createRequire(import.meta.url)("electron") as unknown as string, args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "."], cwd: ROOT, env });
     const page: Page = await app.firstWindow();
+    const is = app.process();
     page.on("pageerror", (e) => errors.push(e.stack ?? e.message));
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     await page.waitForSelector(".pane .head", { state: "attached" });
@@ -40,9 +41,9 @@ export async function start(o: { home?: string; claude?: string; trust?: "known"
             throw new Error(`${id} is never idle`);
         },
         async write(text: string): Promise<void> { await page.fill(".composer textarea", text); await page.press(".composer textarea", "Enter"); },
-        app, page, home, errors,
+        app, page, home, errors, is,
         entries: (who?: string): Entry[] => (fs.existsSync(journal) ? fs.readFileSync(journal, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Entry).filter((e) => !who || e.who === who) : []),
         until,
-        async close(keep = false) { await app.close(); if (!keep) fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); },
+        async close(keep = false) { if (is.exitCode === null) await app.close(); if (!keep) fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); },
     };
 }

@@ -87,6 +87,26 @@ function asking(tool: string, input: Record<string, unknown>): { what: string; d
     return { what: `Use ${tool.replace(/^mcp__/, "").replaceAll("__", ": ")}`, detail: short(JSON.stringify(input), 400) };
 }
 
+/** A menu on its screen: what's above it, its options, and where the cursor is. */
+export function onScreen(screen: string): { text: string; options: string[]; at: number } | null {
+    const lines = screen.split("\n").map((l) => l.replace(/[│┃|]\s*$/, "").replace(/^\s*[│┃|](?= )/, " ").trimEnd());
+    const foot = lines.findLastIndex((l) => /\b(enter to (confirm|select|continue|submit)|esc to (cancel|exit|go back|skip))\b/i.test(l));
+    // (a real one is the last thing there: a menu in what was said has the box under it)
+    if (foot < 0 || lines.slice(foot + 1).filter(Boolean).length > 1) return null;
+    const cursor = lines.findLastIndex((l, i) => i < foot && /^\s*❯ +\S/.test(l));
+    if (cursor < 0) return null;
+    const col = /^\s*❯ +/.exec(lines[cursor]!)![0].length, option = (l: string): boolean => l.replace("❯", " ").search(/\S/) === col, inside = (l: string): boolean => !l || l.replace("❯", " ").search(/\S/) >= col;
+    let top = cursor, end = cursor;
+    while (top > 0 && inside(lines[top - 1]!) && (lines[top - 1] || (top > 1 && lines[top - 2] && inside(lines[top - 2]!)))) top--;
+    while (end + 1 < foot && inside(lines[end + 1]!)) end++;
+    const at = lines.slice(top, end + 1).flatMap((l, i) => (l && option(l) ? [top + i] : []));
+    if (at.length < 2) return null;
+    const text = lines.slice(0, top).map((l) => l.replace(/^[\s─╭╮╰╯━═]+|[─╭╮╰╯━═]+$/g, ""));
+    // (what was on the screen before the question, if a line was drawn between them)
+    const from = lines.slice(0, top).findLastIndex((l) => /^\s*[─━═╭]{10,}/.test(l));
+    return { text: text.slice(from + 1).join("\n").replace(/\n{3,}/g, "\n\n").trim(), options: at.map((i) => lines[i]!.replace("❯", " ").trim().replace(/^\d+[.)]\s+/, "")), at: at.indexOf(cursor) };
+}
+
 const WHY: Record<string, string> = {
     rate_limit: "Your plan's limit is reached for now.",
     authentication_failed: "Claude Code isn't signed in any more. Its terminal has what it needs to sign in again.",
@@ -109,7 +129,7 @@ export const claude: Harness = {
         return new Promise((done) => cp.execFile(file, args, { timeout: 15_000, windowsHide: true, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }, (err, out) => done(err ? null : /[\d.]+/.exec(out)?.[0] ?? "")));
     },
 
-    launch({ assistant, permissions, reads, guarded, own, cwd, run, bin, instructions, url, key }) {
+    launch({ assistant, permissions, env: more, reads, guarded, own, cwd, run, bin, resume, instructions, url, key }) {
         if (!program) throw new Error("Claude Code isn't on this computer.");
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
@@ -129,10 +149,11 @@ export const claude: Harness = {
             "--name", assistant.name, "--permission-mode", MODES[permissions] ?? MODES.auto, "--settings", settings, "--mcp-config", mcp, "--append-system-prompt-file", told,
             // (it asks its questions with "say", where the user is)
             "--disallowedTools", "AskUserQuestion,EnterPlanMode,ExitPlanMode",
+            ...(resume ? ["--resume", resume] : []),
             ...(assistant.model === "default" ? [] : ["--model", assistant.model]),
             ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? []),
         ];
-        const env = cleanEnv(), PATH = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+        const env = { ...cleanEnv(), ...more }, PATH = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
         env[PATH] = `${bin}${path.delimiter}${env[PATH] ?? ""}`;
         return { ...runWith(program, args), cwd, env: { ...env, AGORABLE_URL: url, AGORABLE_KEY: key, AGORABLE_NODE: process.execPath } };
     },
@@ -162,16 +183,15 @@ export const claude: Harness = {
     },
 
     // In a folder it doesn't know, it first asks whether it can be trusted; and the first time it's to check nothing, whether
-    // that's really what's wanted. Both have "No, exit" as the answer that Enter gives.
+    // that's really what's wanted. Both have "No, exit" as the answer that Enter gives. There are others now and then: about a
+    // long session that's resumed, or a server that a project brings.
     gate(screen) {
-        const what = !/yes, /i.test(screen) ? null : /trust (the files in )?this folder/i.test(screen) ? "trust" : /bypass permissions mode/i.test(screen) ? "unchecked" : null;
-        if (!what) return null;
-        const lines = screen.split("\n").map((l) => l.trim());
-        return {
-            what, detail: lines.find((l) => /^([A-Za-z]:[\\/]|[~/]|\\\\)/.test(l)) ?? "",
-            onYes: lines.some((l) => /^[❯>]\s*(\d[.)]\s*)?yes/i.test(l)), onNo: lines.some((l) => /^[❯>]\s*(\d[.)]\s*)?no/i.test(l)),
-        };
+        const m = onScreen(screen);
+        if (!m) return null;
+        const what = /trust (the files in )?this folder/i.test(screen) ? "trust" : /bypass permissions mode/i.test(screen) ? "unchecked" : "other";
+        return { what, options: m.options, at: m.at, detail: what === "trust" ? m.text.split("\n").find((l) => /^([A-Za-z]:[\\/]|[~/]|\\\\)/.test(l)) ?? "" : m.text };
     },
+    session: (body) => (body.agent_id ? null : str(body.session_id) || null),
     permissions(body) {
         const mode = body.permission_mode === "manual" ? "default" : body.permission_mode;
         return body.agent_id ? null : (Object.keys(MODES) as Permissions[]).find((p) => MODES[p] === mode) ?? null;

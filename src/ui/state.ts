@@ -24,6 +24,8 @@ export interface Bridge {
     problem(fn: (text: string) => void): void;
     openFolder(which: "home" | "assistant" | "memory", id?: string): void;
     frame(dark: boolean): void;
+    /** Whether it starts with the computer; or decides it. */
+    starts(on?: boolean): Promise<boolean>;
 }
 export type Person = Assistant & { live: Live };
 
@@ -32,7 +34,7 @@ export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true }, home = "";
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true }, home = "";
 
 const failed = (err: unknown): void => { console.error(err); emit("error", err instanceof Error ? err.message : String(err)); };
 const call = (method: string) => (...args: unknown[]): void => { bridge.call(method, ...args).catch(failed); };
@@ -50,7 +52,7 @@ export const ask = {
     interrupt: call("interrupt") as (id: string) => void,
     again: call("again") as (id: string) => void,
     callIn: call("callIn") as (room: string, who: string) => void,
-    answer: call("answer") as (id: string, ask: string, a: Answer) => void,
+    answer: call("answer") as (id: string, ask: string, a: Answer | number) => void,
     changeRoom: call("changeRoom") as (id: string, patch: Partial<RoomInfo>) => void,
     closeRoom: call("closeRoom") as (id: string) => void,
     join: call("join") as (room: string, who: string) => void,

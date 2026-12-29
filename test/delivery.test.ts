@@ -5,9 +5,11 @@
 // What's written to an assistant gets there, whatever it's doing.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { suite, test } from "node:test";
 import { agora, until } from "./help.ts";
 import { pace } from "../src/core/session.ts";
+
+suite("delivery", { concurrency: 4 }, () => {
 
 test("nothing is typed while a tool runs, nor over something half typed", async () => {
     await using t = await agora();
@@ -54,4 +56,6 @@ test("a message that the program took and lost is sent again by itself, once", a
     assert.equal(t.entries("Pip").filter((e) => e.lost).length, 1);
     assert.equal(t.entries("Pip").filter((e) => e.got?.includes("!say two")).length, 1);
     assert.equal(t.a.live(id).stuck, false);
+});
+
 });

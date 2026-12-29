@@ -14,6 +14,9 @@
 //   !busy <ms>              a tool that takes that long
 //   !last <text>            what it writes at the end of its turn, in its terminal
 //   !fail <error>           the turn ends with an error
+//   !menu <a>,<b>,<c>       a question that no hook tells about, once the turn is over
+//
+// With PRETEND_QUESTION, it has one before it starts, too. A session can be resumed if there was one with that name.
 //
 // What it got goes to the file PRETEND_JOURNAL, so that a test can look at it.
 
@@ -30,6 +33,9 @@ if (args.includes("--version")) { console.log("9.9.9 (Claude Code)"); process.ex
 const settings = JSON.parse(fs.readFileSync(option("--settings"), "utf8")), server = JSON.parse(fs.readFileSync(option("--mcp-config"), "utf8")).mcpServers.agorable;
 const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: option("--name"), ...what })}\n`); };
 const mode = option("--permission-mode");
+const talks = `${process.env.PRETEND_JOURNAL}.sessions`, resumed = args.includes("--resume") ? option("--resume") : null, session = resumed ?? randomUUID();
+if (resumed && !(fs.existsSync(talks) && fs.readFileSync(talks, "utf8").includes(resumed))) { console.log(`No conversation found with session ID: ${resumed}`); process.exit(1); }
+if (!resumed && process.env.PRETEND_JOURNAL) fs.appendFileSync(talks, `${session}\n`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? "");
 const print = (s) => process.stdout.write(`${s.replaceAll("\n", "\r\n")}\r\n`);
@@ -38,7 +44,7 @@ const print = (s) => process.stdout.write(`${s.replaceAll("\n", "\r\n")}\r\n`);
 async function hook(event, body = {}, signal) {
     const out = [];
     for (const { hooks } of settings.hooks[event] ?? []) for (const x of hooks) {
-        const input = JSON.stringify({ hook_event_name: event, session_id: "s", permission_mode: mode, ...body });
+        const input = JSON.stringify({ hook_event_name: event, session_id: session, permission_mode: mode, ...body });
         if (x.type === "command") await new Promise((done) => { const p = spawn(x.command, x.args, { env: { ...process.env, CLAUDE_CODE_MESSAGING_SOCKET: inbox, CLAUDE_CODE_MESSAGING_TOKEN: token }, stdio: ["pipe", "ignore", "ignore"] }); p.on("close", done).on("error", done); p.stdin.end(input); });
         else try { const r = await fetch(x.url, { method: "POST", body: input, signal, headers: Object.fromEntries(Object.entries(x.headers).map(([k, v]) => [k, known(v)])) }); if (r.ok) out.push(await r.json()); else journal({ hook: event, status: r.status }); } catch { /* as the real one: it goes on */ }
     }
@@ -83,7 +89,7 @@ function choose(title, options, at = 0, hurry = 0) {
 // ---------- turns ----------
 const queue = [];
 let turn = null;
-let deaf = false;
+let deaf = false, menu = null;
 function got(text) { if (deaf) { deaf = false; journal({ lost: text }); return; } queue.push(text); if (!turn) void run(); }
 let calls = 0;
 async function mcp(name, input) {
@@ -127,17 +133,20 @@ async function run() {
                     hook("PermissionRequest", { tool_name: name, tool_input: input, permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: rest }], behavior: "allow", destination: "localSettings" }] }, gone.signal).then((r) => (r.hookSpecificOutput ? { by: "hook", ...r.hookSpecificOutput.decision } : new Promise(() => {}))),
                     choose(`Bash command\n\n  ${rest}\n\n${order === "hurry" ? "Claude Code will automatically block this request in 0:05\n" : ""}Do you want to proceed?`, ["1. Yes", "2. No"], 0, order === "hurry" ? 3000 : 0).then((o) => ({ by: "keys", behavior: /Yes/.test(o) ? "allow" : "deny" })),
                 ]);
+                if (dialog) print("\x1b[2J\x1b[H");
                 dialog = null;
                 gone.abort();
                 journal({ ran: rest, ...said });
                 if (said.behavior === "allow") await hook("PostToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
             }
+            if (order === "menu") menu = rest.split(",");
             if (order === "fail") { turn = null; await hook("StopFailure", { error: a }); return; }
         }
     }
     const stopped = turn.stop;
     turn = null;
     if (stopped) await hook("Interrupt", { source: "user" }); else { print(last); await hook("Stop", { last_assistant_message: last }); }
+    if (menu) { const all = menu; menu = null; void choose("Which one?\n", all.map((o, i) => `${i + 1}. ${o}`)).then((chose) => journal({ chose })); }
     if (queue.length) void run();
 }
 
@@ -148,6 +157,7 @@ if (process.env.PRETEND_TRUST !== "known") {
     journal({ trust: said });
     if (/^No/.test(said)) { print("Claude Code didn't start because this folder isn't trusted."); process.exit(1); }
 }
+if (process.env.PRETEND_QUESTION) journal({ chose: await choose("Resume this conversation?\n\nIt would use about 12% of your limit.\n", ["1. Resume", "2. Start a new conversation"]) });
 if (mode === "bypassPermissions") {
     const said = await choose("WARNING: Claude Code running in Bypass Permissions mode\n\nBy proceeding, you accept all responsibility.\n", ["No, exit", "Yes, I accept"]);
     journal({ unchecked: said });
@@ -163,4 +173,4 @@ net.createServer((s) => {
             if (m.type === "auth") { ok = m.token === token; if (!ok) s.destroy(); } else if (ok && m.type === "user") got(m.message.content);
         }
     });
-}).listen(inbox, () => { print("Claude Code, pretending"); journal({ args, cwd: process.cwd(), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: "startup" }); });
+}).listen(inbox, () => { print("Claude Code, pretending"); journal({ args, cwd: process.cwd(), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });

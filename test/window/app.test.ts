@@ -3,8 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { suite, test } from "node:test";
 import { start } from "./help.ts";
+
+suite("app", { concurrency: 3 }, () => {
 
 test("the terminal: what's on its screen, and what's typed there goes to the program", async () => {
     const t = await start(), { page } = t;
@@ -51,6 +53,48 @@ test("the window can't do more than it was given", async () => {
     } finally { await t.close(); }
 });
 
+test("closing the window leaves everybody at work, and quitting asks first", async () => {
+    const t = await start(), { page, app } = t, gone = new Promise((done) => t.is.once("exit", done));
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await page.waitForSelector(".begin.asleep");
+        await t.write("!busy 1500\n!say Done.");
+        await page.waitForSelector(".now-line .btn");
+        await app.evaluate(({ app: a }) => { const g = globalThis as any; g.asked = []; g.mayLeave = (names: string[]) => { g.asked.push(names); return false; }; a.quit(); });
+        assert.deepEqual(await app.evaluate(() => (globalThis as any).asked), [["Boo"]]);
+        await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.close(); });
+        await t.until(() => page.isClosed());
+        await t.until(() => t.entries("Boo").some((e) => e.tool === "say"));
+        // (what happens when it's started a second time)
+        const next = app.waitForEvent("window");
+        await app.evaluate(({ app: a }) => { a.emit("second-instance"); });
+        const back = await next;
+        await back.click('.row[data-id="boo"]');
+        await back.waitForSelector(".msg.it >> text=Done.");
+        await back.click("text=Settings");
+        await back.click(".sheet .set-row:has-text('When I close') >> text=Quit");
+        await back.click(".sheet >> text=Done");
+        await back.close();
+        await gone;
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("a question of the program's own is shown with its answers", async () => {
+    const t = await start({ env: { PRETEND_QUESTION: "1" } }), { page } = t;
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await page.waitForSelector(".begin.asleep");
+        await t.write("!say Here.");
+        await page.waitForSelector(".ask-screen >> text=about 12% of your limit");
+        await page.click(".ask-options >> text=Resume");
+        await page.waitForSelector(".msg.it >> text=Here.");
+        await page.waitForSelector(".msg.note >> text=You picked: Resume");
+        assert.equal(t.entries("Boo").find((e) => e.chose)!.chose, "1. Resume");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("two at the same time, each with its own folder; and look and list are kept", async () => {
     const [a, b] = await Promise.all([start(), start()]);
     try {
@@ -67,4 +111,6 @@ test("two at the same time, each with its own folder; and look and list are kept
     } finally { await Promise.all([a.close(true), b.close()]); }
     const again = await start({ home: a.home });
     try { await again.page.waitForSelector('html[data-look="dark"] .side.rail'); } finally { await again.close(); }
+});
+
 });

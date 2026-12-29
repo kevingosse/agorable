@@ -29,14 +29,12 @@ export async function until<T>(what: () => T, ms = 12_000): Promise<Truthy<T>> {
     throw new Error(`That never happened: ${what.toString()}`);
 }
 
-export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; unchecked?: string; typedInDialog?: string; args?: string[]; cwd?: string; instructions?: string }
+export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; unchecked?: string; typedInDialog?: string; chose?: string; args?: string[]; cwd?: string; instructions?: string }
 
-export async function agora(o: { trust?: "known" | "asks"; home?: string } = {}) {
+export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string> } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl");
     process.env.AGORABLE_CLAUDE = path.join(ROOT, "test/pretend-claude.mjs");
-    process.env.PRETEND_JOURNAL = journal;
-    process.env.PRETEND_TRUST = o.trust ?? "known";
-    const a = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: path.join(ROOT, "resources") }), news: News[] = [];
+    const a = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: path.join(ROOT, "resources"), env: { PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", ...o.env } }), news: News[] = [];
     a.on((n) => news.push(n));
     await a.start();
     const entries = (who?: string): Entry[] => (fs.existsSync(journal) ? fs.readFileSync(journal, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Entry).filter((e) => !who || e.who === who) : []);
@@ -44,6 +42,8 @@ export async function agora(o: { trust?: "known" | "asks"; home?: string } = {})
         a, home, news, entries,
         lines: (where: string) => a.snapshot().lines[where] ?? [],
         idle: (id: string) => until(() => a.live(id).status === "idle" && !a.live(id).waiting.length),
+        /** Closed as when the app quits, and opened again in the same folder. */
+        async again(more: { env?: Record<string, string> } = {}) { await a.close(); return agora({ ...o, ...more, home }); },
         async [Symbol.asyncDispose]() { await a.close(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); },
     };
 }

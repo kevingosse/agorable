@@ -7,8 +7,10 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { test } from "node:test";
+import { suite, test } from "node:test";
 import { agora, until } from "./help.ts";
+
+suite("sessions", { concurrency: 4 }, () => {
 
 test("writing to somebody asleep wakes it up, and it answers", async () => {
     await using t = await agora({ trust: "asks" });
@@ -65,4 +67,6 @@ test("its terminal can be looked at, and stopping it keeps it awake", async () =
     await until(() => t.a.live(boo).status === "idle");
     t.a.write(boo, "second words");
     await until(() => /second words/.test(screen));
+});
+
 });

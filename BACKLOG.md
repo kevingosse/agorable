@@ -16,18 +16,18 @@ around it. Then what comes after. One commit for each piece, and it's ticked in 
 
 ### 2. An app that stays up
 
-- [ ] Closing the window leaves everybody at work, with an icon next to the clock
-- [ ] It can start with the computer, without showing its window
-- [ ] Quitting says who's in the middle of something
-- [ ] After a restart, those who were awake go on with the same session, or start from their memory: that's up to each
-- [ ] One that starts by itself can have something to do right away
+- [x] Closing the window leaves everybody at work, with an icon next to the clock
+- [x] It can start with the computer, without showing its window
+- [x] Quitting says who's in the middle of something
+- [x] After a restart, those who were awake go on with the same session, or start from their memory: that's up to each
+- [x] One that starts by itself can have something to do right away
 
 ### 3. What an assistant runs with
 
 - [ ] Several accounts: each assistant runs on one of them
 - [ ] Signing in to an account, in a plain terminal in the window
 - [ ] Options and environment of its own, for those who need them
-- [ ] Whatever else the program asks before it starts is shown in the window, with its own answers
+- [x] Whatever else the program asks before it starts is shown in the window, with its own answers
 
 ### 4. The `agorable` command
 

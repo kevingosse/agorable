@@ -14,7 +14,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { Answer, Assistant, Ask, Live, Permissions } from "../shared/types.ts";
-import type { Harness, Launch } from "./harness.ts";
+import type { Gate, Harness, Launch } from "./harness.ts";
 import type { Terminal, Terminals } from "./terminals.ts";
 
 export interface Letter {
@@ -59,6 +59,8 @@ export class Session {
     did: string[] = [];
     /** It asked to go to sleep once this turn is over. */
     sleepy = false;
+    /** The program's own name for this session, to go on with it another time. */
+    talk: string | null = null;
 
     private harness: Harness;
     private terminal: Terminal;
@@ -78,7 +80,7 @@ export class Session {
     private sent: Sent[] = [];
     /** What runs, and how it was put in what it did. */
     private tools = new Map<string, string | null>();
-    private asks: { ask: Ask; answer: (a: Answer) => void }[] = [];
+    private asks: { ask: Ask; answer: (a: Answer | number) => void }[] = [];
     private halfTyped = false;
     private typing: Promise<void> | null = null;
     private pumping = false;
@@ -86,7 +88,7 @@ export class Session {
     private clock: NodeJS.Timeout;
 
     /** trusted: whether its folder is Agorable's own, so that nobody has to be asked about it. */
-    constructor(assistant: Assistant, harness: Harness, terminals: Terminals, launch: (key: string) => Launch, permissions: Permissions, trusted: boolean, doors: Doors) {
+    constructor(assistant: Assistant, harness: Harness, terminals: Terminals, launch: (key: string) => Launch, { permissions, trusted }: { permissions: Permissions; trusted: boolean }, doors: Doors) {
         this.assistant = assistant;
         this.harness = harness;
         this.permissions = permissions;
@@ -96,10 +98,13 @@ export class Session {
             data: (d, whole) => doors.data(d, whole),
             exit: (code, why) => this.exit(why ?? `${harness.info.program} ended by itself${code ? ` (code ${code})` : ""}.`),
         });
-        this.clock = setInterval(() => { doors.changed(); void this.lost(); }, pace.look);
-        void this.gate();
+        this.clock = setInterval(() => { doors.changed(); void this.lost(); if (this.ready && !this.busy) void this.dialog(); }, pace.look);
+        void this.begin();
     }
 
+    /** Whether it ever got as far as listening. */
+    get listened(): boolean { return this.ready; }
+    get working(): boolean { return this.busy; }
     get live(): Live {
         const ask = this.asks[0]?.ask ?? null;
         const status = ask ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
@@ -117,27 +122,50 @@ export class Session {
 
     // Some programs ask a question before they start. Whether they can trust the folder: in the assistant's own, that Agorable
     // made for it, the answer is yes. Anything else is for the user to say.
-    private async gate(): Promise<void> {
+    private async begin(): Promise<void> {
         while (!this.ready && !this.ended) {
-            const g = this.harness.gate(await this.terminal.look());
-            if (g && !this.asked) {
-                const q = g.what === "trust" ? { what: "Work in this folder", detail: this.assistant.folder ?? g.detail } : { what: "Never ask", detail: "Nothing is asked, and nothing is checked" };
-                const yes = (g.what === "trust" && this.trusted) || await new Promise<boolean>((done) => this.ask({ kind: g.what, ...q, always: false }, (a) => done(a !== "no")));
-                if (!yes) { this.stop(); return; }
-                await this.accept(g.what);
-                await wait(1200);
-            }
+            if (await this.dialog()) await wait(1200);
             await wait(250);
         }
     }
-    // The answer that Enter gives may well be no. So Enter comes only once the cursor is seen on the yes.
-    private async accept(what: string): Promise<void> {
-        for (let left = 20; left && !this.ended; left--) {
+    private choosing = false;
+    /** Whether there's a question on its screen that no hook has told about. The user gets it, and their answer is picked there. */
+    private async dialog(): Promise<boolean> {
+        if (this.choosing || this.asked) return true;
+        const g = this.harness.gate(await this.terminal.look());
+        if (!g || this.asked || this.choosing || this.ended) return false;
+        this.choosing = true;
+        try {
+            const yes = g.options.findIndex((o) => /^yes\b/i.test(o));
+            let pick = yes;
+            if (g.what === "other" || yes < 0) pick = await this.wants({ kind: "choice", what: "A question from the program it runs on", detail: g.detail, always: false, options: g.options });
+            else if (g.what === "unchecked" || !this.trusted) {
+                const q = g.what === "trust" ? { what: "Work in this folder", detail: this.assistant.folder ?? g.detail } : { what: "Never ask", detail: "Nothing is asked, and nothing is checked" };
+                if (await this.wants({ kind: g.what, ...q, always: false }) !== 0) { this.stop(); return true; }
+            }
+            if (pick >= 0) await this.pick(g, pick);
+        } finally { this.choosing = false; }
+        this.doors.changed();
+        void this.pump();
+        return true;
+    }
+    /** The number of the option that was picked. For a yes or no, 0 is yes. -1: it was answered in the terminal. */
+    private wants(q: Omit<Ask, "id">): Promise<number> {
+        return new Promise((done) => {
+            const one = this.ask(q, (a) => { clearInterval(still); done(typeof a === "number" ? a : a === "no" ? 1 : 0); });
+            const still = setInterval(() => { if (this.ended) { clearInterval(still); done(-1); return; } void this.terminal.look().then((s) => { if (!this.ended && this.harness.gate(s)) return; clearInterval(still); this.drop(one); done(-1); }); }, 1000);
+        });
+    }
+    // Enter picks whatever the cursor is on, and that may well be "No, exit". So it only comes once the cursor is seen on the
+    // right one.
+    private async pick(asked: Gate, option: number): Promise<void> {
+        for (let left = 40; left && !this.ended; left--) {
             const g = this.harness.gate(await this.terminal.look());
-            if (g?.what !== what) return;
-            if (g.onYes) { this.terminal.write(this.harness.keys.enter); return; }
-            this.terminal.write(this.harness.keys.down);
-            await wait(250);
+            if (g?.what !== asked.what || g.detail !== asked.detail || g.options[option] !== asked.options[option]) return;
+            // (a question that has just come up may not listen yet: then it's still there, and that's done again)
+            if (g.at === option) { this.terminal.write(this.harness.keys.enter); await wait(500); continue; }
+            this.terminal.write(g.at < option ? this.harness.keys.down : this.harness.keys.up);
+            await wait(200);
         }
     }
 
@@ -173,7 +201,7 @@ export class Session {
 
     // (whether another one may be woken up is Agorable's question: it isn't on that screen)
     private get asked(): boolean { return this.asks.some((a) => a.ask.kind !== "wake"); }
-    private get mayType(): boolean { return !this.asked && !this.tools.size && !this.halfTyped; }
+    private get mayType(): boolean { return !this.asked && !this.choosing && !this.tools.size && !this.halfTyped; }
 
     // One after the other, in the order they came.
     private async pump(): Promise<void> {
@@ -182,7 +210,10 @@ export class Session {
         try {
             for (let l = this.letters[0]; l && this.ready && !this.ended; l = this.letters[0]) {
                 if (l.how === "push" && !this.push) l.how = "type";
-                if (l.how === "type" && !this.mayType) break;   // (as soon as it can be: see hook)
+                if (l.how === "type") {
+                    if (!this.mayType) break;   // (as soon as it can be: see hook)
+                    if (await this.dialog() || !this.mayType || this.letters[0] !== l) continue;
+                }
                 this.letters.shift();
                 // (a command of the program's own has no receipt)
                 if (!(l.how === "type" && /^\/\w/.test(l.text))) this.sent.push({ ...l, sent: Date.now() });
@@ -212,11 +243,12 @@ export class Session {
     async hook(event: string, body: Record<string, unknown>, gone: AbortSignal): Promise<unknown> {
         const r = this.harness.report(event, body);
         this.permissions = this.harness.permissions(body) ?? this.permissions;
+        this.talk = this.harness.session(body) ?? this.talk;
         switch (r.is) {
             case "ready":
                 this.push = r.push;
                 // (its box needs a moment before it takes anything)
-                if (!this.ready) setTimeout(() => { this.ready = true; this.asks = this.asks.filter((a) => a.ask.kind === "wake"); this.doors.changed(); void this.pump(); }, 400);
+                if (!this.ready) setTimeout(() => { this.ready = true; this.asks = this.asks.filter((a) => a.ask.kind !== "tool"); this.doors.changed(); void this.pump(); }, 400);
                 break;
             case "read": {
                 const text = flat(r.text), here = this.sent.filter((l) => text.includes(flat(l.proof)));
@@ -249,15 +281,15 @@ export class Session {
             }
             case "asks": {
                 // (some questions answer themselves after two minutes, and the user may be longer than that)
-                const calm = setInterval(() => { void this.terminal.look().then((s) => { if (this.asked && this.harness.hurries(s)) this.terminal.write(this.harness.keys.down + this.harness.keys.up); }); }, pace.calm);
-                const said = await new Promise<Answer | null>((done) => {
+                const calm = setInterval(() => { if (this.ended) { clearInterval(calm); return; } void this.terminal.look().then((s) => { if (this.asked && this.harness.hurries(s)) this.terminal.write(this.harness.keys.down + this.harness.keys.up); }); }, pace.calm);
+                const said = await new Promise<Answer | number | null>((done) => {
                     const one = this.ask({ kind: "tool", what: r.what, detail: r.detail, always: r.always, ...(r.change ? { change: r.change } : {}) }, done);
                     // (answered in the terminal: nobody waits for an answer from here any more)
                     gone.addEventListener("abort", () => { this.drop(one); done(null); }, { once: true });
                 });
                 clearInterval(calm);
                 if (said === "no") this.tools.clear();
-                return said ? r.reply(said) : null;
+                return said === null ? null : r.reply(typeof said === "number" ? "yes" : said);
             }
             case "done": case "failed": case "stopped": {
                 const { did, owed } = this;
@@ -266,7 +298,7 @@ export class Session {
                 this.did = [];
                 this.owed = false;
                 this.tools.clear();
-                this.asks = this.asks.filter((a) => a.ask.kind === "wake");
+                this.asks = this.asks.filter((a) => a.ask.kind !== "tool");
                 if (r.is === "failed") { this.why = r.why; this.doors.failed(r.why); }
                 if (r.is === "done") this.doors.done(r.last, did, owed);
                 if (this.sleepy) this.stop(true);
@@ -285,13 +317,13 @@ export class Session {
 
     // ---------- questions ----------
 
-    ask(what: Omit<Ask, "id">, answer: (a: Answer) => void): Ask {
+    ask(what: Omit<Ask, "id">, answer: (a: Answer | number) => void): Ask {
         const ask = { id: randomUUID(), ...what };
         this.asks.push({ ask, answer });
         this.doors.changed();
         return ask;
     }
-    answer(id: string, a: Answer): Ask | null {
+    answer(id: string, a: Answer | number): Ask | null {
         const one = this.asks.find((x) => x.ask.id === id);
         if (!one) return null;
         this.drop(one.ask);

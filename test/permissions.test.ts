@@ -6,9 +6,11 @@
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import { test } from "node:test";
+import { suite, test } from "node:test";
 import { agora, folder, until } from "./help.ts";
 import { pace } from "../src/core/session.ts";
+
+suite("permissions", { concurrency: 4 }, () => {
 
 test("a permission is asked in the window, and answered from there", async () => {
     await using t = await agora();
@@ -130,4 +132,6 @@ test("a file: what would change in it comes with the question", async () => {
     t.a.write(id, "!write list.txt milk and eggs");
     const q = await until(() => t.a.live(id).ask);
     assert.deepEqual([q.what, q.detail, q.change], ["Write a file", "list.txt", { before: "", after: "milk and eggs" }]);
+});
+
 });

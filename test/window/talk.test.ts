@@ -5,8 +5,10 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { test } from "node:test";
+import { suite, test } from "node:test";
 import { start } from "./help.ts";
+
+suite("talk", { concurrency: 3 }, () => {
 
 test("a room: made in the window, who's asleep in it, and what's not read yet", async () => {
     const t = await start(), { page } = t;
@@ -111,4 +113,6 @@ test("a folder it doesn't know: the question is the user's, whatever is typed in
         assert.equal(await page.locator(".msg.you.waits").count(), 0);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
+});
+
 });

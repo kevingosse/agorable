@@ -27,6 +27,10 @@ export interface Assistant {
     folder: string | null;
     /** Starts with Agorable. */
     always: boolean;
+    /** What it has to do when it starts with nobody writing to it. */
+    first: string;
+    /** After a restart of Agorable, it goes on where it was. If not, it begins again from its memory. */
+    resumes: boolean;
     pinned: boolean;
     /** Whom it may wake up without asking. */
     wakes: "anybody" | string[];
@@ -47,7 +51,7 @@ export interface RoomInfo {
 export interface Ask {
     id: string;
     /** unchecked: the program wants to hear from the user that it may work with nothing asked and nothing checked. */
-    kind: "tool" | "trust" | "unchecked" | "wake";
+    kind: "tool" | "trust" | "unchecked" | "wake" | "choice";
     /** In a few words: "Run a command". */
     what: string;
     /** The command, the file, the folder: what a yes is about. */
@@ -56,6 +60,8 @@ export interface Ask {
     always: boolean;
     /** What would change in a file. */
     change?: { before: string; after: string };
+    /** What can be answered, when it isn't yes or no. */
+    options?: string[];
 }
 
 /** One line of a conversation. */
@@ -87,7 +93,7 @@ export interface Line {
     /** Those who were asleep when they were named, so that they can be woken up for it. */
     wake?: string[];
     /** A question that has been answered; or something that the program blocked by itself, and the text says why. */
-    asked?: { what: string; detail: string; answer: Answer | "blocked" };
+    asked?: { what: string; detail: string; answer: Answer | "blocked"; /** What was picked, when there was more than yes or no. */ chose?: string };
 }
 
 export type Answer = "yes" | "no" | "always";
@@ -128,6 +134,8 @@ export interface Settings {
     /** What the user is told about when the window isn't in front. mine: what's said to them, and what needs their OK. */
     tell: "all" | "mine" | "nothing";
     sound: boolean;
+    /** Closing the window leaves everybody at work. If not, it quits. */
+    stays: boolean;
 }
 
 export interface Snapshot {

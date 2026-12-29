@@ -14,6 +14,7 @@
 //   rooms/<id>/room.json             its name, and who's in it
 //              log.jsonl             what was said there
 //   files/                           pictures and files that were pasted in the window
+//   awake.json                       who was awake, and in which session, to go on after a restart
 //   seen.json                        how far the user has read, everywhere
 //   run/                             what the programs behind the assistants need while they run
 //
@@ -27,6 +28,9 @@ import { isSlug, read, readJson, write, writeJson } from "./files.ts";
 
 /** Something that somebody wrote to one assistant, in private. */
 export interface Mail { id: string; at: number; from: string; name: string; text: string; files?: string[]; /** It was woken up for that. */ wake?: boolean }
+
+/** Somebody who was awake when Agorable was last there. */
+export interface Up { talk: string | null; busy: boolean; /** What the user wrote, and that it hadn't read. */ left?: { text: string; id: string }[] }
 
 type Allowed = Pick<Assistant, "permissions" | "wakes">;
 type Kept = Omit<Assistant, "id" | "role" | "personality" | keyof Allowed>;
@@ -46,7 +50,7 @@ export class Home {
     roomOf(id: string): string { return path.join(this.root, "rooms", id); }
 
     /** The files that no assistant may write in, wherever it works. */
-    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json"].map((f) => path.join(this.root, f)); }
+    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json", "awake.json"].map((f) => path.join(this.root, f)); }
     private allowed(): Record<string, Allowed> { return readJson<Record<string, Allowed>>(path.join(this.root, "allowed.json")) ?? {}; }
     private allow(id: string, what: Allowed | null): void {
         const { [id]: was, ...others } = this.allowed();
@@ -55,8 +59,11 @@ export class Home {
     /** For one that's gone: another one could get its name some day. */
     forget(id: string): void { this.allow(id, null); }
 
-    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
+
+    up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }
+    saveUp(all: Record<string, Up>): void { writeJson(path.join(this.root, "awake.json"), all); }
 
     /** When the last line was written that the user has read, in each conversation. Null before the first time. */
     seen(): Record<string, number> | null { return readJson<Record<string, number>>(path.join(this.root, "seen.json")); }
@@ -88,7 +95,7 @@ export class Home {
             if (!kept) return [];
             const { role, personality } = parts(read(path.join(this.folderOf(id), "instructions.md")) ?? "");
             return [{
-                name: id, job: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, always: false, pinned: true,
+                name: id, job: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, always: false, first: "", resumes: true, pinned: true,
                 ...kept, wakes: allowed[id]?.wakes ?? [], permissions: allowed[id]?.permissions ?? null, id, role, personality,
             }];
         });

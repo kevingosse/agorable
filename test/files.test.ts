@@ -59,7 +59,7 @@ test("names of folders", () => {
 test("instructions edited by hand", () => {
     assert.deepEqual(parts("# Role\r\n\r\nCooks.\r\n\r\n## Bread\r\nDaily.\r\n# Personality\r\nCalm."), { role: "Cooks.\n\n## Bread\nDaily.", personality: "Calm." });
     assert.deepEqual(parts("Just cooks."), { role: "Just cooks.", personality: "" });
-    const home = new Home(path.join(dir, "home")), a = { id: "boo", name: "Boo", job: "", role: "Cooks.", personality: "", species: "boo", coat: "lavender", harness: "claude", model: "default", folder: null, always: false, pinned: true, wakes: [], permissions: null };
+    const home = new Home(path.join(dir, "home")), a = { id: "boo", name: "Boo", job: "", role: "Cooks.", personality: "", species: "boo", coat: "lavender", harness: "claude", model: "default", folder: null, always: false, first: "", resumes: true, pinned: true, wakes: [], permissions: null };
     home.saveAssistant(a);
     const file = path.join(home.folderOf("boo"), "instructions.md");
     fs.writeFileSync(file, "Cooks.\n");
@@ -69,7 +69,7 @@ test("instructions edited by hand", () => {
 });
 
 test("what an assistant is allowed to do isn't in its own folder", () => {
-    const home = new Home(path.join(dir, "allowed")), a = { id: "boo", name: "Boo", job: "", role: "", personality: "", species: "boo", coat: "lavender", harness: "claude", model: "default", folder: null, always: false, pinned: true, wakes: ["pip"], permissions: "ask" as const };
+    const home = new Home(path.join(dir, "allowed")), a = { id: "boo", name: "Boo", job: "", role: "", personality: "", species: "boo", coat: "lavender", harness: "claude", model: "default", folder: null, always: false, first: "", resumes: true, pinned: true, wakes: ["pip"], permissions: "ask" as const };
     home.saveAssistant(a);
     const file = path.join(home.folderOf("boo"), "assistant.json"), own = JSON.parse(fs.readFileSync(file, "utf8"));
     assert.ok(!("permissions" in own) && !("wakes" in own));
@@ -83,9 +83,17 @@ test("Claude Code: rules, and the question about a folder", () => {
     assert.equal(rule("C:\\Users\\me\\agorable"), "//c/Users/me/agorable/**");
     assert.equal(rule("/Users/me/agorable"), "//Users/me/agorable/**");
     const asks = (at: string) => ` Trust this folder?\n C:\\x\n\n ${at === "no" ? "❯" : " "} No, exit\n ${at === "yes" ? "❯" : " "} Yes, I trust this folder\n\n enter to confirm`;
-    assert.deepEqual(claude.gate(asks("no")), { what: "trust", detail: "C:\\x", onYes: false, onNo: true });
-    assert.deepEqual(claude.gate(asks("yes")), { what: "trust", detail: "C:\\x", onYes: true, onNo: false });
+    assert.deepEqual(claude.gate(asks("no")), { what: "trust", detail: "C:\\x", options: ["No, exit", "Yes, I trust this folder"], at: 0 });
+    assert.deepEqual(claude.gate(asks("yes")), { what: "trust", detail: "C:\\x", options: ["No, exit", "Yes, I trust this folder"], at: 1 });
     assert.equal(claude.gate("❯ should I trust this folder?"), null);
+    // others, with a frame around them, numbers, a line under each, and what was there before
+    const rule_ = "─".repeat(60);
+    assert.deepEqual(claude.gate(`● Done.\n\n${rule_}\n  Resume this conversation?\n\n  It would use about 12% of your limit.\n\n  ❯ 1. Resume\n       Keep working in it\n\n    2. Start a new conversation\n\n  Enter to confirm · Esc to cancel`),
+        { what: "other", detail: "Resume this conversation?\n\nIt would use about 12% of your limit.", options: ["Resume", "Start a new conversation"], at: 0 });
+    assert.deepEqual(claude.gate(` 2 new servers found\n Pick those you want.\n   Use this one\n ❯ Use all of them\n   None\n\n enter to select`)?.options, ["Use this one", "Use all of them", "None"]);
+    // what's in the box, or in what was said, isn't a question
+    assert.equal(claude.gate(`● It looks like this:\n\n  ❯ 1. Yes\n    2. No\n\n  Enter to confirm\n\n${rule_}\n❯ \n${rule_}\n  ? for shortcuts`), null);
+    assert.equal(claude.gate(`● Press enter to confirm, then:\n  ❯ one\n    two\n\n${rule_}\n❯ \n${rule_}\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt`), null);
 });
 
 test("Claude Code gets what the user set, and nothing about another session", () => {
@@ -118,7 +126,7 @@ test("what was said long ago is read a page at a time, without a line lost or tw
 });
 
 test("what's worth telling the user when they're elsewhere", () => {
-    const settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live });
+    const settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live });
     const worth = notices(() => ({ settings, assistant: () => live(null), room: () => ({ name: "Kitchen" }) as RoomInfo })), line = (where: string, l: Partial<Line>): News => ({ type: "line", where, line: { at: 1, from: "boo", name: "Boo", text: "", ...l } });
     assert.deepEqual(worth(line("boo", { text: "**Done**, in `a.txt`" })), { where: "boo", title: "Boo", body: "Done, in a.txt", mine: true });
     assert.equal(worth(line("boo", { from: "you", text: "x" })), null);

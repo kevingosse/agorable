@@ -112,6 +112,7 @@ export class Talk {
             return h("div.msg.note.blocked", icon("warn", 14), h("span", { title: l.text }, "Blocked for safety: ", what.toLowerCase(), " ", h("code", plain(detail).slice(0, 160))),
                 h("button.inline.wake", { title: "It's put in the box for you to send: it has to come from you", onclick: () => this.draft(`You may do this, once: ${what.toLowerCase()}, \`${detail}\``) }, "Allow it"));
         }
+        if (l.asked?.chose !== undefined) return h("div.msg.note", icon("check", 13), h("span", "You picked: ", l.asked.chose));
         if (l.asked) { const { what, detail, answer } = l.asked; return h("div.msg.note", icon(answer === "no" ? "close" : "check", 13), h("span", answer === "no" ? "You said no: " : answer === "always" ? "You said yes, always: " : "You said yes: ", what.toLowerCase(), " ", h("code", plain(detail).slice(0, 120)))); }
         if (l.letter) return h("div.msg.note.letter", icon("letter", 14), h("details", h("summary", h("b", l.letter), " wrote to it", h("span.preview", ": ", plain(l.text).slice(0, 110))), h("div.msg-text", { html: md(l.text) }), l.files ? attached(l.files, () => {}) : null));
         if (l.turn) return h("div.msg.note", icon(l.turn === "up" ? "sun" : "moon", 14), h("span", l.text));
@@ -153,6 +154,8 @@ export class Talk {
         const q = p.live.ask;
         if (!q) return null;
         const say = (a: "yes" | "no" | "always") => () => ask.answer(p.id, q.id, a), trust = q.kind === "trust", unchecked = q.kind === "unchecked";
+        if (q.kind === "choice") return h("div.msg.ask-card", h("p", h("b", "The program it runs on asks:")), h("div.ask-screen", q.detail),
+            h("div.ask-options", (q.options ?? []).map((o, i) => h("button.btn", { onclick: () => ask.answer(p.id, q.id, i) }, o))));
         const lines = (s: string, cls: string): HTMLElement[] => (s ? s.split("\n").map((l) => h("div", { class: cls }, l || " ")) : []);
         if (unchecked) return h("div.msg.ask-card", h("p", h("b", `Should ${p.name} never ask? `), "You chose that on its card or in the settings, and the program it runs on wants to be sure. Nothing it does will be checked, and what it breaks stays broken."),
             h("div.ask-buttons", h("button.btn", { onclick: say("no") }, "No"), h("button.btn.danger", { onclick: say("yes") }, "Yes, I accept")));
@@ -175,9 +178,9 @@ export class Talk {
     private inRoom(r: RoomInfo): (HTMLElement | null)[] {
         const there = members(r), busy = there.filter((p) => ["thinking", "working"].includes(p.live.status)), late = there.filter((p) => p.live.stuck);
         return [
-            ...there.filter((p) => p.live.ask).map((p) => { const q = p.live.ask!; return h("div.ask-bar", face(p, 22, "asking"), h("span", h("b", p.name), q.kind === "unchecked" ? " needs your OK" : [" asks: ", q.what.toLowerCase(), " ", h("code", plain(q.detail).slice(0, 90))]), 
+            ...there.filter((p) => p.live.ask).map((p) => { const q = p.live.ask!; return h("div.ask-bar", face(p, 22, "asking"), h("span", h("b", p.name), ["unchecked", "choice"].includes(q.kind) ? " needs your OK" : [" asks: ", q.what.toLowerCase(), " ", h("code", plain(q.detail).slice(0, 90))]), 
                 // (what goes with that one has to be read first)
-                q.kind === "unchecked" ? h("button.btn.small", { onclick: () => home.show(p.id) }, "See") : [h("button.btn.small.main", { onclick: () => ask.answer(p.id, q.id, "yes") }, "Go ahead"), h("button.btn.small", { onclick: () => ask.answer(p.id, q.id, "no") }, "No")]); }),
+                ["unchecked", "choice"].includes(q.kind) ? h("button.btn.small", { onclick: () => home.show(p.id) }, "See") : [h("button.btn.small.main", { onclick: () => ask.answer(p.id, q.id, "yes") }, "Go ahead"), h("button.btn.small", { onclick: () => ask.answer(p.id, q.id, "no") }, "No")]); }),
             late.length ? h("div.now-line.warn", icon("warn", 14), h("b", `${list(late.map((p) => p.name))} ${late.length > 1 ? "haven't" : "hasn't"} read this yet`), h("span.grow"), h("button.btn.small", { onclick: () => late.forEach((p) => ask.again(p.id)) }, "Send again"))
                 : h("div.now-line", busy.length ? [h("i.dots3"), h("span", { html: inline(busy.length > 1 ? `${list(busy.map((p) => p.name))} are busy` : `${busy[0]!.name}: ${busy[0]!.live.line.toLowerCase()}`) })] : null),
         ];

@@ -7,10 +7,12 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { test } from "node:test";
+import { suite, test } from "node:test";
 import { start } from "./help.ts";
 
 const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+suite("daily", { concurrency: 3 }, () => {
 
 test("a pasted picture is sent as a file, and shown; a path can be opened", async () => {
     const t = await start(), { page } = t;
@@ -80,4 +82,6 @@ test("what's begun in the box stays there, what's unread too, and one is told ab
         assert.equal(await t.page.locator(".msg.it").count(), 0);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
+});
+
 });

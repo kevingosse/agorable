@@ -53,7 +53,8 @@ export function build(root: HTMLElement): void {
     bridge.problem(toast);
     bridge.go((where) => { if (people.has(where) || rooms.has(where.slice(5))) show(where); });
     window.addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "b" && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal") { e.preventDefault(); side.fold(); } });
-    open(first());
+    const last = localStorage.getItem("at") ?? "";
+    open(people.has(last) || rooms.has(last.slice(5)) ? last : first());
 }
 const first = (): string => [...people.values()].find(awake)?.id ?? [...people.values()].find((p) => p.pinned)?.id ?? (people.size ? "all" : "new");
 
@@ -67,6 +68,8 @@ export const terminal = (id: string, shown = true): void => open(id, shown ? "te
 function open(id: string, as?: "talk" | "terminal"): void {
     page?.dispose?.();
     at = id;
+    // (the window opens again where it was: anywhere else, something would be marked as read that nobody looked at)
+    localStorage.setItem("at", id);
     const p = person(), r = room();
     if (p && as === "terminal" && p.live.terminal) kind = "terminal";
     else if (p && as !== "talk" && !awake(p) && !unread.has(id)) kind = "asleep";

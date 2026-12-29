@@ -54,8 +54,7 @@ export class Terminals {
         port.lost(() => {
             const all = [...this.open.values()];
             this.open.clear();
-            for (const fn of this.asked.values()) fn("");
-            this.asked.clear();
+            this.forget();
             for (const ears of all) ears.exit(-1, "The process that holds the terminals ended.");
         });
     }
@@ -77,5 +76,11 @@ export class Terminals {
         for (const id of this.open.keys()) this.port.post({ t: "kill", id });
         for (let left = 40; left && this.open.size; left--) await new Promise((r) => setTimeout(r, 50));
         this.port.close();
+        this.forget();
+    }
+    /** Nobody will answer those any more. */
+    private forget(): void {
+        for (const fn of this.asked.values()) fn("");
+        this.asked.clear();
     }
 }

@@ -20,6 +20,8 @@ export interface Start {
     own: string;
     cwd: string;
     permissions: Permissions;
+    /** What goes in its environment. */
+    env: Record<string, string>;
     /** Folders it may read in without asking: what the user gives it is there. */
     reads: string[];
     /** The files it must never write in. */
@@ -28,6 +30,8 @@ export interface Start {
     run: string;
     /** Where the "agorable" command is. */
     bin: string;
+    /** The session it goes on with, as `session` gave it, or null for a new one. */
+    resume: string | null;
     /** What it's told about itself. */
     instructions: string;
     /** Agorable's own server, for tools and hooks, and the key that says who's calling. */
@@ -54,14 +58,15 @@ export type Report =
     | { is: "stopped" }
     | { is: "nothing" };
 
-/** A question that the program asks on its screen before it starts. */
+/** A question that the program asks on its screen, and that no hook tells about. Most come before it starts. */
 export interface Gate {
-    what: "trust" | "unchecked";
-    /** The folder it's about, as it's written there. */
+    /** trust: whether it may work in that folder. unchecked: whether it's really to work with nothing checked. */
+    what: "trust" | "unchecked" | "other";
+    /** What's written there. For a folder, only where it is. */
     detail: string;
-    /** Whether the cursor is on the yes. */
-    onYes: boolean;
-    onNo: boolean;
+    options: string[];
+    /** The one that Enter would pick now. */
+    at: number;
 }
 
 export interface Harness {
@@ -72,6 +77,8 @@ export interface Harness {
     /** What one of its hooks means. */
     report(event: string, body: Record<string, unknown>): Report;
     gate(screen: string): Gate | null;
+    /** The session that's running, if this hook says so. */
+    session(body: Record<string, unknown>): string | null;
     /** What it runs with, if this hook says so. */
     permissions(body: Record<string, unknown>): Permissions | null;
     /** Whether its screen says that it's busy. */

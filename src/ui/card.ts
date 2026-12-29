@@ -43,7 +43,7 @@ export class Card {
     }
     private status = "";
 
-    private area(p: Person, key: "job" | "role" | "personality", label: string, more: Record<string, unknown> = {}): HTMLElement {
+    private area(p: Person, key: "job" | "role" | "personality" | "first", label: string, more: Record<string, unknown> = {}): HTMLElement {
         const box = h("textarea", { rows: "1", spellcheck: "false", "aria-label": label, ...more }) as HTMLTextAreaElement, fit = (): void => { box.style.height = "auto"; box.style.height = `${box.scrollHeight}px`; };
         box.value = p[key];
         box.addEventListener("input", fit);
@@ -67,13 +67,16 @@ export class Card {
                 h("section", h("h3", "Role"), this.area(p, "role", "Role", { placeholder: "What it does, and what it never does" })),
                 h("section", h("h3", "Personality"), this.area(p, "personality", "Personality", { placeholder: "However it likes" })),
                 h("section", h("h3", "Memory"), h("button.its-memory", { title: "Look inside", onclick: () => bridge.openFolder("memory", p.id) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Nothing yet"), files ? h("small", `Last written ${when(at)}`) : null), icon("right", 12))),
-                h("section", h("h3", "Awake"), seg, h("p.dim", p.always ? "It starts with Agorable, and follows what goes on." : "It costs nothing the rest of the time, and hears nothing. When it's done, it goes back to sleep by itself.")),
+                h("section", h("h3", "Awake"), seg, h("p.dim", p.always ? "It starts with Agorable, and follows what goes on." : "It costs nothing the rest of the time, and hears nothing. When it's done, it goes back to sleep by itself."),
+                    p.always || p.first ? [h("h4", "When it starts by itself"), this.area(p, "first", "What it has to do when it starts by itself", { placeholder: "Nothing: it waits until somebody writes to it" })] : null),
                 others.length ? this.wakes(p, others) : null,
                 rooms.size ? h("section", h("h3", "Rooms"), h("div.chips", [...rooms.values()].map((r) => { const in_ = r.members.includes(p.id); return h("button.chip", { class: in_ ? "on" : "", "aria-pressed": String(in_), onclick: () => (in_ ? ask.leave : ask.join)(r.id, p.id) }, r.name); }))) : null,
                 h("section.card-line", h("h3", "Permissions"), sheets.permissionsChip(p.permissions, (permissions) => set({ permissions }), settings.permissions)),
                 p.live.permissions && p.live.permissions !== (p.permissions ?? settings.permissions) ? h("p.dim.for-now", `Until it goes to sleep, it runs with “${sheets.PERMISSIONS[p.live.permissions].name}”.`) : null,
                 h("section.card-line", h("h3", "Works on"), sheets.folderChip(p.folder, (folder) => set({ folder }))),
                 h("section.card-line", h("h3", "Runs on"), sheets.modelChip(p, (x) => set(x))),
+                h("section.card-line", h("h3", "After a restart"), h("button.chip.resumes", { title: "When Agorable is closed while it's awake, and opened again", onclick: (e: MouseEvent) => menu([
+                    { label: "Goes on where it was", note: "With all that was said since it woke up", check: p.resumes, act: () => set({ resumes: true }) }, { label: "Begins again", note: "From its memory only", check: !p.resumes, act: () => set({ resumes: false }) }], near(e, { up: true, right: true })) }, p.resumes ? "Goes on where it was" : "Begins again", icon("down", 12))),
                 h("section.card-line", h("h3", "In the list"), h("button.chip", { "aria-pressed": String(p.pinned), onclick: () => set({ pinned: !p.pinned }) }, icon("pin", 14), p.pinned ? "Always" : "While it's awake")),
                 awake(p) ? h("p.dim", "A new role, folder or model counts from the next time it wakes up.") : null));
     }

@@ -5,9 +5,11 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { test } from "node:test";
+import { suite, test } from "node:test";
 import { folder } from "../help.ts";
 import { start } from "./help.ts";
+
+suite("begin", { concurrency: 3 }, () => {
 
 test("the first assistant: from an idea to its first answer, to sleep, and back after a restart", async () => {
     const t = await start(), { page } = t;
@@ -94,4 +96,6 @@ test("the card: what's changed there is in its folder", async () => {
         await page.waitForSelector('.row[data-id="boo"] .row-name:text-is("Casper")');
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
+});
+
 });

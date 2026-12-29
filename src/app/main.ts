@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, screen, session, shell, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, screen, session, shell, Tray, utilityProcess } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
 import { Agora } from "../core/agora.ts";
 import { claude } from "../core/claude.ts";
@@ -18,6 +18,7 @@ import { readJson, writeJson } from "../core/files.ts";
 import { Terminals } from "../core/terminals.ts";
 import type { FromHost, Port } from "../core/terminals.ts";
 import { badge, SIZE } from "./badge.ts";
+import { owl } from "./icon.ts";
 import { notices } from "./notices.ts";
 import type { Notice } from "./notices.ts";
 
@@ -30,6 +31,8 @@ if (asked) app.setPath("userData", path.join(home, ".window"));
 
 // For tests: the window is there, but out of sight, and it never takes the keyboard from whoever is working.
 const ASIDE = process.env.AGORABLE_ASIDE === "1";
+/** Started with the computer: it stays next to the clock until it's asked for. */
+const HIDDEN = process.argv.includes("--hidden");
 
 let win: BrowserWindow | null = null, agora: Agora | null = null, closed = false;
 
@@ -84,7 +87,7 @@ function show(): void {
     // (the screen it was on may be gone)
     const seen = was?.x !== undefined && was.y !== undefined && screen.getAllDisplays().some(({ workArea: a }) => was.x! + was.width > a.x + 80 && was.x! < a.x + a.width - 80 && was.y! >= a.y - 10 && was.y! < a.y + a.height - 80);
     const w = win = new BrowserWindow({
-        width: was?.width ?? 1180, height: was?.height ?? 800, ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true } : seen ? { x: was!.x, y: was!.y } : {}), minWidth: 700, minHeight: 460, show: false, title: "Agorable", backgroundColor: "#211B28",
+        width: was?.width ?? 1180, height: was?.height ?? 800, ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true } : seen ? { x: was!.x, y: was!.y } : {}), minWidth: 700, minHeight: 460, show: false, title: "Agorable", backgroundColor: "#211B28", icon: owl(64),
         titleBarStyle: MAC ? "hiddenInset" : "hidden", ...(MAC ? { trafficLightPosition: { x: 16, y: 16 } } : { titleBarOverlay: { color: "#00000000", symbolColor: "#808080", height: BAR - 2 } }),
         webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
     });
@@ -92,9 +95,10 @@ function show(): void {
     w.on("focus", () => { w.flashFrame(false); for (const n of shown.values()) n.close(); });
     counted = -1;
     if (agora) count(agora);
+    if (process.platform === "win32") w.on("session-end", () => { down = true; });
     w.once("ready-to-show", () => (ASIDE ? w.showInactive() : w.show()));
     w.on("close", () => { try { writeJson(file, { ...w.getNormalBounds(), max: w.isMaximized() }); } catch { /* it opens where it wants next time */ } });
-    w.on("closed", () => { win = null; agora?.watch(null); });
+    w.on("closed", () => { win = null; agora?.watch(null); if (agora && !leaving) stillThere(agora); });
     // Nothing else is ever shown in this window. Links go to the user's browser.
     w.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: "deny" }; });
     w.webContents.on("will-navigate", (e) => { e.preventDefault(); });
@@ -111,6 +115,49 @@ function front(where?: string): void {
     if (!win) show(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
     const w = win!, go = (): void => { if (where) w.webContents.send("go", where); };
     if (w.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go();
+}
+
+// ---------- next to the clock ----------
+
+let tray: Tray | null = null, leaving = false;
+function besideClock(a: Agora): void {
+    if (ASIDE) return;
+    tray = new Tray(owl(32));
+    tray.on("click", () => front());
+    dressTray(a);
+}
+let trayWas = "";
+function dressTray(a: Agora): void {
+    if (!tray) return;
+    const s = a.people().filter((p) => p.live.status !== "asleep"), unread = Object.values(a.unread()).some(Boolean) || s.some((p) => p.live.ask), now = JSON.stringify([s.map((p) => [p.id, p.name, p.live.line]), unread]);
+    if (now === trayWas) return;
+    trayWas = now;
+    tray.setImage(owl(32, unread));
+    tray.setToolTip(s.length ? `Agorable: ${s.length} awake` : "Agorable: everybody's asleep");
+    tray.setContextMenu(Menu.buildFromTemplate([
+        { label: "Open Agorable", click: () => front() }, { type: "separator" },
+        ...s.slice(0, 20).map((p) => ({ label: `${p.name}: ${p.live.line.toLowerCase()}`.slice(0, 70), click: () => front(p.id) })), ...(s.length ? [{ type: "separator" as const }] : []),
+        { label: "Quit", click: () => app.quit() },
+    ]));
+}
+/** The first time, it isn't obvious that closing the window left everybody at work. */
+function stillThere(a: Agora): void {
+    const file = path.join(app.getPath("userData"), "told.json");
+    if (ASIDE || MAC || !a.settings.stays || fs.existsSync(file)) return;
+    try { writeJson(file, { stays: true }); } catch { /* it's said again next time */ }
+    new Notification({ title: "Agorable is still there", body: "Whoever is awake goes on working. It's next to the clock, and that's where you can quit." }).show();
+}
+
+/** What starts with the computer is this program, with this folder. */
+const startup = () => ({ path: process.execPath, args: [...(app.isPackaged ? [] : [app.getAppPath()]), "--hidden", ...(asked ? [`--home=${home}`] : [])], ...(asked ? { name: `Agorable ${path.basename(home)}` } : {}) });
+function starts(on?: boolean): boolean {
+    if (process.platform === "linux") {
+        const file = path.join(app.getPath("appData"), "autostart", asked ? `agorable-${path.basename(home)}.desktop` : "agorable.desktop"), { path: exe, args } = startup();
+        if (on) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Agorable\nExec=${[exe, ...args].map((x) => `"${x.replace(/(["\\$`])/g, "\\$1")}"`).join(" ")}\n`); } else if (on === false) fs.rmSync(file, { force: true });
+        return fs.existsSync(file);
+    }
+    if (on !== undefined && !ASIDE) app.setLoginItemSettings({ openAtLogin: on, ...(MAC ? {} : startup()) });
+    return app.getLoginItemSettings(MAC ? undefined : startup()).openAtLogin;
 }
 
 // ---------- what the user is told ----------
@@ -160,6 +207,7 @@ function listen(a: Agora): void {
     ipcMain.handle("pick-files", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "To send", properties: ["openFile", "multiSelections"] }); return r.canceled ? [] : r.filePaths; });
     ipcMain.handle("open-path", (e, file: string) => { mine(e); try { openPath(file); } catch (err) { win?.webContents.send("problem", err instanceof Error ? err.message : String(err)); } });
     ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
+    ipcMain.handle("starts", (e, on?: boolean) => { mine(e); return starts(on); });
     ipcMain.handle("frame", (e, dark: boolean) => { mine(e); win?.setBackgroundColor(dark ? "#211B28" : "#FFFFFF"); if (!MAC) win?.setTitleBarOverlay({ color: "#00000000", symbolColor: dark ? "#C0B4CB" : "#5E5369", height: BAR - 2 }); });
     const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id) }));
     a.on((n) => {
@@ -167,20 +215,38 @@ function listen(a: Agora): void {
         const notice = worth(n);
         if (notice) tell(a, notice);
         if (["line", "read", "cleared", "assistant-gone", "room-gone"].includes(n.type)) count(a);
+        if (n.type !== "line") dressTray(a);
     });
 }
 
 // ---------- from beginning to end ----------
 
+/** Quitting stops everybody. Those who are in the middle of something are named first. */
+function mayLeave(a: Agora): boolean {
+    const names = a.busy().map((id) => a.get(id).name);
+    if (!names.length || down) return true;
+    if (ASIDE) return (globalThis as unknown as { mayLeave?: (names: string[]) => boolean }).mayLeave?.(names) ?? true;
+    const who = names.length < 2 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`, o = {
+        type: "question" as const, title: "Quit Agorable?", message: `${who} ${names.length > 1 ? "are" : "is"} in the middle of something.`, detail: "Quitting stops the work. Those who go on after a restart are told about it, and can pick it up from there.",
+        buttons: ["Quit anyway", "Stay"], defaultId: 1, cancelId: 1, noLink: true,
+    };
+    return (win ? dialog.showMessageBoxSync(win, o) : dialog.showMessageBoxSync(o)) === 0;
+}
+/** The computer is shutting down: no time for questions. */
+let down = false;
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
     app.on("second-instance", () => { front(); });
-    // On a Mac an app stays there without a window, and so do the assistants. Elsewhere, closing the window is leaving.
-    app.on("window-all-closed", () => { if (!MAC) app.quit(); });
+    // Closing the window isn't leaving, unless the user wants it to be: the assistants stay at work.
+    app.on("window-all-closed", () => { if (!agora?.settings.stays) app.quit(); });
     app.on("activate", () => { if (!win && agora) show(); });
     app.on("before-quit", (e) => {
         if (closed || !agora) return;
         e.preventDefault();
+        if (leaving || !mayLeave(agora)) return;
+        leaving = true;
+        tray?.destroy();
         void agora.close().finally(() => { closed = true; app.quit(); });
     });
     void app.whenReady().then(async () => {
@@ -192,6 +258,8 @@ else {
         listen(a);
         await a.start();
         agora = a;
-        show();
+        besideClock(a);
+        powerMonitor.on("shutdown", () => { down = true; });
+        if (!HIDDEN) show();
     }).catch((err: unknown) => { dialog.showErrorBox("Agorable couldn't start", err instanceof Error ? err.message : String(err)); app.exit(1); });
 }

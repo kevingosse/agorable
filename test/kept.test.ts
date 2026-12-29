@@ -7,8 +7,10 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { test } from "node:test";
+import { suite, test } from "node:test";
 import { agora, until } from "./help.ts";
+
+suite("kept", { concurrency: 4 }, () => {
 
 test("the numbers go on after a restart", async () => {
     const first = await agora();
@@ -101,4 +103,6 @@ test("what's unread is still unread after a restart", async () => {
     assert.deepEqual(t.a.snapshot().unread, { boo: 2 });
     t.a.read(boo);
     assert.deepEqual(t.a.unread(), {});
+});
+
 });
