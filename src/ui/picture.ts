@@ -21,7 +21,7 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
     only(((await bridge.call("snapshot")) as Snapshot).extensions);
     const f = new Frame(id, place, { ...(at.has("file") ? { file: at.get("file")! } : {}), data });
     // (most are as high as what's in them)
-    if (["answer", "line", "card", "attach"].includes(place)) f.onfit = (_, high) => { f.el.style.height = `${high}px`; };
+    if (["answer", "line", "card", "attach", "clock"].includes(place)) f.onfit = (_, high) => { f.el.style.height = `${high}px`; };
     document.body.append(h("div.picture-of", { data: { place } }, f.el));
     // (what it asks for first has to come back, and be drawn)
     await Promise.race([f.ready, wait(8000)]);

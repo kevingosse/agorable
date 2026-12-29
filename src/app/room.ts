@@ -43,6 +43,12 @@ export function roomFor(area: Area, me: { half: number; tall: number }, others: 
     return { x: Math.round(best.x), y: Math.round(best.y) };
 }
 
+/** Where something opens over an icon next to the clock: wherever the bar that it's in is, it ends up on the screen. */
+export function over(area: Area, icon: Area, { width, height }: { width: number; height: number }): Area {
+    const x = icon.x + icon.width / 2 - width / 2, low = icon.y + icon.height / 2 > area.y + area.height / 2, right = area.x + area.width, bottom = area.y + area.height;
+    return { x: Math.round(clamp(x, area.x + 8, right - width - 8)), y: Math.round(clamp(low ? icon.y - height - 8 : icon.y + icon.height + 8, area.y + 8, bottom - height - 8)), width: Math.round(width), height: Math.round(height) };
+}
+
 /** Where a conversation goes next to somebody: over its head if there's room for all of it, beside it if there isn't. What's in it
  *  grows from its bottom, or from its top. */
 export function beside(area: Area, p: Standing, { width, height }: { width: number; height: number }): Area & { grows: "up" | "down" } {

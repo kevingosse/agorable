@@ -17,7 +17,7 @@ import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isSaid, SPOTS } from "../shared/types.ts";
-import type { ExtensionInfo, Found, Row, Spot } from "../shared/types.ts";
+import type { ExtensionInfo, Found, Row, Shows, Spot } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { readJson, writeJson } from "./files.ts";
 import type { Programs } from "./programs.ts";
@@ -46,6 +46,7 @@ interface One {
     rows: Row[];
     /** What it has found lately, that the user may click: which rows those were. */
     found: string[];
+    shows: Shows | null;
     busy: string | null;
     program: Program | null;
     /** When it was loaded, and when its program fell over: some do that all the time. */
@@ -79,6 +80,15 @@ export function manifest(dir: string): Manifest {
     if (finds && !program.length) say('what it "finds" is said by its "program", and it has none.');
     const adds = [...SPOTS, "style"], it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...Object.assign({}, ...adds.map(file)) as Partial<Record<Spot | "style", string>>, ...(rows ? { rows } : {}), ...(finds ? { finds } : {}), ...(program.length ? { program } : {}), tools, needs, sites };
     return [...adds, "program"].some((k) => k in it) ? it : say(`it adds nothing. It has one of these: ${[...adds, "program"].join(", ")}.`);
+}
+/** What it says next to the clock, or why there's no room for that. */
+function asShown({ text = "", level = null, tone = "", tip = "", image = "" }: Record<string, unknown>): Shows {
+    const said = String(text ?? "").trim(), is = level === null ? null : Number(level);
+    if ([...said].length > 3) throw new Error(`"${said}" is too long for an icon: there's room for 3 characters. The rest goes in "tip".`);
+    if (is !== null && !Number.isFinite(is)) throw new Error('"level" is a number from 0 to 1.');
+    if (!["", "good", "warn", "bad"].includes(String(tone ?? ""))) throw new Error('"tone" is "good", "warn" or "bad".');
+    if (image && !(typeof image === "string" && /^data:image\/(png|svg\+xml|webp|jpeg)[;,]/.test(image) && image.length < 40_000)) throw new Error('"image" is a small picture as a data: address, as canvas.toDataURL() makes one.');
+    return { text: said, level: is === null ? null : Math.max(0, Math.min(1, is)), tone: String(tone ?? "") as Shows["tone"], tip: String(tip ?? "").replace(/\s+/g, " ").trim().slice(0, 100), image: String(image ?? "") };
 }
 const ROWS = 40;
 /** The rows it wants in the list, as they can be shown, or what's wrong with them. */
@@ -180,7 +190,7 @@ export class Extensions {
             if (was) { void this.end(was); this.all.delete(id); this.changed(); }
             return;
         }
-        const now = Date.now(), x: One = { id, is: null, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, count: 0, rows: [], found: [], busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
+        const now = Date.now(), x: One = { id, is: null, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, count: 0, rows: [], found: [], shows: null, busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
         try {
             if (!isId(id)) throw new Error(`Its folder is called "${id}". It has to be small letters, digits and dashes, 40 at most, and begin with a letter.`);
             x.is = manifest(dir);
@@ -224,7 +234,7 @@ export class Extensions {
         return [...this.all.values()].sort((a, b) => a.id.localeCompare(b.id)).map((x) => {
             const k = this.kept[x.id], { icon = "puzzle", what = "", rows, needs = [] } = x.is ?? {}, files = Object.fromEntries(([...SPOTS, "style", "finds"] as const).flatMap((s) => (x.is?.[s] ? [[s, x.is[s]]] : []))), more = k?.on && x.is ? wants(x.is).filter((w) => !k.agreed.includes(w)) : [];
             // (one that's on and can't be read any more is still there, to say so)
-            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...files, ...(rows ? { rows: { title: rows, all: x.rows } } : {}), wrong: x.wrong, version: x.version, count: x.count, apart: !!k?.apart, runs: !!x.program };
+            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...files, ...(rows ? { rows: { title: rows, all: x.rows } } : {}), wrong: x.wrong, version: x.version, count: x.count, apart: !!k?.apart, shows: x.shows, runs: !!x.program };
         });
     }
     has(id: string): boolean { return this.all.has(id); }
@@ -236,7 +246,7 @@ export class Extensions {
         const x = this.all.get(id);
         if (!x || (on && !x.is)) return;
         this.keep(id, { on, no: !on, ...(on ? { agreed: wants(x.is!) } : {}) });
-        if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.rows = []; x.busy = null; }
+        if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.rows = []; x.shows = null; x.busy = null; }
         this.changed();
     }
     /** Its page: in a window of its own, or back among the tabs. */
@@ -295,6 +305,12 @@ export class Extensions {
                 if (JSON.stringify(rows) !== JSON.stringify(x.rows)) { x.rows = rows; this.changed(); }
                 return null;
             }
+            case "clock": {
+                if (!x.is.clock) throw new Error('That takes "clock" in extension.json: the page that opens over the icon.');
+                const shows = asShown(args);
+                if (JSON.stringify(shows) !== JSON.stringify(x.shows)) { x.shows = shows; this.changed(); }
+                return null;
+            }
             case "busy": x.busy = args.what ? String(args.what) : null; return null;
             case "task": if (!this.may(x, "tasks")) throw new Error('That takes "tasks" in "needs".'); return this.a.task({ name: x.is.name, id }, args);
         }
@@ -346,6 +362,7 @@ export class Extensions {
         if (typeof m.tell === "string") this.a.tell({ type: "extension-says", id: x.id, what: m.tell, data: m.data ?? null });
         if ("count" in m) void this.does(x.id, "count", { n: m.count }).catch(() => {});
         if ("rows" in m) void this.does(x.id, "rows", { all: m.rows }).catch((err: Error) => this.log(x.id, err.message));
+        if ("clock" in m) void this.does(x.id, "clock", (m.clock ?? {}) as Record<string, unknown>).catch((err: Error) => this.log(x.id, err.message));
         if ("busy" in m) void this.does(x.id, "busy", { what: m.busy }).catch(() => {});
         if ("log" in m) this.log(x.id, String(m.log));
         if (typeof m.call === "string") {

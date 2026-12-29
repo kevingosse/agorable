@@ -22,6 +22,7 @@ import { SPOTS } from "../shared/types.ts";
 import type { Line, Spot } from "../shared/types.ts";
 import { Apart } from "./apart.ts";
 import { badge, SIZE } from "./badge.ts";
+import { Clocks } from "./clock.ts";
 import { Desktop } from "./desktop.ts";
 import { owl } from "./icon.ts";
 import { notices } from "./notices.ts";
@@ -51,7 +52,7 @@ const NEAR = ASIDE ? home : os.homedir();
 /** Started with the computer: it stays next to the clock until it's asked for. */
 const HIDDEN = process.argv.includes("--hidden");
 
-let win: BrowserWindow | null = null, agora: Agora | null = null, desktop: Desktop | null = null, apart: Apart | null = null, closed = false;
+let win: BrowserWindow | null = null, agora: Agora | null = null, desktop: Desktop | null = null, apart: Apart | null = null, clocks: Clocks | null = null, closed = false;
 /** What every page of Agorable is opened with. */
 const preferences = () => ({ preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: [`--region=${app.getSystemLocale()}`] });
 
@@ -132,7 +133,7 @@ app.on("web-contents-created", (_, c) => {
 
 /** A picture of an extension, for whoever made it: in a window that nobody sees. */
 async function picture(a: Agora, { id, place, dark, width, height, file, data }: Picture): Promise<string> {
-    const x = a.extensions.list().find((e) => e.id === id)!, usual: Record<string, [number, number]> = { page: [1180, 760], view: [620, 640], glance: [420, 46], panel: [300, 640], line: [700, 180], card: [304, 400], attach: [340, 420], answer: [700, 640] }, size = usual[place], sized = (n: number, or: number, least: number): number => Math.max(least, Math.min(3000, n || or));
+    const x = a.extensions.list().find((e) => e.id === id)!, usual: Record<string, [number, number]> = { page: [1180, 760], view: [620, 640], glance: [420, 46], panel: [300, 640], line: [700, 180], card: [304, 400], attach: [340, 420], clock: [320, 420], answer: [700, 640] }, size = usual[place], sized = (n: number, or: number, least: number): number => Math.max(least, Math.min(3000, n || or));
     if (x.wrong) throw new Error(x.wrong);
     if (!size) throw new Error(`There's no place called "${place}". There are: ${SPOTS.join(", ")}.`);
     if (place === "answer" ? !file || !inside(a.extensions.folder(id)!.dir, file) : !x[place as Spot]) throw new Error(place === "answer" ? `It has no file "${file ?? ""}".` : `It has no ${place}.`);
@@ -288,7 +289,7 @@ function listen(a: Agora): void {
     ipcMain.handle("pick-folder", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "What it works on", properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0] ?? null; });
     ipcMain.handle("pick-files", async (e) => { mine(e); const r = await desktop!.waits(() => dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { title: "To send", properties: ["openFile", "multiSelections"] })); return r.canceled ? [] : r.filePaths; });
     ipcMain.handle("open-path", (e, file: string) => { mine(e); try { openPath(file); } catch (err) { e.sender.send("problem", err instanceof Error ? err.message : String(err)); } });
-    ipcMain.on("desk", (e, what: string, data?: Record<string, unknown>) => { mine(e); desktop?.said(e.sender, what, data ?? undefined); });
+    ipcMain.on("desk", (e, what: string, data?: Record<string, unknown>) => { mine(e); if (clocks?.has(e.sender)) clocks.said(e.sender, what, data); else desktop?.said(e.sender, what, data ?? undefined); });
     ipcMain.handle("keys", (e, suspend?: boolean) => { mine(e); if (suspend !== undefined) desktop?.suspend(suspend); return desktop?.keys ?? "none"; });
     ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory" | "extension", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "extension" ? a.extensions.folder(id!)?.dir ?? a.extensions.dir : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
     ipcMain.handle("within", (e, on?: boolean) => { mine(e); return ASIDE ? false : within(path.join(a.home.root, "bin"), on); });
@@ -312,6 +313,7 @@ function listen(a: Agora): void {
         win?.webContents.send("news", n);
         desktop?.hears(n);
         apart?.hears(n);
+        clocks?.hears(n);
         const notice = worth(n);
         if (notice) tell(a, notice, n.type === "line" ? n.line : null);
         // (another program asked for those: the window may be right there)
@@ -355,6 +357,7 @@ else {
         tray?.destroy();
         desktop?.close();
         apart?.close();
+        clocks?.close();
         void agora.close().finally(() => { closed = true; app.quit(); });
     });
     void app.whenReady().then(async () => {
@@ -367,10 +370,11 @@ else {
         listen(a);
         desktop = new Desktop(a, { window: () => win, front, tell: (what, data) => { const w = win, go = (): void => w?.webContents.send("desk", what, data); if (w?.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go(); }, icon: () => tray?.getBounds() ?? null, pages: { origin: ORIGIN, preferences: preferences() }, aside: ASIDE });
         apart = new Apart({ pages: { origin: ORIGIN, preferences }, file: path.join(app.getPath("userData"), "apart.json"), window: () => win, icon: () => owl(64, false, a.settings.owl), back: (id) => { if (!down) a.apartExtension(id, false); }, aside: ASIDE });
+        clocks = new Clocks({ pages: { origin: ORIGIN, preferences }, front: () => front(), off: (id) => a.turnExtension(id, false), aside: ASIDE });
         await a.start();
-        apart.follow(a.extensions.list());
+        for (const x of [apart, clocks]) x.follow(a.extensions.list());
         agora = a;
-        if (ASIDE) Object.assign(globalThis, { picture: (o: Picture) => picture(a, o), desktop });
+        if (ASIDE) Object.assign(globalThis, { picture: (o: Picture) => picture(a, o), desktop, clocks });
         try { writeCommand(a.home.root, process.execPath, path.join(RESOURCES, "bin")); } catch (err) { console.error(err); }
         besideClock(a);
         powerMonitor.on("shutdown", () => { down = true; });

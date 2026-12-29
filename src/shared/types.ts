@@ -278,8 +278,10 @@ export interface Row { id: string; text: string; note: string; icon: string; cou
 export interface Found { id: string; title: string; all: Row[] }
 
 /** Where an extension can have a page. (resources/extension/GUIDE.md says what each of those is for.) */
-export const SPOTS = ["page", "view", "glance", "panel", "line", "card", "attach"] as const;
+export const SPOTS = ["page", "view", "glance", "panel", "line", "card", "attach", "clock"] as const;
 export type Spot = (typeof SPOTS)[number];
+/** What an extension says next to the clock. level: from 0 to 1. image: drawn by itself, instead of the rest. */
+export interface Shows { text: string; level: number | null; tone: "" | "good" | "warn" | "bad"; tip: string; image: string }
 
 /** Something that was added to Agorable: a folder with pages, a program, or both. With its file for each of the places it's in. */
 export interface ExtensionInfo extends Partial<Record<Spot, string>> {
@@ -311,6 +313,8 @@ export interface ExtensionInfo extends Partial<Record<Spot, string>> {
     count: number;
     /** Its page is in a window of its own. */
     apart: boolean;
+    /** What its icon next to the clock says. Null: nothing yet. */
+    shows: Shows | null;
     /** Whether it has a program, and that's running. */
     runs: boolean;
 }

@@ -56,6 +56,9 @@
 
 .x-bubble { position: fixed; z-index: 30; display: flex; max-height: calc(100% - 70px); border-radius: 10px; overflow: hidden; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), var(--shadow); visibility: hidden; } .x-bubble.fits { visibility: visible; } .x-bubble iframe { height: 40px; flex: 1; }
 
+/* over an icon next to the clock: that's all there is in the window it's in */
+body:has(> .x-clock) { background: var(--raised); overflow: hidden; }
+
 .x-offer { display: grid; gap: 8px; padding: 13px 15px 14px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); }
 .x-offer header { display: flex; align-items: center; gap: 9px; } .x-offer header .dim { font-size: 12.5px; } .x-offer header .icon { color: var(--a-text); } .x-offer h4, .sheet h4 { margin: 2px 0 -3px; font-size: 12px; font-weight: 600; color: var(--t3); } .sheet h4 { margin: 12px 0 5px; }
 .x-offer .offers { margin-top: 4px; }
@@ -64,12 +67,12 @@
 .x-gone { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 9px; background: var(--hover); color: var(--t2); } .x-gone b { font-weight: 500; } .x-gone .icon { color: var(--t3); }
 .x-preview { display: flex; height: 270px; border-radius: 9px; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px var(--line); } .x-preview .x-frame { pointer-events: none; }
 .x-preview[data-place="glance"] { height: 46px; align-items: center; padding: 0 8px; background: var(--side); } .x-preview[data-place="panel"] { width: 300px; }
-.x-preview:is([data-place="line"], [data-place="card"], [data-place="attach"]) { height: auto; min-height: 36px; } .x-preview[data-place="card"] { width: 304px; padding: 12px 16px; } .x-preview[data-place="attach"] { width: 340px; } .x-preview[data-place="line"] .x-line { flex: 1; border-radius: 0; box-shadow: none; }
+.x-preview:is([data-place="line"], [data-place="card"], [data-place="attach"], [data-place="clock"]) { height: auto; min-height: 36px; } .x-preview[data-place="card"] { width: 304px; padding: 12px 16px; } .x-preview[data-place="attach"] { width: 340px; } .x-preview[data-place="clock"] { width: 320px; } .x-preview[data-place="line"] .x-line { flex: 1; border-radius: 0; box-shadow: none; }
 
 .set-title { margin: 18px 0 4px; font-size: 12px; font-weight: 600; color: var(--t3); }
 .set-row .x-mark { color: var(--t2); } .set-row.ext small.bad { color: #C5394F; } [data-look="dark"] .set-row.ext small.bad { color: #F08A98; }
 
 /* a picture of one place, for whoever makes it */
-.picture-of { display: flex; height: 100vh; background: var(--bg); } .picture-of:is([data-place="answer"], [data-place="line"], [data-place="card"], [data-place="attach"]) { align-items: start; } .picture-of > :is(.x-answer, .x-attach) { flex: 1; border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); background: var(--raised); } .picture-of > :is(.x-line, .x-card) { flex: 1; } .picture-of[data-place="card"] { padding: 12px 16px; } .picture-of[data-place="glance"] { align-items: center; padding: 0 8px; background: var(--side); }
+.picture-of { display: flex; height: 100vh; background: var(--bg); } .picture-of:is([data-place="answer"], [data-place="line"], [data-place="card"], [data-place="attach"], [data-place="clock"]) { align-items: start; } .picture-of > :is(.x-answer, .x-attach, .x-clock) { flex: 1; border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); background: var(--raised); } .picture-of > :is(.x-line, .x-card) { flex: 1; } .picture-of[data-place="card"] { padding: 12px 16px; } .picture-of[data-place="glance"] { align-items: center; padding: 0 8px; background: var(--side); }
 .head .icon-btn.on { background: var(--press); color: var(--t1); }
 [data-tabs] .side:not(.rail) .app-mark, [data-tabs] .rail .app-mark { display: none; } [data-tabs] .rail .side-top { display: none; } [data-tabs] .rail .starters { padding-top: 8px; }

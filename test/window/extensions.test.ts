@@ -223,6 +223,49 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         } finally { await t.close(); }
     });
 
+    test("next to the clock: an icon that says something, and its page over it", async () => {
+        const t = await start(), errors: string[] = [], icons = () => t.app.evaluate(() => (globalThis as any).clocks.icons as { id: string; tip: string; icon: string; shown: boolean; high: number }[]);
+        const is = async (what: (x: Awaited<ReturnType<typeof icons>>[number]) => unknown): Promise<any> => { for (const end = Date.now() + 12_000; Date.now() < end;) { const [x] = await icons(); if (x && await what(x)) return x; await t.page.waitForTimeout(40); } throw new Error(`Never: ${JSON.stringify(await icons())}`); };
+        const click = () => t.app.evaluate(() => (globalThis as any).clocks.click("days"));
+        try {
+            extension(t.home, "days", { "extension.json": { name: "Days", icon: "star", clock: "days.html" }, "days.html": `${HEAD}<h2>Days</h2><p>Twelve to go.</p><button onclick="agorable.clock({ level: 0.5, tone: 'bad' })">Half</button><button onclick="document.body.insertAdjacentHTML('beforeend', '<div style=height:300px></div>')">More</button><script type="module">await agorable.ready; document.querySelector("h2").textContent = agorable.me.place;</script>` });
+            await on(t, "days");
+            const first = await is((x) => x.icon);
+            assert.equal(first.tip, "Days");
+            const w = t.app.windows().find((x) => x.url().includes("clock.html"))!, own = w.frameLocator(".x-clock iframe");
+            w.on("pageerror", (e) => errors.push(e.message));
+            await own.locator("h2", { hasText: "clock" }).waitFor();
+            assert.equal(first.shown, false);
+            /** Of its pixels: how many there are, and how many are red. */
+            const seen = (icon: string) => w.evaluate(async (src) => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d")!; g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, i.width, i.height).data; let all = 0, red = 0, white = 0; for (let n = 0; n < d.length; n += 4) { if (d[n + 3]! > 100) { all++; if (d[n]! > 200 && d[n + 1]! > 200 && d[n + 2]! > 200) white++; if (d[n]! > d[n + 1]! + 60 && d[n]! > d[n + 2]! + 40) red++; } } return { all, red, white, size: i.width }; }, icon);
+            const bar = (dark: boolean) => t.app.evaluate(({ BrowserWindow }, look) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes("clock.html"))!.webContents.send("desk", "look", look), { size: 32, dark });
+            const mark = await seen(first.icon);
+            assert.ok(mark.all > mark.size && !mark.red, "its own mark, until it says something");
+            // (whatever this computer has: on a dark bar, then on a light one)
+            await bar(true);
+            await is(async (x) => { const s = await seen(x.icon); return s.size === 32 && s.white > 32; });
+            await bar(false);
+            const light = await is(async (x) => { const s = await seen(x.icon); return s.size === 32 && s.all > 32 && !s.white; });
+            await click();
+            const open = await is((x) => x.shown && x.high > 60 && x.high < 260);
+            await own.locator("text=More").click();
+            await is((x) => x.high > open.high + 250);
+            await own.locator("text=Half").click();
+            const half = await is((x) => x.icon !== light.icon), px = await seen(half.icon);
+            assert.ok(px.red > px.size, `half of a ring is red: ${JSON.stringify(px)}`);
+            await t.call("extensionDoes", "days", "clock", { text: "12", tip: "Twelve days to go" });
+            const words = await is((x) => x.tip === "Days: Twelve days to go");
+            const said = await seen(words.icon);
+            assert.ok(said.all > said.size && !said.red);
+            await w.keyboard.press("Escape");
+            await own.locator("text=Half").press("Escape");
+            await is((x) => !x.shown);
+            await t.call("turnExtension", "days", false);
+            await t.page.waitForTimeout(200);
+            assert.deepEqual([await icons(), t.errors, errors], [[], [], []]);
+        } finally { await t.close(); }
+    });
+
     test("what it finds is in the search box, and leads to its page", async () => {
         const t = await start(), { page: p } = t;
         try {

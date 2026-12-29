@@ -14,7 +14,7 @@ window.agorable = (() => {
     const wrong = (err) => { console.error(err); post({ do: "log", args: { text: `${api.me.place}: ${(err && (err.stack || err.message)) || err}` } }); };
 
     const api = {
-        /** id, name, place (page, view, glance, panel, line, card, attach, popover, answer), look (light, dark), where: the conversation
+        /** id, name, place (page, view, glance, panel, line, card, attach, clock, popover, answer), look (light, dark), where: the conversation
          *  that's shown, who: whose card it's on, row: the one of its rows that was clicked last, in the list or in the search, and
          *  data: what an answer is drawn from. */
         me: { id: location.host, name: "", place: "", look: "light", where: null, who: null, row: null, data: null },
@@ -37,6 +37,7 @@ window.agorable = (() => {
         task: (text, more = {}) => does("task", { text, ...more }).then((r) => r.text),
         count: (many) => does("count", { n: many }),
         rows: (all) => does("rows", { all }),
+        clock: (what) => does("clock", what),
         log: (text) => does("log", { text: String(text) }),
         copy: (text) => does("copy", { text }),
         open: (url) => does("open", { url: String(url) }),
@@ -64,14 +65,14 @@ window.agorable = (() => {
     });
     // (a frame can't open a window: whoever's around it does)
     addEventListener("click", (e) => { const a = e.target.closest?.('a[target="_blank"]'); if (a && !e.defaultPrevented) { e.preventDefault(); void api.open(a.href); } });
-    addEventListener("keydown", (e) => { if (e.key === "Escape" && ["popover", "attach"].includes(api.me.place)) void api.close(); });
+    addEventListener("keydown", (e) => { if (e.key === "Escape" && ["popover", "attach", "clock"].includes(api.me.place)) void api.close(); });
     // (the window's own keys go on working in here, unless the page has something else to do with them)
     addEventListener("keydown", (e) => { const key = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !e.defaultPrevented && ["k", "n", "b"].includes(key)) { e.preventDefault(); post({ do: "key", args: { key } }); } });
     addEventListener("error", (e) => wrong(e.error ?? e.message));
     addEventListener("unhandledrejection", (e) => wrong(e.reason));
 
     // (a small one is as large as what's in it)
-    const fit = () => { const { place } = api.me, b = document.body; if (b && ["glance", "line", "card", "attach", "popover", "answer"].includes(place)) { const r = b.getBoundingClientRect(); post({ do: "fit", args: { width: Math.ceil(Math.max(r.width, b.scrollWidth)), height: Math.ceil(Math.max(r.height, b.scrollHeight)) } }); } };
+    const fit = () => { const { place } = api.me, b = document.body; if (b && ["glance", "line", "card", "attach", "clock", "popover", "answer"].includes(place)) { const r = b.getBoundingClientRect(); post({ do: "fit", args: { width: Math.ceil(Math.max(r.width, b.scrollWidth)), height: Math.ceil(Math.max(r.height, b.scrollHeight)) } }); } };
     api.ready = does("hello").then((me) => {
         Object.assign(api.me, me);
         root.dataset.look = me.look;

@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { suite, test } from "node:test";
-import { beside, onScreen, roomFor } from "../src/app/room.ts";
+import { beside, onScreen, over, roomFor } from "../src/app/room.ts";
 import { keysOf, pressed, written } from "../src/shared/keys.ts";
 import { agora, until } from "./help.ts";
 
@@ -106,6 +106,15 @@ test("room for one more, and for a conversation next to it", () => {
     assert.deepEqual(beside(screen, stands({ x: 1880, y: 1000 }), size), { x: 1920 - 408, y: 416, ...size, grows: "up" });
     assert.deepEqual(beside(screen, stands({ x: 900, y: 200 }), size), { x: 952, y: 110, ...size, grows: "down" });
     for (let x = 40; x < 1900; x += 60) for (let y = 100; y < 1040; y += 60) { const r = beside(screen, stands({ x, y }), size); assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.width <= 1920 && r.y + r.height <= 1040 && (r.x + r.width <= x - 36 || r.x >= x + 36 || r.y + r.height <= y - 90), JSON.stringify([x, y, r])); }
+});
+
+test("what opens over an icon next to the clock is on the screen, wherever the bar is", () => {
+    const size = { width: 320, height: 420 }, at = (x: number, y: number) => ({ x, y, width: 24, height: 24 });
+    // under everything, over everything, and at the right: the bar isn't a part of the area
+    assert.deepEqual(over({ x: 0, y: 0, width: 1920, height: 1032 }, at(1700, 1044), size), { x: 1552, y: 604, ...size });
+    assert.deepEqual(over({ x: 0, y: 0, width: 1920, height: 1032 }, at(1890, 1044), size), { x: 1592, y: 604, ...size });
+    assert.deepEqual(over({ x: 0, y: 24, width: 1440, height: 876 }, at(1100, 0), size), { x: 952, y: 32, ...size });
+    assert.deepEqual(over({ x: 1920, y: 0, width: 1858, height: 1080 }, at(3800, 900), size), { x: 3450, y: 472, ...size });
 });
 
 test("keys, however they're written, and as they're pressed", () => {

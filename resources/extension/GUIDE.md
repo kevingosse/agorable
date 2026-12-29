@@ -71,6 +71,7 @@ than what they agreed to, it's off until they agree again.
 | `line` | A line above the box of a conversation, for what's going on there. It's as high as what's in it, 160 px at most, and it isn't there while nothing is |
 | `card` | A part of each assistant's card. `agorable.me.who` says whose. As high as what's in it, and not there when nothing is |
 | `attach` | Something more to send along, behind the paperclip of the box: a page where the user picks it, 340 px wide |
+| `clock` | An icon next to the clock (in the menu bar of a Mac), there when Agorable's window is closed too. That's the page that opens over it when it's clicked: 320 px wide, and as high as what's in it. `agorable.clock` says what the icon shows |
 | `finds` | What it finds for what's typed in the search box: what's written above that, as in `"Recipes"`. Its program says what |
 | `rows` | Rows of its own in the list at the left: what's written above them, as in `"Services"`. A program or a page says which ones there are |
 | `style` | A style sheet for Agorable's own window. Its colours are variables (`--bg`, `--side`, `--t1`, `--a`...), on `[data-look="light"]` and `[data-look="dark"]` |
@@ -102,10 +103,10 @@ missing.
 ```js
 await agorable.ready;                          // before anything's shown: it has its look, and `me`
 agorable.me                                    // { id, name, place, look, where, who }
-                                               // place: page, view, glance, panel, line, card, attach, popover or answer
+                                               // place: page, view, glance, panel, line, card, attach, clock, popover or answer
                                                // look: light or dark. who: whose card it's on
                                                // where: the conversation that's shown, "obol" or "room:garden".
-                                               // Nothing in a window of its own
+                                               // Nothing in a window of its own, or next to the clock
 agorable.on("look", (look) => {});             // the user went from light to dark. The style follows by itself
 agorable.on("where", (where) => {});           // they opened another conversation
 
@@ -115,6 +116,10 @@ await agorable.count(3);                       // the number on its tab. 0 takes
 await agorable.rows([{ id: "api", text: "The API", note: "Slow since 14:02", icon: "warn", count: 2, busy: false }]);
                                                // all of its rows in the list, 40 at most. go: "room:garden" shows that conversation
                                                // when it's clicked. Without it, its page is shown
+await agorable.clock({ text: "42", level: 0.42, tone: "warn", tip: "42 % of the week" });
+                                               // its icon next to the clock: 3 characters at most, or a level from 0 to 1, or both.
+                                               // tone: "good", "warn" or "bad". tip: what's said when the pointer is on it. Or
+                                               // { image, tip }, with a small picture of your own, as canvas.toDataURL() makes one
 agorable.on("row", (id) => {});                // one of them was clicked. agorable.me.row: the last one, for a page that only begins
 agorable.open("https://example.com");          // in the user's browser. Links with target="_blank" do the same
 await agorable.copy("some text");
@@ -148,7 +153,9 @@ agorable.on("changed", (data) => {});          // whatever its program tells
 ```
 
 A page goes on when the user looks at something else, so what it has asked for still arrives. But it only begins when they
-open it for the first time: what has to work all the time, or to keep the number on the tab right, goes in a program.
+open it for the first time: what has to work all the time, or to keep the number on the tab right, goes in a program. Only the
+page of an icon next to the clock is there from the start, out of sight: it can keep its icon right by itself, with a timer.
+(Windows puts a new icon behind the little arrow. The user can drag it out of there.)
 
 ## A program
 
@@ -250,6 +257,7 @@ What `require(process.env.AGORABLE_LIB)` gives has everything a page has from `s
   When there's more to see than to read, it's `{ text, show, title, data }`: `show` is one of its pages, that's drawn in their
   conversation with the user, and finds `data` in `agorable.me.data`. It's as high as what's in it, 640 px at most, and it's
   still there tomorrow: `data` has all it needs. `title` says what it is, in a few words, wherever it can't be drawn.
+- `clock({ text, level, tone, tip })`: what its icon next to the clock shows, as a page says it.
 - `finds((words) => [...])`: what it has for what's typed in the search box: rows, as in the list, 8 at most. The user is still
   typing: after 4 seconds, that's too late. When one is clicked, it's the same as for a row: `on("row", ...)`, then the
   conversation it leads to (`go`), or its page. Without either, it only does what its program does then.
@@ -264,8 +272,9 @@ once, and after that the user is told that it has stopped working.
 In another language, it's lines of JSON. On its input: `{"id":"a1","ask":"list","data":...}`,
 `{"id":"a2","tool":"add","args":{...},"who":{...}}`, `{"id":"a3","find":"eggs"}`, `{"event":"message","data":{...}}`,
 `{"stop":true}`. On its output: `{"id":"a1","answer":...}` or `{"id":"a1","error":"..."}`, `{"tell":"changed","data":...}`,
-`{"count":3}`, `{"rows":[...]}`, `{"busy":"..."}`, and `{"id":"c1","call":"post","args":{"room":"garden","text":"..."}}`, that's
-answered with `{"id":"c1","answer":...}`. Its folders are in `AGORABLE_DATA`, and the folder it starts in.
+`{"count":3}`, `{"rows":[...]}`, `{"clock":{...}}`, `{"busy":"..."}`, and
+`{"id":"c1","call":"post","args":{"room":"garden","text":"..."}}`, that's answered with `{"id":"c1","answer":...}`. Its folders
+are in `AGORABLE_DATA`, and the folder it starts in.
 
 ## Before you offer it
 

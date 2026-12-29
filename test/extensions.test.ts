@@ -163,9 +163,31 @@ suite("Extensions", { concurrency: 4 }, () => {
         assert.equal(view(), "place");
         // and one that adds nothing says what it could
         extension(t.home, "board", { "extension.json": { name: "Board" } });
-        await until(() => /it adds nothing\. It has one of these: page, view, glance, panel, line, card, attach, style, program\./.test(is(t, "board")?.wrong ?? ""));
+        await until(() => /it adds nothing\. It has one of these: page, view, glance, panel, line, card, attach, clock, style, program\./.test(is(t, "board")?.wrong ?? ""));
         extension(t.home, "board", { "extension.json": { name: "Board", line: "nowhere.html" } });
         await until(() => /"line" is "nowhere.html", and there's no such file/.test(is(t, "board")?.wrong ?? ""));
+    });
+
+    test("what it says next to the clock, from its program or from its page", async () => {
+        await using t = await agora();
+        extension(t.home, "days", { "extension.json": { name: "Days", clock: "days.html", program: ["node", "program.js"] }, "days.html": "<p>", "program.js": `const a = require(process.env.AGORABLE_LIB); a.clock({ text: 12, level: 0.4, tone: "warn", tip: "Twelve days\\nto go" }); a.on("said", () => {}); a.answers({ long: () => a.clock({ text: "too long" }) });` });
+        extension(t.home, "other", { "extension.json": { name: "Other", page: "days.html" }, "days.html": "<p>" });
+        await until(() => is(t, "days") && is(t, "other"));
+        assert.equal(is(t, "days")!.shows, null);
+        for (const id of ["days", "other"]) t.a.turnExtension(id, true);
+        await until(() => is(t, "days")!.shows);
+        assert.deepEqual(is(t, "days")!.shows, { text: "12", level: 0.4, tone: "warn", tip: "Twelve days to go", image: "" });
+        await t.a.extensionDoes("days", "clock", { level: 7 });
+        assert.deepEqual(is(t, "days")!.shows, { text: "", level: 1, tone: "", tip: "", image: "" });
+        const news = t.news.length;
+        await t.a.extensionDoes("days", "clock", { level: 1 });
+        assert.equal(t.news.length, news, "nobody is told twice");
+        for (const [what, why] of [[{ text: "1234" }, /3 characters/], [{ level: "much" }, /from 0 to 1/], [{ tone: "red" }, /"good", "warn" or "bad"/], [{ image: "https://example.com/a.png" }, /data: address/]] as const) await assert.rejects(t.a.extensionDoes("days", "clock", what), why);
+        await assert.rejects(t.a.extensionDoes("other", "clock", { text: "1" }), /"clock" in extension\.json/);
+        await t.a.extensionAsk("days", "long", null);
+        await until(() => /3 characters/.test(t.a.extensions.logged("days")));
+        t.a.turnExtension("days", false);
+        assert.equal(is(t, "days")!.shows, null);
     });
 
     test("its page has a window of its own when the user asks for that, and keeps it", async () => {

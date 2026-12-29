@@ -53,6 +53,7 @@ module.exports = {
     tell: (what, data) => send({ tell: what, data }),
     count: (many) => send({ count: many }),
     rows: (all) => send({ rows: all }),
+    clock: (what) => send({ clock: what }),
     busy: (what) => send({ busy: what || null }),
     store: { get: (key, otherwise = null) => call("store.get", { key }).then((v) => v ?? otherwise), set: (key, value) => call("store.set", { key, value }) },
     people: () => call("people"),

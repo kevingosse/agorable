@@ -15,7 +15,7 @@ import { owl } from "./look.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
 import { ails, get, itsMenu, mark, Slot, tell, wants } from "./slot.ts";
-import { ask, bridge, extensions, isThere, on, people, settings, unread } from "./state.ts";
+import { ask, bridge, extensions, isThere, mac, on, people, settings, unread } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
 import { isPath } from "../shared/md.ts";
 import type { ExtensionInfo, Line, Row, Spot } from "../shared/types.ts";
@@ -170,7 +170,7 @@ on("extensions", () => { if (popped && (get(popped.frame.id)?.version !== popped
 // ---------- an offer, in the conversation with whoever made it ----------
 
 /** What it can add, in words. The first of those that it has is what's shown of it. */
-const ADDS: [Spot, string][] = [["page", "a tab at the top"], ["view", "another way to see a room"], ["glance", "something at the end of the tabs"], ["panel", "a panel beside a conversation"], ["line", "a line above the box"], ["card", "a part on each card"], ["attach", "something more to send along"]];
+const ADDS: [Spot, string][] = [["page", "a tab at the top"], ["view", "another way to see a room"], ["glance", "something at the end of the tabs"], ["panel", "a panel beside a conversation"], ["line", "a line above the box"], ["card", "a part on each card"], ["attach", "something more to send along"], ["clock", mac ? "an icon in the menu bar" : "an icon next to the clock"]];
 export class Offer {
     readonly el = h("section.msg.x-offer");
     readonly id: string;
@@ -194,7 +194,7 @@ export class Offer {
             const f = this.frame = new Frame(x.id, shows), i = f.el.firstElementChild as HTMLElement;
             f.el.inert = true;
             if (shows === "glance") { i.style.width = `${WIDE}px`; f.onfit = (w) => { i.style.width = `${Math.min(WIDE, w)}px`; }; }
-            if (["line", "card", "attach"].includes(shows)) f.onfit = (_, high) => { i.style.height = `${Math.max(24, Math.min(270, high))}px`; };
+            if (["line", "card", "attach", "clock"].includes(shows)) f.onfit = (_, high) => { i.style.height = `${Math.max(24, Math.min(270, high))}px`; };
         }
         fill(this.el, h("header", mark(x, 18), h("b", x.name), where.length ? h("span.dim", `Adds ${list(where)}`) : null), x.what ? h("p", x.what) : null, this.frame ? h("div.x-preview", { data: { place: shows! } }, this.frame.el) : null,
             x.wrong ? h("p.wrong", x.wrong) : [h("h4", x.more.length ? "It wants more than before" : "What it wants"), wants(x.more.length ? x.more : x.wants)],

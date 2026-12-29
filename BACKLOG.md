@@ -53,6 +53,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] A page in a tab, with a number on it; something to see at a glance; a panel beside what's said; rows of its own in the list; a style for the window
 - [x] Another way to see a room, next to Chat and Place; a line above the box; a part of each card; something more to send along, behind the paperclip; what the search box finds
 - [x] A page in a window of its own, for another screen: there again after a restart, and back among the tabs when it's closed
+- [x] An icon next to the clock that says something, also when the window is closed, and a page over it
 - [x] The parts of the list are where the user puts them: by dragging a title, or by asking
 - [x] Each runs apart from the window, and one that fails or never ends only takes its own place with it
 - [x] It's there as soon as its files are saved, without a restart
@@ -116,7 +117,6 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 ## Not there, for when somebody needs it
 
-- [ ] More places for extensions: something to see at a glance next to the clock
 - [ ] Mascots, or programs to run on, that come from an extension
 
 ## What takes something that isn't here
