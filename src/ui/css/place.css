@@ -1,0 +1,63 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A room as a place (place.ts): the scenery behind everything, those who stand there, their bubbles, and the chat up in the sky. */
+.place { position: absolute; inset: 0; overflow: hidden; }
+/* (one pixel of theirs at a time: when it slides, everything is put on the screen again sixty times a second) */
+.place .scene > .cloud { animation: drift 200s steps(626) infinite; } @keyframes drift { from { transform: translateX(-180px); } to { transform: translateX(1700px); } }
+.place .scene > .bobs { animation: bob 3.4s steps(4) infinite alternate; } @keyframes bob { to { transform: translateY(6px); } }
+.place .scene > canvas { pointer-events: none; }
+.place .body-grab { pointer-events: auto; cursor: pointer; outline-offset: 0; border-radius: 6px; }
+.place-floats { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.place-floats > .bubble { pointer-events: auto; }
+.place .said { cursor: pointer; }
+
+/* the chat, which lets the sky through */
+.talk[data-mode="place"] > .talk-log { container-type: inline-size; position: relative; flex: none; height: var(--sky, 32%); padding: 0; color: var(--t1); background: color-mix(in srgb, var(--bg) 80%, transparent); transition: background .15s; }
+.talk[data-mode="place"] > .talk-log:is(:hover, :focus-within) { background: color-mix(in srgb, var(--bg) 93%, transparent); }
+.talk[data-kind][data-mode="place"] .talk-lines { gap: 0; max-width: none; padding: 6px 0 5px; }
+.talk[data-mode="place"] > .talk-foot { margin-top: auto; }
+.talk[data-mode="place"] .composer { background: color-mix(in srgb, var(--raised) 94%, transparent); box-shadow: 0 0 0 1px var(--line2), 0 6px 22px rgba(20, 12, 30, .16); }
+.talk[data-mode="place"] .composer:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--t1) 42%, transparent), 0 6px 22px rgba(20, 12, 30, .2); }
+.talk[data-mode="place"] .composer.aimed:focus-within { box-shadow: 0 0 0 1.5px var(--a-line), 0 6px 22px rgba(20, 12, 30, .2); }
+.talk[data-mode="place"] .now-line { margin-bottom: 8px; padding: 4px 8px 4px 11px; border-radius: 10px; background: var(--raised); box-shadow: 0 0 0 1px var(--line2); }
+.sky-edge { position: relative; z-index: 2; flex: none; height: 13px; margin: -6px 0 -7px; cursor: ns-resize; touch-action: none; }
+.sky-edge::before { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 1px; background: color-mix(in srgb, var(--t1) 22%, transparent); }
+.sky-edge::after { content: ""; position: absolute; left: 50%; top: 4px; width: 34px; height: 5px; margin-left: -17px; border-radius: 3px; background: color-mix(in srgb, var(--t1) 40%, transparent); opacity: 0; transition: opacity .12s; }
+.sky-edge:is(:hover, :focus-visible)::after, .talk-log:hover + .sky-edge::after { opacity: 1; }
+
+.talk[data-mode="place"] > .back-to-now { position: relative; left: auto; bottom: auto; z-index: 2; align-self: center; flex: none; margin: -39px 0 13px; transform: none; }
+
+/* one line of it: who, always as wide, so that all the words begin at the same distance; the words; the time */
+.msg.tiny { display: grid; grid-template-columns: clamp(76px, 21cqw, 104px) minmax(0, 1fr) auto; gap: 0 10px; padding: 4px 18px 5px 14px; font-size: 13.5px; line-height: 1.48; }
+.msg.tiny.more { padding-top: 0; }
+.tiny-who { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.tiny-who .msg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; color: color-mix(in srgb, var(--a-text) 78%, var(--t1)); }
+.tiny-who .nobody { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--t3); }
+.tiny-who .nobody:empty::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.msg.tiny.from-you .msg-name { color: var(--t1); }
+.tiny-said { min-width: 0; }
+.msg.tiny .msg-to { float: left; margin: 2px 7px 0 0; }
+.msg.tiny .msg-text > * + *, .msg.tiny .msg-text + .files { margin-top: 5px; } .msg.tiny .msg-text > :first-child { margin-top: 0; }
+.msg.tiny .picture img { max-height: 120px; }
+.msg.tiny > time { padding-top: 1px; color: var(--t3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.msg.tiny.more > time { visibility: hidden; } .msg.tiny.more:hover > time { visibility: visible; }
+.talk[data-mode="place"] .msg.note { align-self: flex-start; padding: 3px 18px 3px calc(clamp(76px, 21cqw, 104px) + 24px); text-align: left; }
+.talk[data-mode="place"] .msg:is(.day, .new-mark) { margin: 5px 18px 5px 14px; }
+@container (max-width: 470px) { .msg.tiny { grid-template-columns: clamp(76px, 21cqw, 104px) minmax(0, 1fr); } .msg.tiny > time { display: none; } }
+/* one turn out of two is darker, all the way across */
+.msg.tiny.odd { background: color-mix(in srgb, var(--t1) 6.5%, transparent); }
+.talk-log[data-look="light"] .msg.new-mark { color: #C5394F; } .talk-log[data-look="light"] .now-line.warn b, .talk-log[data-look="light"] .msg.note.blocked { color: #9A6408; }
+
+/* what you say, on its way up from the box: still on its edge, so as not to hide those who stand above it */
+.mine { position: absolute; left: 50%; bottom: calc(100% - 9px); transform: translateX(-50%); width: max-content; max-width: min(70%, 520px); pointer-events: none; padding: 7px 13px 8px; border-radius: 13px; background: var(--btn); color: var(--on-btn); font-size: 13.5px; overflow-wrap: anywhere; box-shadow: 0 6px 20px rgba(14, 8, 26, .3); animation: mine .24s cubic-bezier(.2, .9, .3, 1.2); }
+@keyframes mine { from { opacity: 0; transform: translate(-50%, 34px) scale(.9); } }
+.mine.closing { opacity: 0; transition: opacity .3s; }
+
+/* whoever is pointed at */
+.tag { position: absolute; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 12px); height: 26px; padding: 0 11px; border-radius: 8px; background: rgba(43, 34, 51, .94); color: #FFF5E2; font-size: 12.5px; white-space: nowrap; box-shadow: 0 5px 18px rgba(14, 8, 26, .34); }
+.tag b { font: 600 14px/1 var(--pixel); } .tag span { overflow: hidden; text-overflow: ellipsis; opacity: .78; }
+
+/* (a cloud that's held where it is, and not back where it starts from) */
+@media (prefers-reduced-motion: reduce) { .place .scene > .cloud { animation-play-state: paused; } .place .scene > .bobs, .mine { animation: none; } }

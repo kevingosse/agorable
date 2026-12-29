@@ -114,11 +114,13 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
     },
 };
 
+const VIEWS = { chat: "A chat", place: "A place" };
 const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members">, Field<RoomInfo>> = {
     // (those two are for whoever is in it)
     name: { about: "what it's called", as: name(30) },
     about: { about: "what it's about, in a few words", as: line(120) },
     scene: { about: "the picture behind it", free: true, choices: () => PLACES, as: (v) => one(PLACES, v), show: (v: string) => PLACES[v] ?? v },
+    view: { about: "how the user sees it: as a chat, or as a place where everybody stands and speaks in bubbles", free: true, choices: () => VIEWS, as: (v) => one(VIEWS, v), show: (v: keyof typeof VIEWS) => VIEWS[v] },
     color: { about: `its colour, as #RRGGBB. For instance ${COLORS.join(", ")}`, free: true, as: (v) => { if (!/^#[0-9a-f]{6}$/i.test(String(v))) throw new Error("it's written as #4E73D2"); return String(v).toUpperCase(); } },
 };
 
@@ -149,7 +151,7 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "When it starts by itself", folder: "Works on", harness: "Runs on", wakes: "Can wake up", ownMemory: "Memory", config: "Config folder", env: "Environment",
-    about: "What it's about", scene: "Picture", color: "Colour", side: "List", sound: "With a sound", tell: "Tell me", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", offers: "Offer to become an assistant", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "What it's about", scene: "Picture", view: "Shown as", color: "Colour", side: "List", sound: "With a sound", tell: "Tell me", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", offers: "Offer to become an assistant", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
@@ -353,7 +355,7 @@ export class Deeds {
     }
 
     private makeRoom(me: string, args: Args): Deed {
-        const { a } = this, { members, ...rest } = args, blank: RoomInfo = { id: "", name: "", about: "", scene: "square", color: freshColor(a.allRooms()), members: [] };
+        const { a } = this, { members, ...rest } = args, blank: RoomInfo = { id: "", name: "", about: "", scene: "square", view: "chat", color: freshColor(a.allRooms()), members: [] };
         const c = this.patch(ROOM, blank, { ...rest, name: rest.name ?? "" }, false, "A room (it also has members)"), inside = [...new Set(all(members).map((x) => this.someone(me, x).id))], r = { ...blank, ...c.patch, members: inside };
         if (a.roomNamed(r.name)) throw new Error(`There's a room called "${r.name}" already.`);
         return { what: `Make a room, ${r.name}`, detail: [inside.length ? `With ${list(["you", ...inside.map(a.name)])}` : "With nobody but you", r.about ? `What it's about: ${r.about}` : ""].filter(Boolean).join("\n"), free: false, act: () => { const { id: _, ...is } = r, id = a.open(is); return `The room ${r.name} is there (id: ${id}).`; } };

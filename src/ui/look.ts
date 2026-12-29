@@ -19,6 +19,7 @@ import { OWL, owlInk } from "../shared/owl.ts";
 
 export const choices = kit.choices, accentOf = kit.accentOf, scenes = kit.scenes.all;
 export const stamp = (scene: string, color: string, size = 26): HTMLElement => kit.scenes.stamp(scene, color, size);
+export const scenery: typeof kit.scenes.build = (scene, room) => kit.scenes.build(scene, room);
 /** A small picture of a place. */
 export const view = (scene: string, color: string): HTMLElement => h("span.view", kit.scenes.build(scene, { w: 300, h: 190, foot: 172, color, scale: 1 }).el);
 

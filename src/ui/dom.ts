@@ -182,8 +182,9 @@ function reach(c: Rgb, to: Rgb, against: Rgb, ratio: number): Rgb {
 const INK = parse("#2B2233"), CREAM = parse("#FFF5E2"), WHITE: Rgb = [255, 255, 255], BLACK: Rgb = [0, 0, 0];
 
 export const dark = (): boolean => document.documentElement.dataset.look === "dark";
-export function shades(color: string): Record<string, string> {
-    const night = dark(), c = parse(/^#[0-9a-f]{6}$/i.test(color) ? color : "#8A8296"), page = parse(night ? "#211B28" : "#FFFFFF"), away = night ? WHITE : BLACK;
+/** night: what they're on is dark, whatever the rest of the window looks like. */
+export function shades(color: string, night = dark()): Record<string, string> {
+    const c = parse(/^#[0-9a-f]{6}$/i.test(color) ? color : "#8A8296"), page = parse(night ? "#211B28" : "#FFFFFF"), away = night ? WHITE : BLACK;
     const on = contrast(c, INK) >= 4.5 || contrast(c, INK) > contrast(c, CREAM) ? INK : CREAM;
     return {
         "--a": hex(reach(c, on === INK ? WHITE : BLACK, on, 4.5)), "--on-a": hex(on),
@@ -191,4 +192,4 @@ export function shades(color: string): Record<string, string> {
         "--a-soft": hex(mix(page, c, night ? 0.2 : 0.16)), "--a-softer": hex(mix(page, c, night ? 0.1 : 0.08)),
     };
 }
-export const paint = (el: HTMLElement, color: string): void => { for (const [k, v] of Object.entries(shades(color))) el.style.setProperty(k, v); };
+export const paint = (el: HTMLElement, color: string, night = dark()): void => { for (const [k, v] of Object.entries(shades(color, night))) el.style.setProperty(k, v); };

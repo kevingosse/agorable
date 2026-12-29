@@ -192,11 +192,13 @@ export function card(shown = !about): void {
 }
 
 function dressHead(): void {
+    main.classList.toggle("in-place", kind === "talk" && room()?.view === "place");
     const p = person(), r = room(), c = chat(), panels = extensions.filter((x) => x.on && x.panel && !x.wrong).map((x) => { const on_ = beside?.slot.id === x.id; return h("button.icon-btn.to-panel", { title: x.name, "aria-label": x.name, "aria-pressed": String(on_), class: on_ ? "on" : "", onclick: () => panel(x.id) }, icon((hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)); });
     if (r) {
         const there = members(r), up = there.filter(awake).length, listening = guests.filter((g) => g.rooms === "all" || g.rooms.includes(r.id));
         fill(head, h("button.title", { title: "Its settings", onclick: () => sheets.room(r) }, stamp(r.scene, r.color, 30), r.name), h("span.dim.about", r.about), h("span.grow"),
-            h("button.who", { title: there.length ? `${up} of ${there.length} awake` : "Nobody's here", onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null, listening.length ? h("span.guests", { title: `${list(listening.map((g) => g.name))} ${listening.length > 1 ? "are" : "is"} listening` }, icon("prompt", 13), String(listening.length)) : null), panels,
+            h("button.who", { title: there.length ? `${up} of ${there.length} awake` : "Nobody's here", onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null, listening.length ? h("span.guests", { title: `${list(listening.map((g) => g.name))} ${listening.length > 1 ? "are" : "is"} listening` }, icon("prompt", 13), String(listening.length)) : null),
+            h("div.seg.shown-as", { role: "radiogroup", "aria-label": "Show it as" }, (["chat", "place"] as const).map((v) => h("button", { type: "button", role: "radio", "aria-checked": String(r.view === v), class: r.view === v ? "on" : "", title: v === "chat" ? "As a chat" : "As a place, where they stand and speak in bubbles", onclick: () => { ask.changeRoom(r.id, { view: v }); page?.focus?.(); } }, icon(v, 15), h("span.label", v === "chat" ? "Chat" : "Place")))), panels,
             button("Settings: its name, who's here, its background", "gear", () => sheets.room(r)));
     } else if (c) {
         // (not while another title is being written there)

@@ -8,7 +8,7 @@ its own, and a face.
 - Chats, for what you ask in passing: a box, and what's answered is read while it's written. They're in the list for the day, and found again after that.
 - A chat that you've told things you'd have to say again the next time offers to go on as an assistant. You see what it would be and what it would remember, correct that, and it hatches.
 - Assistants that run on [Claude Code](https://claude.com/claude-code): your own, unmodified, with your own plan. Each one is awake or asleep, and starts from its memory when it wakes up.
-- Rooms, where several of them talk, and you with them.
+- Rooms, where several of them talk, and you with them. Each one is seen as a chat, or as a place where they stand and speak in bubbles.
 - One box that finds or asks (Ctrl+K): an assistant, a room, a chat, or anything that was ever said, shown where it was said. What isn't found becomes a question.
 - What they ask permission for is asked in the window. How much they ask is up to you, for all of them in the settings and for each on its card. By default, that's Claude Code's auto mode: it decides by itself what's safe, and blocks the rest.
 - Pictures and files, given to them or shown by them.
@@ -21,7 +21,7 @@ its own, and a face.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
 
-Not there yet: rooms as places, assistants on the desktop, and other programs to run on (Codex, Antigravity, Grok,
+Not there yet: assistants on the desktop, and other programs to run on (Codex, Antigravity, Grok,
 Copilot). [The backlog](BACKLOG.md) has the details.
 
 ## Try it

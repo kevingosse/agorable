@@ -122,6 +122,8 @@ test("another assistant, with a room and something to read; and then without it"
     await t.idle(boo);
     uses(t, boo, "change", { what: "Garden", to: { scene: "quay" } });
     await until(() => t.a.room("garden").scene === "quay");
+    uses(t, boo, "change", { what: "Garden", to: { view: "place" } });
+    await until(() => t.a.room("garden").view === "place");
     // out of the room, then gone
     uses(t, boo, "change", { what: "Garden", to: { remove: ["pip"] } });
     const out = await question(t, boo);

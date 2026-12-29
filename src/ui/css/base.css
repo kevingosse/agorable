@@ -98,4 +98,4 @@ kbd { font: 500 11px/1 var(--ui); color: var(--t3); white-space: nowrap; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: none; }
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--line2) transparent; } }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }

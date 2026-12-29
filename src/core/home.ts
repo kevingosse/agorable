@@ -142,7 +142,7 @@ export class Home {
     rooms(): RoomInfo[] {
         return this.inside("rooms").flatMap((id) => {
             const kept = readJson<Partial<RoomInfo>>(path.join(this.roomOf(id), "room.json"));
-            return kept ? [{ name: id, about: "", color: "#4E73D2", scene: "square", members: [], ...kept, id }] : [];
+            return kept ? [{ name: id, about: "", color: "#4E73D2", scene: "square", members: [], ...kept, view: kept.view === "place" ? "place" : "chat", id }] : [];
         });
     }
     saveRoom({ id, ...kept }: RoomInfo): void { writeJson(path.join(this.roomOf(id), "room.json"), kept); }
