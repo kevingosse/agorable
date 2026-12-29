@@ -282,7 +282,8 @@ export class Body {
 // ---------- who's seen, and when they're drawn ----------
 
 const of = new WeakMap<Element, Body>(), seen = new Set<Body>(), before = new Set<(t: number) => void>();
-const less = matchMedia("(prefers-reduced-motion: reduce)");
+// (one is asked at each drawing, and the other one tells: whoever is asked just before it would tell has nothing to tell any more)
+const LESS = "(prefers-reduced-motion: reduce)", less = matchMedia(LESS), turns = matchMedia(LESS);
 /** Whether the user asked their system for less motion. */
 export const still = (): boolean => less.matches;
 let clock: { stop(): void } | null = null;
@@ -296,7 +297,7 @@ function run(): void {
 }
 function see(b: Body, is: boolean): void { if (is) seen.add(b); else seen.delete(b); run(); }
 const seeing = new IntersectionObserver((all) => { for (const e of all) { const b = of.get(e.target); if (b) see(b, e.isIntersecting && b.here); } });
-less.addEventListener("change", () => { run(); for (const b of seen) b.draw(); });
+turns.addEventListener("change", () => { run(); for (const b of seen) b.draw(); });
 /** At each drawing, before it: whoever walks moves in step with its legs. It isn't called while nobody can be seen. */
 export function onDrawing(fn: (t: number) => void): () => void { before.add(fn); return () => { before.delete(fn); }; }
 
