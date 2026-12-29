@@ -69,6 +69,8 @@ export interface Brought {
     says: string[];
     /** The program that reads those. */
     harness: string;
+    /** What a program has learned by itself while it worked there: which one, and how many things (0: it doesn't say). */
+    known: { from: string; many: number } | null;
     /** Those who work there already, by name. */
     there: string[];
 }

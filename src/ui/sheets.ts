@@ -60,12 +60,19 @@ function choice<T>(options: [T, string][], value: T, change: (v: T) => void): HT
     return el;
 }
 
-/** The folder it works on, to change with a click. */
-export function folderChip(folder: string | null, change: (folder: string | null) => void): HTMLElement {
+/** A path that fits on one line: how it begins, and above all how it ends. */
+function inShort(folder: string, long = 46): string {
+    const all = folder.split(/(?<=[\\/])/);
+    let out = 0;
+    while (all.length - out > 2 && folder.length - all.slice(1, 1 + out).join("").length > long) out++;
+    return out ? `${all[0]}…${all[0]!.slice(-1)}${all.slice(1 + out).join("")}` : folder;
+}
+/** The folder it works on, to change with a click. long: how many letters there's room for. */
+export function folderChip(folder: string | null, change: (folder: string | null) => void, long?: number): HTMLElement {
     const others = [...new Set([...people.values()].flatMap((p) => p.folder ?? []))].filter((f) => f !== folder).slice(0, 6);
-    const items = (): Items => [{ label: "Nothing in particular", note: "It has a folder of its own anyway", icon: "close", act: () => change(null) }, others.length ? "-" : null, ...others.map((f) => ({ label: f, icon: "folder" as const, act: () => change(f) })), "-",
+    const items = (): Items => [{ label: "Nothing in particular", note: "It has a folder of its own anyway", icon: "close", act: () => change(null) }, others.length ? "-" : null, ...others.map((f) => ({ label: inShort(f), icon: "folder" as const, act: () => change(f) })), "-",
         { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) change(f); }); } }];
-    return h("button.chip.folder", { type: "button", title: folder ?? "", onclick: (e: MouseEvent) => menu(items(), near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.6 })) }, icon("folder", 14), h("span", folder ?? "Nothing in particular"), icon("down", 12));
+    return h("button.chip.folder", { type: "button", title: folder ?? "", onclick: (e: MouseEvent) => menu(items(), near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.6 })) }, icon("folder", 14), h("span", folder ? inShort(folder, long) : "Nothing in particular"), icon("down", 12));
 }
 export { modelChip };
 
@@ -76,8 +83,8 @@ export function startedWith(p: Person): void {
     const options = area("Options", p.options, "--effort high"), env = area("Environment", Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join("\n"), "NAME=value");
     let config = p.config;
     const others = [...new Set([...people.values()].flatMap((x) => (x.harness === p.harness && x.config) || []))], where = h("div"), draw = (): void => fill(where, h("button.chip.folder.config", { type: "button", title: config ?? "", onclick: (e: MouseEvent) => menu([
-        { label: "The usual one", check: !config, act: () => { config = null; draw(); } }, ...others.map((f) => ({ label: f, icon: "folder" as const, check: f === config, act: () => { config = f; draw(); } })), "-",
-        { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) { config = f; draw(); } }); } }], near(e)) }, icon("folder", 14), h("span", config ?? "The usual one"), icon("down", 12)));
+        { label: "The usual one", check: !config, act: () => { config = null; draw(); } }, ...others.map((f) => ({ label: inShort(f), icon: "folder" as const, check: f === config, act: () => { config = f; draw(); } })), "-",
+        { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) { config = f; draw(); } }); } }], near(e)) }, icon("folder", 14), h("span", config ? inShort(config) : "The usual one"), icon("down", 12)));
     draw();
     const save = async (): Promise<void> => {
         const all: Record<string, string> = {};
@@ -153,17 +160,19 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
     // its role first: everything else has a sensible answer already
     const job = text("job", { maxlength: "60", "aria-label": "Its role", placeholder: idea?.project ? "The tide tables" : "Taxes and papers", data: who ? {} : { first: "" } });
     const tones = toneField(() => d.personality, (x) => { d.personality = x; }, () => go.click());
-    const folder = h("div"), model = h("div.chips"), where = h("div.chips");
-    const drawFolder = (): void => fill(folder, folderChip(d.folder, (f) => { d.folder = f; if (f && !d.job) { d.job = job.value = f.split(/[\\/]/).filter(Boolean).pop() ?? ""; label(); } drawFolder(); }));
+    const folder = h("div"), model = h("div.chips"), where = h("div.chips"), along = h("p.dim.along");
+    let known = brought?.known ?? null;
+    const drawAlong = (): void => { along.hidden = !known || !d.folder || d.ownMemory; if (known) along.textContent = `${known.from} has worked there. ${known.many ? `The ${known.many === 1 ? "thing" : `${known.many} things`} it remembers` : "What it remembers"} will be copied into its memory.`; };
+    const drawFolder = (): void => { fill(folder, folderChip(d.folder, (f) => { d.folder = f; known = null; if (f) void ask.movesIn(f).then((b) => { if (d.folder === f) { known = b.known; drawAlong(); } }); if (f && !d.job) { d.job = job.value = f.split(/[\\/]/).filter(Boolean).pop() ?? ""; label(); } drawFolder(); })); drawAlong(); };
     const drawModel = (): void => fill(model, modelChip(d, (x) => { Object.assign(d, x); dress(); drawModel(); }));
     const drawRooms = (): void => fill(where, [...rooms.values()].map((r) => h("button.chip", { type: "button", class: into.has(r.id) ? "on" : "", "aria-pressed": String(into.has(r.id)), onclick: () => { if (!into.delete(r.id)) into.add(r.id); drawRooms(); } }, r.name)));
     dress(); drawFolder(); drawModel(); drawRooms(); label();
 
-    const works = field("Works on", folder);
+    const works = field("Works on", folder, along);
     fill(form, h("div.dress-side", h("div.dress-frame", stage, surprise), species, coats),
         h("div.dress-main", field("Name", name), who ? h("p.dim", "Its role, its personality and its memory stay as they are.") : [
             brought ? field("Its folder", h("p.its-folder", d.folder), h("p.dim", brought.says.length ? `It reads ${list(brought.says)} there each time it wakes up, as it did before. Nothing in there is changed.` : "There's nothing there that it would read by itself when it wakes up. Is it the right one?", brought.there.length ? ` ${list(brought.there)} ${brought.there.length > 1 ? "work" : "works"} there already.` : "")) : null,
-            idea?.project ? works : null, field(brought ? "In a few words, for the others" : "Role", job), brought ? field("Memory", choice<boolean>([[true, "Its own way, as before"], [false, "Agorable keeps it"]], d.ownMemory, (v) => { d.ownMemory = v; })) : field("Personality", ...tones),
+            idea?.project ? works : null, field(brought ? "In a few words, for the others" : "Role", job), brought ? field("Memory", choice<boolean>([[true, "Its own way, as before"], [false, "Agorable keeps it"]], d.ownMemory, (v) => { d.ownMemory = v; drawAlong(); }), along) : field("Personality", ...tones),
             field("Awake", choice<boolean>([[false, "When needed"], [true, "All the time"]], d.always, (v) => { d.always = v; })),
             idea?.project || brought ? null : works, rooms.size ? field("Rooms", where) : null, field("Runs on", model)]));
     open(who ? `Another ${who.name}` : brought ? "One that moves in" : people.size ? "New assistant" : "Your first assistant", form, [who || !people.size ? null : h("button.btn.to-ideas", { onclick: ideas }, icon("reply", 14), "Ideas"), h("span.grow"), cancel(), go], { width: 660, cls: "wide" });

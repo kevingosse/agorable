@@ -33,6 +33,34 @@ suite("Moving in", { concurrency: 3 }, () => {
         } finally { await t.close(); }
     });
 
+    test("what Claude Code has learned about a folder is said when it's picked, and copied", async () => {
+        const home = folder(), dir = path.join(home, "tides"), notes = path.join(home, "config", "projects", dir.replace(/[^A-Za-z0-9]/g, "-"), "memory");
+        for (const d of [dir, notes]) fs.mkdirSync(d, { recursive: true });
+        for (const f of ["MEMORY.md", "harbour.md", "moon.md"]) fs.writeFileSync(path.join(notes, f), `# ${f}\n`);
+        const t = await start({ home, env: { CLAUDE_CONFIG_DIR: path.join(home, "config") } }), { page } = t, picks = (f: string) => t.app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [x] })) as never; }, f);
+        try {
+            await page.click("text=Something else");
+            const along = page.locator(".sheet .along"), pick = async (f: string): Promise<void> => { await picks(f); await page.click(".sheet .chip.folder"); await page.click(".menu >> text=Another folder…"); };
+            assert.equal(await along.isVisible(), false);
+            await pick(dir);
+            await along.filter({ hasText: "Claude Code has worked there. The 2 things it remembers will be copied into its memory." }).waitFor();
+            await pick(home);
+            await along.waitFor({ state: "hidden" });
+            await pick(dir);
+            await along.waitFor();
+            await page.fill('.sheet input[aria-label="Name"]', "Boo");
+            await page.click(".sheet >> text=Say hello to Boo");
+            await page.waitForSelector(".begin.asleep");
+            await t.write("Good morning");
+            await page.locator(".msg.note", { hasText: "Done: copy what Claude Code has learned about tides into its memory. 3 files" }).waitFor();
+            assert.equal(await page.locator(".row .count").count(), 0, "that isn't news");
+            await page.click(".head >> text=About");
+            await page.click(".card .its-memory");
+            await page.waitForSelector(".sheet .tree >> text=harbour.md");
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
     test("another Agorable next to this one, with a name and an owl of its own", async () => {
         const t = await start(), { page } = t, title = () => t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getTitle());
         try {

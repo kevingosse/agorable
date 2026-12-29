@@ -126,6 +126,9 @@ export interface Harness {
     refuses(options: string[]): string | null;
     /** The files of a folder that this program reads by itself when it starts there. */
     reads: string[];
+    /** Where it keeps what it has learned by itself about a folder, in plain files, and which folder that really is about: it may
+     *  be a larger one. Null: nothing. */
+    knows?(folder: string): { dir: string; about: string } | null;
     /** For one task and nothing else: it's given on its standard input, and the program ends once it's done. read: what it
      *  answered, out of all that it printed. plain: it only has that to read and to answer, and nothing that it could do. */
     once(o: { cwd: string; model: string; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }): Once;

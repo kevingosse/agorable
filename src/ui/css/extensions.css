@@ -55,6 +55,6 @@
 .set-row .x-mark { color: var(--t2); } .set-row.ext small.bad { color: #C5394F; } [data-look="dark"] .set-row.ext small.bad { color: #F08A98; }
 
 /* a picture of one place, for whoever makes it */
-.picture-of { display: flex; height: 100vh; background: var(--bg); } .picture-of[data-place="glance"] { align-items: center; padding: 0 8px; background: var(--side); }
+.picture-of { display: flex; height: 100vh; background: var(--bg); } .picture-of[data-place="answer"] { align-items: start; } .picture-of > .x-answer { border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); background: var(--raised); } .picture-of[data-place="glance"] { align-items: center; padding: 0 8px; background: var(--side); }
 .head .icon-btn.on { background: var(--press); color: var(--t1); }
 [data-tabs] .side:not(.rail) .app-mark, [data-tabs] .rail .app-mark { display: none; } [data-tabs] .rail .side-top { display: none; } [data-tabs] .rail .starters { padding-top: 8px; }

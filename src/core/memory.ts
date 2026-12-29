@@ -22,6 +22,30 @@ type Looked = Record<string, Record<string, Seen>>;
 const mark = (l: string): string => createHash("sha1").update(l.trim()).digest("base64").slice(0, 5);
 const marks = (text: string): string => text.split("\n").filter((l) => l.trim()).map(mark).join("");
 
+/** All that's in a folder, by name. A link isn't followed: it could lead anywhere. */
+export function filesIn(root: string): { path: string; at: number; size: number }[] {
+    const all: { path: string; at: number; size: number }[] = [];
+    const into = (dir: string, deep: number): void => {
+        let inside: fs.Dirent[];
+        try { inside = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { return; }
+        for (const d of inside) {
+            if (all.length >= MANY || d.name.startsWith(".")) continue;
+            const at = dir ? `${dir}/${d.name}` : d.name;
+            if (d.isDirectory()) { if (deep < DEEP) into(at, deep + 1); continue; }
+            if (!d.isFile()) continue;
+            try { const s = fs.statSync(path.join(root, at)); all.push({ path: at, at: Math.round(s.mtimeMs), size: s.size }); } catch { /* it's gone already */ }
+        }
+    };
+    into("", 0);
+    return all.sort((a, b) => a.path.localeCompare(b.path));
+}
+/** Copies what a program has learned about a folder: only what's text, and with the days when it was written. */
+export function copyNotes(from: string, to: string): number {
+    const all = filesIn(from).filter((f) => /\.(md|txt)$/i.test(f.path) && f.size <= LONG);
+    for (const f of all) { const file = path.join(to, f.path); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.copyFileSync(path.join(from, f.path), file); fs.utimesSync(file, f.at / 1000, f.at / 1000); }
+    return all.length;
+}
+
 export class Memory {
     private readonly file: string;
     private readonly dirOf: (id: string) => string;
@@ -31,23 +55,7 @@ export class Memory {
 
     private get seen(): Looked { return (this.looked ??= readJson<Looked>(this.file) ?? {}); }
 
-    /** All that's in there, by name. A link isn't followed: it could lead anywhere. */
-    private files(id: string): { path: string; at: number; size: number }[] {
-        const all: { path: string; at: number; size: number }[] = [], root = this.dirOf(id);
-        const into = (dir: string, deep: number): void => {
-            let inside: fs.Dirent[];
-            try { inside = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { return; }
-            for (const d of inside) {
-                if (all.length >= MANY || d.name.startsWith(".")) continue;
-                const at = dir ? `${dir}/${d.name}` : d.name;
-                if (d.isDirectory()) { if (deep < DEEP) into(at, deep + 1); continue; }
-                if (!d.isFile()) continue;
-                try { const s = fs.statSync(path.join(root, at)); all.push({ path: at, at: Math.round(s.mtimeMs), size: s.size }); } catch { /* it's gone already */ }
-            }
-        };
-        into("", 0);
-        return all.sort((a, b) => a.path.localeCompare(b.path));
-    }
+    private files(id: string): { path: string; at: number; size: number }[] { return filesIn(this.dirOf(id)); }
     private text(id: string, at: string, size: number): { text: string; more: boolean } | null {
         const file = path.join(this.dirOf(id), at), f = fs.openSync(file, "r");
         try {

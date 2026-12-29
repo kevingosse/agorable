@@ -6,6 +6,7 @@
 // and lets other programs write to a running session: that's how messages reach it (see "push").
 
 import * as net from "node:net";
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Permissions } from "../shared/types.ts";
@@ -65,10 +66,29 @@ const WHY: Record<string, string> = {
     max_output_tokens: "Its answer was too long, and was cut.",
 };
 
+/** The repository that a folder is in, whichever of its worktrees that is, or the folder itself. */
+function repository(folder: string): string {
+    for (let at = path.resolve(folder); ; at = path.dirname(at)) {
+        const git = path.join(at, ".git");
+        try {
+            if (fs.statSync(git).isDirectory()) return at;
+            const main = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]/.exec(fs.readFileSync(git, "utf8"))?.[1];
+            return main ? path.resolve(at, main) : at;
+        } catch { /* further up */ }
+        if (path.dirname(at) === at) return path.resolve(folder);
+    }
+}
+
 export const claude: Harness = {
     info: {
         id: "claude", name: "Claude", program: "Claude Code", plan: "Your Claude plan", site: "https://claude.com/claude-code", config: "CLAUDE_CONFIG_DIR",
         models: [{ id: "default", name: "Your usual model" }, { id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }, { id: "fable", name: "Fable" }],
+    },
+
+    // (it has one memory for a whole repository)
+    knows(folder) {
+        const about = repository(folder), dir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects", about.replace(/[^A-Za-z0-9]/g, "-"), "memory");
+        return fs.existsSync(dir) ? { dir, about } : null;
     },
 
     async find() {

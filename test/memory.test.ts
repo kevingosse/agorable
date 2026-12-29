@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { Memory } from "../src/core/memory.ts";
-import { agora, folder, remove } from "./help.ts";
+import { agora, folder, remove, until } from "./help.ts";
 
 suite("looking inside of a memory", () => {
 
@@ -65,6 +65,42 @@ test("nothing outside of it can be read from there", async () => {
     fs.symlinkSync(other, path.join(t.dir, "way-out"), "junction");
     assert.deepEqual(t.memory.leaves("boo").map((f) => f.path), ["tea.md"]);
     for (const at of ["../other/key.txt", "way-out/key.txt", path.join(other, "key.txt"), "", "."]) assert.throws(() => t.memory.leaf("boo", at), /isn't there any more/, at);
+});
+
+test("what Claude Code has learned about a folder is copied into the memory of whoever begins to work there", async () => {
+    await using t = await agora();
+    const work = path.join(t.home, "work"), repo = path.join(work, "my repo"), deep = path.join(repo, "src"), tree = path.join(work, "tree"), other = path.join(work, "other"), was = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = path.join(work, "config");
+    try {
+        const learned = (about: string, files: Record<string, string>): void => { for (const [name, text] of Object.entries(files)) { const f = path.join(work, "config", "projects", about.replace(/[^A-Za-z0-9]/g, "-"), "memory", name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); fs.utimesSync(f, 1_780_000_000, 1_780_000_000); } };
+        for (const d of [path.join(repo, ".git", "worktrees", "tree"), deep, tree, other]) fs.mkdirSync(d, { recursive: true });
+        fs.writeFileSync(path.join(tree, ".git"), `gitdir: ${repo.replaceAll("\\", "/")}/.git/worktrees/tree\n`);
+        learned(repo, { "MEMORY.md": "- [Tests](testing.md)\n", "testing.md": "They need the network.\n", "days/monday.md": "Rain\n", "x.png": "\0\0" });
+        learned(other, { "MEMORY.md": "- Only that\n" });
+        assert.deepEqual([repo, deep, tree, other, work].map((f) => t.a.movesIn(f).known), [...Array(3).fill({ from: "Claude Code", many: 2 }), { from: "Claude Code", many: 0 }, null], "a repository has one memory, for all that's in it");
+        const boo = t.a.hatch({ name: "Boo", folder: deep }), at = path.join(t.a.home.memoryOf(boo), "from-claude-code"), done = (id: string) => t.lines(id).flatMap((l) => (l.asked ? `${l.asked.what}: ${l.asked.detail}` : []));
+        assert.deepEqual(t.a.memory(boo).files, 3);
+        assert.deepEqual([fs.readFileSync(path.join(at, "my repo", "testing.md"), "utf8"), Math.round(fs.statSync(path.join(at, "my repo", "testing.md")).mtimeMs)], ["They need the network.\n", 1_780_000_000_000]);
+        assert.deepEqual([done(boo), t.a.unread()], [["Copy what Claude Code has learned about my repo into its memory: 3 files"], {}]);
+        t.a.wake(boo);
+        await t.idle(boo);
+        assert.match(t.entries("Boo").find((e) => e.args)!.instructions!, /<file name="from-claude-code\/my repo\/testing.md">\nThey need the network\./);
+        // what was put right since then stays that way, and another folder adds to it
+        fs.writeFileSync(path.join(at, "my repo", "testing.md"), "Not any more.\n");
+        for (const f of [other, tree, null, repo]) t.a.change(boo, { folder: f });
+        assert.deepEqual([fs.readFileSync(path.join(at, "my repo", "testing.md"), "utf8"), t.a.memory(boo).files, done(boo)[1]], ["Not any more.\n", 4, "Copy what Claude Code has learned about other into its memory: 1 file"]);
+        // with its own way to remember it knows that already, until Agorable keeps its memory
+        const old = t.a.hatch({ name: "Old", folder: repo, ownMemory: true });
+        assert.deepEqual([t.a.memory(old).files, done(old)], [0, []]);
+        t.a.change(old, { ownMemory: false });
+        assert.equal(t.a.memory(old).files, 3);
+        // and it's said before somebody is hatched for that
+        await t.a.write(boo, `!tool hatch ${JSON.stringify({ name: "Pip", folder: repo })}`);
+        const ask = await until(() => t.a.live(boo).ask);
+        assert.match(ask.detail, /^Copied into its memory: what Claude Code has learned there \(2 things\)$/m);
+        t.a.answer(boo, ask.id, "yes");
+        await until(() => t.a.find("Pip") && t.a.memory("pip").files === 3);
+    } finally { if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was; }
 });
 
 test("it's forgotten with whoever it was", async () => {

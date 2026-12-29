@@ -377,7 +377,8 @@ export class Deeds {
         const c = this.patch(CARD, blank, given, false, "A card"), into = all(rooms).map((x) => { const r = a.roomNamed(x); if (!r) throw new Error(`There's no room called "${x}".`); return r; }), who = { ...blank, ...c.patch } as Assistant;
         a.check(who);
         if (notes.length && who.ownMemory) throw new Error("It remembers in a way of its own (ownMemory), so what it should know goes in there.");
-        const seen = c.after.split("\n").filter((l) => !/^(Name|Body|Colour): /.test(l));
+        const seen = c.after.split("\n").filter((l) => !/^(Name|Body|Colour): /.test(l)), known = who.folder && !who.ownMemory ? a.movesIn(who.folder).known : null;
+        if (known) seen.push(`Copied into its memory: what ${known.from} has learned there${known.many ? ` (${known.many} thing${known.many > 1 ? "s" : ""})` : ""}`);
         return {
             what: `Hatch ${who.name}, a new assistant`, detail: [...seen, ...(notes.length ? ["What it knows from the start:", ...notes.map((n) => `- ${n}`)] : []), into.length ? `Rooms: ${into.map((r) => r.name).join(", ")}` : "", first ? `Wakes up at once, with this to read: ${first}` : ""].filter(Boolean).join("\n"), free: false,
             act: () => {

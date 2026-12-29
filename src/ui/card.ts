@@ -90,7 +90,7 @@ export class Card {
                 rooms.size ? h("section", h("h3", "Rooms"), h("div.chips", [...rooms.values()].map((r) => { const in_ = r.members.includes(p.id); return h("button.chip", { class: in_ ? "on" : "", "aria-pressed": String(in_), onclick: () => (in_ ? ask.leave : ask.join)(r.id, p.id) }, r.name); }))) : null,
                 h("section.card-line", h("h3", "Permissions"), sheets.permissionsChip(p.permissions, (permissions) => set({ permissions }), settings.permissions)),
                 p.live.permissions && p.live.permissions !== (p.permissions ?? settings.permissions) ? h("p.dim.for-now", `Until it goes to sleep, it runs with “${sheets.PERMISSIONS[p.live.permissions].name}”.`) : null,
-                h("section.card-line", h("h3", "Works on"), sheets.folderChip(p.folder, (folder) => set({ folder }))),
+                h("section.card-line", h("h3", "Works on"), sheets.folderChip(p.folder, (folder) => set({ folder }), 22)),
                 h("section.card-line", h("h3", "Runs on"), sheets.modelChip(p, (x) => set(x))),
                 h("section.card-line", h("h3", "After a restart"), h("button.chip.resumes", { title: "When Agorable is closed while it's awake, and opened again", onclick: (e: MouseEvent) => menu([
                     { label: "Goes on where it was", note: "With all that was said since it woke up", check: p.resumes, act: () => set({ resumes: true }) }, { label: "Begins again", note: "From its memory only", check: !p.resumes, act: () => set({ resumes: false }) }], near(e, { up: true, right: true })) }, p.resumes ? "Goes on where it was" : "Begins again", icon("down", 12))),

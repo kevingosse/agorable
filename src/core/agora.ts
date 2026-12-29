@@ -13,7 +13,7 @@ import { bodies, freshBody } from "../shared/looks.ts";
 import { kept, reads } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { isTime, lastDue } from "../shared/times.ts";
-import { Memory } from "./memory.ts";
+import { copyNotes, filesIn, Memory } from "./memory.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
 import type { Answer, Assistant, Brought, Draft, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Time } from "../shared/types.ts";
@@ -332,6 +332,7 @@ export class Agora {
         if (notes.length && !a.ownMemory) write(path.join(this.home.memoryOf(id), from ? "from-the-chat.md" : "from-the-start.md"), firstNotes(notes, from?.title ?? null));
         this.setTimes(a, []);
         this.changed(id);
+        this.learns(a);
         if (from) this.chats.hatched(from.id, id, a.name);
         return id;
     }
@@ -340,7 +341,25 @@ export class Agora {
         const at = path.resolve(folder), words = path.basename(at).replace(/[-_.]+/g, " ").trim(), says = (id: string): string[] => (this.o.harnesses.find((h) => h.info.id === id)?.reads ?? []).filter((f) => fs.existsSync(path.join(at, f)));
         // (what's written there may be for another program than the usual one: it goes on with that one, if it's here)
         const harness = [this.usual, ...this.found.filter((f) => f.version !== null).map((f) => f.id)].find((id) => says(id).length) ?? this.usual;
-        return { folder: at, name: (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 18).trim(), says: says(harness), harness, there: [...this.all.values()].filter((a) => a.folder && path.resolve(a.folder) === at).map((a) => a.name) };
+        return { folder: at, name: (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 18).trim(), says: says(harness), harness, known: this.known(at).map(({ from, many }) => ({ from, many }))[0] ?? null, there: [...this.all.values()].filter((a) => a.folder && path.resolve(a.folder) === at).map((a) => a.name) };
+    }
+    /** What programs have learned by themselves about a folder, and keep in files of their own. */
+    private known(folder: string): { from: string; dir: string; about: string; many: number }[] {
+        return this.o.harnesses.flatMap(({ info, knows }) => {
+            const k = knows?.(folder), all = k ? filesIn(k.dir).filter((f) => /\.md$/i.test(f.path)) : [];
+            return k && all.length ? [{ ...k, from: info.program, many: all.filter((f) => f.path !== "MEMORY.md").length }] : [];
+        });
+    }
+    /** What others have learned about the folder it works on goes into its memory: with its own way to remember, it knows that
+     *  already. What was copied once isn't copied again: it may have been corrected since. */
+    private learns(a: Assistant): void {
+        if (!a.folder || a.ownMemory) return;
+        for (const { from, dir, about } of this.known(a.folder)) {
+            const to = path.join(this.home.memoryOf(a.id), `from-${slug(from)}`, path.basename(about) || "disk");
+            if (fs.existsSync(to)) continue;
+            const n = copyNotes(dir, to);
+            if (n) this.add(a.id, { at: Date.now(), from: "app", text: "", asked: { what: `Copy what ${from} has learned about ${path.basename(to)} into its memory`, detail: `${n} file${n > 1 ? "s" : ""}`, answer: "unasked", here: true } });
+        }
     }
     change(id: string, patch: Partial<Omit<Assistant, "id">>): void {
         const before = this.get(id), a = { ...before, ...patch, id };
@@ -353,6 +372,7 @@ export class Agora {
         this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);
+        if (a.folder !== before.folder || before.ownMemory) this.learns(a);
         this.setTimes(a, before.times);
         this.changed(id);
     }

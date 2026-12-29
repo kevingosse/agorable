@@ -108,7 +108,7 @@ test("one that had a folder before keeps its instructions and its own way to rem
     const before = folder(), dir = path.join(before, "old-friend");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "CLAUDE.md"), "You keep the bees.");
-    assert.deepEqual(t.a.movesIn(dir), { folder: dir, name: "Old friend", says: ["CLAUDE.md"], harness: "claude", there: [] });
+    assert.deepEqual(t.a.movesIn(dir), { folder: dir, name: "Old friend", says: ["CLAUDE.md"], harness: "claude", known: null, there: [] });
     const bee = t.a.hatch({ name: "Old friend", folder: dir, ownMemory: true }), boo = t.a.hatch({ name: "Boo" });
     for (const id of [bee, boo]) { t.a.wake(id); await t.idle(id); }
     const settings = (id: string) => JSON.parse(fs.readFileSync(path.join(t.home, "run", id, "settings.json"), "utf8"));

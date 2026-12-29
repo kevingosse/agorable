@@ -64,6 +64,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 - [x] An installer for Windows, and a package for macOS and Linux (only the first was made so far: the others are made on those)
 - [x] An assistant that already has a folder, with instructions of its own, can be brought in
+- [x] What Claude Code has learned by itself about a folder is copied into the memory of whoever begins to work there
 - [x] Two of them side by side, each with its own folder, name and icon
 - [x] A day with many messages, rooms and assistants: nothing lost, and the window stays quick
 
