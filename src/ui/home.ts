@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The right side of the window: a conversation, somebody who's asleep, everybody there is, or where it all begins; and
+// The right side of the window: a conversation, somebody who's asleep, everybody there is, or a box for something new; and
 // somebody's card next to it, if it's asked for.
 
 import { button, closeMenus, fill, h, hasIcon, icon, list, menu, near } from "./dom.ts";
@@ -15,8 +15,9 @@ import { Bar, get, Slot, tabs } from "./extensions.ts";
 import { around, moved } from "./frames.ts";
 import * as sheets from "./sheets.ts";
 import * as side from "./side.ts";
-import { ask, awake, bridge, extensions, guests, harnesses, lines, mac, members, on, people, read, rooms, unread, whatIsRead } from "./state.ts";
-import type { Person } from "./state.ts";
+import { ask, awake, bridge, chatAt, extensions, guests, harnesses, isThere, lines, mac, members, on, people, read, roomAt, unread, whatIsRead } from "./state.ts";
+import type { Asked, Person } from "./state.ts";
+import { chatKey } from "../shared/types.ts";
 import { Talk } from "./talk.ts";
 import { Shell } from "./term.ts";
 
@@ -35,7 +36,8 @@ let beside: { slot: Slot; el: HTMLElement } | null = null;
 
 export const view = (): string => at;
 const person = (): Person | null => people.get(at) ?? null;
-const room = () => (at.startsWith("room:") ? rooms.get(at.slice(5)) ?? null : null);
+const room = () => roomAt(at);
+const chat = () => chatAt(at);
 
 export function build(root: HTMLElement): void {
     head = h("header.head", { data: { drag: "" } });
@@ -43,21 +45,21 @@ export function build(root: HTMLElement): void {
     app = h("div.app", side.build(), main);
     bar = new Bar(() => front);
     root.append(h("div.window", bar.el, app, pages));
-    around.where = () => (person() || room() ? at : null);
-    around.go = (where) => { if (!people.has(where) && !rooms.has(where.slice(5))) throw new Error(`There's no conversation called "${where}".`); show(where); };
-    around.draft = (to, text) => { if (!people.has(to) && !rooms.has(to.slice(5))) throw new Error(`There's no conversation called "${to}".`); draftTo(to, text); };
+    around.where = () => (isThere(at) ? at : null);
+    around.go = (where) => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); show(where); };
+    around.draft = (to, text) => { if (!isThere(to)) throw new Error(`There's no conversation called "${to}".`); draftTo(to, text); };
     on("extensions", follow);
     whatIsRead((where) => where === at && !front && kind === "talk" && document.hasFocus());
     window.addEventListener("focus", () => { if (kind === "talk" && !front) read(at); });
     on("cast", () => {
-        // (whoever was shown may be gone, and the first one may just have come)
-        if ((at !== "new" && at !== "all" && !person() && !room()) || (at === "new" && people.size)) return open(first());
+        // (whoever was shown may be gone)
+        if (at !== "new" && at !== "all" && !isThere(at)) return open(first());
         dressHead();
         page?.refresh?.();
     });
     on("person", (id) => {
         if (id !== at) return room()?.members.includes(id) ? dressHead() : undefined;
-        const p = person();
+        const p = person() ?? chat();
         if (!p) return;
         // Its page gives way to the conversation when it wakes up. The other way round, what it said last stays there to be read.
         if ((kind === "asleep" && awake(p)) || (kind === "terminal" && !p.live.terminal)) return open(at, "talk");
@@ -69,12 +71,13 @@ export function build(root: HTMLElement): void {
     on("error", (text) => toast(text));
     bridge.problem(toast);
     bridge.go((where, begun) => {
-        const to = where !== null && (people.has(where) || rooms.has(where.slice(5))) ? where : at;
-        if (begun && (begun.text || begun.files.length) && (people.has(to) || rooms.has(to.slice(5)))) { tab(null); draft(to, begun.text, begun.files); open(to); } else if (to === where) show(to);
+        const to = where !== null && (where === "new" || isThere(where)) ? where : at;
+        if (begun && (begun.text || begun.files.length) && (to === "new" || isThere(to))) { tab(null); draft(to, begun.text, begun.files); open(to); } else if (to === where) show(to);
     });
-    window.addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "b" && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal") { e.preventDefault(); side.fold(); } });
+    const keys: Record<string, () => void> = { b: side.fold, n: () => show("new") };
+    window.addEventListener("keydown", (e) => { const act = keys[e.key.toLowerCase()]; if (act && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal" && !document.querySelector(".sheet-wrap")) { e.preventDefault(); act(); } });
     const last = localStorage.getItem("at") ?? "";
-    open(people.has(last) || rooms.has(last.slice(5)) ? last : first());
+    open(isThere(last) || last === "new" ? last : first());
     follow();
     tab(localStorage.getItem("tab") || null);
 }
@@ -134,6 +137,8 @@ export function show(id: string): void {
     closeMenus();
     if (id !== at) open(id); else page?.focus?.();
 }
+/** What's shown, from the beginning. */
+export const again = (): void => open(at);
 /** Its terminal instead of its conversation, or the other way round. */
 export const terminal = (id: string, shown = true): void => open(id, shown ? "terminal" : "talk");
 
@@ -142,20 +147,21 @@ function open(id: string, as?: "talk" | "terminal" | "write"): void {
     at = id;
     // (the window opens again where it was: anywhere else, something would be marked as read that nobody looked at)
     localStorage.setItem("at", id);
-    const p = person(), r = room();
-    if (p && !as && p.live.needs === "terminal") { as = "terminal"; shown = id; }
-    if (p && as === "terminal" && p.live.terminal) kind = "terminal";
+    const p = person(), c = chat(), r = room(), one = p ?? c;
+    if (one && !as && one.live.needs === "terminal") { as = "terminal"; shown = id; }
+    if (one && as === "terminal" && one.live.terminal) kind = "terminal";
     else if (p && as !== "talk" && !awake(p) && (as === "write" || !unread.has(id))) kind = "asleep";
-    else if (p || r) kind = "talk";
-    else { kind = "other"; if (at !== "all") at = people.size ? "all" : "new"; }
+    else if (one || r) kind = "talk";
+    else if (at === "all" || at === "new") kind = "other";
+    else return open(first());
     const shell = kind === "terminal" ? new Shell(id) : null;
     page = shell ?? (kind === "talk" ? new Talk(id) : kind === "asleep" ? asleep(p!, { read: () => open(id, "talk") }) : at === "all" ? everybody() : beginning());
     dressHead();
-    fill(main, head, shell && p!.live.needs === "terminal" ? h("p.shell-why", h("b", `${harnesses.find((x) => x.id === p!.harness)?.program ?? "The program it runs on"} has something for you to do before ${p!.name} can go on.`), " Answer it right here. Your conversation comes back by itself.") : null, page.el);
+    fill(main, head, shell && one!.live.needs === "terminal" ? h("p.shell-why", h("b", `${harnesses.find((x) => x.id === one!.harness)?.program ?? "The program it runs on"} has something for you to do before ${p?.name ?? "it"} can go on.`), " Answer it right here. Your conversation comes back by itself.") : null, page.el);
     shell?.begin();
     if (page instanceof Talk) page.bottom();
     if (kind === "talk" && !front && document.hasFocus()) read(id);
-    if (beside && !person() && !room()) panel(null);
+    if (beside && !isThere(at)) panel(null);
     card(wantsCard);
     moved();
     side.dress();
@@ -176,12 +182,18 @@ export function card(shown = !about): void {
 }
 
 function dressHead(): void {
-    const p = person(), r = room(), panels = extensions.filter((x) => x.on && x.panel && !x.wrong).map((x) => { const on_ = beside?.slot.id === x.id; return h("button.icon-btn.to-panel", { title: x.name, "aria-label": x.name, "aria-pressed": String(on_), class: on_ ? "on" : "", onclick: () => panel(x.id) }, icon((hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)); });
+    const p = person(), r = room(), c = chat(), panels = extensions.filter((x) => x.on && x.panel && !x.wrong).map((x) => { const on_ = beside?.slot.id === x.id; return h("button.icon-btn.to-panel", { title: x.name, "aria-label": x.name, "aria-pressed": String(on_), class: on_ ? "on" : "", onclick: () => panel(x.id) }, icon((hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)); });
     if (r) {
         const there = members(r), up = there.filter(awake).length, listening = guests.filter((g) => g.rooms === "all" || g.rooms.includes(r.id));
         fill(head, h("button.title", { title: "Its settings", onclick: () => sheets.room(r) }, stamp(r.scene, r.color, 30), r.name), h("span.dim.about", r.about), h("span.grow"),
             h("button.who", { title: there.length ? `${up} of ${there.length} awake` : "Nobody's here", onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null, listening.length ? h("span.guests", { title: `${list(listening.map((g) => g.name))} ${listening.length > 1 ? "are" : "is"} listening` }, icon("prompt", 13), String(listening.length)) : null), panels,
             button("Settings: its name, who's here, its background", "gear", () => sheets.room(r)));
+    } else if (c) {
+        // (not while another title is being written there)
+        if (head.querySelector("input.title")) return;
+        fill(head, h("button.title", { title: "Another title", onclick: () => rename(c) }, c.title), h("span.grow"),
+            kind === "terminal" ? h("button.btn.small.main", { onclick: () => terminal(at, false) }, icon("chat", 14), h("span.label", "Conversation")) : null,
+            button("More", "dots", (e) => menu(chatMenu(c), near(e, { right: true }))));
     } else if (p) {
         fill(head, kind === "asleep" ? null : h("button.whose", { title: "Its role, its personality, its memory", onclick: () => card() }, tile(p, 30, awake(p) ? "idle" : "asleep"), h("b", p.name), h("span.dim", p.job)), h("span.grow"),
             kind === "terminal" ? h("button.btn.small.main", { onclick: () => terminal(p.id, false) }, icon("chat", 14), h("span.label", "Conversation")) : null,
@@ -207,6 +219,30 @@ export function personMenu(p: Person): Items {
         "-",
         { label: "Let it go…", icon: "trash", danger: true, act: () => sheets.letGo(p) },
     ];
+}
+export function chatMenu(c: Asked): Items {
+    const id = chatKey(c.id), here = at === id;
+    return [
+        here ? null : { label: "Open", icon: "chat", act: () => show(id) },
+        { label: "Another title…", icon: "pencil", act: () => { show(id); rename(c); } },
+        { label: c.pinned ? "Unpin" : "Pin", note: c.pinned ? "It's in the list for the day only" : "It stays in the list, and not only for the day", icon: "pin", act: () => ask.changeChat(c.id, { pinned: !c.pinned }) },
+        c.live.terminal && !(here && kind === "terminal") ? { label: "Its terminal", note: "What it runs on, as it is", icon: "prompt", act: () => terminal(id) } : null,
+        here && kind === "terminal" ? { label: "Back to the conversation", icon: "chat", act: () => terminal(id, false) } : null,
+        "-",
+        { label: "Delete…", icon: "trash", danger: true, act: () => sheets.dropChat(c) },
+    ];
+}
+/** Another title for a chat, right where it is. */
+function rename(c: Asked): void {
+    const was = head.querySelector(".title"), input = h("input.title", { type: "text", value: c.title, maxlength: "60", "aria-label": "Title", spellcheck: "false" }) as HTMLInputElement;
+    if (!was || at !== chatKey(c.id)) return;
+    let over = false;
+    const end = (save: boolean): void => { if (over) return; over = true; const title = input.value.trim(); input.remove(); if (save && title && title !== c.title) ask.changeChat(c.id, { title }); dressHead(); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); end(e.key === "Enter"); page?.focus?.(); } });
+    input.addEventListener("blur", () => end(true));
+    was.replaceWith(input);
+    input.focus();
+    input.select();
 }
 export const lastSaid = (id: string) => lines.get(id)?.findLast((l) => l.from === "you" || l.from === id) ?? null;
 

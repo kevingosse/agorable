@@ -96,7 +96,8 @@ export class Extensions {
         this.kept = readJson<Record<string, Kept>>(this.file) ?? {};
         a.on((n) => {
             if (n.type === "line" && n.line.n && n.where.startsWith("room:")) this.hears("read", "message", () => programs.message(n.where.slice(5), n.line), n.line.from);
-            if (n.type === "line" && !n.where.startsWith("room:") && isSaid(n.line)) this.hears("talks", "said", () => programs.told(n.where, n.line));
+            // (what's said in a chat isn't said to an assistant: nobody agreed to that)
+            if (n.type === "line" && !n.where.includes(":") && isSaid(n.line)) this.hears("talks", "said", () => programs.told(n.where, n.line));
             if (n.type === "assistant") { const { id, name, live } = n.assistant; this.hears("people", "assistant", () => ({ id, name, status: live.status, line: live.line })); }
         });
     }

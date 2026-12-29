@@ -43,6 +43,16 @@ test("it goes to sleep by itself, and what's written at that moment isn't lost",
     assert.match((await until(() => t.entries().find((e) => /That's all for now|that's all for now/.test(e.got ?? "")))).got!, /from Agorable, the app you live in, NOT the user/);
 });
 
+test("an Enter that comes before its box listens is pressed again, and nothing is written twice", async () => {
+    await using t = await agora({ env: { PRETEND_SLOW: "1700" } });
+    const boo = t.a.hatch({ name: "Boo" }), began = Date.now();
+    t.a.write(boo, "What's for dinner,\nwith what's in the fridge?");
+    await until(() => t.entries("Boo").some((e) => e.got));
+    assert.ok(Date.now() - began >= 1700 && Date.now() - began < 5500, `after ${Date.now() - began} ms`);
+    await t.idle(boo);
+    assert.deepEqual(t.entries("Boo").flatMap((e) => e.got ?? []), ["What's for dinner,\nwith what's in the fridge?"]);
+});
+
 test("a message that the program took and lost is sent again by itself, once", async () => {
     Object.assign(pace, { look: 1000, lost: 1200 });
     await using t = await agora();

@@ -15,6 +15,7 @@ test("the terminal: what's on its screen, and what's typed there goes to the pro
     const t = await start(), { page } = t;
     try {
         await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
         await page.waitForSelector(".begin.asleep");
         await t.write("!say One");
         await t.idle("boo");
@@ -60,6 +61,7 @@ test("closing the window leaves everybody at work, and quitting asks first", asy
     const t = await start(), { page, app } = t, gone = new Promise((done) => t.is.once("exit", done));
     try {
         await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
         await page.waitForSelector(".begin.asleep");
         await t.write("!busy 1500\n!say Done.");
         await page.waitForSelector(".now-line .btn");
@@ -87,6 +89,7 @@ test("a question of the program's own is shown with its answers", async () => {
     const t = await start({ env: { PRETEND_QUESTION: "1" } }), { page } = t;
     try {
         await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
         await page.waitForSelector(".begin.asleep");
         await t.write("!say Here.");
         await page.waitForSelector(".ask-screen >> text=about 12% of your limit");
@@ -133,6 +136,7 @@ test("a program that isn't signed in is shown in its own terminal, and the conve
     const t = await start({ env: { PRETEND_SIGNED: "out" } }), { page } = t;
     try {
         await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
         await page.waitForSelector(".begin.asleep");
         await t.write("!say Here.");
         await page.click(".now-line .sign-in");

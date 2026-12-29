@@ -6,8 +6,8 @@
 // Most of it is shown to them first, word for word, and they agree with a button. What only changes how something looks, or
 // what an assistant could change about itself anyway, is done at once.
 //
-// The tables below have everything that's on a card, in a room and in the settings: something new there doesn't compile
-// before it's said here how an assistant changes it.
+// The tables below have everything that's on a card, in a room, about a chat and in the settings: something new there doesn't
+// compile before it's said here how an assistant changes it.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -15,7 +15,7 @@ import { BODIES, bodies, COLORS, freshBody, freshColor, PLACES } from "../shared
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
 import { roomKey } from "../shared/types.ts";
-import type { Assistant, RoomInfo, Settings, Time } from "../shared/types.ts";
+import type { Assistant, Chat, RoomInfo, Settings, Time } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 
 /** Something that an assistant wants to have done. */
@@ -70,6 +70,12 @@ const folder = (v: unknown): string | null => {
 };
 const truth = (is: string, isnt: string) => (v: boolean): string => (v ? is : isnt);
 
+/** Programs, and the models that one of them has. */
+const programs = (a: Agora): Record<string, string> => Object.fromEntries(a.harnesses.map((h) => [h.id, h.version === null ? `${h.program}, which isn't on this computer` : h.program]));
+const models = (a: Agora, harness: string): Record<string, string> => Object.fromEntries((a.harnesses.find((h) => h.id === harness)?.models ?? []).map((m) => [m.id, m.name]));
+/** What new chats run on, when nothing was chosen. */
+const first = (a: Agora): string => (a.harnesses.find((h) => h.version !== null) ?? a.harnesses[0])!.id;
+
 const HOW_MUCH = { auto: "Decides by itself: each action is checked, and what looks risky is blocked", edits: "Asks, except for files", ask: "Asks first", never: "Never asks, and nothing is checked" };
 
 const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> = {
@@ -84,8 +90,8 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
     always: { about: "whether it's awake all the time, from when Agorable starts. If not, it's awake when it's needed", as: yes, show: truth("all the time", "when needed") },
     first: { about: "what it has to do when it starts with nobody writing to it. Empty: nothing", as: words(4000) },
     folder: { about: "the folder it works on, as a full path. Empty: nothing in particular", as: folder },
-    harness: { about: "the program it runs on", choices: ({ a }) => Object.fromEntries(a.harnesses.map((h) => [h.id, h.version === null ? `${h.program}, which isn't on this computer` : h.program])), as: (v, { a }) => one(a.harnesses.map((h) => h.id), v) },
-    model: { about: "the model it runs on", choices: ({ a, is }) => Object.fromEntries((a.harnesses.find((h) => h.id === is.harness)?.models ?? []).map((m) => [m.id, m.name])), as: (v, { a, is }) => one((a.harnesses.find((h) => h.id === is.harness)?.models ?? []).map((m) => m.id), v) },
+    harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v) },
+    model: { about: "the model it runs on", choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => one(models(a, is.harness), v) },
     permissions: { about: "how much it asks before it does something. Empty: as in the settings", choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: (v: keyof typeof HOW_MUCH | null) => (v ? HOW_MUCH[v] : "as in the settings") },
     wakes: {
         about: 'whom it may wake up without asking: a list of ids, or "anybody"',
@@ -116,6 +122,13 @@ const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members">, Field<RoomInfo>> =
     color: { about: `its colour, as #RRGGBB. For instance ${COLORS.join(", ")}`, free: true, as: (v) => { if (!/^#[0-9a-f]{6}$/i.test(String(v))) throw new Error("it's written as #4E73D2"); return String(v).toUpperCase(); } },
 };
 
+const CHAT: Record<Exclude<keyof Chat, "id" | "named" | "shell" | "began" | "at">, Field<Chat>> = {
+    title: { about: "what it's called in the list", own: true, as: name(60) },
+    pinned: { about: "whether it stays in the list. If not, it's there for the day, and can be looked for after that", free: true, as: yes, show: truth("always", "for the day") },
+    harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v) },
+    model: { about: "the model it runs on", choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => one(models(a, is.harness), v) },
+};
+
 const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     look: { about: "light or dark", free: true, choices: () => ({ system: "As the system", light: "Light", dark: "Dark" }), as: (v) => one(["system", "light", "dark"], v) },
     side: { about: "the list at the left", free: true, choices: () => ({ wide: "Whole", rail: "Folded into pictures" }), as: (v) => one(["wide", "rail"], v) },
@@ -125,6 +138,8 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's for them", all: "Everything", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v) },
     permissions: { about: "how much the assistants ask before they do something, when their card doesn't say", choices: () => HOW_MUCH, as: (v) => one(HOW_MUCH, v), show: (v: keyof typeof HOW_MUCH) => HOW_MUCH[v] },
     stays: { about: "whether everybody stays at work when the window is closed. If not, that quits", as: yes, show: truth("everybody stays at work", "quit") },
+    chatsOn: { about: "the program that new chats run on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v), show: (v: string, a) => programs(a)[v] ?? "the first one that's there" },
+    chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || first(a)), as: (v, { a, is }) => one(models(a, is.chatsOn || first(a)), v) },
 };
 const SYSTEM: Record<keyof System, Field> = {
     starts: { about: "whether Agorable starts with the computer", as: yes, show: truth("yes", "no") },
@@ -133,7 +148,7 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "When it starts by itself", folder: "Works on", harness: "Runs on", wakes: "Can wake up", ownMemory: "Memory", config: "Config folder", env: "Environment",
-    about: "What it's about", scene: "Picture", color: "Colour", side: "List", sound: "With a sound", tell: "Tell me", stays: "When I close the window", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "What it's about", scene: "Picture", color: "Colour", side: "List", sound: "With a sound", tell: "Tell me", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
@@ -163,10 +178,10 @@ export class Deeds {
 
     // ---------- what's meant ----------
 
-    /** What somebody calls something: an assistant, a room, an extension, or the settings. */
-    private meant(me: string, x: unknown): { kind: "assistant" | "room" | "extension" | "settings"; id: string } {
-        const { a } = this, s = String(x ?? "").trim(), [, kind, rest] = /^(assistant|room|extension):(.+)$/i.exec(s) ?? [], low = s.toLowerCase();
-        if (["you", "me", "myself", "yourself"].includes(low)) return { kind: "assistant", id: me };
+    /** What somebody calls something: an assistant, a room, an extension, a chat, or the settings. */
+    private meant(me: string, x: unknown): { kind: "assistant" | "room" | "extension" | "chat" | "settings"; id: string } {
+        const { a } = this, s = String(x ?? "").trim(), [, kind, rest] = /^(assistant|room|extension|chat):(.+)$/i.exec(s) ?? [], low = s.toLowerCase();
+        if (["you", "me", "myself", "yourself", "this chat"].includes(low)) return me.startsWith("chat:") ? { kind: "chat", id: me.slice(5) } : { kind: "assistant", id: me };
         const found = [
             { kind: "assistant" as const, id: a.find(rest ?? s)?.id }, { kind: "room" as const, id: a.roomNamed(rest ?? s)?.id },
             { kind: "extension" as const, id: a.extensions.list().find((e) => [e.id, e.name.toLowerCase()].includes((rest ?? s).toLowerCase()))?.id },
@@ -174,9 +189,13 @@ export class Deeds {
         if (found.length > 1) throw new Error(`There are several things called "${s}". Say which: ${found.map((f) => `"${f.kind}:${f.id}"`).join(", ")}.`);
         if (found[0]) return found[0];
         if (["settings", "agorable"].includes(low)) return { kind: "settings", id: "" };
+        // (titles are only words, so they come last)
+        const said = (rest ?? s).toLowerCase(), chats = a.chats.list().filter((c) => c.id === said || c.title.toLowerCase() === said).sort((x, y) => y.at - x.at);
+        if (chats[0] && (!kind || kind.toLowerCase() === "chat")) return { kind: "chat", id: chats[0].id };
         throw new Error(`There's nothing called "${s}". look_up without anything has all there is.`);
     }
     private someone(me: string, x: unknown): Assistant {
+        if ((x === undefined || x === null || x === "") && me.startsWith("chat:")) throw new Error("You're a chat, and that's for an assistant. Say which one: people has who's there. If none of them is right for it, hatch one.");
         if (x === undefined || x === null || x === "") return this.a.get(me);
         const m = this.meant(me, x);
         if (m.kind !== "assistant") throw new Error(`"${String(x)}" isn't an assistant.`);
@@ -189,9 +208,11 @@ export class Deeds {
         const { a } = this;
         if (args.what === undefined || args.what === "") {
             const ones = (title: string, x: string[]): string => `${title}: ${x.join(", ") || "none"}.`;
-            return [ones("Assistants", a.people().map((p) => `${p.name} (${p.id})${p.id === me ? ", you" : ""}`)), ones("Rooms", a.allRooms().map((r) => `${r.name} (${r.id})`)), ones("Extensions", a.extensions.list().map((x) => `${x.name} (${x.id}), ${x.on ? "on" : "off"}`)), 'And "settings", for Agorable itself. look_up with one of them says all that can be changed there.'].join("\n");
+            return [ones("Assistants", a.people().map((p) => `${p.name} (${p.id})${p.id === me ? ", you" : ""}`)), ones("Rooms", a.allRooms().map((r) => `${r.name} (${r.id})`)), ones("Extensions", a.extensions.list().map((x) => `${x.name} (${x.id}), ${x.on ? "on" : "off"}`)), `Chats: ${a.chats.list().length || "none"}. look_up with "chats" says which.`, 'And "settings", for Agorable itself. look_up with one of them says all that can be changed there.'].join("\n");
         }
+        if (/^chats$/i.test(String(args.what).trim())) return a.chats.list().sort((x, y) => y.at - x.at).slice(0, 60).map((c) => `- ${c.title} (chat:${c.id}), ${new Date(c.at).toISOString().slice(0, 10)}${`chat:${c.id}` === me ? ", you" : ""}`).join("\n") || "There are no chats.";
         const m = this.meant(me, args.what);
+        if (m.kind === "chat") { const c = a.chats.get(m.id); return [`${c.title} (id: chat:${c.id}), a chat${`chat:${c.id}` === me ? ": that's you" : ""}. With change:`, ...this.fields(CHAT, c, false)].join("\n"); }
         if (m.kind === "assistant") {
             const p = a.get(m.id);
             return [`${p.name} (id: ${p.id})${p.id === me ? ", that's you" : ""}. With change:`, ...this.fields(CARD, p, m.id === me),
@@ -261,6 +282,13 @@ export class Deeds {
                 what: `Change the room ${r.name}`, detail: "", change: { before: [c.before, moved ? there(r.members) : ""].filter(Boolean).join("\n"), after: [c.after, moved ? there(next) : ""].filter(Boolean).join("\n") }, free: c.free && !moved,
                 act: () => { if (Object.keys(c.patch).length) a.changeRoom(r.id, c.patch); for (const x of come) a.join(r.id, x); for (const x of go) a.leave(r.id, x); return `It's done. ${a.room(r.id).name} (id: ${r.id}) has ${a.room(r.id).members.map(a.name).join(", ") || "nobody"} in it, and the user.`; },
             };
+        }
+        if (m.kind === "chat") {
+            const was = a.chats.get(m.id), own = me === `chat:${was.id}`, given = { ...to as Args };
+            if ("harness" in given && !("model" in given) && given.harness !== was.harness) given.model = "default";
+            const c = this.patch(CHAT, was, given, own, "A chat");
+            if (!Object.keys(c.patch).length) return SAME;
+            return { what: own ? "Change this chat" : `Change the chat “${was.title}”`, detail: "", change: { before: c.before, after: c.after }, free: c.free, act: () => { a.changeChat(was.id, c.patch); return `It's done: ${c.after.replaceAll("\n", "; ")}.`; } };
         }
         if (m.kind === "extension") {
             const x = a.extensions.list().find((e) => e.id === m.id)!, on = "on" in to ? yes((to as Args).on) : null;
@@ -340,6 +368,7 @@ export class Deeds {
             return { what: `Let ${p.name} go`, detail: `Its folder goes to the recycle bin, with its instructions, its memory and what you said to each other.${p.folder ? ` Nothing in ${p.folder} is touched.` : ""}`, free: false, act: async () => { await a.letGo(p.id); return `${p.name} is gone.`; } };
         }
         if (m.kind === "room") { const r = a.room(m.id); return { what: `Delete the room ${r.name}`, detail: "What was said there goes to the recycle bin. Those who were in it stay.", free: false, act: async () => { await a.closeRoom(r.id); return `The room ${r.name} is gone.`; } }; }
+        if (m.kind === "chat") { const c = a.chats.get(m.id); return { what: me === `chat:${c.id}` ? "Delete this chat" : `Delete the chat “${c.title}”`, detail: "What was said in it goes to the recycle bin.", free: false, act: async () => { await a.dropChat(c.id); return "It's gone."; } }; }
         if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return { what: `Remove ${x.name}`, detail: "Its folder goes to the recycle bin, with all that it kept.", free: false, act: async () => { await a.removeExtension(x.id); return `${x.name} is gone.`; } }; }
         throw new Error("That can't be taken away.");
     }

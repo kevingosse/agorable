@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What Agorable needs to know about a program that assistants can run on. One file for each (claude.ts); the rest of
-// Agorable doesn't know which one it's talking to.
+// What Agorable needs to know about a program that assistants and chats can run on. One file for each (claude.ts); the rest
+// of Agorable doesn't know which one it's talking to.
 
-import type { Assistant, Ask, HarnessInfo, Permissions } from "../shared/types.ts";
+import type { Ask, HarnessInfo, Permissions } from "../shared/types.ts";
 
 export interface Launch {
     file: string;
@@ -15,7 +15,11 @@ export interface Launch {
 }
 
 export interface Start {
-    assistant: Assistant;
+    /** What it's called. Null: the program finds words of its own for what this is about. */
+    name: string | null;
+    model: string;
+    /** The user reads what it writes, as it comes. If not, it's heard through its tools and nothing else. */
+    chat: boolean;
     /** Its own folder, and the one it works in. */
     own: string;
     cwd: string;
@@ -58,6 +62,8 @@ export type Report =
     | { is: "asks"; what: string; detail: string; always: boolean; change?: Ask["change"]; reply: (yes: "yes" | "no" | "always") => unknown }
     /** It wanted to do that, and the program blocked it without asking anybody. */
     | { is: "blocked"; id: string; what: string; detail: string; why: string }
+    /** In a chat: it's writing. text: what comes after the piece before. Another id is another message. */
+    | { is: "writes"; id: string; text: string }
     /** Its turn is over. last: what it wrote at the end. */
     | { is: "done"; last: string }
     /** out: because nobody's signed in. */
@@ -102,6 +108,10 @@ export interface Harness {
     session(body: Record<string, unknown>): string | null;
     /** What it runs with, if this hook says so. */
     permissions(body: Record<string, unknown>): Permissions | null;
+    /** What this is about, out of the title it gives its terminal. Null: that's only its own name. */
+    title(terminal: string): string | null;
+    /** Whether that's still in its box, on this screen. */
+    holds(screen: string, text: string): boolean;
     /** Whether its screen says that it's busy. */
     busy(screen: string): boolean;
     /** Whether the question on its screen answers itself after a while. An arrow key stops that. */

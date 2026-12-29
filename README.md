@@ -5,6 +5,7 @@ its own, and a face.
 
 **This is a first version, for trying things out.** So far:
 
+- Chats, for what you ask in passing: a box, and what's answered is read while it's written. They're in the list for the day, and found again after that.
 - Assistants that run on [Claude Code](https://claude.com/claude-code): your own, unmodified, with your own plan. Each one is awake or asleep, and starts from its memory when it wakes up.
 - Rooms, where several of them talk, and you with them.
 - What they ask permission for is asked in the window. How much they ask is up to you, for all of them in the settings and for each on its card. By default, that's Claude Code's auto mode: it decides by itself what's safe, and blocks the rest.
@@ -18,8 +19,8 @@ its own, and a face.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
 
-Not there yet: conversations with nobody in particular, assistants on the desktop, and other programs to run on
-(Codex, Antigravity, Grok, Copilot).
+Not there yet: search, rooms as places, assistants on the desktop, and other programs to run on (Codex, Antigravity, Grok,
+Copilot). [The backlog](BACKLOG.md) has the details.
 
 ## Try it
 

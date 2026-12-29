@@ -15,7 +15,7 @@ import { OWLS } from "../shared/owl.ts";
 import { accentOf, choices, owl, scenes, standing, still, tile, view } from "./look.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, Brought, ExtensionInfo, Permissions, RoomInfo, Settings, Time } from "../shared/types.ts";
+import type { Assistant, Brought, Chat, ExtensionInfo, Permissions, RoomInfo, Settings, Time } from "../shared/types.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
 import { roomKey } from "../shared/types.ts";
 
@@ -108,8 +108,7 @@ export function permissionsChip(now: Permissions | null, change: (p: Permissions
 
 /** What one could be for. For most people that's the whole question. */
 export function ideas(): void {
-    if (!people.size) return home.show("new");
-    open("New assistant", h("div", h("p.dim.lead", WHAT), h("div.ideas", unused().map((x) => ideaTile(x, (i) => agent(null, i))),
+    open(people.size ? "New assistant" : "Your first assistant", h("div", h("p.dim.lead", WHAT), h("div.ideas", unused().map((x) => ideaTile(x, (i) => agent(null, i))),
         h("button.idea.own-idea", { type: "button", data: { first: "" }, onclick: () => agent() }, h("span.idea-mark", icon("plus", 18)), h("span", h("b", "Something else"), h("small", "Say what it's for, the rest can come later"))), bringTile())), [cancel()], { width: 720 });
 }
 
@@ -210,6 +209,10 @@ export function room(r: RoomInfo | null = null): void {
 export function clear(where: string, name: string): void {
     open(`Clear ${name}?`, h("p", `What was said there goes to the ${mac ? "Trash" : "recycle bin"}. ${where.startsWith("room:") ? "Those who are awake still know what they've read." : "What it wrote in its memory stays."}`),
         [h("button.btn", { onclick: close, data: { first: "" } }, "Keep it"), h("button.btn.danger", { onclick: () => { close(); ask.clear(where); } }, "Clear it")], { width: 420 });
+}
+export function dropChat(c: Chat): void {
+    open("Delete this chat?", h("p", `“${c.title}” goes to the ${mac ? "Trash" : "recycle bin"}, with all that was said in it.`),
+        [h("button.btn", { onclick: close, data: { first: "" } }, "Keep it"), h("button.btn.danger", { onclick: () => { close(); ask.dropChat(c.id); } }, "Delete it")], { width: 420 });
 }
 function remove(r: RoomInfo): void {
     open(`Delete ${r.name}?`, h("p", `What was said there goes to the ${mac ? "Trash" : "recycle bin"}. Those who were in it stay, with what they remember.`),

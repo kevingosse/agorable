@@ -15,6 +15,7 @@ export type ToHost =
     | { t: "kill"; id: string };
 export type FromHost =
     | { t: "data"; id: string; data: string; whole?: boolean }
+    | { t: "title"; id: string; title: string }
     | { t: "seen"; id: string; q: number; text: string }
     | { t: "exit"; id: string; code: number; why?: string };
 
@@ -35,7 +36,7 @@ export interface Terminal {
     watch(on: boolean): void;
     kill(): void;
 }
-export interface Ears { data(data: string, whole: boolean): void; exit(code: number, why?: string): void }
+export interface Ears { data(data: string, whole: boolean): void; /** It gave its terminal another title. */ title(title: string): void; exit(code: number, why?: string): void }
 
 export class Terminals {
     private port: Port;
@@ -49,6 +50,7 @@ export class Terminals {
             if (m.t === "seen") { this.asked.get(m.q)?.(m.text); this.asked.delete(m.q); return; }
             const ears = this.open.get(m.id);
             if (m.t === "data") ears?.data(m.data, m.whole ?? false);
+            else if (m.t === "title") ears?.title(m.title);
             else { this.open.delete(m.id); ears?.exit(m.code, m.why); }
         });
         port.lost(() => {

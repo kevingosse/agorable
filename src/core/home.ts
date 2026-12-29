@@ -13,6 +13,9 @@
 //                   mail.json        what others wrote to it, until it has read it
 //   rooms/<id>/room.json             its name, and who's in it
 //              log.jsonl             what was said there
+//   chats/<id>/chat.json             its title, and what it runs on
+//              talk.jsonl            what was said in it
+//   scratch/                         where chats work: what they make is there, unless they're told to put it somewhere else
 //   files/                           pictures and files that were pasted in the window
 //   awake.json                       who was awake, and in which session, to go on after a restart
 //   seen.json                        how far the user has read, everywhere
@@ -26,7 +29,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Assistant, RoomInfo, Settings } from "../shared/types.ts";
+import type { Assistant, Chat, RoomInfo, Settings } from "../shared/types.ts";
 import { isSlug, read, readJson, write, writeJson } from "./files.ts";
 
 /** Something that somebody wrote to one assistant, in private. */
@@ -34,6 +37,10 @@ export interface Mail { id: string; at: number; from: string; name: string; text
 
 /** Somebody who was awake when Agorable was last there. */
 export interface Up { talk: string | null; busy: boolean; /** What the user wrote, and that it hadn't read. */ left?: { text: string; id: string }[] }
+
+/** What's kept of a chat, besides what's shown. talk: the program's own name for that session, to go on with it. left: what the user
+ *  wrote, and that it hadn't read when Agorable was closed. */
+export type KeptChat = Chat & { talk: string | null; left?: { text: string; id: string }[] };
 
 type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "times" | "config" | "options" | "env">;
 export const NOTHING: Allowed = { permissions: null, wakes: [], first: "", times: [], config: null, options: "", env: {} };
@@ -52,6 +59,8 @@ export class Home {
     memoryOf(id: string): string { return path.join(this.folderOf(id), "memory"); }
     talkOf(id: string): string { return path.join(this.folderOf(id), "talk.jsonl"); }
     roomOf(id: string): string { return path.join(this.root, "rooms", id); }
+    chatOf(id: string): string { return path.join(this.root, "chats", id); }
+    get scratch(): string { return path.join(this.root, "scratch"); }
 
     /** The files that no assistant may read: what others are started with, and the way in for programs. */
     get hidden(): string[] { return ["allowed.json", "door.json"].map((f) => path.join(this.root, f)); }
@@ -69,7 +78,7 @@ export class Home {
     /** For one that's gone: another one could get its name some day. */
     forget(id: string): void { this.allow(id, null); }
 
-    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
 
     up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }
@@ -130,6 +139,15 @@ export class Home {
         });
     }
     saveRoom({ id, ...kept }: RoomInfo): void { writeJson(path.join(this.roomOf(id), "room.json"), kept); }
+
+    chats(): KeptChat[] {
+        if (!fs.existsSync(path.join(this.root, "chats"))) return [];
+        return this.inside("chats").flatMap((id) => {
+            const kept = readJson<Partial<KeptChat>>(path.join(this.chatOf(id), "chat.json"));
+            return kept ? [{ title: id, named: false, harness: "claude", model: "default", shell: "cream", began: 0, at: 0, pinned: false, talk: null, ...kept, id }] : [];
+        });
+    }
+    saveChat({ id, ...kept }: KeptChat): void { writeJson(path.join(this.chatOf(id), "chat.json"), kept); }
 
     private inside(dir: string): string[] {
         return fs.readdirSync(path.join(this.root, dir), { withFileTypes: true }).filter((d) => d.isDirectory() && isSlug(d.name)).map((d) => d.name).sort();

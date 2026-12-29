@@ -32,6 +32,9 @@ export function host(send: (m: FromHost) => void): (m: ToHost) => void {
         // (sent on once it's drawn here, so that nothing falls between the screen as it was and what follows)
         p.onData((data) => term.write(data, () => { if (one.watched) send({ t: "data", id, data }); }));
         term.onData((data) => p.write(data));   // (what programs ask of a terminal is answered here, and only here)
+        // (without the sign that turns in front of it while it works)
+        let title = "";
+        term.onTitleChange((t) => { const now = t.replace(/^[^\p{L}\p{N}]+/u, "").trim(); if (now && now !== title) send({ t: "title", id, title: title = now }); });
         p.onExit(({ exitCode }) => { all.delete(id); term.dispose(); send({ t: "exit", id, code: exitCode }); });
     }
 

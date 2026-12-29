@@ -53,6 +53,7 @@ test("without Claude Code, it says what's missing", async () => {
         assert.equal(await t.page.getAttribute(".begin a", "href"), "https://claude.com/claude-code");
         // (and somebody who's there already says why it can't start, after what it was told)
         const id = await t.call<string>("hatch", { name: "Boo" });
+        await t.page.click('.row[data-id="boo"]');
         await t.page.waitForSelector(".begin.asleep");
         await t.write("Hello?");
         await t.page.waitForSelector(".msg.note:has-text(\"isn't on this computer\")");

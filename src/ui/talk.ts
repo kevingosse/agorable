@@ -2,21 +2,34 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What's said, and the box to answer in: with an assistant (its portrait next to what it says), or in a room (a card each, in
-// everybody's colour).
+// What's said, and the box to answer in: with an assistant (its portrait next to what it says), in a room (a card each, in
+// everybody's colour), or in a chat (only words, as they're written).
 
-import { fill, h, hour, icon, line as inline, list, low, md, menu, near, paint, plain, sameDay, time, when } from "./dom.ts";
+import { button, capital, fill, h, hour, icon, line as inline, list, low, md, menu, near, paint, plain, sameDay, time, when } from "./dom.ts";
 import { composer, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
 import { Offer } from "./extensions.ts";
 import { attached } from "./files.ts";
 import { accentOf, face, tile } from "./look.ts";
 import * as home from "./home.ts";
-import { ask, awake, harnesses, lines, members, nameOf, on, people, rooms, unread } from "./state.ts";
-import type { Person } from "./state.ts";
-import type { Line, RoomInfo } from "../shared/types.ts";
+import { modelChip } from "./sheets.ts";
+import { ask, awake, chatAt, harnesses, lines, members, nameOf, on, people, roomAt, saying, unread } from "./state.ts";
+import type { Asked, Person } from "./state.ts";
+import type { Line, Live, RoomInfo, Saying } from "../shared/types.ts";
 
 const MINUTE = 60_000;
+
+/** The one on the other side, when it's only one. name: as in the middle of a sentence. */
+interface Other { id: string; name: string; live: Live; harness: string; rests: boolean }
+
+/** Only what's different is put in the place of what was there: the rest stays, with what's selected in it. */
+function more(el: HTMLElement, html: string): void {
+    const was = [...el.childNodes], now = [...h("div", { html }).childNodes];
+    let same = 0;
+    while (same < was.length && same < now.length && was[same]!.isEqualNode(now[same]!)) same++;
+    was.slice(same).forEach((x) => x.remove());
+    now.slice(same).forEach((x, i) => { if (same + i >= was.length && x instanceof HTMLElement) x.classList.add("comes"); el.append(x); });
+}
 
 export class Talk {
     readonly el: HTMLElement;
@@ -27,6 +40,10 @@ export class Talk {
     private tail: HTMLElement;
     private words: HTMLElement;
     private chip: HTMLElement | null = null;
+    /** What a chat runs on. */
+    private runs: HTMLElement | null = null;
+    /** What it's writing now. */
+    private now: HTMLElement | null = null;
     private to: string | null = null;
     private prev: Line | null = null;
     private missed: number;
@@ -40,16 +57,18 @@ export class Talk {
         this.log = h("div.talk-log", { role: "log", tabindex: "-1" }, this.lines = h("div.talk-lines", this.tail));
         this.words = h("div.talk-now");
         if (this.room) this.chip = h("button.chip.to", { type: "button", title: "Who it's for", onclick: (e: MouseEvent) => this.aim(e) });
-        this.box = composer({ id, placeholder: this.person ? `Write to ${this.person.name}` : "Write to everyone here", chips: this.chip ? [this.chip] : [], send: (text, files) => { if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
-        this.el = h("div.talk", { data: { kind: this.room ? "channel" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.words, this.box.el)));
+        if (this.chat) this.runs = h("span.runs-on");
+        this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone here", chips: [this.chip, this.runs].filter((x) => x !== null), send: (text, files) => { if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
+        this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.words, this.box.el)));
         drops(this.el, this.box.tray);
         if (this.room) this.address(null);
         this.redraw();
         this.offs = [
             on("line", (where, l) => { if (where === this.id && l) this.add(l, true); }),
+            on("saying", (where) => { if (where === this.id) this.writes(saying.get(where)); }),
             on("cleared", (where) => { if (where === this.id) { this.missed = 0; this.redraw(); } }),
             on("person", (who) => { if (who === this.id || this.room?.members.includes(who)) this.update(); }),
-            on("cast", () => { if (this.room || this.person) this.update(); }),
+            on("cast", () => { if (this.room || this.person || this.chat) this.update(); }),
             on("look", () => this.redraw()),
             on("extensions", () => { const { near } = this; for (const o of this.offers) o.refresh(); if (near) this.bottom(); }),
         ];
@@ -57,9 +76,16 @@ export class Talk {
         this.log.addEventListener("scroll", () => { if (this.log.scrollTop < 60) void this.earlier(); });
         this.log.addEventListener("wheel", () => { this.follow = false; }, { passive: true });
         requestAnimationFrame(() => this.bottom());
+        // (what was said in a chat of another day isn't here yet)
+        if (!lines.has(id)) void ask.earlier(id, 0).then((all) => { if (!lines.has(id)) lines.set(id, all); this.redraw(); });
     }
     get person(): Person | null { return people.get(this.id) ?? null; }
-    get room(): RoomInfo | null { return this.id.startsWith("room:") ? rooms.get(this.id.slice(5)) ?? null : null; }
+    get room(): RoomInfo | null { return roomAt(this.id); }
+    get chat(): Asked | null { return chatAt(this.id); }
+    private get other(): Other | null {
+        const { id, person: p, chat: c } = this;
+        return p ? { id, name: p.name, live: p.live, harness: p.harness, rests: !p.always } : c ? { id, name: "it", live: c.live, harness: c.harness, rests: false } : null;
+    }
     private offers: Offer[] = [];
     dispose(): void { this.offs.forEach((f) => f()); this.offers.forEach((o) => o.dispose()); this.el.remove(); }
 
@@ -74,11 +100,13 @@ export class Talk {
         const color = this.room?.color ?? (this.person ? accentOf(this.person.species, this.person.coat) : null), all = lines.get(this.id) ?? [];
         if (color) paint(this.el, color);
         fill(this.lines, this.tail);
+        this.now = null;
         this.offers.forEach((o) => o.dispose());
         this.offers = [];
         this.prev = null;
         const first = this.missed && this.missed < all.length ? all.length - this.missed : -1;
         all.forEach((l, i) => { if (i === first) { this.tail.before(h("div.msg.new-mark", h("span", "New"))); this.prev = null; } this.add(l); });
+        this.writes(saying.get(this.id));
         this.update();
         this.bottom();
     }
@@ -98,9 +126,27 @@ export class Talk {
         this.more = true;
     }
 
+    /** Some more of what a chat is writing. */
+    private writes(s?: Saying): void {
+        const { near } = this, text = this.now?.dataset.line === s?.id ? this.now?.querySelector(".msg-text") : null;
+        if (!s) return;
+        if (text) more(text as HTMLElement, md(s.text));
+        else {
+            this.now?.remove();
+            this.now = this.said({ at: Date.now(), from: "it", id: s.id, text: s.text, did: s.did });
+            this.now.classList.add("writing");
+            this.tail.before(this.now);
+            this.update();
+        }
+        if (near) this.bottom();
+    }
+
     // ---------- a line ----------
     private add(l: Line, fresh = false): void {
-        const { near, prev } = this;
+        // (where the end is has to be measured, which takes long with hundreds of lines: only for those that come one by one)
+        const { prev } = this, near = fresh && this.near, written = !!this.now && this.now.dataset.line === l.id;
+        // (what it was writing is all there now)
+        if (written) { this.now!.remove(); this.now = null; }
         // (the one before gives way to it)
         if (fresh && l.offer && this.offers.some((o) => o.id === l.offer)) return this.redraw();
         if (prev ? !sameDay(prev.at, l.at) : !sameDay(l.at, Date.now())) { this.tail.before(h("div.msg.day", h("span", when(l.at, false)))); this.prev = null; }
@@ -109,8 +155,8 @@ export class Talk {
         const el = l.from === "app" ? this.aside(l) : this.said(l);
         this.prev = l;
         if (!el) return;
-        if (fresh) el.classList.add("new");
-        this.tail.before(el);
+        if (fresh && !written) el.classList.add("new");
+        (this.now ?? this.tail).before(el);
         if (fresh && (near || l.from === "you")) this.bottom();
     }
     private aside(l: Line): HTMLElement | null {
@@ -137,10 +183,12 @@ export class Talk {
     private said(l: Line): HTMLElement {
         const p = this.prev, goes = !!p && p.from === l.from && p.to === l.to && l.at - p.at < 12 * MINUTE && sameDay(p.at, l.at), text = [l.text ? h("div.msg-text", { html: md(l.text) }) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null];
         if (l.from === "you") return h("div.msg.you", { title: when(l.at) === time(l.at) ? time(l.at) : `${when(l.at)}, ${time(l.at)}`, data: { line: l.id ?? (l.n ? `${this.id.slice(5)}:${l.n}` : "") } }, l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, text);
+        const did = l.did?.length ? h("details.did", h("summary", icon("right", 12), l.did.length === 1 ? h("span", { html: inline(l.did[0]!) }) : `Did ${l.did.length} things`), l.did.length > 1 ? h("ul", l.did.map((d) => h("li", { html: inline(d) }))) : null) : null;
+        if (l.from === "it") return h("div.msg.it", { class: l.onTheWay ? "on-the-way" : "", title: time(l.at), data: { line: l.id ?? "" } }, did, text, l.onTheWay ? null : h("div.msg-acts", button("Copy", "copy", (e) => { void navigator.clipboard.writeText(l.text); const b = e.currentTarget as HTMLElement; fill(b, icon("check")); setTimeout(() => fill(b, icon("copy")), 1400); })));
         const who = people.get(l.from), name = nameOf(l.from, l);
         const el = h("div.msg.it.named", { class: goes ? "more" : "" }, goes ? null : who ? this.portrait(who) : h("span.tile.nobody", { style: { width: "36px", height: "36px" }, title: l.from.startsWith("program:") ? "A program on this computer" : "" }, l.from.startsWith("program:") ? icon("prompt", 17) : null),
             h("div.msg-main", goes ? null : h("div.msg-who", h("b.msg-name", name), h("time", time(l.at)), l.quiet ? h("span.quietly", { title: "It didn't say it to you: it's what it wrote at the end, in its terminal" }, "wrote") : null),
-                l.did?.length ? h("details.did", h("summary", icon("right", 12), l.did.length === 1 ? h("span", { html: inline(l.did[0]!) }) : `Did ${l.did.length} things`), l.did.length > 1 ? h("ul", l.did.map((d) => h("li", { html: inline(d) }))) : null) : null, text));
+                did, text));
         paint(el, who ? accentOf(who.species, who.coat) : "#8A8296");
         return el;
     }
@@ -154,7 +202,9 @@ export class Talk {
 
     // ---------- what goes on now, just above the box ----------
     private update(): void {
-        const { near, person: p, room } = this;
+        const { near, other: p, room, chat: c } = this;
+        if (c && this.runs) fill(this.runs, modelChip(c, (x) => ask.changeChat(c.id, x)));
+        if (c) { const all = this.lines.querySelectorAll(".msg.it"); all.forEach((el, i) => el.classList.toggle("last", i === all.length - 1)); }
         fill(this.words, room ? this.inRoom(room) : p ? this.alone(p) : null);
         fill(this.tail, p ? this.question(p) : null);
         for (const el of this.lines.querySelectorAll<HTMLElement>(".msg.you[data-line]")) {
@@ -164,7 +214,7 @@ export class Talk {
         if (this.chip && this.to && !room?.members.includes(this.to)) this.address(null);
         if (near) this.bottom();
     }
-    private question(p: Person): HTMLElement | null {
+    private question(p: Other): HTMLElement | null {
         const q = p.live.ask;
         if (!q) return null;
         const say = (a: "yes" | "no" | "always") => () => ask.answer(p.id, q.id, a), trust = q.kind === "trust", unchecked = q.kind === "unchecked";
@@ -181,20 +231,20 @@ export class Talk {
             h("div.ask-cmd", h("code", q.detail)), diff,
             h("div.ask-buttons", h("button.btn.main", { onclick: say("yes") }, trust ? "I trust it" : "Go ahead"), q.always ? h("button.btn", { onclick: say("always"), title: q.kind === "wake" ? "It won't ask again for that one" : "It won't ask again for that, in this folder" }, "Always") : null, h("button.btn", { onclick: say("no") }, "No")));
     }
-    private alone(p: Person): HTMLElement {
+    private alone(p: Other): HTMLElement {
         const { status, line: doing, stuck, waiting, needs } = p.live, program = harnesses.find((x) => x.id === p.harness)?.program ?? "the program it runs on";
         // (its terminal comes up by itself: this is for whoever went back)
         if (needs === "terminal") return h("div.now-line.warn", icon("warn", 14), h("b", `${program} has something for you to do first`), h("span.grow"), h("button.btn.small.main", { onclick: () => home.terminal(p.id) }, "Show me"));
         if (needs === "sign-in") return h("div.now-line.warn", icon("warn", 14), h("b", `Sign in, and ${p.name} can answer`), h("span.grow"), h("button.btn.small.main.sign-in", { onclick: () => ask.signIn(p.id) }, "Sign in"));
         // It should have got something by now, or have started. The reason is on its screen.
-        if (stuck) return h("div.now-line.warn", icon("warn", 14), h("b", status === "starting" ? `${p.name} doesn't start` : `${p.name} hasn't got ${waiting.length > 1 ? "your messages" : "your message"}`), h("span.grow"),
+        if (stuck) return h("div.now-line.warn", icon("warn", 14), h("b", status === "starting" ? `${capital(p.name)} doesn't start` : `${capital(p.name)} hasn't got ${waiting.length > 1 ? "your messages" : "your message"}`), h("span.grow"),
             status === "starting" ? null : h("button.btn.small", { onclick: () => ask.again(p.id) }, "Send again"), h("button.btn.small", { onclick: () => home.terminal(p.id) }, "See why"));
-        if (status === "thinking" || status === "starting") return h("div.now-line", h("i.dots3"), doing, h("span.grow"), status === "thinking" ? this.stop(p) : null);
+        if (status === "thinking" || status === "starting") return h("div.now-line", h("i.dots3"), this.now ? "Writing" : this.chat && status === "starting" ? "Starting" : doing, h("span.grow"), status === "thinking" ? this.stop(p) : null);
         if (status === "working") return h("div.now-line", h("b", { html: inline(doing) }), h("span.grow"), this.stop(p));
-        const enough = status === "idle" && !p.always;
+        const enough = status === "idle" && p.rests;
         return h("div.now-line", enough ? [h("span.grow"), h("button.chip.enough", { title: "It writes down what it'll need, and goes to sleep", onclick: () => ask.rest(p.id) }, icon("moon", 13), "That's all for now")] : null);
     }
-    private stop(p: Person): HTMLElement { return h("button.btn.small", { onclick: () => ask.interrupt(p.id) }, icon("stop", 12), "Stop"); }
+    private stop(p: Other): HTMLElement { return h("button.btn.small", { onclick: () => ask.interrupt(p.id) }, icon("stop", 12), "Stop"); }
     private inRoom(r: RoomInfo): (HTMLElement | null)[] {
         const there = members(r), busy = there.filter((p) => ["thinking", "working"].includes(p.live.status)), late = there.filter((p) => p.live.stuck);
         return [

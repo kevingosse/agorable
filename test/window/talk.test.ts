@@ -102,6 +102,7 @@ test("a folder it doesn't know: the question is the user's, whatever is typed in
     fs.mkdirSync(work);
     try {
         await t.call("hatch", { name: "Inky", folder: work });
+        await page.click('.row[data-id="inky"]');
         await page.waitForSelector(".begin.asleep");
         await t.write("!say Here");
         await page.waitForSelector(".ask-card >> text=I trust it");

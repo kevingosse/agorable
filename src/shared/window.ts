@@ -27,6 +27,11 @@ export const WINDOW: Record<string, Way> = {
     join: { by: "change" },
     leave: { by: "change" },
     closeRoom: { by: "remove" },
+    // chats
+    begins: { only: "Those are the user's words, to somebody new each time.", tells: true },
+    getReady: { only: "The window says that so that a chat answers sooner." },
+    changeChat: { by: "change" },
+    dropChat: { by: "remove" },
     // what's said
     write: { only: "Those are the user's words. An assistant has its own: say, send." },
     speak: { only: "Those are the user's words. An assistant has its own: post." },

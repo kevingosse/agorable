@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What assistants are told: who they are and how things work here, and how what others say is given to them.
+// What assistants are told: who they are and how things work here, and how what others say is given to them. And the little
+// that chats are.
 
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
@@ -34,7 +35,7 @@ export function written(at: number): string {
 export const withFiles = (text: string, files: string[] = []): string => (files.length ? `${text}${text ? "\n\n" : ""}${files.length > 1 ? "Files that go with it" : "A file that goes with it"}:\n${files.map((f) => `- ${f}`).join("\n")}` : text);
 
 /** What somebody is who isn't the user. */
-export const what = (id: string): string => (id.startsWith("program:") ? "a program on this computer" : "another assistant");
+export const what = (id: string): string => (id.startsWith("program:") ? "a program on this computer" : id.startsWith("chat:") ? "an AI that the user has a chat with, and that can't be written to" : "another assistant");
 
 /** Who wrote a line, as told to an assistant. */
 export function author(line: Line, name: (id: string) => string): string {
@@ -141,6 +142,25 @@ ${memory(around.memory)}`,
         a.always ? "" : `# Sleep
 
 Going to sleep ends this conversation: next time, you only have what you wrote down. So when the user is the one you're talking with, stay awake once you've answered, because they may go on. Go to sleep when they say that's all, or when you were woken up by another assistant, or because it was time for something, and that's done: write down what you'll need, then call sleep. You'll be woken up when you're needed again.`,
+    ].filter(Boolean).join("\n\n") + "\n";
+}
+
+const BEFORE = 24_000;   // characters of what was said in a chat, for a program that wasn't there
+
+/** What a chat is told, on top of what its program knows anyway. Short, because every chat pays for it. before: what was said in
+ *  it, when that was to another program, or to a session that's gone. */
+export function chatting(before: Line[]): string {
+    const said: string[] = [];
+    let left = BEFORE;
+    for (const l of before.filter((x) => x.from === "you" || x.from === "it").reverse()) {
+        const one = `<message from="${l.from === "you" ? "the user" : "you"}">\n${withFiles(l.text, l.files)}\n</message>`;
+        if ((left -= one.length) < 0) break;
+        said.unshift(one);
+    }
+    return [
+        `You're in a chat in Agorable, a desktop app where AI assistants live. The user reads what you write in its window, not in this terminal: simple Markdown is fine, and any full path you write can be opened there. To show a picture that's on this computer, write it as an image with its full path. If you need to ask something, ask it at the end of your answer.`,
+        `What the user can do in Agorable's window, they can ask you to do for them, with the tools of the "agorable" server: have something done every morning at eight, an assistant of their own (it has a role, a personality and a memory that lasts, and this chat has none), a room where several of those talk, another setting, another title for this chat. look_up says what there is. So do it, and don't tell them where to click. What matters is shown to them first, as a question with a button. A note from Agorable, between two lines with the same code, tells you what they said.`,
+        said.length ? `# What was said before\n\nThis conversation has been going on for a while, and you weren't there. This is how it went. Go on from there as if you had been.\n\n${said.join("\n\n")}` : "",
     ].filter(Boolean).join("\n\n") + "\n";
 }
 

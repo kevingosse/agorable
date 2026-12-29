@@ -78,6 +78,24 @@ export interface RoomInfo {
     members: string[];
 }
 
+/** A conversation with nobody in particular. What the user writes goes to a program as if they typed it there, and what it
+ *  writes is what they read. It has no role, no memory and no room. It's in the list for the day, and found again after that. */
+export interface Chat {
+    id: string;
+    title: string;
+    /** The user chose that title, so nothing else changes it. */
+    named: boolean;
+    harness: string;
+    model: string;
+    /** Which egg it is. */
+    shell: string;
+    began: number;
+    /** When something was last said in it. */
+    at: number;
+    /** It stays in the list. */
+    pinned: boolean;
+}
+
 /** Something that waits for the user's yes or no. */
 export interface Ask {
     id: string;
@@ -103,7 +121,7 @@ export interface Line {
     n?: number;
     /** What was said before was cleared: the numbers go on from this one. */
     cleared?: number;
-    /** "you", "app", an assistant's id, or "program:" and the name of another program. */
+    /** "you", "app", an assistant's id, "it" in a chat, or "program:" and the name of another program. */
     from: string;
     /** What it was called then. */
     name?: string;
@@ -114,12 +132,14 @@ export interface Line {
     to?: string;
     /** In an assistant's own conversation: somebody else wrote that to it. Their name. */
     letter?: string;
-    /** In an assistant's own conversation: to find it again. */
+    /** In an assistant's own conversation, or in a chat: to find it again. */
     id?: string;
     /** What it did before it said that. */
     did?: string[];
     /** It didn't say it: that's what it wrote at the end of a turn. */
     quiet?: boolean;
+    /** In a chat: it went on after that, so it isn't its answer yet. */
+    onTheWay?: boolean;
     /** It woke up, or went to sleep. */
     turn?: "up" | "down";
     /** In an assistant's own conversation: the time that this was set for. Nobody wrote it just then. */
@@ -181,6 +201,9 @@ export interface Settings {
     owl: string;
     /** Closing the window leaves everybody at work. If not, it quits. */
     stays: boolean;
+    /** What new chats run on. Empty: the first program that's there. */
+    chatsOn: string;
+    chatsModel: string;
 }
 
 export interface Snapshot {
@@ -189,8 +212,12 @@ export interface Snapshot {
     harnesses: HarnessInfo[];
     assistants: (Assistant & { live: Live })[];
     rooms: RoomInfo[];
-    /** The end of each conversation, by the id of its assistant or "room:" and the id of its room. */
+    chats: (Chat & { live: Live })[];
+    /** The end of each conversation, by the id of its assistant, or "room:" or "chat:" and the id of that. Chats from before
+     *  today aren't there: what was said in them is asked for. */
     lines: Record<string, Line[]>;
+    /** What's being written in a chat right now. */
+    saying: Record<string, Saying>;
     /** How many of those the user hasn't read, where there are any. */
     unread: Record<string, number>;
     guests: Guest[];
@@ -231,12 +258,18 @@ export interface ExtensionInfo {
 /** Another program, that listens to what's said in some rooms, and can be written to. */
 export interface Guest { id: string; name: string; rooms: string[] | "all" }
 
+/** Something that a chat is writing: all of it so far, and what it did before. It becomes a line with the same id. */
+export interface Saying { id: string; text: string; did: string[] }
+
 /** What the window is told as it happens. */
 export type News =
     | { type: "assistant"; assistant: Assistant & { live: Live } }
     | { type: "assistant-gone"; id: string }
     | { type: "room"; room: RoomInfo }
     | { type: "room-gone"; id: string }
+    | { type: "chat"; chat: Chat & { live: Live } }
+    | { type: "chat-gone"; id: string }
+    | { type: "saying"; where: string; saying: Saying }
     | { type: "line"; where: string; line: Line }
     /** That conversation starts again from nothing. */
     | { type: "cleared"; where: string; line: Line }
@@ -252,8 +285,12 @@ export type News =
     | { type: "open"; where: string | null; text: string; files: string[] };
 
 export const roomKey = (id: string): string => `room:${id}`;
+export const chatKey = (id: string): string => `chat:${id}`;
+const HOUR = 3_600_000;
+/** Whether a chat is still in the list. Nobody goes back to the others, and they can be found. */
+export const isRecent = (c: Chat, now = Date.now()): boolean => c.pinned || now - c.at < 16 * HOUR;
 
 /** Whether somebody said that, or it's only a note. */
 export const isSaid = (l: Line): boolean => l.from !== "app" || !!l.letter;
 /** Whether that's something the user may have missed, and not only a note about what happens. */
-export const isNews = (where: string, l: Line): boolean => l.from !== "you" && (l.from !== "app" || (!l.turn && !l.asked && !l.time && !l.letter && !l.cleared && !where.startsWith("room:")));
+export const isNews = (where: string, l: Line): boolean => l.from !== "you" && !l.onTheWay && (l.from !== "app" || (!l.turn && !l.asked && !l.time && !l.letter && !l.cleared && !where.startsWith("room:")));

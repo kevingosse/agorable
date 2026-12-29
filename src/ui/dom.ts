@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Small helpers for the window: elements, icons, menus, the Markdown that assistants write in, and colours.
+// Small helpers for the window: elements, icons, menus, and colours.
+
+export { isPath, line, md, plain } from "../shared/md.ts";
 
 type Child = Node | string | number | null | undefined | false | Child[];
 type Props = Record<string, unknown>;
@@ -77,6 +79,7 @@ const ICONS: Record<string, string> = {
     star: "M8 2.4l1.7 3.6 3.9.5-2.9 2.7.8 3.9L8 11.2l-3.5 1.9.8-3.9-2.9-2.7 3.9-.5z",
     list: "M5.8 4.2h7.6M5.8 8h7.6M5.8 11.8h7.6M2.8 4.2h.01M2.8 8h.01M2.8 11.8h.01",
     puzzle: "M3 5.6h2.6a1.7 1.7 0 1 1 3.2 0H11v2.6a1.7 1.7 0 1 1 0 3.2V13H3z",
+    copy: "M5.6 5.6h7.6v7.6H5.6zM10.4 5.4V2.8H2.8v7.6h2.6",
     card: "M2.2 3.4h11.6v9.2H2.2zM5.8 6.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zM3.8 11c.2-1 .9-1.5 2-1.5s1.8.5 2 1.5M10 6.7h2M10 9.2h2",
 };
 export type Icon = keyof typeof ICONS & string;
@@ -91,46 +94,6 @@ export const button = (name: string, i: Icon, act: (e: MouseEvent) => void, cls 
 
 // ---------- words ----------
 
-const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-// Where a file is, written in full. (Not one of another computer: only looking for it would tell that computer who's here.)
-const PATH = String.raw`(?:[A-Za-z]:[\\/]|/(?:Users|home|tmp|var|opt|etc|mnt|media|srv|Volumes|private)/)`;
-export const isPath = (s: string): boolean => new RegExp(`^${PATH}[^\n<>"|?*]*$`).test(s);
-const toPath = (s: string, shown = s): string => `<a class="path" role="button" tabindex="0" data-path="${s.replace(/:\d+(?:[:-]\d+)?$/, "")}" title="Open it">${shown}</a>`;
-const LOOSE = new RegExp(`(^|[\\s(])(${PATH}(?:[^\\s<>"|?*&]|&amp;|&#39;)*[^\\s<>"|?*&.,;:!)])`, "g");
-
-// Everything is escaped first, so a message can't bring markup of its own; and only web addresses and files become links.
-const words = (s: string): string => s
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank">$1</a>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<]*[^\s<.,;:!?)])/g, '$1<a href="$2" target="_blank">$2</a>')
-    .replace(LOOSE, (_, before: string, file: string) => `${before}${toPath(file)}`)
-    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-    .replace(/(^|[\s(])[*_]([^*_\s][^*_]*)[*_](?=$|[\s).,;:!?])/g, "$1<i>$2</i>");
-export const line = (s: string): string => esc(s).split(/(`[^`]+`)/).map((p) => (/^`.+`$/.test(p) ? `<code>${isPath(p.slice(1, -1)) ? toPath(p.slice(1, -1)) : p.slice(1, -1)}</code>` : words(p))).join("");
-/** The Markdown that assistants write in, as far as a chat needs it: paragraphs, lists, titles, bold and code. */
-export function md(text: string): string {
-    return text.split(/(```[\s\S]*?(?:```|$))/).map((part) => {
-        const block = /^```[^\n]*\n?([\s\S]*?)\n?(?:```)?$/.exec(part);
-        if (part.startsWith("```") && block) return `<pre><button class="copy" type="button">Copy</button><code>${esc(block[1]!)}</code></pre>`;
-        const out: string[] = [];
-        let list: string[] = [], kind = "", para: string[] = [];
-        const flush = (): void => {
-            if (para.length) out.push(`<p>${para.join("<br>")}</p>`);
-            if (list.length) out.push(`<${kind}>${list.map((l) => `<li>${l}</li>`).join("")}</${kind}>`);
-            para = []; list = [];
-        };
-        for (const l of part.split("\n")) {
-            const item = /^\s*(?:([-*])|\d+[.)])\s+(.*)$/.exec(l), title = /^#{1,6}\s+(.*)$/.exec(l);
-            if (item) { const k = item[1] ? "ul" : "ol"; if (para.length || k !== kind) flush(); kind = k; list.push(line(item[2]!)); }
-            else if (!l.trim()) { if (para.length) flush(); }
-            else if (title) { flush(); out.push(`<p><b>${line(title[1]!)}</b></p>`); }
-            else if (list.length && /^\s/.test(l)) list[list.length - 1] += `<br>${line(l.trim())}`;
-            else { if (list.length) flush(); para.push(line(l)); }
-        }
-        flush();
-        return out.join("");
-    }).join("");
-}
-export const plain = (text: string): string => text.replace(/```[^\n]*\n?/g, "").replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
 document.addEventListener("click", (e) => {
     const b = (e.target as Element).closest?.<HTMLElement>("pre > .copy");
     if (!b) return;

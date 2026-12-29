@@ -17,7 +17,14 @@
 //   !fail <error>           the turn ends with an error
 //   !menu <a>,<b>,<c>       a question that no hook tells about, once the turn is over
 //
+// In a chat, where what it writes is what the user reads, it says what it was told, unless it's told something else:
+//
+//   !text <text>            writes that (\n is a new line), and goes on
+//   !half <text>            writes that, and doesn't come to the end of it until it's stopped
+//   !title <text>           what it calls this, in the title of its terminal
+//
 // Somebody's signed in, unless PRETEND_SIGNED says "out"; or "fresh", and then it wants to be set up first.
+// With PRETEND_SLOW, its box doesn't listen to Enter for that many ms: what's typed stays in there.
 // With PRETEND_QUESTION, it has one before it starts, too. A session can be resumed if there was one with that name.
 //
 // What it got goes to the file PRETEND_JOURNAL, so that a test can look at it.
@@ -47,7 +54,8 @@ if (args.includes("--print")) {
 }
 
 const settings = JSON.parse(fs.readFileSync(option("--settings"), "utf8")), server = JSON.parse(fs.readFileSync(option("--mcp-config"), "utf8")).mcpServers.agorable;
-const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: option("--name"), ...what })}\n`); };
+const chat = !!settings.hooks.MessageDisplay;
+const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: args.includes("--name") ? option("--name") : "chat", ...what })}\n`); };
 const mode = option("--permission-mode");
 const talks = `${process.env.PRETEND_JOURNAL}.sessions`, resumed = args.includes("--resume") ? option("--resume") : null, session = resumed ?? randomUUID();
 if (resumed && !(fs.existsSync(talks) && fs.readFileSync(talks, "utf8").includes(resumed))) { console.log(`No conversation found with session ID: ${resumed}`); process.exit(1); }
@@ -68,7 +76,7 @@ async function hook(event, body = {}, signal) {
 }
 
 // ---------- the keyboard ----------
-let box = "", dialog = null;
+let box = "", dialog = null, slow = 0;
 process.stdin.setRawMode?.(true);
 process.stdin.setEncoding("utf8");
 let keys = "";
@@ -83,7 +91,8 @@ process.stdin.on("data", (d) => {
         if (key === "\x1b" && keys.length > 1 && keys[1] === "[") return;
         keys = keys.slice(key.length);
         if (dialog) dialog(key);
-        else if (key === "\r") { const text = box; box = ""; if (text.trim()) got(text.replaceAll("\r", "\n")); }
+        else if (key === "\r" && Date.now() < slow) print(`❯ ${box}`);
+        else if (key === "\r") { const text = box; if (slow) print("❯ "); box = ""; if (text.trim()) got(text.replaceAll("\r", "\n")); }
         else if (key === "\x1b") { if (turn) turn.stop = true; }
         else if (key >= " " && !key.startsWith("\x1b")) box += key;
     }
@@ -134,9 +143,15 @@ async function tool(name, input, act) {
     await act();
     await hook("PostToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
 }
+/** What it writes is told as it's written: a line at a time, and which of them is the last one. */
+async function writes(text, whole = true) {
+    const message = randomUUID(), pieces = text.match(/[^\n]*\n|[^\n]+$/g) ?? [""];
+    for (const [i, delta] of pieces.entries()) await hook("MessageDisplay", { turn_id: "1", message_id: message, index: i, final: whole && i === pieces.length - 1, delta });
+    print(text);
+}
 async function run() {
     turn = {};
-    let last = ".";
+    let last = chat ? "" : ".";
     while (queue.length && !turn.stop) {
         const text = queue.shift();
         await hook("UserPromptSubmit", { prompt: text });
@@ -151,6 +166,9 @@ async function run() {
             if (order === "post") await tool("mcp__agorable__post", {}, () => mcp("post", { room: a, last_seen: Number(b), text: more.join(" ") }));
             if (order === "tool") await tool(`mcp__agorable__${a}`, {}, () => mcp(a, JSON.parse([b, ...more].join(" ") || "{}")));
             if (order === "sh") await tool("Bash", { command: rest }, async () => { const r = spawnSync(rest, { shell: true, encoding: "utf8" }); journal({ sh: rest, code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }); });
+            if (order === "text") await writes(last = rest.replaceAll("\\n", "\n"));
+            if (order === "half") { await writes(`${rest.replaceAll("\\n", "\n")}\n`, false); while (!turn.stop) await wait(30); }
+            if (order === "title") process.stdout.write(`\x1b]0;◐ ${rest}\x07`);
             if (order === "deaf") deaf = true;
             if (order === "last") last = rest;
             if (order === "busy") await tool("Bash", { command: "sleep", description: "Wait a little" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });
@@ -175,10 +193,11 @@ async function run() {
             if (order === "menu") menu = rest.split(",");
             if (order === "fail") { turn = null; await hook("StopFailure", { error: a }); return; }
         }
+        if (chat && !last && !turn.stop) await writes(last = `You said: ${text}`);
     }
     const stopped = turn.stop;
     turn = null;
-    if (stopped) await hook("Interrupt", { source: "user" }); else { print(last); await hook("Stop", { last_assistant_message: last }); }
+    if (stopped) await hook("Interrupt", { source: "user" }); else { if (!chat) print(last); await hook("Stop", { last_assistant_message: last }); }
     if (menu) { const all = menu; menu = null; void choose("Which one?\n", all.map((o, i) => `${i + 1}. ${o}`)).then((chose) => journal({ chose })); }
     if (queue.length) void run();
 }
@@ -207,4 +226,4 @@ net.createServer((s) => {
             if (m.type === "auth") { ok = m.token === token; if (!ok) s.destroy(); } else if (ok && m.type === "user") got(m.message.content);
         }
     });
-}).listen(inbox, () => { print("Claude Code, pretending"); journal({ args, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("TRY_"))), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });
+}).listen(inbox, () => { if (process.env.PRETEND_SLOW) slow = Date.now() + Number(process.env.PRETEND_SLOW); print("Claude Code, pretending"); process.stdout.write("\x1b]0;✳ Claude Code\x07"); journal({ args, alwaysLoad: !!server.alwaysLoad, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("TRY_"))), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });

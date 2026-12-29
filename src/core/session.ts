@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// An assistant that's awake: the program it runs on, in its terminal, and what's on its way to it.
+// An assistant that's awake, or a chat that goes on: the program it runs on, in its terminal, and what's on its way to it.
 //
 // What the user says is typed in the terminal, as they'd do it themselves, because that's what the program believes to be
 // the user. What the others say is pushed, for the programs that can take it, and the program itself says that it isn't
@@ -13,7 +13,7 @@
 // being typed, the next tool has to wait.
 
 import { randomUUID } from "node:crypto";
-import type { Answer, Assistant, Ask, Live, Permissions } from "../shared/types.ts";
+import type { Answer, Ask, Live, Permissions, Saying } from "../shared/types.ts";
 import type { Gate, Harness, Launch } from "./harness.ts";
 import type { Terminal, Terminals } from "./terminals.ts";
 
@@ -42,19 +42,28 @@ export interface Doors {
     got(ids: string[]): void;
     /** The program said no by itself to something it wanted to do. */
     blocked(what: string, detail: string, why: string): void;
+    /** In a chat: what it's writing, all of it so far. */
+    writing?(s: Saying): void;
+    /** In a chat: it has written that. more: it went on with something else, so that isn't its answer. */
+    wrote?(s: Saying, more: boolean): void;
+    /** The user stopped it halfway. */
+    stopped?(): void;
+    /** The program found words for what this is about. */
+    titled?(title: string): void;
     /** Nothing runs any more. why: when nobody asked for that. left: what never reached it. again: that's for its next start,
      *  because it was only going to sleep. */
     over(why: string | null, left: Letter[], again: boolean): void;
 }
 
 /** How long it takes to worry, in milliseconds. (Shorter in some tests.) */
-export const pace = { look: 5000, lost: 4000, late: 20_000, start: 30_000, calm: 3000 };
+export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000 };
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 export class Session {
     readonly key = randomUUID();
-    readonly assistant: Assistant;
+    /** Whose it is, and the folder it works in when that's one of the user's. */
+    readonly who: { id: string; folder: string | null };
     /** What it did in this turn. */
     did: string[] = [];
     /** It asked to go to sleep once this turn is over. */
@@ -87,6 +96,9 @@ export class Session {
     /** What runs, and how it was put in what it did. */
     private tools = new Map<string, string | null>();
     private asks: { ask: Ask; answer: (a: Answer | number) => void }[] = [];
+    /** What it's writing now, and the last thing it wrote before that. */
+    private writing: Saying | null = null;
+    private wrote: Saying | null = null;
     private halfTyped = false;
     private typing: Promise<void> | null = null;
     private pumping = false;
@@ -94,14 +106,15 @@ export class Session {
     private clock: NodeJS.Timeout;
 
     /** trusted: whether its folder is Agorable's own, so that nobody has to be asked about it. */
-    constructor(assistant: Assistant, harness: Harness, terminals: Terminals, launch: (key: string) => Launch, { permissions, trusted }: { permissions: Permissions; trusted: boolean }, doors: Doors) {
-        this.assistant = assistant;
+    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch, { permissions, trusted }: { permissions: Permissions; trusted: boolean }, doors: Doors) {
+        this.who = who;
         this.harness = harness;
         this.permissions = permissions;
         this.trusted = trusted;
         this.doors = doors;
         this.terminal = terminals.start(this.key, launch(this.key), {
             data: (d, whole) => doors.data(d, whole),
+            title: (t) => { const about = harness.title(t); if (about) doors.titled?.(about); },
             exit: (code, why) => this.exit(why ?? `${harness.info.program} ended by itself${code ? ` (code ${code})` : ""}.`),
         });
         this.clock = setInterval(() => { doors.changed(); void this.lost(); if (this.ready && !this.busy) void this.dialog(); }, pace.look);
@@ -151,7 +164,7 @@ export class Session {
             let pick = yes;
             if (g.what === "other" || yes < 0) pick = await this.wants({ kind: "choice", what: "A question from the program it runs on", detail: g.detail, always: false, options: g.options });
             else if (g.what === "unchecked" || !this.trusted) {
-                const q = g.what === "trust" ? { what: "Work in this folder", detail: this.assistant.folder ?? g.detail } : { what: "Never ask", detail: "Nothing is asked, and nothing is checked" };
+                const q = g.what === "trust" ? { what: "Work in this folder", detail: this.who.folder ?? g.detail } : { what: "Never ask", detail: "Nothing is asked, and nothing is checked" };
                 if (await this.wants({ kind: g.what, ...q, always: false }) !== 0) { this.stop(); return true; }
             }
             if (pick >= 0) await this.pick(g, pick);
@@ -255,7 +268,7 @@ export class Session {
                 this.letters.shift();
                 // (a command of the program's own has no receipt)
                 if (!(l.how === "type" && /^\/\w/.test(l.text))) this.sent.push({ ...l, sent: Date.now() });
-                if (l.how === "type") await this.type(l.text);
+                if (l.how === "type") { await this.type(l.text); void this.entered(l); }
                 else try { await this.push!(l.text); } catch {
                     this.sent = this.sent.filter((s) => s.id !== l.id);
                     this.letters.unshift({ ...l, how: "type" });
@@ -263,6 +276,17 @@ export class Session {
                 this.doors.changed();
             }
         } finally { this.pumping = false; }
+    }
+    // When the computer is slow, the Enter after what's typed can come before its box listens to it: the text is in there, and
+    // stays. It only takes another one.
+    private async entered({ id, text }: Letter): Promise<void> {
+        const there = (): boolean => !this.ended && !this.busy && this.mayType && this.sent.some((l) => l.id === id);
+        for (let i = 0; i < 6; i++) {
+            await wait(pace.enter);
+            if (!there()) return;
+            if (this.typing || !this.harness.holds(await this.terminal.look(), text) || !there() || this.typing) continue;
+            this.terminal.write(this.harness.keys.enter);
+        }
     }
     private async type(text: string): Promise<void> {
         let done = (): void => {};
@@ -310,6 +334,14 @@ export class Session {
                 if (!this.tools.size) this.doing = "";
                 void this.pump();
                 break;
+            case "writes":
+                // (the end of a message may come after the end of the turn, which had all of it already)
+                if (r.id === this.wrote?.id) break;
+                if (this.writing && this.writing.id !== r.id) this.settle(true);
+                this.writing ??= { id: r.id, text: "", did: this.did.splice(0) };
+                this.writing.text += r.text;
+                this.doors.writing?.(this.writing);
+                break;
             case "blocked": {
                 const at = this.did.lastIndexOf(this.tools.get(r.id) ?? "");
                 if (at >= 0) this.did.splice(at, 1);
@@ -332,6 +364,9 @@ export class Session {
                 return said === null ? null : r.reply(typeof said === "number" ? "yes" : said);
             }
             case "done": case "failed": case "stopped": {
+                // (not every program tells what it writes as it comes, and what it wrote last is the end of it for all of them)
+                if (r.is === "done" && !this.writing && r.last.trim() && r.last.trim() !== this.wrote?.text) this.writing = { id: randomUUID(), text: r.last, did: this.doors.wrote ? this.did.splice(0) : [] };
+                this.settle(false, r.is === "done" ? r.last : "");
                 const { did, owed } = this;
                 this.busy = false;
                 this.doing = "";
@@ -341,6 +376,7 @@ export class Session {
                 this.asks = this.asks.filter((a) => a.ask.kind !== "tool");
                 if (r.is === "failed") { this.why = r.why; this.out = !!r.out; if (r.out) this.missed.push(...this.turn.map((l) => ({ ...l, twice: false }))); this.doors.failed(r.why); }
                 if (r.is === "done") this.doors.done(r.last, did, owed);
+                if (r.is === "stopped") this.doors.stopped?.();
                 // (one that has asked for something hears what the user says first)
                 if (this.sleepy && !this.wondering) this.stop(true);
                 void this.pump();
@@ -349,6 +385,14 @@ export class Session {
         }
         this.doors.changed();
         return null;
+    }
+    /** What it was writing is all there now. */
+    private settle(more: boolean, whole = ""): void {
+        const w = this.writing, text = (whole.trim().length > (w?.text.trim().length ?? 0) ? whole : w?.text ?? "").trim();
+        this.writing = null;
+        if (!w) return;
+        this.wrote = { ...w, text };
+        if (text) this.doors.wrote?.(this.wrote, more);
     }
     /** It said something to the user. What it had done until then goes with it. */
     spoke(): string[] {
@@ -408,6 +452,7 @@ export class Session {
         this.ended = true;
         clearInterval(this.clock);
         this.asks = [];
+        this.settle(false);
         this.doors.over(this.stopping ? null : why, [...this.sent.map(({ sent: _, ...l }) => l), ...this.letters], this.resumes);
     }
 }

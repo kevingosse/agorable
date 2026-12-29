@@ -4,8 +4,8 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Assistant, Answer, Brought, ExtensionInfo, Guest, HarnessInfo, Line, Live, News, RoomInfo, Settings, Snapshot } from "../shared/types.ts";
-import { isNews, roomKey } from "../shared/types.ts";
+import type { Assistant, Answer, Brought, Chat, ExtensionInfo, Guest, HarnessInfo, Line, Live, News, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
+import { chatKey, isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
 export interface Bridge {
@@ -39,19 +39,24 @@ export interface Bridge {
     starts(on?: boolean): Promise<boolean>;
 }
 export type Person = Assistant & { live: Live };
+export type Asked = Chat & { live: Live };
 
 export const bridge = (window as unknown as { agorable: Bridge }).agorable;
 export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
-export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
+export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), chats = new Map<string, Asked>(), saying = new Map<string, Saying>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, chatsOn: "", chatsModel: "default", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
+export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
+export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
+/** Whether there's such a conversation: an assistant's, a room's, or a chat. */
+export const isThere = (where: string): boolean => people.has(where) || !!roomAt(where) || !!chatAt(where);
 /** For a window that shows nothing but one of them. */
 export const only = (x: ExtensionInfo[]): void => { extensions = x; };
 /** What the programs of extensions tell their pages, and what those pages may hear. */
 export const says = new Set<(id: string, what: string, data: unknown) => void>();
 
-const failed = (err: unknown): void => { console.error(err); emit("error", err instanceof Error ? err.message : String(err)); };
+export const failed = (err: unknown): void => { console.error(err); emit("error", err instanceof Error ? err.message : String(err)); };
 const call = (method: string) => (...args: unknown[]): void => { bridge.call(method, ...args).catch(failed); };
 export const ask = {
     write: call("write") as (id: string, text: string, files: string[]) => void,
@@ -75,6 +80,11 @@ export const ask = {
     set: call("set") as (patch: Partial<Settings>) => void,
     size: call("size") as (id: string, cols: number, rows: number) => void,
     input: call("input") as (id: string, data: string) => void,
+    /** To nobody in particular: that begins a chat, and says which. */
+    begins: (text: string, files: string[], on: { harness?: string; model?: string }) => bridge.call("begins", text, files, on) as Promise<string>,
+    getReady: call("getReady") as (on: { harness?: string; model?: string }) => void,
+    changeChat: call("changeChat") as (id: string, patch: Partial<Chat>) => void,
+    dropChat: call("dropChat") as (id: string) => void,
     hatch: (who: Partial<Assistant>) => bridge.call("hatch", who) as Promise<string>,
     open: (room: Partial<RoomInfo>) => bridge.call("open", room) as Promise<string>,
     earlier: (where: string, have: number) => bridge.call("earlier", where, have) as Promise<Line[]>,
@@ -92,8 +102,9 @@ export const ask = {
 
 // ---------- what changes ----------
 // extensions: one was added, changed, or turned on or off.
-// line: something was said (where). person: somebody changed (id). cast: somebody or a room came, went or changed. look.
-type Kind = "line" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "extensions";
+// line: something was said (where). saying: a chat goes on writing (where). person: somebody, or a chat, is up to something else
+// (where). cast: somebody, a room or a chat came, went or changed. look.
+type Kind = "line" | "saying" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "extensions";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -117,7 +128,7 @@ function dress(): void {
 night.addEventListener("change", dress);
 
 export const members = (r: RoomInfo): Person[] => r.members.flatMap((m) => people.get(m) ?? []);
-export const awake = (p: Person): boolean => p.live.status !== "asleep";
+export const awake = (p: { live: Live }): boolean => p.live.status !== "asleep";
 export const nameOf = (id: string, l?: Line): string => people.get(id)?.name ?? l?.name ?? "Somebody who left";
 
 export async function begin(): Promise<void> {
@@ -131,10 +142,22 @@ export async function begin(): Promise<void> {
             case "assistant-gone": people.delete(n.id); lines.delete(n.id); unread.delete(n.id); emit("cast", n.id); break;
             case "room": rooms.set(n.room.id, n.room); if (!lines.has(roomKey(n.room.id))) lines.set(roomKey(n.room.id), []); emit("cast", roomKey(n.room.id)); break;
             case "room-gone": rooms.delete(n.id); lines.delete(roomKey(n.id)); unread.delete(roomKey(n.id)); emit("cast", roomKey(n.id)); break;
+            case "chat": {
+                const where = chatKey(n.chat.id), was = chats.get(n.chat.id), { live: _, at: __, ...now } = n.chat, before = was ? (({ live: _, at: __, ...x }) => JSON.stringify(x))(was) : "";
+                // (what was said in one from another day is asked for once somebody opens it. A new one has nothing to ask for)
+                if (!was) lines.set(where, []);
+                chats.set(n.chat.id, n.chat);
+                emit("person", where);
+                if (JSON.stringify(now) !== before || was?.at !== n.chat.at) emit("cast", where);
+                break;
+            }
+            case "chat-gone": { const where = chatKey(n.id); chats.delete(n.id); lines.delete(where); saying.delete(where); unread.delete(where); emit("cast", where); break; }
+            case "saying": saying.set(n.where, n.saying); emit("saying", n.where); break;
             case "settings": settings = n.settings; dress(); emit("cast", ""); break;
             case "line": {
                 const all = lines.get(n.where), here = reading(n.where);
                 all?.push(n.line);
+                if (saying.get(n.where)?.id === n.line.id) saying.delete(n.where);
                 // (a room can go on for days without anybody looking: what's far back is asked for again)
                 if (all && all.length > 1200 && !here) all.splice(0, all.length - 400);
                 if (here) ask.read(n.where); else if (isNews(n.where, n.line)) { unread.set(n.where, (unread.get(n.where) ?? 0) + 1); emit("unread", n.where); }
@@ -152,6 +175,8 @@ export async function begin(): Promise<void> {
     const s = await bridge.call("snapshot") as Snapshot;
     for (const a of s.assistants) people.set(a.id, a);
     for (const r of s.rooms) rooms.set(r.id, r);
+    for (const c of s.chats) chats.set(c.id, c);
+    for (const [k, v] of Object.entries(s.saying)) saying.set(k, v);
     for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
     for (const [k, v] of Object.entries(s.unread)) unread.set(k, v);
     ({ harnesses, settings, home, guests, extensions } = s);

@@ -11,7 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, screen, session, shell, Tray, utilityProcess } from "electron";
-import type { IpcMainInvokeEvent } from "electron";
+import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { Agora } from "../core/agora.ts";
 import type { Picture } from "../core/agora.ts";
 import { claude } from "../core/claude.ts";
@@ -193,7 +193,7 @@ function besideClock(a: Agora): void {
 let trayWas = "";
 function dressTray(a: Agora): void {
     if (!tray) return;
-    const s = a.people().filter((p) => p.live.status !== "asleep"), unread = Object.values(a.unread()).some(Boolean) || s.some((p) => p.live.ask), looks = a.extensions.list().filter((x) => x.on && x.style), now = JSON.stringify([s.map((p) => [p.id, p.name, p.live.line]), unread, looks.map((x) => x.name), a.settings.title, a.settings.owl]);
+    const s = a.people().filter((p) => p.live.status !== "asleep"), asks = a.chats.list().filter((c) => c.live.ask), unread = Object.values(a.unread()).some(Boolean) || !!asks.length || s.some((p) => p.live.ask), looks = a.extensions.list().filter((x) => x.on && x.style), now = JSON.stringify([s.map((p) => [p.id, p.name, p.live.line]), asks.map((c) => [c.id, c.title]), unread, looks.map((x) => x.name), a.settings.title, a.settings.owl]);
     if (now === trayWas) return;
     trayWas = now;
     tray.setImage(owl(32, unread, a.settings.owl));
@@ -202,6 +202,7 @@ function dressTray(a: Agora): void {
         { label: `Open ${a.settings.title || "Agorable"}`, click: () => front() }, { type: "separator" },
         // (one that makes the window unreadable has to be turned off from somewhere else)
         ...looks.map((x) => ({ label: `Without the look of ${x.name}`, click: () => a.turnExtension(x.id, false) })), ...(looks.length ? [{ type: "separator" as const }] : []),
+        { label: "New chat", click: () => front("new") }, ...asks.map((c) => ({ label: `“${c.title}” needs your OK`, click: () => front(`chat:${c.id}`) })), { type: "separator" },
         ...s.slice(0, 20).map((p) => ({ label: `${p.name}: ${p.live.line.toLowerCase()}`.slice(0, 70), click: () => front(p.id) })), ...(s.length ? [{ type: "separator" as const }] : []),
         { label: "Quit", click: () => app.quit() },
     ]));
@@ -258,12 +259,13 @@ function count(a: Agora): void {
 // ---------- what the window may ask for ----------
 
 function listen(a: Agora): void {
-    const mine = (e: IpcMainInvokeEvent): void => { if (!e.senderFrame?.url.startsWith(`${ORIGIN}/`)) throw new Error("Not from the window."); };
-    ipcMain.handle("call", async (e, method: string, ...args: unknown[]) => {
+    const mine = (e: IpcMainInvokeEvent | IpcMainEvent): void => { if (!e.senderFrame?.url.startsWith(`${ORIGIN}/`)) throw new Error("Not from the window."); };
+    ipcMain.on("call", (e, n: number, method: string, args: unknown[]) => {
         mine(e);
-        const way = Object.hasOwn(WINDOW, method) ? WINDOW[method] : null;
-        if (!way) return { error: `The window can't ask for "${method}".` };
-        try { const r = await (a as unknown as Record<string, (...x: unknown[]) => unknown>)[method]!(...args); return { value: way.tells ? r : undefined }; } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; }
+        const way = Object.hasOwn(WINDOW, method) ? WINDOW[method] : null, answer = (r: { value?: unknown; error?: string }): void => { if (!e.sender.isDestroyed()) e.sender.send("answer", n, r); };
+        if (!way) return answer({ error: `The window can't ask for "${method}".` });
+        void (async () => (a as unknown as Record<string, (...x: unknown[]) => unknown>)[method]!(...args))()
+            .then((r) => answer({ value: way.tells ? r : undefined })).catch((err: unknown) => answer({ error: err instanceof Error ? err.message : String(err) }));
     });
     ipcMain.handle("watch", (e, id: string | null) => { mine(e); a.watch(id, (data, whole) => win?.webContents.send("terminal", id, data, whole)); });
     ipcMain.handle("pick-folder", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "What it works on", properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0] ?? null; });
@@ -285,7 +287,7 @@ function listen(a: Agora): void {
     ipcMain.handle("open-other", (e, dir: string) => { mine(e); if (others(NEAR, home).some((o) => o.home === dir)) openOther(dir); });
     ipcMain.handle("starts", (e, on?: boolean) => { mine(e); return starts(on); });
     ipcMain.handle("frame", (e, dark: boolean) => { mine(e); win?.setBackgroundColor(dark ? "#211B28" : "#FFFFFF"); if (!MAC) win?.setTitleBarOverlay({ color: "#00000000", symbolColor: dark ? "#C0B4CB" : "#5E5369", height: BAR - 2 }); });
-    const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id) }));
+    const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id), chat: (id) => (a.chats.has(id) ? a.chats.get(id) : null) }));
     a.on((n) => {
         win?.webContents.send("news", n);
         const notice = worth(n);
@@ -293,9 +295,9 @@ function listen(a: Agora): void {
         // (another program asked for those: the window may be right there)
         if (n.type === "notify" && a.settings.tell !== "nothing") tell(a, { where: n.where ?? "", title: n.title, body: n.body, mine: true }, true);
         if (n.type === "open") front(n.where ?? undefined, { text: n.text, files: n.files });
-        if (["line", "read", "cleared", "assistant-gone", "room-gone"].includes(n.type)) count(a);
+        if (["line", "read", "cleared", "assistant-gone", "room-gone", "chat-gone"].includes(n.type)) count(a);
         if (n.type === "settings" && win) { win.setTitle(called()); if (!MAC) win.setIcon(owl(64, false, a.settings.owl)); }
-        if (n.type !== "line") dressTray(a);
+        if (n.type !== "line" && n.type !== "saying") dressTray(a);
     });
 }
 

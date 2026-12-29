@@ -10,11 +10,18 @@ import type { News } from "../shared/types.ts";
 let watching: { id: string; fn: (data: string, whole: boolean) => void } | null = null;
 ipcRenderer.on("terminal", (_, id: string, data: string, whole: boolean) => { if (watching?.id === id) watching.fn(data, whole); });
 
+// An answer comes the same way as the news, and not as Electron's own answers do, which can overtake it: whatever was asked for
+// is known here by the time that it's said to be done.
+type Said = { value?: unknown; error?: string };
+const asked = new Map<number, (r: Said) => void>();
+let last = 0;
+ipcRenderer.on("answer", (_, n: number, r: Said) => { asked.get(n)?.(r); asked.delete(n); });
+
 contextBridge.exposeInMainWorld("agorable", {
     platform: process.platform,
     region: process.argv.find((a) => a.startsWith("--region="))?.slice(9) ?? "",
     async call(method: string, ...args: unknown[]) {
-        const { value, error } = await ipcRenderer.invoke("call", method, ...args) as { value?: unknown; error?: string };
+        const { value, error } = await new Promise<Said>((done) => { const n = ++last; ipcRenderer.send("call", n, method, args); asked.set(n, done); });
         if (error !== undefined) throw new Error(error);
         return value;
     },

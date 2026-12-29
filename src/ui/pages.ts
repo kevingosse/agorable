@@ -2,35 +2,65 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Where something begins: the very first assistant; somebody who's asleep; and everybody there is.
+// Where something begins: a box for something new; somebody who's asleep; and everybody there is.
 
 import { ahead, button, fill, h, icon, list, menu, near, paint, plain, when } from "./dom.ts";
-import { composer, drops } from "./composer.ts";
+import { composer, draft, drops } from "./composer.ts";
 import * as home from "./home.ts";
 import type { Page } from "./home.ts";
 import { WHAT, ideas, ideaTile } from "./ideas.ts";
 import { accentOf, standing, tile } from "./look.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, bridge, harnesses, lines, on, people } from "./state.ts";
+import { modelChip } from "./sheets.ts";
+import { ask, awake, bridge, chats, failed, harnesses, lines, on, people, settings } from "./state.ts";
 import type { Person } from "./state.ts";
 import { nextDue } from "../shared/times.ts";
+import { chatKey } from "../shared/types.ts";
 
 const EGG = { species: "egg", coat: "cream" };
 
-/** Nobody's there yet. And there may be nothing for them to run on either: that comes first. */
-export function beginning(): Page {
-    const inside = h("div.begin-in"), el = h("div.begin.welcome", inside);
+/** Nothing's there to run on. */
+function nothing(): Page {
+    const again = h("button.btn.main", { onclick: () => { again.textContent = "Looking…"; void ask.look(); } }, "Look again");
+    const el = h("div.begin.welcome", h("div.begin-in", h("div.nest", standing(EGG, "idle", 4)), h("h2", "Something to run on"), h("p.dim.lead", "Agorable is free. It runs on a program of yours, with your own plan, and none was found on this computer."),
+        harnesses.map((x) => h("p.lead", h("b", x.program), " ", h("a", { href: x.site, target: "_blank" }, "Where to get it"))), h("p.dim.lead", "Install it, and come back."), again));
     paint(el, accentOf(EGG.species, EGG.coat));
-    const refresh = (): void => {
-        const nest = h("div.nest", standing(EGG, "idle", 4));
-        if (harnesses.some((x) => x.version !== null)) return fill(inside, nest, h("h2", "Your first assistant"), h("p.dim.lead", WHAT),
-            h("div.ideas", ideas().slice(0, 6).map((x) => ideaTile(x, (i) => sheets.agent(null, i)))), h("div.other-ways", h("button.inline.something", { onclick: () => sheets.agent() }, "Something else"), h("button.inline.brings", { onclick: sheets.brings }, "One that you have already")));
-        const again = h("button.btn.main", { onclick: () => { again.textContent = "Looking…"; void ask.look(); } }, "Look again");
-        fill(inside, nest, h("h2", "Something to run on"), h("p.dim.lead", "Agorable is free. Assistants run on a program of yours, with your own plan, and none was found on this computer."),
-            harnesses.map((x) => h("p.lead", h("b", x.program), " ", h("a", { href: x.site, target: "_blank" }, "Where to get it"))), h("p.dim.lead", "Install it, sign in once in a terminal, and come back."), again);
+    return { el };
+}
+/** A box, for something new: what's sent from there makes a chat. And with nobody around yet, what an assistant is, and what one
+ *  could be for. */
+export function beginning(): Page {
+    const there = harnesses.filter((x) => x.version !== null), usual = there.find((x) => x.id === settings.chatsOn);
+    if (!there.length) return nothing();
+    const run = { harness: (usual ?? there[0]!).id, model: usual || !settings.chatsOn ? settings.chatsModel : "default" }, runs = h("span.runs-on"), under = h("div.under");
+    const chip = (): void => fill(runs, modelChip(run, (x) => { Object.assign(run, x); ask.set({ chatsOn: x.harness, chatsModel: x.model }); chip(); ready(true); }));
+    // (what will answer is started with the first letter: it's there by the time the question is)
+    let told = 0, all = false;
+    const ready = (anew = false): void => { if (box.text.value.trim() && (anew || Date.now() - told > 60_000)) { told = Date.now(); ask.getReady(run); } };
+    const send = (text: string, files: string[]): void => {
+        const from = box.el.getBoundingClientRect();
+        ask.begins(text, files, run).then((id) => { if (home.view() === "new") { home.show(chatKey(id)); comeDown(from); } }, (err: unknown) => { failed(err); draft("new", text, files); if (home.view() === "new") home.again(); });
     };
+    const box = composer({ id: "new", placeholder: "Ask anything", chips: [runs], send });
+    box.text.addEventListener("input", () => ready());
+    const el = h("div.begin", h("div.begin-in", h("div.nest", standing(EGG, "idle", 4)), h("h2", "What do you need?"), box.el, under));
+    const refresh = (): void => {
+        const before = [...chats.values()].sort((a, b) => b.at - a.at);
+        if (before.length) return fill(under, h("div.lately", h("h3", "Lately"), before.slice(0, all ? undefined : 5).map((c) => h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", c.title), h("time", when(c.at)))),
+            !all && before.length > 5 ? h("button.more-of", { onclick: () => { all = true; refresh(); } }, `${before.length - 5} more`) : null));
+        fill(under, people.size ? null : h("section.first-ideas", h("h3", "Or have an assistant"), h("p.dim", WHAT), h("div.ideas", ideas().slice(0, 4).map((x) => ideaTile(x, (i) => sheets.agent(null, i)))),
+            h("div.other-ways", h("button.inline.more-ideas", { onclick: () => sheets.ideas() }, "More ideas"), h("button.inline.something", { onclick: () => sheets.agent() }, "Something else"), h("button.inline.brings", { onclick: sheets.brings }, "One that you have already"))));
+    };
+    paint(el, accentOf(EGG.species, EGG.coat));
+    drops(el, box.tray);
+    chip();
     refresh();
-    return { el, refresh };
+    return { el, refresh, focus: box.focus };
+}
+/** The box goes down to where it will stay, from where it was typed in. */
+function comeDown(from: DOMRect): void {
+    const box = document.querySelector<HTMLElement>(".talk .composer"), to = box?.getBoundingClientRect();
+    if (to?.width) box!.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.8,.3,1)" });
 }
 
 /** It wakes up when it's written to, and begins with its memory. */

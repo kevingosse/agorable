@@ -13,7 +13,7 @@ import { badge, SIZE } from "../src/app/badge.ts";
 import { notices } from "../src/app/notices.ts";
 import { Agora } from "../src/core/agora.ts";
 import type { Terminals } from "../src/core/terminals.ts";
-import type { Ask, Assistant, Line, Live, News, RoomInfo, Settings } from "../src/shared/types.ts";
+import type { Ask, Assistant, Chat, Line, Live, News, RoomInfo, Settings } from "../src/shared/types.ts";
 import { isSlug, slug } from "../src/core/files.ts";
 import { Home, NOTHING, parts } from "../src/core/home.ts";
 import { Log } from "../src/core/log.ts";
@@ -134,8 +134,8 @@ test("what was said long ago is read a page at a time, without a line lost or tw
 });
 
 test("what's worth telling the user when they're elsewhere", () => {
-    const settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold" }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live });
-    const worth = notices(() => ({ settings, assistant: () => live(null), room: () => ({ name: "Kitchen" }) as RoomInfo })), line = (where: string, l: Partial<Line>): News => ({ type: "line", where, line: { at: 1, from: "boo", name: "Boo", text: "", ...l } });
+    const settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, chatsOn: "", chatsModel: "default", title: "", owl: "gold" }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live }), chat = { id: "sea", title: "The sea" } as Chat;
+    const worth = notices(() => ({ settings, assistant: () => live(null), room: () => ({ name: "Kitchen" }) as RoomInfo, chat: () => chat })), line = (where: string, l: Partial<Line>): News => ({ type: "line", where, line: { at: 1, from: "boo", name: "Boo", text: "", ...l } });
     assert.deepEqual(worth(line("boo", { text: "**Done**, in `a.txt`" })), { where: "boo", title: "Boo", body: "Done, in a.txt", mine: true });
     assert.equal(worth(line("boo", { from: "you", text: "x" })), null);
     assert.equal(worth(line("boo", { from: "app", turn: "up", text: "Woke up" })), null);
@@ -145,6 +145,9 @@ test("what's worth telling the user when they're elsewhere", () => {
     const ask: Ask = { id: "1", kind: "tool", what: "Run a command", detail: "npm test", always: false };
     assert.equal(worth({ type: "assistant", assistant: live(ask) })?.title, "Boo needs your OK");
     assert.equal(worth({ type: "assistant", assistant: live(ask) }), null, "once for each question");
+    assert.deepEqual(worth(line("chat:sea", { from: "it", text: "It's **salty**." })), { where: "chat:sea", title: "The sea", body: "It's salty.", mine: true });
+    assert.equal(worth(line("chat:sea", { from: "it", text: "I'm looking.", onTheWay: true })), null, "it isn't done yet");
+    assert.deepEqual(worth({ type: "chat", chat: { ...chat, live: live({ ...ask, id: "3" }).live } }), { where: "chat:sea", title: "“The sea” needs your OK", body: "Run a command: npm test", mine: true });
     settings.tell = "nothing";
     assert.equal(worth({ type: "assistant", assistant: live({ ...ask, id: "2" }) }), null);
     assert.equal(badge(3).length, SIZE * SIZE * 4);

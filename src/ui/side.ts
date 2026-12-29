@@ -2,18 +2,18 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The left side: the rooms, and the assistants. Whoever's pinned or awake is in the list. The others are asleep, behind its
-// last line. Folded, it's a rail of pictures and numbers.
+// The left side: the rooms, the assistants, and the chats. Whoever's pinned or awake is in the list, and the others are asleep,
+// behind its last line. Chats are there for the day. Folded, it's a rail of pictures and numbers.
 
 import { button, fill, h, icon, menu, near, paint } from "./dom.ts";
 import type { Icon } from "./dom.ts";
 import { accentOf, owl, stamp, tile } from "./look.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, cmd, on, people, read, rooms, settings, unread } from "./state.ts";
-import type { Person } from "./state.ts";
+import { ask, awake, chatAt, chats, cmd, on, people, read, rooms, settings, unread } from "./state.ts";
+import type { Asked, Person } from "./state.ts";
 import type { RoomInfo } from "../shared/types.ts";
-import { roomKey } from "../shared/types.ts";
+import { chatKey, isRecent, roomKey } from "../shared/types.ts";
 
 let side: HTMLElement, list: HTMLElement;
 
@@ -21,7 +21,9 @@ export function build(): HTMLElement {
     side = h("aside.side");
     dress();
     on("cast unread look", dress);
-    on("person", (id) => { const p = people.get(id), row = list.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`); if (p && row) row.replaceWith(personRow(p)); });
+    on("person", (id) => { const p = people.get(id), c = chatAt(id), row = list.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`); if (row && (p || c)) row.replaceWith(p ? personRow(p) : chatRow(c!)); });
+    // (those of yesterday go away by themselves)
+    setInterval(() => { const now = recent().map((c) => c.id).join(); if (now !== listed) dress(); }, 60_000);
     return side;
 }
 export const fold = (): void => ask.set({ side: settings.side === "rail" ? "wide" : "rail" });
@@ -37,20 +39,24 @@ export function dress(): void {
     list.scrollTop = at;
 }
 
+const recent = (): Asked[] => [...chats.values()].filter((c) => isRecent(c)).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
+let listed = "";
+
 function sections(): HTMLElement[] {
     const all = [...people.values()].sort((a, b) => Number(b.always) - Number(a.always) || a.name.localeCompare(b.name));
     const pinned = all.filter((p) => p.pinned), up = all.filter((p) => !p.pinned && awake(p)), rest = all.length - pinned.length - up.length;
     const title = (name: string, add: string, i: Icon, act: () => void): HTMLElement => h("h3", h("span", name), button(add, settings.side === "rail" ? "plus" : i, act));
-    const out: HTMLElement[] = [];
-    // (a room is for several: there's no word about them before there are two to put in one)
-    if (all.length > 1 || rooms.size) {
-        const mine = [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name));
-        out.push(h("section.sec", { data: { sec: "channels" } }, title("Rooms", "New room", "plus", () => sheets.room()), mine.map(roomRow), mine.length ? null : h("p.none-yet", "None yet. That's where several of them talk, and you with them.")));
-    }
+    const out: HTMLElement[] = [], mine = [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name));
+    // (always there, even with nobody to put in one yet: how else would anybody know that there are rooms?)
+    out.push(h("section.sec", { data: { sec: "channels" } }, title("Rooms", "New room", "plus", () => sheets.room()), mine.map(roomRow), mine.length ? null : h("p.none-yet", "None yet. That's where several assistants talk, and you with them.")));
     out.push(h("section.sec", { data: { sec: "agents" } }, title("Assistants", "New assistant", "plus", () => sheets.ideas()),
         pinned.map(personRow), pinned.length && up.length ? h("hr", { title: "Below: not pinned, but awake" }) : null, up.map(personRow),
         rest ? h("button.row.others", { class: home.view() === "all" ? "here" : "", title: "All your assistants", onclick: () => home.show("all") }, icon("moon", 14), h("span", settings.side === "rail" ? String(rest) : `${rest}${pinned.length + up.length ? " more" : ""}, asleep`)) : null,
-        all.length ? null : h("p.none-yet", "Nobody yet.")));
+        all.length ? null : h("p.none-yet", "Nobody yet. Each has a job, and remembers what goes with it.")));
+    const now = recent();
+    listed = now.map((c) => c.id).join();
+    out.push(h("section.sec", { data: { sec: "chats" } }, title("Chats", `New chat (${cmd("N")})`, "plus", () => home.show("new")), now.map(chatRow),
+        chats.size ? null : h("p.none-yet", "What you ask in passing. It's in this list for the day, and can be found again after that.")));
     return out;
 }
 
@@ -69,6 +75,14 @@ function personRow(p: Person): HTMLElement {
     el.dataset.is = p.live.status;
     el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? p.live.line : p.job}` : p.job;
     paint(el, accentOf(p.species, p.coat));
+    return el;
+}
+function chatRow(c: Asked): HTMLElement {
+    const id = chatKey(c.id), { status, line } = c.live, busy = ["thinking", "working", "starting"].includes(status), items = (e: MouseEvent): void => menu(home.chatMenu(c), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
+    const el = row(id, "chat", () => home.show(id), items,
+        h("b.row-name", c.title), status === "asking" ? h("span.row-line", line) : busy ? h("i.dots3", { title: line }) : null, h("span.row-end", c.pinned ? icon("pin", 12) : null, count(id)), h("span.row-more", button("More", "dots", items)));
+    el.dataset.is = status;
+    el.title = c.title;
     return el;
 }
 function roomRow(r: RoomInfo): HTMLElement {

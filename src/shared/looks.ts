@@ -16,6 +16,8 @@ export const BODIES: Record<string, { name: string; coats: string[]; only?: stri
     clawd: { name: "Clawd", coats: ["terracotta"], only: "claude" },
 };
 export const bodies = (harness: string): string[] => Object.keys(BODIES).filter((b) => !BODIES[b]!.only || BODIES[b]!.only === harness);
+/** The eggs that chats are. */
+export const SHELLS = ["cream", "sky", "rose", "sage", "lilac"];
 export const PLACES: Record<string, string> = { quay: "The quay", olive: "The olive tree", stoa: "The stoa", square: "The square" };
 /** What a room can have at first. */
 export const COLORS = ["#4E73D2", "#A889CE", "#E59572", "#6DB594", "#C99A3C", "#D4506A"];

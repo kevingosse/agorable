@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The terminal behind an assistant, with the program it runs on as it is, for those who want to know.
+// The terminal behind an assistant or a chat, with the program it runs on as it is, for those who want to know.
 
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { h } from "./dom.ts";
-import { ask, bridge, on, people } from "./state.ts";
+import { ask, bridge, chatAt, on, people } from "./state.ts";
 
 export class Shell {
     readonly el = h("div.shell");
@@ -48,7 +48,7 @@ export class Shell {
     }
     // It ends and starts again with the assistant.
     private follow(): void {
-        const p = people.get(this.id), now = !p || p.live.terminal ? "on" : "off";
+        const p = people.get(this.id) ?? chatAt(this.id), now = !p || p.live.terminal ? "on" : "off";
         if (now === this.live) return;
         this.live = now;
         if (now === "on") { this.adjust(); bridge.watch(this.id, (d, whole) => { if (whole) this.term.reset(); this.term.write(d); }); }

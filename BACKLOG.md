@@ -1,7 +1,7 @@
 # Backlog
 
 What Agorable needs before somebody can live in it all day, with a staff of assistants, rooms, and programs of their own
-around it. Then what comes after. One commit for each piece, and it's ticked in the same commit.
+around it. Then what it's for in the first place. One commit for each piece, and it's ticked in the same commit.
 
 ## What holds for all of it
 
@@ -65,11 +65,49 @@ around it. Then what comes after. One commit for each piece, and it's ticked in 
 - [x] Two of them side by side, each with its own folder, name and icon
 - [x] A day with many messages, rooms and assistants: nothing lost, and the window stays quick
 
-## After
+## What makes it Agorable
 
-- [ ] Chats with nobody in particular, and the ones that become an assistant
-- [ ] Search in all that was said, and the box that finds or asks
-- [ ] Assistants out on the desktop, and Ctrl+Space
-- [ ] Rooms as places
-- [ ] Other programs to run on: Codex, Antigravity, Grok, Copilot, and plain APIs
+### 7. Chats, with nobody in particular
+
+- [x] A box to ask anything. What will answer is started with the first letter, and what it writes is read while it's written
+- [x] It can be stopped, and what was there stays. It goes on after a restart, and after a night
+- [x] It's in the list for the day, or for as long as it's pinned. Then it's found again where a new one begins
+- [x] A title that it finds by itself, or yours; what it runs on; its terminal
+- [x] What an assistant can do for you, a chat does too, and it says so when that takes somebody who stays
+
+### 8. The box that finds or asks
+
+- [ ] Assistants, rooms, pages and chats, by what they're called and what they're about, with Ctrl+K
+- [ ] All that was ever said, and the place where it was
+- [ ] What isn't found is asked, in a new chat; or of whoever has that job
+- [ ] An assistant can look there too: in what was said to others, it asks first
+
+### 9. From a chat to an assistant
+
+- [ ] A chat in which you've said a lot offers it by itself, once, and never again after a no
+- [ ] Its role, its personality and what its memory starts with are shown, and can be corrected, before it hatches
+- [ ] From the chat's menu too, or by dropping it on the assistants
+
+### 10. Other programs to run on
+
+- [ ] Codex, with a ChatGPT plan
+- [ ] Antigravity, with a Google AI plan
+- [ ] GitHub Copilot, and Grok
+- [ ] Models that are paid for by the word, or that run on this computer
+- [ ] The first time: "Which one do you already use?"
+
+### 11. Rooms as places
+
+- [ ] Assistants that move: they look at who's speaking, work, ask, and fall asleep
+- [ ] A room can be seen as a chat, or as a place where they stand and speak in bubbles
+- [ ] Its background is drawn from a few words
+
+### 12. Out on the desktop
+
+- [ ] An assistant or a chat can be taken out of the window. It stays where it's put, and says there what it has to say
+- [ ] A small conversation next to it, without opening the window
+- [ ] Ctrl+Space asks anything from anywhere; it can be another key, or none
+
+## What takes something that isn't here
+
 - [ ] A Mac, by hand: everything there was written without one

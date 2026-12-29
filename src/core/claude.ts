@@ -138,7 +138,7 @@ export const claude: Harness = {
         return new Promise((done) => cp.execFile(file, args, { timeout: 15_000, windowsHide: true, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }, (err, out) => done(err ? null : /[\d.]+/.exec(out)?.[0] ?? "")));
     },
 
-    launch({ assistant, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
+    launch({ name, model, chat, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
         if (!program) throw new Error("Claude Code isn't on this computer.");
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
@@ -146,20 +146,22 @@ export const claude: Harness = {
         const hello = WINDOWS ? { command: "cmd.exe", args: ["/d", "/c", "agorable", "hello"] } : { command: "/bin/sh", args: [path.join(bin, "agorable"), "hello"] };
         const settings = path.join(run, "settings.json"), mcp = path.join(run, "mcp.json"), told = path.join(run, "instructions.md");
         writeJson(settings, {
-            hooks: { SessionStart: [{ hooks: [{ type: "command", ...hello }] }], ...Object.fromEntries(HOOKS.map((e) => [e, web(e)])) },
+            // (it waits for an answer before it shows a line of what it writes: nobody else needs to be told about those)
+            hooks: { SessionStart: [{ hooks: [{ type: "command", ...hello }] }], ...Object.fromEntries([...HOOKS, ...(chat ? ["MessageDisplay"] : [])].map((e) => [e, web(e)])) },
             crossSessionInbound: "accept",
             // (what it remembers is in its own folder, whatever it runs on. One that came with a way of its own keeps it)
             ...(ownMemory ? {} : { autoMemoryEnabled: false }),
             permissions: { allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: [...guarded.map((f) => `Edit(${place(f)})`), ...hidden.map((f) => `Read(${place(f)})`)] },
         });
-        writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, alwaysLoad: true } } });
+        // (a chat seldom needs those tools: it looks for them when it does)
+        writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, ...(chat ? {} : { alwaysLoad: true }) } } });
         write(told, instructions);
         const args = [
-            "--name", assistant.name, "--permission-mode", MODES[permissions] ?? MODES.auto, "--settings", settings, "--mcp-config", mcp, "--append-system-prompt-file", told,
-            // (it asks its questions with "say", where the user is)
+            ...(name ? ["--name", name] : []), "--permission-mode", MODES[permissions] ?? MODES.auto, "--settings", settings, "--mcp-config", mcp, "--append-system-prompt-file", told,
+            // (it asks its questions in its own words, where the user is)
             "--disallowedTools", "AskUserQuestion,EnterPlanMode,ExitPlanMode",
             ...(resume ? ["--resume", resume] : []),
-            ...(assistant.model === "default" ? [] : ["--model", assistant.model]),
+            ...(model === "default" ? [] : ["--model", model]),
             ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? []),
         ];
         const env = withEnv(cleanEnv(), more), PATH = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
@@ -213,6 +215,8 @@ export const claude: Harness = {
             }
             // (its auto mode doesn't ask: it says no to what looks risky, and the user should know)
             case "PermissionDenied": return { is: "blocked", id: str(body.tool_use_id), ...asking(tool, input), why: str(body.reason) };
+            // (a helper of its own may write too, and that's for its own eyes)
+            case "MessageDisplay": return body.agent_id ? { is: "nothing" } : { is: "writes", id: str(body.message_id), text: str(body.delta) };
             case "Stop": return { is: "done", last: str(body.last_assistant_message) };
             case "StopFailure": return { is: "failed", why: WHY[str(body.error)] ?? (short(str(body.last_assistant_message) || str(body.error_details) || str(body.error), 200) || "Something went wrong."), out: body.error === "authentication_failed" };
             case "Interrupt": return { is: "stopped" };
@@ -233,6 +237,13 @@ export const claude: Harness = {
     permissions(body) {
         const mode = body.permission_mode === "manual" ? "default" : body.permission_mode;
         return body.agent_id ? null : (Object.keys(MODES) as Permissions[]).find((p) => MODES[p] === mode) ?? null;
+    },
+    // (before it has one, a terminal is called after the program in it)
+    title: (t) => (/^claude( code)?$|^([a-z]:)?[\\/]/i.test(t) ? null : short(t, 60) || null),
+    // (its box is what comes after the last of its signs. A long text isn't written out in there)
+    holds(screen, text) {
+        const lines = screen.split("\n"), at = lines.findLastIndex((l) => /^\s*[│┃|]?\s*❯/.test(l)), box = at < 0 ? "" : lines.slice(at).join(" ").replace("❯", " ").replace(/\s+/g, " "), begin = text.replace(/\s+/g, " ").trim().slice(0, 30);
+        return !!begin && (box.includes(begin) || /\[Pasted text/i.test(box));
     },
     busy: (screen) => /esc to interrupt/i.test(screen),
     hurries: (screen) => /automatically\s+(block|deny)/i.test(screen),

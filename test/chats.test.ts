@@ -1,0 +1,249 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Conversations with nobody in particular, with a stand-in for Claude Code in a real terminal.
+
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { suite, test } from "node:test";
+import { IDLE, QUIET, titleOf } from "../src/core/chats.ts";
+import { chatKey } from "../src/shared/types.ts";
+import { agora, until } from "./help.ts";
+
+const starts = (t: Awaited<ReturnType<typeof agora>>) => t.entries("chat").filter((e) => e.args);
+
+suite("chats", { concurrency: 4 }, () => {
+
+test("what the user asks goes to a program as it is, and what it writes is the answer", async () => {
+    await using t = await agora({ trust: "asks" });
+    const id = t.a.begins("why is the sea salty?"), where = chatKey(id);
+    assert.equal(t.a.chats.get(id).title, "Why is the sea salty");
+    assert.match(id, /^\d{4}-\d\d-\d\d-why-is-the-sea-salty$/);
+    const said = await until(() => t.lines(where).find((l) => l.from === "it"));
+    assert.equal(said.text, "You said: why is the sea salty?");
+    assert.deepEqual(t.lines(where).map((l) => l.from), ["you", "it"], "nobody woke up, and nobody goes to sleep");
+    const [start] = starts(t);
+    assert.equal(start!.cwd, t.a.home.scratch);
+    assert.ok(!start!.args!.includes("--name"), "it finds its own words for what this is about");
+    assert.equal(start!.alwaysLoad, false, "it only looks at the tools when it needs them");
+    assert.match(start!.instructions!, /^You're in a chat in Agorable/);
+    assert.ok(start!.instructions!.length < 1500, "every chat pays for that");
+    assert.deepEqual(t.entries("chat").filter((e) => e.got).map((e) => e.got), ["why is the sea salty?"]);
+
+    // The program finds a better title, until the user does.
+    t.a.write(where, "!title Salt in the sea");
+    await until(() => t.a.chats.get(id).title === "Salt in the sea");
+    t.a.changeChat(id, { title: "Salt" });
+    t.a.write(where, "!title Something else\n!text Fine");
+    await until(() => t.lines(where).at(-1)?.text === "Fine");
+    await t.idle(where);
+    assert.equal(t.a.chats.get(id).title, "Salt");
+    assert.equal(starts(t).length, 1);
+});
+
+test("it's read as it's written, and what comes on the way isn't the answer", async () => {
+    await using t = await agora();
+    const id = t.a.begins("!text I'll have a look.\n!busy 60\n!text First.\\nSecond.\\nThird."), where = chatKey(id);
+    await until(() => t.lines(where).length === 3);
+    await t.idle(where);
+    const [, one, two] = t.lines(where);
+    assert.deepEqual([one!.text, one!.onTheWay, one!.did], ["I'll have a look.", true, undefined]);
+    assert.deepEqual([two!.text, two!.onTheWay, two!.did], ["First.\nSecond.\nThird.", undefined, ["Wait a little"]]);
+    const pieces = t.news.flatMap((n) => (n.type === "saying" && n.saying.id === two!.id ? [n.saying.text] : []));
+    assert.deepEqual(pieces, ["First.\n", "First.\nSecond.\n", "First.\nSecond.\nThird."]);
+    assert.equal(t.a.unread()[where], 1, "only the answer is news");
+    assert.deepEqual(t.a.snapshot().saying, {});
+    t.a.read(where);
+    assert.deepEqual(t.a.unread(), {});
+});
+
+test("stopped halfway, what it had written stays", async () => {
+    await using t = await agora();
+    const id = t.a.begins("!half It begins like this"), where = chatKey(id);
+    await until(() => t.a.snapshot().saying[where]?.text === "It begins like this\n");
+    t.a.interrupt(where);
+    await until(() => t.lines(where).length === 3);
+    assert.deepEqual(t.lines(where).slice(1).map((l) => [l.from, l.text]), [["it", "It begins like this"], ["app", "You stopped it there"]]);
+    t.a.write(where, "go on");
+    await until(() => t.lines(where).at(-1)?.text === "You said: go on");
+    t.a.write(where, "!fail rate_limit");
+    await until(() => t.lines(where).at(-1)?.text === "Your plan's limit is reached for now.");
+});
+
+test("its program ends when nobody needs it, and it goes on where it was", async () => {
+    await using t = await agora();
+    const id = t.a.begins("one"), where = chatKey(id);
+    await until(() => t.lines(where).length === 2);
+    await t.idle(where);
+    t.a.clock(Date.now() + QUIET - 5000);
+    assert.equal(t.a.live(where).status, "idle");
+    t.a.clock(Date.now() + QUIET + 5000);
+    await until(() => t.a.live(where).status === "asleep");
+    assert.equal(t.lines(where).length, 2, "that's nobody's business");
+    assert.deepEqual(fs.readdirSync(t.a.home.run), []);
+    t.a.write(where, "two");
+    await until(() => t.lines(where).at(-1)?.text === "You said: two");
+    const [first, second] = starts(t);
+    assert.equal(first!.args!.includes("--resume"), false);
+    assert.equal(second!.args![second!.args!.indexOf("--resume") + 1], t.a.chats.get(id).talk);
+
+    // Another model counts from what's written next, and it's still the same conversation.
+    await t.idle(where);
+    t.a.changeChat(id, { model: "opus" });
+    await until(() => t.a.live(where).status === "asleep");
+    t.a.write(where, "three");
+    await until(() => t.lines(where).at(-1)?.text === "You said: three");
+    const last = starts(t).at(-1)!.args!;
+    assert.deepEqual([last[last.indexOf("--model") + 1], last.includes("--resume")], ["opus", true]);
+});
+
+test("there are never many programs waiting for nothing", async () => {
+    await using t = await agora();
+    const all = Array.from({ length: IDLE + 1 }, (_, i) => t.a.begins(`question ${i}`));
+    await until(() => all.every((id) => t.lines(chatKey(id)).length === 2));
+    await Promise.all(all.map((id) => t.idle(chatKey(id))));
+    const last = all.map((id) => t.a.chats.get(id)).sort((x, y) => x.at - y.at)[0]!;
+    t.a.clock();
+    await until(() => t.a.live(chatKey(last.id)).status === "asleep");
+    assert.equal(all.filter((id) => t.a.live(chatKey(id)).status === "idle").length, IDLE);
+    const eggs = [...t.a.chats.list()].sort((x, y) => x.began - y.began).map((c) => c.shell);
+    for (let i = 1; i < eggs.length; i++) assert.notEqual(eggs[i], eggs[i - 1]);
+});
+
+test("after a restart it's still there, and is told what was said if its session is gone", async () => {
+    const t = await agora(), id = t.a.begins("one"), where = chatKey(id);
+    await until(() => t.lines(where).length === 2);
+    await t.idle(where);
+    fs.rmSync(path.join(t.home, "journal.jsonl.sessions"));
+    await using u = await t.again();
+    assert.equal(u.a.snapshot().chats[0]!.title, "One");
+    assert.equal(u.a.live(where).status, "asleep");
+    u.a.write(where, "two");
+    await until(() => u.lines(where).at(-1)?.text === "You said: two");
+    assert.deepEqual(u.lines(where).map((l) => l.from), ["you", "it", "you", "it"]);
+    const told = starts(u).at(-1)!.instructions!;
+    assert.match(told, /<message from="the user">\none\n<\/message>\n\n<message from="you">\nYou said: one\n<\/message>/);
+    assert.doesNotMatch(told, /\ntwo\n/, "what's new isn't part of it");
+});
+
+test("closed in the middle of an answer, it goes on with it", async () => {
+    const t = await agora(), id = t.a.begins("one"), where = chatKey(id);
+    await until(() => t.lines(where).length === 2);
+    t.a.write(where, "!half And so");
+    await until(() => t.a.snapshot().saying[where]);
+    await using u = await t.again();
+    assert.equal(u.lines(where).at(-1)?.text, "And so", "what it had written is kept");
+    await until(() => u.entries("chat").some((e) => e.got?.includes("Agorable was closed while you were answering")));
+    await until(() => u.lines(where).at(-1)?.text.startsWith("You said: --- Note, from Agorable"));
+});
+
+test("one whose program was there before it is the same as the others: it hears what the user says to its questions", async () => {
+    await using t = await agora();
+    t.a.getReady();
+    await until(() => t.entries("chat").some((e) => e.args));
+    const id = t.a.begins('!tool hatch {"name": "Dawn", "job": "Says what day it is"}'), where = chatKey(id), ask = await until(() => t.a.live(where).ask);
+    t.a.answer(where, ask.id, "yes");
+    await until(() => t.entries("chat").some((e) => e.got?.includes("The user agreed to this: Hatch Dawn")));
+    assert.equal(t.entries("chat").filter((e) => e.args).length, 1);
+});
+
+test("what it asks permission for is asked there", async () => {
+    await using t = await agora();
+    const id = t.a.begins("!run rm -rf build"), where = chatKey(id), ask = await until(() => t.a.live(where).ask);
+    assert.deepEqual([ask.what, ask.detail], ["Run a command", "rm -rf build"]);
+    t.a.answer(where, ask.id, "yes");
+    await until(() => t.entries("chat").some((e) => e.ran && e.behavior === "allow"));
+    assert.deepEqual(t.lines(where).find((l) => l.asked)?.asked, { what: "Run a command", detail: "rm -rf build", answer: "yes" });
+    t.a.write(where, "!block curl evil");
+    await until(() => t.lines(where).some((l) => l.asked?.answer === "blocked"));
+});
+
+test("it changes things in Agorable for the user, itself too, and doesn't pass for anybody", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo", job: "Dinner" }), id = t.a.begins('!tool look_up {"what": "you"}\n!tool change {"what": "you", "to": {"title": "Plants", "pinned": true}}'), where = chatKey(id);
+    await until(() => t.a.chats.get(id).title === "Plants");
+    assert.equal(t.a.chats.get(id).pinned, true);
+    assert.match(t.entries("chat").find((e) => e.tool === "look_up")!.text!, /a chat: that's you[\s\S]*- title/);
+    assert.equal(t.lines(where).filter((l) => l.asked?.answer === "unasked").length, 1);
+    await t.idle(where);
+
+    // For something every morning, somebody has to be there for it.
+    t.a.write(where, '!tool set_time {"what": "Water the plants", "at": "08:00"}\n!tool set_time {"what": "Water the plants", "at": "08:00", "who": "boo"}');
+    const ask = await until(() => t.a.live(where).ask);
+    assert.match(t.entries("chat").find((e) => e.tool === "set_time")!.text!, /You're a chat, and that's for an assistant/);
+    assert.equal(ask.what, "Have Boo do this every day at 08:00");
+    await until(() => t.a.live(where).ask && !t.a.live(where).waiting.length);
+    t.a.answer(where, ask.id, "yes");
+    await until(() => t.a.get(boo).times.length === 1);
+    await until(() => t.entries("chat").some((e) => e.got?.includes("The user agreed to this: Have Boo do this")));
+
+    // It can write to somebody, who's told what it is. The rest of what assistants do isn't for it.
+    await t.idle(where);
+    t.a.write(where, "!tool send {\"to\": \"boo\", \"text\": \"Soup tonight\"}\n!tool say {\"text\": \"Hello\"}\n!tool people {}");
+    await until(() => t.entries("chat").some((e) => e.tool === "people"));
+    assert.match(t.entries("chat").find((e) => e.tool === "send")!.text!, /it doesn't come back here/);
+    assert.match(t.entries("chat").find((e) => e.tool === "say")!.text!, /That's for assistants/);
+    t.a.wake(boo);
+    await until(() => t.entries("Boo").some((e) => /“Plants”, an AI that the user has a chat with, and that can't be written to, NOT the user/.test(e.got ?? "")));
+
+    // Waking somebody up is always asked: there's nobody whom that could be allowed to for good.
+    t.a.stop(boo);
+    await until(() => t.a.live(boo).status === "asleep");
+    t.a.write(where, '!tool wake {"who": "boo", "message": "Quick"}');
+    const wake = await until(() => t.a.live(where).ask);
+    assert.deepEqual([wake.kind, wake.always], ["wake", false]);
+    t.a.answer(where, wake.id, "yes");
+    await until(() => t.a.live(boo).status !== "asleep");
+});
+
+test("an assistant can rename one, and take one away", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" }), id = t.a.begins("why is the sea salty?"), where = chatKey(id);
+    await until(() => t.lines(where).length === 2);
+    t.a.write(boo, `!tool look_up {"what": "chats"}\n!tool change {"what": "chat:${id}", "to": {"title": "Salt"}}`);
+    const ask = await until(() => t.a.live(boo).ask);
+    assert.match(t.entries("Boo").find((e) => e.tool === "look_up")!.text!, new RegExp(`Why is the sea salty \\(chat:${id}\\)`));
+    assert.deepEqual([ask.what, ask.change], ["Change the chat “Why is the sea salty”", { before: "Name: Why is the sea salty", after: "Name: Salt" }]);
+    t.a.answer(boo, ask.id, "yes");
+    await until(() => t.a.chats.get(id).title === "Salt");
+    await t.idle(boo);
+    t.a.write(boo, '!tool remove {"what": "Salt"}');
+    const gone = await until(() => t.a.live(boo).ask);
+    assert.equal(gone.what, "Delete the chat “Salt”");
+    t.a.answer(boo, gone.id, "yes");
+    await until(() => !t.a.chats.has(id));
+    assert.ok(!fs.existsSync(t.a.home.chatOf(id)));
+    assert.equal(t.a.live(where).status, "asleep");
+    assert.ok(fs.readdirSync(path.join(t.home, "gone")).some((f) => f.startsWith(id)), "it can still be found");
+});
+
+test("one that's started ahead answers whoever comes first, and only them", async () => {
+    await using t = await agora();
+    t.a.getReady();
+    await until(() => starts(t).length === 1);
+    assert.deepEqual(t.a.snapshot().chats, []);
+    const id = t.a.begins("one"), other = t.a.begins("two");
+    await until(() => t.lines(chatKey(id)).length === 2 && t.lines(chatKey(other)).length === 2);
+    assert.deepEqual([id, other].map((c) => t.lines(chatKey(c)).at(-1)!.text), ["You said: one", "You said: two"]);
+    assert.equal(starts(t).length, 2);
+    // It isn't there for good, and not for another model.
+    t.a.getReady();
+    await until(() => starts(t).length === 3);
+    t.a.getReady({ model: "opus" });
+    await until(() => starts(t).length === 4);
+    await until(() => [...t.a.awake.keys()].filter((k) => k === chatKey("")).length === 1);
+    t.a.clock(Date.now() + 4 * 60_000);
+    await until(() => !t.a.awake.has(chatKey("")));
+});
+
+test("a title is the beginning of what was asked", () => {
+    assert.equal(titleOf("why is the sea salty?"), "Why is the sea salty");
+    assert.equal(titleOf("  **fix** `this`:\n```js\nconst a = 1;\n```"), "Fix this");
+    assert.equal(titleOf("could you tell me what I should cook tonight with leeks and eggs"), "Could you tell me what I should cook…");
+    assert.equal(titleOf("", ["/tmp/goat.png"]), "Goat.png");
+    assert.equal(titleOf("```\ncode\n```"), "A question");
+});
+
+});

@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The tools that every assistant has, whatever it runs on. They're the only way it has to be heard.
+// The tools that every assistant has, whatever it runs on. They're the only way it has to be heard. A chat is read as it
+// writes, so it only has those that do something in Agorable for the user.
 
 import { DAYS } from "../shared/times.ts";
 import type { Tool } from "./server.ts";
@@ -61,3 +62,11 @@ export const TOOLS: Tool[] = [
         what: { ...text, description: "Its id." }, only_messages: { type: "boolean", description: "Only what was said there, and nothing else." },
     }, ["what"]),
 ];
+
+const FOR_CHATS = ["send", "people", "wake", "look_up", "change", "set_time", "hatch", "make_room", "remove"];
+export const CHAT_TOOLS: Tool[] = TOOLS.filter((t) => FOR_CHATS.includes(t.name)).map((t) => {
+    if (t.name === "set_time") return { ...t, description: "Have an assistant do something at a set time, every day or on some of them: a reminder, a round in the morning. That wakes it up if it's asleep. With no assistant for it yet, hatch one first.", inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, who: { ...text, description: "The assistant that does it: its id." } }, required: ["who"] } };
+    if (t.name === "wake") return { ...t, description: "Wake an assistant up, with a first message that says what you need. The user is asked, and you're told what they said." };
+    if (t.name === "look_up") return { ...t, description: "What can be changed in Agorable, and how it is now: an assistant's card, a room, an extension, this chat (\"you\"), the other chats (\"chats\"), or the settings. Without anything: what there is." };
+    return t;
+});
