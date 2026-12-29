@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { suite, test } from "node:test";
-import { agora, folder, until } from "./help.ts";
+import { agora, folder, remove, until } from "./help.ts";
 import { pace } from "../src/core/session.ts";
 
 suite("permissions", { concurrency: 4 }, () => {
@@ -62,7 +62,7 @@ test("a folder of the user's isn't trusted for them", async () => {
     assert.equal(fs.realpathSync(t.entries().find((e) => e.cwd)!.cwd!), fs.realpathSync(mine));
     t.a.stop(boo);
     await until(() => t.a.live(boo).status === "asleep");
-    fs.rmSync(mine, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await remove(mine);
 });
 
 test("how much it asks: its card first, then the settings, and auto when nobody chose", async () => {

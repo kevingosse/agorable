@@ -36,11 +36,22 @@ export function fill(el: HTMLElement, ...children: Child[]): void {
     el.replaceChildren(...(children.flat(Infinity as 1) as Child[]).filter((c) => c != null && c !== false).map((c) => (c instanceof Node ? c : String(c))));
 }
 
+/** Draws something in there again, and what had the keyboard has it still: the same row, or the same button. */
+export function redraws(el: HTMLElement, draw: () => void): void {
+    const on = document.activeElement as HTMLElement | null, was = on && on !== el && el.contains(on) ? on : null;
+    const id = was?.closest<HTMLElement>("[data-id]")?.dataset.id, same = (x: HTMLElement): boolean => (was!.dataset.id !== undefined ? x.dataset.id === id : [x.tagName, x.title, x.textContent].join() === [was!.tagName, was!.title, was!.textContent].join());
+    draw();
+    if (!was || was.isConnected) return;
+    const at = (id !== undefined && el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)) || el;
+    [at, ...at.querySelectorAll<HTMLElement>("*")].find((x) => x !== el && same(x))?.focus({ preventScroll: true });
+}
+
 // ---------- icons: 16 x 16 line drawings ----------
 const ICONS: Record<string, string> = {
     plus: "M8 3v10M3 8h10",
     close: "M4 4l8 8M12 4l-8 8",
     out: "M9.5 2.5h4v4M13.5 2.5l-6 6M11.5 9.2v4.3h-9v-9h4.3",
+    home: "M2.6 7.7L8 2.9l5.4 4.8M4.2 6.5v6.4h7.6V6.5M6.9 12.9V9.6h2.2v3.3",
     gear: "M8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2",
     dots: "M3.4 8h.01M8 8h.01M12.6 8h.01",
     up: "M8 13V3.4M3.9 7.4L8 3.3l4.1 4.1",

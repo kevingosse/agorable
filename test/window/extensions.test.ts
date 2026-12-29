@@ -167,20 +167,29 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         const t = await start();
         try {
             await t.call("hatch", { name: "Boo" });
-            extension(t.home, "look", { "extension.json": { name: "Look", style: "look.css", glance: "glance.html" }, "look.css": ".side { background: rgb(1, 2, 3); }", "glance.html": `${HEAD}<button id="b">More</button><script type="module">await agorable.ready; document.getElementById("b").onclick = () => agorable.popover("more.html", { width: 300 });</script>`, "more.html": `${HEAD}<p>All of it</p><a href="https://example.com" target="_blank">There</a>` });
+            extension(t.home, "look", { "extension.json": { name: "Look", style: "look.css", glance: "glance.html" }, "look.css": ".side { background: rgb(1, 2, 3); }", "glance.html": `${HEAD}<button id="b">More</button><script type="module">await agorable.ready; const b = document.getElementById("b"); b.onclick = () => agorable.popover("more.html", { width: 300 }); b.dataset.on = "";</script>`, "more.html": `${HEAD}<p>All of it</p><a href="https://example.com" target="_blank">There</a>` });
             await there(t, "look");
             await t.page.click(".side-foot .side-link");
             await t.page.click('.set-row.ext[data-ext="look"] .switch');
             await t.page.locator(".sheet", { hasText: "Change how Agorable looks" }).locator("button", { hasText: "Turn it on" }).click();
             await t.page.waitForFunction(() => getComputedStyle(document.querySelector(".side")!).backgroundColor === "rgb(1, 2, 3)");
             await t.page.click('.sheet button:text("Done")');
-            const more = t.page.frameLocator(".x-glance iframe").locator("#b"), popover = t.page.locator(".x-bubble.fits");
+            const more = t.page.frameLocator(".x-glance iframe").locator("#b[data-on]"), popover = t.page.locator(".x-bubble.fits");
+            // (it moves for as long as its page finds out how large it is)
+            await t.page.waitForFunction(() => { const w = window as any, at = document.querySelector(".x-glance.fits")?.getBoundingClientRect().left; if (at !== w.wasAt) { w.wasAt = at; w.since = Date.now(); } return at !== undefined && Date.now() - w.since > 200; });
             await more.click();
             await popover.waitFor();
             const box = (await popover.boundingBox())!;
             assert.ok(box.width === 300 && box.height > 30 && box.height < 200, JSON.stringify(box));
+            // The same button puts it away, for good; and so does a click anywhere else.
             await t.page.waitForTimeout(450);
             await more.click();
+            await t.page.waitForTimeout(250);
+            assert.equal(await t.page.locator(".x-bubble").count(), 0);
+            await t.page.waitForTimeout(250);
+            await more.click();
+            await popover.waitFor();
+            await t.page.mouse.click(700, 500);
             await popover.waitFor({ state: "detached" });
             extension(t.home, "look", { "look.css": ".side { background: rgb(4, 5, 6); }" });
             await t.page.waitForFunction(() => getComputedStyle(document.querySelector(".side")!).backgroundColor === "rgb(4, 5, 6)");

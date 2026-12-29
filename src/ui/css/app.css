@@ -163,6 +163,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 .lately time, .times time { color: var(--t3); font-size: 12px; white-space: nowrap; }
 .lately .more-of { color: var(--t3); }
 .begin.asleep h2 { margin: 10px 0 0; }
+.begin.asleep .nest .body-grab, .card-pic .body-grab { pointer-events: auto; cursor: grab; }
 .begin.asleep .nest { margin-top: 52px; }   /* (for what it says in its sleep) */
 .begin .job { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin: 3px 0 18px; color: var(--t2); }
 .times { width: 100%; margin-top: 22px; }
@@ -573,7 +574,10 @@ body:has(.find-wrap) [data-drag] { -webkit-app-region: no-drag; }
 @container app (max-width: 860px) { .offer { grid-template-columns: 1fr; } .offer-nest { min-height: 84px; } .keep { grid-template-columns: 1fr; gap: 10px; } .keep-looks { display: none; } .keep-stage { height: 130px; } }
 
 /* ---------- what's carried ---------- */
-.hand { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; width: 0; } .hand > .standing { position: absolute; transform: translate(-50%, -82%); max-width: none; filter: drop-shadow(0 5px 4px rgba(20, 12, 30, .28)); }
-.hand > span { position: absolute; top: 14px; transform: translateX(-50%); padding: 3px 9px; border-radius: 8px; background: var(--btn); color: var(--on-btn); font-size: 12.5px; white-space: nowrap; } .hand > span:empty { display: none; }
+.hand { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; width: 0; } .hand > .body > canvas { filter: drop-shadow(0 5px 4px rgba(20, 12, 30, .28)); }
+.hand > span { position: absolute; left: 0; top: 0; width: max-content; padding: 3px 9px; border-radius: 8px; background: var(--btn); color: var(--on-btn); font-size: 12.5px; white-space: nowrap; } .hand > span:empty { display: none; }
 body.carrying, body.carrying * { cursor: grabbing !important; }
 .takes { border-radius: 10px; background: var(--a-soft, var(--press)) !important; box-shadow: inset 0 0 0 1.5px var(--a-line, var(--t3)); }
+.row-end .is-out { color: var(--t3); }
+.is-away { position: absolute; inset: auto 0 14px; display: grid; justify-items: center; gap: 3px; margin: 0; color: var(--t3); }
+.btn.keys.on { background: var(--a-soft); box-shadow: inset 0 0 0 1.5px var(--a-line); }

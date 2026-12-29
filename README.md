@@ -10,6 +10,8 @@ its own, and a face.
 - Assistants that run on [Claude Code](https://claude.com/claude-code): your own, unmodified, with your own plan. Each one is awake or asleep, and starts from its memory when it wakes up.
 - Rooms, where several of them talk, and you with them. Each one is seen as a chat, or as a place where they stand and speak in bubbles.
 - One box that finds or asks (Ctrl+K): an assistant, a room, a chat, or anything that was ever said, shown where it was said. What isn't found becomes a question.
+- Out of the window, on your desktop: drag an assistant or a chat past the edge. It stays where you put it, and what it has to say is said over its head. Click it for a small conversation, drag it back to send it home.
+- Ctrl+Space asks anything, from any program. Other keys can do that, or none.
 - What they ask permission for is asked in the window. How much they ask is up to you, for all of them in the settings and for each on its card. By default, that's Claude Code's auto mode: it decides by itself what's safe, and blocks the rest.
 - Pictures and files, given to them or shown by them.
 - What you can do in the window, you can ask an assistant for: "tell me every weekday at half past seven which plants need water", "I'd like somebody for the taxes". What matters is shown to you first, and you say yes or no.
@@ -21,8 +23,7 @@ its own, and a face.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
 
-Not there yet: assistants on the desktop, and other programs to run on (Codex, Antigravity, Grok,
-Copilot). [The backlog](BACKLOG.md) has the details.
+Not there yet: other programs to run on (Codex, Antigravity, Grok, Copilot). [The backlog](BACKLOG.md) has the details.
 
 ## Try it
 

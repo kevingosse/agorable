@@ -27,6 +27,9 @@ export const WINDOW: Record<string, Way> = {
     join: { by: "change" },
     leave: { by: "change" },
     closeRoom: { by: "remove" },
+    // out on the desktop
+    takeOut: { by: "change" },
+    callBack: { by: "change" },
     // chats
     begins: { only: "Those are the user's words, to somebody new each time.", tells: true },
     getReady: { only: "The window says that so that a chat answers sooner." },

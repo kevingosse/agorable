@@ -1,0 +1,368 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Out of the window. All of it happens out of sight, on a screen that isn't there; and the mouse is only a pair of numbers.
+
+import assert from "node:assert/strict";
+import { suite, test } from "node:test";
+import type { Page } from "playwright-core";
+import { cut, start } from "./help.ts";
+
+type T = Awaited<ReturnType<typeof start>>;
+interface Area { x: number; y: number; width: number; height: number }
+/** That screen: see Desktop.areas. */
+const SCREEN = { x: -9000, y: 0, width: 1500, height: 900 }, wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+function desk(t: T) {
+    const own = (who: string): string => `out.html?who=${encodeURIComponent(who)}`, seen = new Set<Page>();
+    const listen = (p: Page): void => { if (seen.has(p)) return; seen.add(p); p.setDefaultTimeout(5000); p.on("pageerror", (e) => t.errors.push(e.stack ?? e.message)); p.on("console", (m) => { if (m.type() === "error") t.errors.push(m.text()); }); };
+    t.app.on("window", listen);
+    const eventually = async <X>(what: () => X | Promise<X>, name: string): Promise<NonNullable<X>> => { for (const end = Date.now() + 5000; Date.now() < end; await wait(25)) { const x = await what(); if (x) return x; } throw new Error(`Never: ${name}`); };
+    /** page: a part of its address. Null: there's no such window. */
+    const bounds = (page: string): Promise<(Area & { visible: boolean }) | null> => t.app.evaluate(({ BrowserWindow }, page) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes(page)); return w ? { ...w.getBounds(), visible: w.isVisible() } : null; }, page);
+    const page = async (part: string): Promise<Page> => { const p = await eventually(() => t.app.windows().find((x) => x.url().includes(part)), `a window for ${part}`); listen(p); return p; };
+    return {
+        eventually, bounds, own,
+        out: async (): Promise<Record<string, { x: number; y: number } | null>> => (await t.call("snapshot")).out,
+        /** Its page, once it stands there. */
+        async stands(who: string): Promise<Page> { const p = await page(own(who)); await eventually(async () => (await bounds(own(who)))?.visible, `${who} on the desktop`); await p.waitForSelector(".body canvas"); return p; },
+        small: () => page("small.html"),
+        gone: (who: string) => eventually(async () => !(await bounds(own(who))), `${who} away from the desktop`),
+        /** The mouse goes there, in the window of that page. */
+        async point(p: Page, x: number, y: number): Promise<void> { await t.app.evaluate((_, [url, x, y]) => (globalThis as any).desktop.points(url, x, y), [p.url(), x, y] as const); await wait(90); },
+        /** Whether a click there would be for that window, and not for what's under it. */
+        takes: (who: string): Promise<boolean> => t.app.evaluate((_, who) => (globalThis as any).desktop.own.get(who).takes, who),
+        asks: () => t.app.evaluate(() => { (globalThis as any).desktop.ask(); }),
+        away: (seconds: number) => t.app.evaluate((_, s) => { (globalThis as any).desktop.idle = s; }, seconds),
+        said: () => t.app.evaluate(() => (globalThis as any).said as { where: string }[]),
+    };
+}
+/** Where its feet are in its own window. */
+const FEET = { x: 400, y: 594 };
+
+suite("desktop", { concurrency: 3 }, () => {
+
+test("somebody comes out, says over its head what it has to say, and goes home", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal", job: "Plants" }), pip = await t.call("hatch", { name: "Pip", job: "Dinner" });
+        await t.page.click(`.row[data-id="${boo}"]`, { button: "right" });
+        await t.page.click(".menu-item >> text=Take out on the desktop");
+        const b = await d.stands(boo), at = (await d.out())[boo]!;
+        assert.ok(at.x > SCREEN.x && at.x < SCREEN.x + SCREEN.width && at.y > 0 && at.y < SCREEN.height, JSON.stringify(at));
+        await d.eventually(async () => { const w = await d.bounds(d.own(boo)); return w && w.x === at.x - FEET.x && w.y === at.y - FEET.y; }, "its window where its feet have to be");
+        assert.deepEqual(await b.evaluate(cut), []);
+        await t.page.waitForSelector(`.row[data-id="${boo}"] .is-out`);
+        // (there's only one of it: its page says so)
+        await t.page.click(`.row[data-id="${boo}"]`);
+        assert.match((await t.page.textContent(".nest"))!, /On your desktop/);
+        assert.equal(await t.page.locator(".nest .body").count(), 0);
+        await t.page.click(`.row[data-id="${pip}"]`);
+
+        await t.call("write", boo, "!say The **basil** needs water.");
+        await b.waitForSelector(".bubble.typed");
+        assert.equal(await b.textContent(".bubble-text"), "The basil needs water.");
+        // (it's said there, and not by the system too; and it isn't said again in the window's list once somebody was there to see it)
+        assert.equal((await d.said()).length, 0);
+        await b.hover(".bubble");
+        await b.click(".bubble-close");
+        await d.eventually(async () => !(await t.call("snapshot")).unread[boo], "it's read");
+        // What's long is cut, and the rest is one click away.
+        await t.call("write", boo, `!say ${"All of the plants on the balcony want something else. ".repeat(12)}`);
+        await b.waitForSelector(".bubble >> text=Read the rest");
+        assert.ok((await b.textContent(".bubble-text p"))!.length < 290);
+        const inside = await b.evaluate(() => { const r = document.querySelector(".bubble")!.getBoundingClientRect(), a = document.querySelector(".out-room")!.getBoundingClientRect(); return r.left >= a.left && r.top >= a.top && r.right <= a.right && r.bottom <= a.bottom; });
+        assert.ok(inside, "on its screen");
+        // And what's said to others isn't its business.
+        await t.call("write", pip, "!say Soup.");
+        await d.eventually(async () => (await d.said()).some((n) => n.where === pip), "a notice for the one that's in the window");
+
+        await t.page.click(`.row[data-id="${boo}"]`);
+        await t.page.click(".head .to-out");
+        await d.gone(boo);
+        assert.deepEqual(await d.out(), {});
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("the mouse goes through where there's nothing; who it is, and a small conversation next to it", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal", job: "Plants" });
+        await t.call("takeOut", boo);
+        const b = await d.stands(boo);
+        await b.waitForTimeout(600);
+        assert.equal(await d.takes(boo), false);
+        await d.point(b, FEET.x, FEET.y - 40);
+        assert.equal(await d.takes(boo), true);
+        await b.waitForSelector(".tag");
+        assert.equal(await b.textContent(".tag"), "Booasleep");
+        // (next to it, and not on it)
+        await d.point(b, FEET.x - 80, FEET.y - 30);
+        assert.equal(await d.takes(boo), false);
+        await b.waitForSelector(".tag", { state: "detached" });
+
+        await d.point(b, FEET.x, FEET.y - 40);
+        await b.mouse.click(FEET.x, FEET.y - 40);
+        const s = await d.small();
+        await s.waitForSelector(".small-talk textarea");
+        const [own, next] = await Promise.all([d.bounds(d.own(boo)), d.eventually(async () => { const x = await d.bounds("small.html"); return x?.visible ? x : null; }, "the small conversation")]);
+        assert.ok(next.y + next.height <= own!.y + FEET.y - 60 && Math.abs(next.x + next.width / 2 - own!.x - FEET.x) < 260, JSON.stringify([own, next]));
+        await s.fill("textarea", "!say Water it tonight.");
+        await s.press("textarea", "Enter");
+        await s.waitForSelector(".msg.named >> text=Water it tonight.");
+        // (it isn't said twice)
+        await b.waitForTimeout(300);
+        assert.equal(await b.locator(".bubble").count(), 0);
+        assert.equal((await t.call("snapshot")).unread[boo] ?? 0, 0);
+        await s.keyboard.press("Escape");
+        await d.eventually(async () => !(await d.bounds("small.html"))!.visible, "it's shut");
+        // Twice for Agorable.
+        await d.point(b, FEET.x, FEET.y - 40);
+        await b.mouse.dblclick(FEET.x, FEET.y - 40);
+        await t.page.waitForSelector(".head .whose >> text=Boo");
+        await d.eventually(async () => !(await d.bounds("small.html"))!.visible, "it's shut again");
+        // Its menu.
+        await d.point(b, FEET.x, FEET.y - 40);
+        await b.mouse.click(FEET.x, FEET.y - 40, { button: "right" });
+        assert.deepEqual(await b.locator(".menu-label").allTextContents(), ["Talk", "Open in Agorable", "That's all for now", "Send home"]);
+        // (nobody says that the user has clicked elsewhere: it goes away once the mouse has)
+        await d.point(b, 40, 40);
+        await b.waitForSelector(".menu", { state: "detached" });
+        await d.point(b, FEET.x, FEET.y - 40);
+        await b.click(".tag [aria-label='Send home']");
+        await d.gone(boo);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("a question stays over its head until it's answered; and what nobody was there to see stays marked", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" });
+        await t.page.click('.starters .box');
+        await t.page.keyboard.press("Escape");
+        await t.call("takeOut", boo);
+        const b = await d.stands(boo);
+        await t.call("write", boo, "!run npm test");
+        await b.waitForSelector(".bubble-buttons >> text=Go ahead");
+        assert.match((await b.textContent(".bubble-text"))!, /^May I\? .*npm test/);
+        assert.equal((await d.said()).length, 0);
+        await b.click(".bubble-buttons >> text=Go ahead");
+        await b.waitForSelector(".bubble-buttons", { state: "detached" });
+        await d.eventually(() => t.entries("Boo").some((e) => e.ran === "npm test" || e.behavior === "allow"), "it was answered");
+        await t.idle(boo);
+        // Nobody's at the computer: it's said, it goes away, and there's still the sign.
+        await b.evaluate(() => {
+            const real = window.setTimeout, clock = performance.now.bind(performance);
+            let more = 0;
+            window.setTimeout = ((fn: () => void, ms = 0) => real(fn, Math.min(ms, 200))) as typeof window.setTimeout;
+            performance.now = () => clock() + more;
+            (window as any).later = (seconds: number) => { more += seconds * 1000; };
+        });
+        const unread = async (): Promise<number> => (await t.call("snapshot")).unread[boo] ?? 0;
+        for (const [away, left] of [[3600, 1], [0, 0]] as const) {
+            await d.away(away);
+            await t.call("write", boo, "!say It's done.");
+            await b.waitForSelector(".bubble");
+            await b.evaluate(() => (window as any).later(40));
+            await b.waitForSelector(".bubble", { state: "detached" });
+            await wait(120);
+            assert.equal(await unread(), left);
+        }
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("carried out through the edge of the window, put down there, and back into a room", async () => {
+    const t = await start(), d = desk(t), { page } = t;
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" }), room = await t.call("open", { name: "Kitchen" });
+        const row = (await page.locator(`.row[data-id="${boo}"]`).boundingBox())!;
+        await page.mouse.move(row.x + 60, row.y + 14);
+        await page.mouse.down();
+        await page.mouse.move(600, 400, { steps: 4 });
+        await page.waitForSelector(".hand .body canvas");
+        assert.deepEqual(await page.evaluate(cut), []);
+        // (it strains against the edge, and it's still whole)
+        await page.mouse.move(1176, 400, { steps: 4 });
+        await page.waitForSelector(".hand >> text=Out on the desktop");
+        await page.waitForTimeout(250);
+        assert.deepEqual(await page.evaluate(cut), []);
+        const whole = (): Promise<boolean> => page.locator(".hand > span").evaluate((el) => { const r = el.getBoundingClientRect(); return r.width > 40 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; });
+        assert.ok(await whole(), "what it says is in the window too");
+        await page.mouse.move(700, 24, { steps: 4 });
+        await page.waitForSelector(".hand >> text=Out on the desktop");
+        assert.ok(await whole(), "at the top as well");
+        await page.mouse.move(1176, 400, { steps: 4 });
+        await page.mouse.move(1300, 420, { steps: 6 });
+        const b = await d.stands(boo);
+        assert.equal(await page.locator(".hand").count(), 0);
+        await page.mouse.move(1340, 500, { steps: 3 });
+        const inHand = (await d.bounds(d.own(boo)))!;
+        await page.mouse.up();
+        const at = await d.eventually(async () => (await d.out())[boo], "it's out");
+        // (its feet are where the hand left them)
+        assert.ok(Math.abs(at.x - (SCREEN.x + 1340)) < 3 && at.y > 500 && at.y < 580, JSON.stringify(at));
+        assert.deepEqual([inHand.x + FEET.x, inHand.y + FEET.y], [at.x, at.y]);
+
+        // Picked up again, it goes with the mouse; and over the window, that says what it would mean to drop it there.
+        await b.waitForTimeout(200);
+        await d.point(b, FEET.x, FEET.y - 40);
+        await b.mouse.move(FEET.x, FEET.y - 40);
+        await b.mouse.down();
+        const target = (await page.locator(`.row[data-id="room:${room}"]`).boundingBox())!, goal = { x: SCREEN.x + target.x + 80, y: target.y + 12 };
+        for (let i = 0; i < 40; i++) {
+            const w = (await d.bounds(d.own(boo)))!, dx = goal.x - (w.x + FEET.x), dy = goal.y - (w.y + FEET.y - 40);
+            if (Math.abs(dx) < 2 && Math.abs(dy) < 2) break;
+            await b.mouse.move(FEET.x + Math.max(-200, Math.min(200, dx)), FEET.y - 40 + Math.max(-200, Math.min(200, dy)));
+            await wait(15);
+        }
+        await b.waitForSelector(".out-says >> text=Joins Kitchen");
+        assert.equal(await page.locator(`.row[data-id="room:${room}"].takes`).count(), 1);
+        await b.mouse.up();
+        await d.gone(boo);
+        const now = await t.call("snapshot");
+        assert.deepEqual([now.out, now.rooms[0].members], [{}, [boo]]);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("picked up wherever it's shown: in its nest, on its card, in a place; and it's only in one of them at a time", async () => {
+    const t = await start(), d = desk(t), { page } = t;
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" }), pip = await t.call("hatch", { name: "Pip" }), room = await t.call("open", { name: "Kitchen", members: [boo, pip], view: "place" });
+        /** Past the right edge, and put down there. */
+        const carryOut = async (sel: string): Promise<void> => {
+            const at = await d.eventually(() => page.locator(sel).first().boundingBox(), sel);
+            await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(700, 380, { steps: 4 });
+            await page.waitForSelector(".hand .body canvas");
+            await page.mouse.move(1310, 400, { steps: 6 });
+            await d.stands(boo);
+            await page.mouse.up();
+            await d.eventually(async () => (await d.out())[boo], `it's out, from ${sel}`);
+        };
+        const home = async (): Promise<void> => { await t.call("callBack", boo); await d.gone(boo); };
+        await page.click(`.row[data-id="${boo}"]`);
+        await carryOut(".nest .body-grab");
+        await page.waitForSelector(".nest >> text=On your desktop");
+        await home();
+        await page.waitForSelector(".nest .body canvas");
+        await page.click(".head button[aria-pressed]");
+        await carryOut(".card-pic .body-grab");
+        await home();
+        await page.click(".head button[aria-pressed]");
+
+        await page.click(`.row[data-id="room:${room}"]`);
+        await page.waitForSelector(".place .body canvas >> nth=1");
+        // Within the room there's nothing to say about that, and it's back where it stood.
+        const at = (await page.locator(`.place [data-who="${boo}"]`).boundingBox())!;
+        await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(700, 380, { steps: 4 });
+        await page.waitForSelector(".hand .body canvas");
+        assert.equal(await page.locator(".hand > span").textContent(), "");
+        assert.equal(await page.locator(`.place .body:has([data-who="${boo}"])`).evaluate((el) => getComputedStyle(el).visibility), "hidden");
+        await page.mouse.up();
+        await page.waitForSelector(".hand", { state: "detached" });
+        await d.eventually(() => page.locator(`.place .body:has([data-who="${boo}"])`).evaluate((el) => getComputedStyle(el).visibility === "visible"), "it's back");
+        await carryOut(`.place [data-who="${boo}"]`);
+        await page.waitForSelector(`.place [data-who="${boo}"]`, { state: "detached" });
+        assert.equal(await page.locator(".place .body canvas").count(), 1);
+        await home();
+        await page.waitForSelector(`.place [data-who="${boo}"]`);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("the line: a question becomes a chat that's out there, and what's begun is kept", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal", job: "Plants and the garden" });
+        await d.asks();
+        const s = await d.small(), box = s.locator(".ask-line textarea");
+        await box.waitFor();
+        // (once it has come up from behind the line)
+        await s.waitForTimeout(400);
+        assert.deepEqual(await s.evaluate(cut), []);
+        assert.match((await s.textContent(".ask-why"))!, /^Ctrl Space opens this from any program/);
+        await box.fill("How long do eggs");
+        await s.keyboard.press("Escape");
+        await d.eventually(async () => !(await d.bounds("small.html"))!.visible, "it's shut");
+        await d.asks();
+        await box.waitFor();
+        assert.equal(await box.inputValue(), "How long do eggs");
+        await box.fill("How long do eggs keep?");
+        await box.press("Enter");
+        const chat = await d.eventually(async () => Object.keys(await d.out()).find((x) => x.startsWith("chat:")), "a chat that's out");
+        await s.waitForSelector(".small-talk .msg.it >> text=You said: How long do eggs keep?");
+        const e = await d.stands(chat);
+        assert.equal((await t.call("snapshot")).chats.length, 1);
+        // Done with it: it goes, and what was said stays.
+        await s.click(".small-head >> text=Done");
+        await d.gone(chat);
+        await d.eventually(() => e.isClosed(), "its page is closed");
+        assert.equal((await t.call("snapshot")).chats.length, 1);
+
+        // To somebody in particular, who comes out for it.
+        await d.asks();
+        await box.waitFor();
+        await box.pressSequentially("@bo");
+        await s.waitForSelector(".ask-option.on >> text=Boo");
+        await box.press("Enter");
+        await s.waitForSelector(".whom:visible >> text=Boo");
+        await box.fill("!say Tonight.");
+        await box.press("Enter");
+        await s.waitForSelector(".small-talk .msg.named >> text=Tonight.");
+        await d.stands(boo);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("pages that have crashed come back", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" });
+        await t.call("takeOut", boo);
+        await d.stands(boo);
+        await t.app.evaluate(({ BrowserWindow }) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.forcefullyCrashRenderer(); });
+        const has = (page: string, what: string): Promise<boolean> => t.app.evaluate(async ({ BrowserWindow }, [page, what]) => {
+            const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith(page));
+            return !!w?.isVisible() && !w.webContents.isCrashed() && !w.webContents.isLoading() && await w.webContents.executeJavaScript(`!!document.querySelector(${JSON.stringify(what)})`).catch(() => false) as boolean;
+        }, [page, what] as const);
+        await d.eventually(() => has("agorable/", `.row[data-id="${boo}"]`), "the window again");
+        await d.eventually(() => has(d.own(boo), ".body canvas"), "Boo on the desktop again");
+    } finally { await t.close(); }
+});
+
+test("other keys, or none, and another size", async () => {
+    const t = await start(), d = desk(t), { page } = t;
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" });
+        await t.call("takeOut", boo);
+        const b = await d.stands(boo), wide = () => b.evaluate(() => document.querySelector(".body-grab")!.getBoundingClientRect().width), was = await wide();
+        await page.click(".side-link >> text=Settings");
+        const keys = page.locator(".btn.keys");
+        assert.equal(await keys.textContent(), "Ctrl Space");
+        await keys.click();
+        await page.keyboard.press("Alt+Shift+KeyK");
+        await page.waitForSelector(".btn.keys >> text=Alt Shift K");
+        assert.equal((await t.call("snapshot")).settings.askKeys, "Alt+Shift+K");
+        await keys.click();
+        await page.keyboard.press("Escape");
+        assert.equal(await keys.textContent(), "Alt Shift K");
+        await keys.click();
+        await page.keyboard.press("Delete");
+        await page.waitForSelector(".btn.keys >> text=None");
+        assert.equal((await t.call("snapshot")).settings.askKeys, "");
+        await page.click(".set-row >> text=Big");
+        await d.eventually(async () => (await wide()) > was * 1.25, "it's bigger");
+        assert.deepEqual(await b.evaluate(cut), []);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+});

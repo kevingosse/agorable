@@ -93,7 +93,8 @@ test("a chat dropped on the assistants, and an assistant dropped on a room", asy
         await t.call("open", { name: "Garden", members: [] });
         await t.write("I like tea");
         await page.waitForSelector(".row.chat");
-        const at = async (sel: string): Promise<[number, number]> => { const b = (await page.locator(sel).first().boundingBox())!; return [b.x + 40, b.y + b.height / 2]; };
+        // (the list may be drawn again just as it's measured)
+        const at = async (sel: string): Promise<[number, number]> => { for (;;) { const b = await page.locator(sel).first().boundingBox(); if (b) return [b.x + 40, b.y + b.height / 2]; } };
         const carry = async (from: string, to: string): Promise<void> => { await page.mouse.move(...await at(from)); await page.mouse.down(); await page.mouse.move(...await at(to), { steps: 6 }); };
         await carry(".row.agent", ".row.channel");
         await page.waitForSelector(".hand >> text=Joins Garden");

@@ -19,11 +19,13 @@ import { readJson, writeJson } from "../core/files.ts";
 import { Terminals } from "../core/terminals.ts";
 import type { FromHost, Port } from "../core/terminals.ts";
 import { badge, SIZE } from "./badge.ts";
+import { Desktop } from "./desktop.ts";
 import { owl } from "./icon.ts";
 import { notices } from "./notices.ts";
 import type { Notice } from "./notices.ts";
 import { another, idOf, openOther, others, shortcut } from "./others.ts";
 import { within, writeCommand } from "./reach.ts";
+import { written } from "../shared/keys.ts";
 import { WINDOW } from "../shared/window.ts";
 
 const ORIGIN = "app://agorable", MAC = process.platform === "darwin", BAR = 46;
@@ -44,7 +46,9 @@ const NEAR = ASIDE ? home : os.homedir();
 /** Started with the computer: it stays next to the clock until it's asked for. */
 const HIDDEN = process.argv.includes("--hidden");
 
-let win: BrowserWindow | null = null, agora: Agora | null = null, closed = false;
+let win: BrowserWindow | null = null, agora: Agora | null = null, desktop: Desktop | null = null, closed = false;
+/** What every page of Agorable is opened with. */
+const preferences = () => ({ preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: [`--region=${app.getSystemLocale()}`] });
 
 function port(): Port {
     const child = utilityProcess.fork(path.join(import.meta.dirname, "../host/pty.cjs"), [], { serviceName: "Agorable terminals" });
@@ -59,6 +63,8 @@ function findPath(): Promise<void> {
 
 // ---------- the window's files ----------
 
+// (the small windows on the desktop are pages of Agorable too: one process is enough for all of them)
+app.commandLine.appendSwitch("process-per-site");
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true } }, { scheme: "extension", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src extension:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function serve(): void {
@@ -103,6 +109,10 @@ function serveExtensions(): void {
 }
 // Whatever window it is, what's in it stays there. Links go to the user's browser.
 app.on("web-contents-created", (_, c) => {
+    c.on("context-menu", (_e, p) => {
+        const can: Electron.MenuItemConstructorOptions[] = p.isEditable ? [{ role: "cut" }, { role: "copy" }, { role: "paste" }, { type: "separator" }, { role: "selectAll" }] : p.selectionText.trim() ? [{ role: "copy" }] : [];
+        if (can.length) void desktop?.waits(() => new Promise<void>((done) => { Menu.buildFromTemplate(can).popup({ callback: done }); }));
+    });
     c.setWindowOpenHandler(({ url }) => { outside(url); return { action: "deny" }; });
     c.on("will-navigate", (e) => { e.preventDefault(); });
     c.on("will-frame-navigate", (e) => {
@@ -155,7 +165,7 @@ function show(): void {
     const w = win = new BrowserWindow({
         width: was?.width ?? 1180, height: was?.height ?? 800, ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true } : seen ? { x: was!.x, y: was!.y } : {}), minWidth: 700, minHeight: 460, show: false, title: called(), backgroundColor: "#211B28", icon: owl(64, false, agora?.settings.owl),
         titleBarStyle: MAC ? "hiddenInset" : "hidden", ...(MAC ? { trafficLightPosition: { x: 16, y: 16 } } : { titleBarOverlay: { color: "#00000000", symbolColor: "#808080", height: BAR - 2 } }),
-        webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: [`--region=${app.getSystemLocale()}`] },
+        webPreferences: preferences(),
     });
     if (was?.max) w.maximize();
     w.on("page-title-updated", (e) => e.preventDefault());
@@ -163,13 +173,13 @@ function show(): void {
     counted = -1;
     if (agora) count(agora);
     if (process.platform === "win32") w.on("session-end", () => { down = true; });
+    // (a page that has crashed is loaded again, but not over and over)
+    let fell = 0;
+    w.webContents.on("render-process-gone", (_, { reason }) => { if (reason === "clean-exit" || Date.now() - fell < 5000) return; fell = Date.now(); setTimeout(() => { if (!w.isDestroyed()) w.webContents.reload(); }, 200); });
     w.once("ready-to-show", () => (ASIDE ? w.showInactive() : w.show()));
     w.on("close", () => { try { writeJson(file, { ...w.getNormalBounds(), max: w.isMaximized() }); } catch { /* it opens where it wants next time */ } });
-    w.on("closed", () => { win = null; agora?.watch(null); if (agora && !leaving) stillThere(agora); });
-    w.webContents.on("context-menu", (_, p) => {
-        if (p.isEditable) Menu.buildFromTemplate([{ role: "cut" }, { role: "copy" }, { role: "paste" }, { type: "separator" }, { role: "selectAll" }]).popup();
-        else if (p.selectionText.trim()) Menu.buildFromTemplate([{ role: "copy" }]).popup();
-    });
+    // (those who are out on the desktop have windows of their own, so the last one isn't gone with this one)
+    w.on("closed", () => { win = null; agora?.watch(null); if (agora && !leaving) { if (agora.settings.stays) stillThere(agora); else app.quit(); } });
     if (!app.isPackaged) w.webContents.on("before-input-event", (_, k) => { if (k.type === "keyDown" && k.key === "F12") w.webContents.toggleDevTools(); });
     void w.loadURL(`${ORIGIN}/`);
 }
@@ -193,7 +203,7 @@ function besideClock(a: Agora): void {
 let trayWas = "";
 function dressTray(a: Agora): void {
     if (!tray) return;
-    const s = a.people().filter((p) => p.live.status !== "asleep"), asks = a.chats.list().filter((c) => c.live.ask), unread = Object.values(a.unread()).some(Boolean) || !!asks.length || s.some((p) => p.live.ask), looks = a.extensions.list().filter((x) => x.on && x.style), now = JSON.stringify([s.map((p) => [p.id, p.name, p.live.line]), asks.map((c) => [c.id, c.title]), unread, looks.map((x) => x.name), a.settings.title, a.settings.owl]);
+    const s = a.people().filter((p) => p.live.status !== "asleep"), asks = a.chats.list().filter((c) => c.live.ask), unread = Object.values(a.unread()).some(Boolean) || !!asks.length || s.some((p) => p.live.ask), looks = a.extensions.list().filter((x) => x.on && x.style), away = desktop?.items() ?? [], now = JSON.stringify([away.map((x) => x.label), desktop?.keys, a.settings.askKeys, s.map((p) => [p.id, p.name, p.live.line]), asks.map((c) => [c.id, c.title]), unread, looks.map((x) => x.name), a.settings.title, a.settings.owl]);
     if (now === trayWas) return;
     trayWas = now;
     tray.setImage(owl(32, unread, a.settings.owl));
@@ -202,8 +212,9 @@ function dressTray(a: Agora): void {
         { label: `Open ${a.settings.title || "Agorable"}`, click: () => front() }, { type: "separator" },
         // (one that makes the window unreadable has to be turned off from somewhere else)
         ...looks.map((x) => ({ label: `Without the look of ${x.name}`, click: () => a.turnExtension(x.id, false) })), ...(looks.length ? [{ type: "separator" as const }] : []),
-        { label: "New chat", click: () => front("new") }, ...asks.map((c) => ({ label: `“${c.title}” needs your OK`, click: () => front(`chat:${c.id}`) })), { type: "separator" },
+        { label: "New chat", click: () => front("new") }, ...(desktop?.keys === "ours" ? [{ label: `Ask from anywhere (${written(a.settings.askKeys, MAC)})`, click: () => desktop?.ask() }] : []), ...asks.map((c) => ({ label: `“${c.title}” needs your OK`, click: () => front(`chat:${c.id}`) })), { type: "separator" },
         ...s.slice(0, 20).map((p) => ({ label: `${p.name}: ${p.live.line.toLowerCase()}`.slice(0, 70), click: () => front(p.id) })), ...(s.length ? [{ type: "separator" as const }] : []),
+        ...away, ...(away.length ? [{ type: "separator" as const }] : []),
         { label: "Quit", click: () => app.quit() },
     ]));
 }
@@ -235,7 +246,8 @@ const said: Notice[] = [];
 if (ASIDE) (globalThis as unknown as { said: Notice[] }).said = said;
 
 function tell(a: Agora, n: Notice, anyway = false): void {
-    if (win?.isFocused() && !anyway) return;
+    // (whoever is out on the desktop says it there)
+    if ((win?.isFocused() || desktop?.speaksFor(n.where)) && !anyway) return;
     if (ASIDE) { said.push(n); return; }
     if (n.mine) win?.flashFrame(true);
     // (one for each conversation: the last thing said there takes the place of the one before)
@@ -269,8 +281,10 @@ function listen(a: Agora): void {
     });
     ipcMain.handle("watch", (e, id: string | null) => { mine(e); a.watch(id, (data, whole) => win?.webContents.send("terminal", id, data, whole)); });
     ipcMain.handle("pick-folder", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "What it works on", properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0] ?? null; });
-    ipcMain.handle("pick-files", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "To send", properties: ["openFile", "multiSelections"] }); return r.canceled ? [] : r.filePaths; });
-    ipcMain.handle("open-path", (e, file: string) => { mine(e); try { openPath(file); } catch (err) { win?.webContents.send("problem", err instanceof Error ? err.message : String(err)); } });
+    ipcMain.handle("pick-files", async (e) => { mine(e); const r = await desktop!.waits(() => dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { title: "To send", properties: ["openFile", "multiSelections"] })); return r.canceled ? [] : r.filePaths; });
+    ipcMain.handle("open-path", (e, file: string) => { mine(e); try { openPath(file); } catch (err) { e.sender.send("problem", err instanceof Error ? err.message : String(err)); } });
+    ipcMain.on("desk", (e, what: string, data?: Record<string, unknown>) => { mine(e); desktop?.said(e.sender, what, data ?? undefined); });
+    ipcMain.handle("keys", (e, suspend?: boolean) => { mine(e); if (suspend !== undefined) desktop?.suspend(suspend); return desktop?.keys ?? "none"; });
     ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory" | "extension", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "extension" ? a.extensions.folder(id!)?.dir ?? a.extensions.dir : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
     ipcMain.handle("within", (e, on?: boolean) => { mine(e); return ASIDE ? false : within(path.join(a.home.root, "bin"), on); });
     ipcMain.handle("end-frames", (e, id: string) => { mine(e); endFrames(e.sender, id); });
@@ -286,10 +300,11 @@ function listen(a: Agora): void {
     });
     ipcMain.handle("open-other", (e, dir: string) => { mine(e); if (others(NEAR, home).some((o) => o.home === dir)) openOther(dir); });
     ipcMain.handle("starts", (e, on?: boolean) => { mine(e); return starts(on); });
-    ipcMain.handle("frame", (e, dark: boolean) => { mine(e); win?.setBackgroundColor(dark ? "#211B28" : "#FFFFFF"); if (!MAC) win?.setTitleBarOverlay({ color: "#00000000", symbolColor: dark ? "#C0B4CB" : "#5E5369", height: BAR - 2 }); });
+    ipcMain.handle("frame", (e, dark: boolean) => { mine(e); if (e.sender !== win?.webContents) return; win?.setBackgroundColor(dark ? "#211B28" : "#FFFFFF"); if (!MAC) win?.setTitleBarOverlay({ color: "#00000000", symbolColor: dark ? "#C0B4CB" : "#5E5369", height: BAR - 2 }); });
     const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id), chat: (id) => (a.chats.has(id) ? a.chats.get(id) : null) }));
     a.on((n) => {
         win?.webContents.send("news", n);
+        desktop?.hears(n);
         const notice = worth(n);
         if (notice) tell(a, notice);
         // (another program asked for those: the window may be right there)
@@ -329,6 +344,7 @@ else {
         if (leaving || !mayLeave(agora)) return;
         leaving = true;
         tray?.destroy();
+        desktop?.close();
         void agora.close().finally(() => { closed = true; app.quit(); });
     });
     void app.whenReady().then(async () => {
@@ -339,12 +355,15 @@ else {
         await findPath();
         const a: Agora = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: RESOURCES, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
         listen(a);
+        desktop = new Desktop(a, { window: () => win, front, tell: (what, data) => { const w = win, go = (): void => w?.webContents.send("desk", what, data); if (w?.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go(); }, icon: () => tray?.getBounds() ?? null, pages: { origin: ORIGIN, preferences: preferences() }, aside: ASIDE });
         await a.start();
         agora = a;
-        if (ASIDE) (globalThis as unknown as { picture: (o: Picture) => Promise<string> }).picture = (o) => picture(a, o);
+        if (ASIDE) Object.assign(globalThis, { picture: (o: Picture) => picture(a, o), desktop });
         try { writeCommand(a.home.root, process.execPath, path.join(RESOURCES, "bin")); } catch (err) { console.error(err); }
         besideClock(a);
         powerMonitor.on("shutdown", () => { down = true; });
         if (!HIDDEN) show();
+        desktop.begin();
+        dressTray(a);
     }).catch((err: unknown) => { dialog.showErrorBox("Agorable couldn't start", err instanceof Error ? err.message : String(err)); app.exit(1); });
 }

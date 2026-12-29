@@ -12,6 +12,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { BODIES, bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
+import { keysOf, written } from "../shared/keys.ts";
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
 import { roomKey } from "../shared/types.ts";
@@ -131,6 +132,12 @@ const CHAT: Record<Exclude<keyof Chat, "id" | "named" | "shell" | "began" | "at"
     model: { about: "the model it runs on", choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => one(models(a, is.harness), v) },
 };
 
+/** Of an assistant, and of a chat. */
+const PLACE: Record<"out", Field<{ out: boolean }>> = {
+    out: { about: "whether it's out on the user's desktop: it stands there, and what it says to the user is over its head too", free: true, as: yes, show: truth("on the desktop", "in the window") },
+};
+
+const SIZES: Record<string, string> = { 2: "Small", 3: "Medium", 4: "Big" };
 const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     look: { about: "light or dark", free: true, choices: () => ({ system: "As the system", light: "Light", dark: "Dark" }), as: (v) => one(["system", "light", "dark"], v) },
     side: { about: "the list at the left", free: true, choices: () => ({ wide: "Whole", rail: "Folded into pictures" }), as: (v) => one(["wide", "rail"], v) },
@@ -143,6 +150,8 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     chatsOn: { about: "the program that new chats run on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v), show: (v: string, a) => programs(a)[v] ?? "the first one that's there" },
     chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || first(a)), as: (v, { a, is }) => one(models(a, is.chatsOn || first(a)), v) },
     offers: { about: "whether a chat may offer, once, to go on as an assistant that remembers", free: true, as: yes, show: truth("yes", "no") },
+    size: { about: "how big they are on the desktop", free: true, choices: () => SIZES, as: (v) => Number(one(SIZES, v)), show: (v: number) => SIZES[v] ?? String(v) },
+    askKeys: { about: 'the keys that ask something from any program, as in "Ctrl+Space". No other program can use those then. Empty: none', as: (v) => { const s = String(v ?? "").trim(), keys = keysOf(s); if (s && !keys) throw new Error('it\'s a key with Ctrl, Alt or Super held, as in "Ctrl+Space" or "Ctrl+Alt+K"'); return keys ?? ""; }, show: (v: string) => written(v) || "none" },
 };
 const SYSTEM: Record<keyof System, Field> = {
     starts: { about: "whether Agorable starts with the computer", as: yes, show: truth("yes", "no") },
@@ -151,7 +160,7 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "When it starts by itself", folder: "Works on", harness: "Runs on", wakes: "Can wake up", ownMemory: "Memory", config: "Config folder", env: "Environment",
-    about: "What it's about", scene: "Picture", view: "Shown as", color: "Colour", side: "List", sound: "With a sound", tell: "Tell me", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", offers: "Offer to become an assistant", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "What it's about", scene: "Picture", view: "Shown as", color: "Colour", side: "List", sound: "With a sound", tell: "Tell me", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", offers: "Offer to become an assistant", size: "Size on the desktop", askKeys: "Ask from anywhere", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
@@ -216,10 +225,10 @@ export class Deeds {
         }
         if (/^chats$/i.test(String(args.what).trim())) return a.chats.list().sort((x, y) => y.at - x.at).slice(0, 60).map((c) => `- ${c.title} (chat:${c.id}), ${new Date(c.at).toISOString().slice(0, 10)}${`chat:${c.id}` === me ? ", you" : ""}`).join("\n") || "There are no chats.";
         const m = this.meant(me, args.what);
-        if (m.kind === "chat") { const c = a.chats.get(m.id); return [`${c.title} (id: chat:${c.id}), a chat${`chat:${c.id}` === me ? ": that's you" : ""}. With change:`, ...this.fields(CHAT, c, false)].join("\n"); }
+        if (m.kind === "chat") { const c = a.chats.get(m.id); return [`${c.title} (id: chat:${c.id}), a chat${`chat:${c.id}` === me ? ": that's you" : ""}. With change:`, ...this.fields(CHAT, c, false), ...this.fields(PLACE, this.isOut(`chat:${c.id}`), false)].join("\n"); }
         if (m.kind === "assistant") {
             const p = a.get(m.id);
-            return [`${p.name} (id: ${p.id})${p.id === me ? ", that's you" : ""}. With change:`, ...this.fields(CARD, p, m.id === me),
+            return [`${p.name} (id: ${p.id})${p.id === me ? ", that's you" : ""}. With change:`, ...this.fields(CARD, p, m.id === me), ...this.fields(PLACE, this.isOut(p.id), false),
                 `With set_time, what it has to do at set times: ${p.times.length ? "" : "nothing yet."}`, ...p.times.map((t) => `- ${t.at}, ${which(t)}: ${t.what} (id: ${t.id})`)].join("\n");
         }
         if (m.kind === "room") {
@@ -229,6 +238,8 @@ export class Deeds {
         if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
         return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : [])].join("\n");
     }
+    private isOut(who: string): { out: boolean } { return { out: who in this.a.out }; }
+    private go(who: string, { out }: { out?: boolean }): void { if (out) this.a.takeOut(who); else if (out === false) this.a.callBack(who); }
     private async isSet(): Promise<Record<keyof System, boolean>> { return { starts: !!await this.system?.starts(), command: !!await this.system?.command() }; }
     private fields<T extends object>(from: Record<string, Field<T>>, is: T, own: boolean): string[] {
         return Object.entries(from).map(([key, f]) => {
@@ -241,10 +252,10 @@ export class Deeds {
     // ---------- something changes ----------
 
     /** What was given for those fields, made into what they hold. And how the user is shown the difference. */
-    private patch<T extends object>(from: Record<string, Field<T>>, is: T, to: Args, own: boolean, what: string): { patch: Partial<T>; before: string; after: string; free: boolean } {
+    private patch<T extends object>(from: Record<string, Field<T>>, is: T, to: Args, own: boolean, what: string, also: string[] = []): { patch: Partial<T>; before: string; after: string; free: boolean } {
         const now = { ...is } as Record<string, unknown>, patch: Record<string, unknown> = {}, wrong: string[] = [], before: string[] = [], after: string[] = [];
         let free = true;
-        for (const key of Object.keys(to)) if (!from[key]) throw new Error(`${what} has no "${key}". It has: ${Object.keys(from).join(", ")}.${key === "times" ? " For something at a set time, there's set_time." : ""}`);
+        for (const key of Object.keys(to)) if (!from[key]) throw new Error(`${what} has no "${key}". It has: ${[...Object.keys(from), ...also].join(", ")}.${key === "times" ? " For something at a set time, there's set_time." : ""}`);
         // (in the order of the table: a colour depends on the body, a model on the program)
         for (const [key, f] of Object.entries(from)) {
             if (!(key in to)) continue;
@@ -265,16 +276,16 @@ export class Deeds {
         const { a } = this, m = this.meant(me, args.what ?? "you"), to = args.to, SAME = "That's how it is already: nothing to change.";
         if (!to || typeof to !== "object" || Array.isArray(to)) throw new Error('Say in "to" what changes, and into what: {"name": "Pip"}. look_up has all there is.');
         if (m.kind === "assistant") {
-            const p = a.get(m.id), given = { ...to as Args }, own = p.id === me;
+            const p = a.get(m.id), { out, ...given } = { ...to as Args }, own = p.id === me, o = this.patch(PLACE, this.isOut(p.id), out === undefined ? {} : { out }, own, "");
             // (another body comes in a colour of its own, when nobody says which)
             if ("species" in given && !("coat" in given) && BODIES[String(given.species)] && !BODIES[String(given.species)]!.coats.includes(p.coat)) given.coat = BODIES[String(given.species)]!.coats[0];
             if ("harness" in given && !("model" in given) && given.harness !== p.harness) given.model = "default";
-            const c = this.patch(CARD, p, given, own, "A card"), keys = Object.keys(c.patch), later = keys.filter((k) => LATER.includes(k));
-            if (!keys.length) return SAME;
+            const c = this.patch(CARD, p, given, own, "A card", ["out"]), keys = Object.keys(c.patch), later = keys.filter((k) => LATER.includes(k)), after = [c.after, o.after].filter(Boolean).join("\n");
+            if (!after) return SAME;
             a.check({ ...p, ...c.patch });
             return {
-                what: `Change ${p.name}'s card`, detail: "", change: { before: c.before, after: c.after }, free: c.free,
-                act: () => { const up = a.live(p.id).status !== "asleep"; a.change(p.id, "env" in c.patch ? { ...c.patch, env: CARD.env.as((to as Args).env, { a, is: a.get(p.id) }) as Record<string, string> } : c.patch); if (c.patch.always && !up) a.wake(p.id); return `It's done: ${c.after.replaceAll("\n", "; ")}.${up && later.length ? ` ${own ? "You" : "It"} will notice from the next time ${own ? "you wake" : "it wakes"} up.` : ""}`; },
+                what: keys.length ? `Change ${p.name}'s card` : o.patch.out ? `Take ${p.name} out on the desktop` : `Call ${p.name} back into the window`, detail: "", ...(keys.length ? { change: { before: [c.before, o.before].filter(Boolean).join("\n"), after } } : {}), free: c.free,
+                act: () => { const up = a.live(p.id).status !== "asleep"; this.go(p.id, o.patch); if (keys.length) a.change(p.id, "env" in c.patch ? { ...c.patch, env: CARD.env.as((to as Args).env, { a, is: a.get(p.id) }) as Record<string, string> } : c.patch); if (c.patch.always && !up) a.wake(p.id); return `It's done: ${after.replaceAll("\n", "; ")}.${up && later.length ? ` ${own ? "You" : "It"} will notice from the next time ${own ? "you wake" : "it wakes"} up.` : ""}`; },
             };
         }
         if (m.kind === "room") {
@@ -288,11 +299,14 @@ export class Deeds {
             };
         }
         if (m.kind === "chat") {
-            const was = a.chats.get(m.id), own = me === `chat:${was.id}`, given = { ...to as Args };
+            const was = a.chats.get(m.id), own = me === `chat:${was.id}`, { out, ...given } = { ...to as Args }, o = this.patch(PLACE, this.isOut(`chat:${was.id}`), out === undefined ? {} : { out }, own, "");
             if ("harness" in given && !("model" in given) && given.harness !== was.harness) given.model = "default";
-            const c = this.patch(CHAT, was, given, own, "A chat");
-            if (!Object.keys(c.patch).length) return SAME;
-            return { what: own ? "Change this chat" : `Change the chat “${was.title}”`, detail: "", change: { before: c.before, after: c.after }, free: c.free, act: () => { a.changeChat(was.id, c.patch); return `It's done: ${c.after.replaceAll("\n", "; ")}.`; } };
+            const c = this.patch(CHAT, was, given, own, "A chat", ["out"]), keys = Object.keys(c.patch), after = [c.after, o.after].filter(Boolean).join("\n"), called = own ? "this chat" : `the chat “${was.title}”`;
+            if (!after) return SAME;
+            return {
+                what: keys.length ? `Change ${called}` : o.patch.out ? `Take ${called} out on the desktop` : `Call ${called} back into the window`, detail: "", ...(keys.length ? { change: { before: [c.before, o.before].filter(Boolean).join("\n"), after } } : {}), free: c.free,
+                act: () => { this.go(`chat:${was.id}`, o.patch); if (keys.length) a.changeChat(was.id, c.patch); return `It's done: ${after.replaceAll("\n", "; ")}.`; },
+            };
         }
         if (m.kind === "extension") {
             const x = a.extensions.list().find((e) => e.id === m.id)!, on = "on" in to ? yes((to as Args).on) : null;

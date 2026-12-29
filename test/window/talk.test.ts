@@ -116,4 +116,36 @@ test("a folder it doesn't know: the question is the user's, whatever is typed in
     } finally { await t.close(); }
 });
 
+test("what's clicked stays there until the button is let go, whatever changes meanwhile; and what has the keyboard keeps it", async () => {
+    const t = await start(), { page } = t;
+    try {
+        const boo = await t.call("hatch", { name: "Boo", job: "Plants" }) as string, pip = await t.call("hatch", { name: "Pip", job: "Dinner" }) as string, row = page.locator(`.row[data-id="${boo}"]`), whose = (name: string) => page.waitForSelector(`.row.here >> text=${name}`, { timeout: 3000 });
+        const under = async (job: string): Promise<void> => { await page.mouse.down(); await t.call("change", boo, { job }); await page.waitForTimeout(120); await page.mouse.up(); };
+        await page.click(`.row[data-id="${pip}"]`);
+        await whose("Pip");
+        await row.hover();
+        await under("The garden");
+        await whose("Boo");
+        await row.locator("text=The garden").waitFor({ timeout: 3000 });
+        // It's at work, and has just begun something else when it's told to stop.
+        await t.call("write", boo, "!busy 20000");
+        const stop = page.locator(".now-line button", { hasText: "Stop" });
+        await stop.focus();
+        await t.call("change", boo, { job: "The balcony" });
+        await row.waitFor();
+        await page.waitForTimeout(120);
+        assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Stop");
+        await stop.hover();
+        await under("The terrace");
+        await t.idle(boo);
+        // The same in the list, with the keyboard only.
+        await row.focus();
+        await t.call("change", boo, { job: "The roof" });
+        await row.locator(".row-pic").waitFor();
+        await page.waitForTimeout(120);
+        assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.id), boo);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 });
