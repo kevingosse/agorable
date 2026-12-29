@@ -60,11 +60,14 @@ function dress(): void {
 // ---------- what it says ----------
 
 const LONG = 280;
-let bubble: Bubble | null = null, about: "ask" | "said" | "needs" = "said", asked = "", needed: string | null = null, frame: { others: Area[]; taken: Area[] } = { others: [], taken: [] };
+let bubble: Bubble | null = null, about: "ask" | "said" | "needs" = "said", asked = "", missed = false, needed: string | null = null, frame: { others: Area[]; taken: Area[] } = { others: [], taken: [] };
 function say(words: HTMLElement, is: typeof about, { offers = [], seconds }: { offers?: Offer[]; seconds?: number } = {}): void {
-    const from = now(), then = (act: () => void) => () => { seen = true; b.close(); act(); };
+    const from = now(), then = (act: () => void) => () => { seen = true; b.close(); act(); }, was = bubble;
     let seen = false;
-    bubble?.close(true);
+    // (nobody had the time to read that one to its end: it's still to be read, whatever comes after it)
+    if (was && about === "said") missed = true;
+    bubble = null;
+    was?.close(true);
     untag();
     closeMenus();
     const b: Bubble = new Bubble(body, {
@@ -75,7 +78,7 @@ function say(words: HTMLElement, is: typeof about, { offers = [], seconds }: { o
             bubble = null;
             desk("says", { area: null });
             // (if it went away by itself, the other side knows better whether anybody was there to see it)
-            if (about === "said") { if (seen) read(who); else desk("unread", { seconds: now() - from }); }
+            if (about === "said" && !missed) { if (seen) read(who); else desk("unread", { seconds: now() - from }); }
             dress();
         },
     });
@@ -91,6 +94,7 @@ function place(): void {
     const r = room.getBoundingClientRect(), at = bubble.place(frame.taken.map((a) => ({ x: a.x - r.left, y: a.y - r.top, w: a.width, h: a.height })));
     // (with no room for what it says, there's still the sign over its head)
     body.speaking = !!at;
+    if (!at && about === "said") missed = true;
     desk("says", { area: at && { x: at.x + r.left, y: at.y + r.top, width: at.w, height: at.h } });
     hot();
 }
@@ -125,7 +129,7 @@ on("line", (where, l) => {
     setTimeout(() => { if (unread.has(who) && !talking && !(bubble && about !== "said")) said(l); }, 150);
 });
 on("person", (id) => { if (id === who) { waits(); dress(); } });
-on("cast unread look", () => { waits(); dress(); });
+on("cast unread look", () => { if (!unread.has(who)) missed = false; waits(); dress(); });
 
 const talk = (): void => desk("talk"), leave = (): void => { read(who); desk("home", { where: who }); };
 

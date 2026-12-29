@@ -35,6 +35,8 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
     const packaged = process.env.AGORABLE_APP, app = await _electron.launch({ executablePath: packaged ? path.resolve(ROOT, packaged) : createRequire(import.meta.url)("electron") as unknown as string, args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", ...(packaged ? [] : ["."])], cwd: ROOT, env });
     const page: Page = await app.firstWindow();
     const is = app.process();
+    let cries = "";
+    is.stderr!.on("data", (d) => { cries += d; });
     page.on("pageerror", (e) => errors.push(e.stack ?? e.message));
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     await page.waitForSelector(".pane .head", { state: "attached" });
@@ -51,7 +53,13 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
         app, page, home, errors, is,
         entries: (who?: string): Entry[] => (fs.existsSync(journal) ? fs.readFileSync(journal, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Entry).filter((e) => !who || e.who === who) : []),
         until,
-        async close(keep = false) { if (is.exitCode === null) await app.close(); if (!keep) await remove(home); },
+        async close(keep = false) {
+            if (is.exitCode === null) await app.close();
+            if (!keep) await remove(home);
+            // (that's when it's most likely to happen, and nobody would see it)
+            const lost = /The process that holds the terminals ended by itself.*/.exec(cries);
+            if (lost) throw new Error(lost[0]);
+        },
     };
 }
 

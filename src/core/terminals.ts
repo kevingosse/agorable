@@ -39,13 +39,19 @@ export interface Terminal {
 export interface Ears { data(data: string, whole: boolean): void; /** It gave its terminal another title. */ title(title: string): void; exit(code: number, why?: string): void }
 
 export class Terminals {
-    private port: Port;
+    private make: () => Port;
+    private port: Port | null;
     private open = new Map<string, Ears>();
     private asked = new Map<number, (text: string) => void>();
     private q = 0;
 
-    constructor(port: Port) {
-        this.port = port;
+    /** make: starts that process. It's asked for another one if the first is lost. */
+    constructor(make: () => Port) {
+        this.make = make;
+        this.port = this.begin();
+    }
+    private begin(): Port {
+        const port = this.make();
         port.listen((m) => {
             if (m.t === "seen") { this.asked.get(m.q)?.(m.text); this.asked.delete(m.q); return; }
             const ears = this.open.get(m.id);
@@ -54,30 +60,34 @@ export class Terminals {
             else { this.open.delete(m.id); ears?.exit(m.code, m.why); }
         });
         port.lost(() => {
+            this.port = null;
             const all = [...this.open.values()];
             this.open.clear();
             this.forget();
             for (const ears of all) ears.exit(-1, "The process that holds the terminals ended.");
         });
+        return port;
     }
+    private post(m: ToHost): void { this.port?.post(m); }
 
     start(id: string, launch: Launch, ears: Ears, cols = 110, rows = 34): Terminal {
         this.open.set(id, ears);
-        this.port.post({ t: "open", id, launch, cols, rows });
+        this.port ??= this.begin();
+        this.post({ t: "open", id, launch, cols, rows });
         return {
-            write: (data) => this.port.post({ t: "write", id, data }),
-            size: (c, r) => this.port.post({ t: "size", id, cols: c, rows: r }),
-            look: () => new Promise((done) => { const q = ++this.q; this.asked.set(q, done); this.port.post({ t: "look", id, q }); }),
-            watch: (on) => this.port.post({ t: "watch", id, on }),
-            kill: () => this.port.post({ t: "kill", id }),
+            write: (data) => this.post({ t: "write", id, data }),
+            size: (c, r) => this.post({ t: "size", id, cols: c, rows: r }),
+            look: () => new Promise((done) => { if (!this.port) return done(""); const q = ++this.q; this.asked.set(q, done); this.post({ t: "look", id, q }); }),
+            watch: (on) => this.post({ t: "watch", id, on }),
+            kill: () => this.post({ t: "kill", id }),
         };
     }
 
     /** Ends them all, and gives them a moment for it. */
     async close(): Promise<void> {
-        for (const id of this.open.keys()) this.port.post({ t: "kill", id });
+        for (const id of this.open.keys()) this.post({ t: "kill", id });
         for (let left = 40; left && this.open.size; left--) await new Promise((r) => setTimeout(r, 50));
-        this.port.close();
+        this.port?.close();
         this.forget();
     }
     /** Nobody will answer those any more. */

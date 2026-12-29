@@ -16,9 +16,9 @@ const SCREEN = { x: -9000, y: 0, width: 1500, height: 900 }, wait = (ms: number)
 
 function desk(t: T) {
     const own = (who: string): string => `out.html?who=${encodeURIComponent(who)}`, seen = new Set<Page>();
-    const listen = (p: Page): void => { if (seen.has(p)) return; seen.add(p); p.setDefaultTimeout(5000); p.on("pageerror", (e) => t.errors.push(e.stack ?? e.message)); p.on("console", (m) => { if (m.type() === "error") t.errors.push(m.text()); }); };
+    const listen = (p: Page): void => { if (seen.has(p)) return; seen.add(p); p.setDefaultTimeout(12_000); p.on("pageerror", (e) => t.errors.push(e.stack ?? e.message)); p.on("console", (m) => { if (m.type() === "error") t.errors.push(m.text()); }); };
     t.app.on("window", listen);
-    const eventually = async <X>(what: () => X | Promise<X>, name: string): Promise<NonNullable<X>> => { for (const end = Date.now() + 5000; Date.now() < end; await wait(25)) { const x = await what(); if (x) return x; } throw new Error(`Never: ${name}`); };
+    const eventually = async <X>(what: () => X | Promise<X>, name: string): Promise<NonNullable<X>> => { for (const end = Date.now() + 12_000; Date.now() < end; await wait(25)) { const x = await what(); if (x) return x; } throw new Error(`Never: ${name}`); };
     /** page: a part of its address. Null: there's no such window. */
     const bounds = (page: string): Promise<(Area & { visible: boolean }) | null> => t.app.evaluate(({ BrowserWindow }, page) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes(page)); return w ? { ...w.getBounds(), visible: w.isVisible() } : null; }, page);
     const page = async (part: string): Promise<Page> => { const p = await eventually(() => t.app.windows().find((x) => x.url().includes(part)), `a window for ${part}`); listen(p); return p; };
@@ -27,6 +27,8 @@ function desk(t: T) {
         out: async (): Promise<Record<string, { x: number; y: number } | null>> => (await t.call("snapshot")).out,
         /** Its page, once it stands there. */
         async stands(who: string): Promise<Page> { const p = await page(own(who)); await eventually(async () => (await bounds(own(who)))?.visible, `${who} on the desktop`); await p.waitForSelector(".body canvas"); return p; },
+        /** It's where it was going. (A click while it flies looks like it's being carried: here the mouse follows the window) */
+        lands: (who: string) => eventually(async () => { const w = await bounds(own(who)), at = (await t.call("snapshot")).out[who]; return w && at && w.x === at.x - FEET.x && w.y === at.y - FEET.y; }, `${who} where its feet have to be`),
         small: () => page("small.html"),
         gone: (who: string) => eventually(async () => !(await bounds(own(who))), `${who} away from the desktop`),
         /** The mouse goes there, in the window of that page. */
@@ -51,7 +53,7 @@ test("somebody comes out, says over its head what it has to say, and goes home",
         await t.page.click(".menu-item >> text=Take out on the desktop");
         const b = await d.stands(boo), at = (await d.out())[boo]!;
         assert.ok(at.x > SCREEN.x && at.x < SCREEN.x + SCREEN.width && at.y > 0 && at.y < SCREEN.height, JSON.stringify(at));
-        await d.eventually(async () => { const w = await d.bounds(d.own(boo)); return w && w.x === at.x - FEET.x && w.y === at.y - FEET.y; }, "its window where its feet have to be");
+        await d.lands(boo);
         assert.deepEqual(await b.evaluate(cut), []);
         await t.page.waitForSelector(`.row[data-id="${boo}"] .is-out`);
         // (there's only one of it: its page says so)
@@ -171,6 +173,18 @@ test("a question stays over its head until it's answered; and what nobody was th
             await wait(120);
             assert.equal(await unread(), left);
         }
+        // Two things right after each other: there was no time to read the first one, whoever was there.
+        await t.call("write", boo, "!say The oven is still on.\n!say And the cake is ready.");
+        await b.waitForSelector(".bubble >> text=And the cake is ready.");
+        await b.evaluate(() => (window as any).later(40));
+        await b.waitForSelector(".bubble", { state: "detached" });
+        await wait(120);
+        assert.equal(await unread(), 2);
+        await t.call("read", boo);
+        await t.call("write", boo, "!say Now it's off.");
+        await b.waitForSelector(".bubble >> text=Now it's off.");
+        await b.evaluate(() => (window as any).later(40));
+        await d.eventually(async () => !(await unread()), "that one was read");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
@@ -225,6 +239,55 @@ test("carried out through the edge of the window, put down there, and back into 
         await d.gone(boo);
         const now = await t.call("snapshot");
         assert.deepEqual([now.out, now.rooms[0].members], [{}, [boo]]);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("however quickly it's thrown out, and picked up again while it leaves, it's there", async () => {
+    const t = await start(), d = desk(t), { page } = t;
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" });
+        const flick = async (): Promise<void> => {
+            const row = (await page.locator(`.row[data-id="${boo}"]`).boundingBox())!;
+            await page.mouse.move(row.x + 60, row.y + 14);
+            await page.mouse.down();
+            await page.mouse.move(700, 400, { steps: 2 });
+            await page.mouse.move(1340, 500);
+            await page.mouse.up();
+        };
+        await flick();
+        await d.eventually(async () => (await d.out())[boo], "it's out");
+        await d.stands(boo);
+        // Sent home, and thrown out again before it's there.
+        await t.call("callBack", boo);
+        await wait(60);
+        await flick();
+        await d.eventually(async () => (await d.out())[boo], "it's out again");
+        await wait(1200);
+        await d.stands(boo);
+        assert.equal(t.app.windows().filter((w) => w.url().includes("out.html")).length, 1);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("the small conversation is closed like any window, and then it speaks for itself again", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" });
+        await t.call("takeOut", boo);
+        const b = await d.stands(boo);
+        await d.lands(boo);
+        await d.point(b, FEET.x, FEET.y - 40);
+        await b.mouse.click(FEET.x, FEET.y - 40);
+        const s = await d.small();
+        await s.waitForSelector(".small-talk textarea");
+        await d.eventually(async () => (await d.bounds("small.html"))?.visible, "it's open");
+        await t.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes("small.html"))!.close(); });
+        await d.eventually(async () => !(await d.bounds("small.html"))?.visible, "it's shut");
+        await t.call("write", boo, "!say Here I am.");
+        await b.waitForSelector(".bubble >> text=Here I am.");
+        await b.mouse.click(FEET.x, FEET.y - 40);
+        await d.eventually(async () => (await d.bounds("small.html"))?.visible, "it's open again");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

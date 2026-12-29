@@ -84,6 +84,8 @@ test("room for one more, and for a conversation next to it", () => {
     assert.ok(away.x < 700, JSON.stringify(away));
     // near where the last one was put
     assert.deepEqual(roomFor(screen, me, [], null, { x: 400, y: 500 }).y, 500);
+    // (also when that was right at the top)
+    for (const top of [100, 160]) { const p = roomFor(screen, me, [stands({ x: 900, y: top })], null, { x: 900, y: top }); assert.ok(Math.abs(p.x - 900) > 2 * me.half || Math.abs(p.y - top) > me.tall, JSON.stringify(p)); }
     // on a screen that's still there, and whole
     assert.deepEqual(onScreen([screen, { x: 1920, y: 0, width: 1280, height: 1000 }], { x: 5000, y: -40 }, me), { x: 1920 + 1280 - 36, y: 94 });
     assert.deepEqual(onScreen([screen], { x: 700, y: 500 }, me), { x: 700, y: 500 });
