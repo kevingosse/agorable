@@ -5,6 +5,7 @@
 // What's kept in files, and what's found there after a crash or somebody's edits.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
@@ -103,16 +104,10 @@ test("Claude Code gets what the user set, and nothing about another session", ()
 });
 
 test("every source file says under which license it is", () => {
-    const root = path.join(import.meta.dirname, ".."), missing: string[] = [];
-    const walk = (d: string): void => {
-        for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-            if (["node_modules", "dist", ".git", "mockup"].includes(e.name)) continue;
-            const file = path.join(d, e.name);
-            if (e.isDirectory()) walk(file);
-            else if (/\.([cm]?[jt]s|css|html|cmd|sh)$/.test(e.name) || (d.endsWith("bin") && !path.extname(e.name))) { if (!/Mozilla Public\s+(\S+\s+)?License, v\. 2\.0/.test(fs.readFileSync(file, "utf8").slice(0, 600))) missing.push(path.relative(root, file)); }
-        }
-    };
-    walk(root);
+    // (those that git has, or would take: what's built, or only somebody's own, isn't a part of it)
+    const root = path.join(import.meta.dirname, ".."), all = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n").filter((f) => f && fs.existsSync(path.join(root, f)));
+    const code = all.filter((f) => /\.([cm]?[jt]s|css|html|cmd|sh|yml)$/.test(f) || /(^|\/)bin\/[^.]+$/.test(f)), missing = code.filter((f) => !/Mozilla Public\s+(\S+\s+)?License, v\. 2\.0/.test(fs.readFileSync(path.join(root, f), "utf8").slice(0, 600)));
+    assert.ok(code.length > 60, `only ${code.length} files`);
     assert.deepEqual(missing, []);
 });
 

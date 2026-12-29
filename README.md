@@ -17,8 +17,8 @@ its own, and a face.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
 
-Not there yet: conversations with nobody in particular, assistants on the desktop, other programs to run on
-(Codex, Antigravity, Grok, Copilot), and an installer.
+Not there yet: conversations with nobody in particular, assistants on the desktop, and other programs to run on
+(Codex, Antigravity, Grok, Copilot).
 
 ## Try it
 
@@ -28,6 +28,9 @@ You need [Node](https://nodejs.org) 24 or later, and Claude Code, signed in.
 npm install
 npm start
 ```
+
+`npm run package` makes an installer for Windows, or a package for macOS or Linux, in `release`. Each one is made on the system
+that it's for. They aren't signed, so the system warns about them the first time.
 
 It was only tried on Windows so far. It's meant to work on macOS and Linux too, but nobody has checked.
 

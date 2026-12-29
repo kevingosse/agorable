@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The whole app, driven from outside, in a folder of its own, with a stand-in for Claude Code.
+// The whole app, driven from outside, in a folder of its own, with a stand-in for Claude Code. AGORABLE_APP is the program of
+// a packaged one, to try that instead: "release/win-unpacked/Agorable.exe".
 
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
@@ -25,7 +26,7 @@ export async function start(o: { home?: string; claude?: string; trust?: "known"
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl"), errors: string[] = [];
     const env = { ...process.env, AGORABLE_HOME: home, AGORABLE_CLAUDE: o.claude ?? pretend(home), PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", AGORABLE_ASIDE: "1", ...o.env } as Record<string, string>;
     delete env.ELECTRON_RUN_AS_NODE;
-    const app = await _electron.launch({ executablePath: createRequire(import.meta.url)("electron") as unknown as string, args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "."], cwd: ROOT, env });
+    const packaged = process.env.AGORABLE_APP, app = await _electron.launch({ executablePath: packaged ? path.resolve(ROOT, packaged) : createRequire(import.meta.url)("electron") as unknown as string, args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", ...(packaged ? [] : ["."])], cwd: ROOT, env });
     const page: Page = await app.firstWindow();
     const is = app.process();
     page.on("pageerror", (e) => errors.push(e.stack ?? e.message));

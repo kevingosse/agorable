@@ -1,0 +1,48 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# What "npm run package" makes: an installer for Windows, or a package for macOS or Linux. Each is made on the system that it's
+# for, because the terminals need a part that's compiled there. They go in release/.
+
+appId: app.agorable.desktop
+productName: Agorable
+copyright: Mozilla Public License 2.0
+directories: { output: release, buildResources: dist }
+icon: dist/icon.png
+files:
+  - package.json
+  - LICENSE
+  - dist/**
+  - resources/**
+  # (the first is in dist/ already, and the second is only there to compile)
+  - "!node_modules/{@xterm,node-addon-api}/**"
+  - "!dist/icon.png"
+  - "!**/*.map"
+  - "!node_modules/node-pty/{deps,scripts,src,third_party,typings,binding.gyp}"
+  - "!node_modules/node-pty/**/*.pdb"
+  - "!node_modules/node-pty/lib/*.test.js"
+  - "!node_modules/node-pty/prebuilds/!(${platform}-${arch})/**"
+  - "!node_modules/node-pty/build/!(Release)/**"
+# (programs outside of the app read those: Node for the command, and the system for the terminals)
+asarUnpack: [resources/**, node_modules/node-pty/**]
+npmRebuild: false
+# (never by itself: only somebody who means to publishes anything)
+publish: null
+
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  artifactName: Agorable-${version}-windows-${arch}.${ext}
+nsis:
+  # For whoever installs it, and without being asked for an administrator. What's in the user's own folder stays when it's removed.
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+mac:
+  target: [dmg, zip]
+  category: public.app-category.productivity
+  artifactName: Agorable-${version}-mac-${arch}.${ext}
+linux:
+  target: [AppImage]
+  category: Utility
+  artifactName: Agorable-${version}-linux-${arch}.${ext}

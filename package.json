@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "A desktop app where your AI assistants live, talk to you, and talk to each other.",
   "license": "MPL-2.0",
+  "author": "Agorable contributors",
   "private": true,
   "type": "module",
   "main": "dist/app/main.cjs",
@@ -12,7 +13,8 @@
     "start": "node build.mjs && electron .",
     "check": "tsc --noEmit",
     "test": "node --test \"test/*.test.ts\"",
-    "test:window": "node build.mjs && node --test \"test/window/*.test.ts\""
+    "test:window": "node build.mjs && node --test \"test/window/*.test.ts\"",
+    "package": "node build.mjs && electron-builder --config package.yml"
   },
   "engines": {
     "node": ">=24"
@@ -27,6 +29,7 @@
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "electron": "45.8.2",
+    "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "playwright-core": "1.66.1",
     "typescript": "7.1.2"
