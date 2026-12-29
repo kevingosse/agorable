@@ -25,6 +25,7 @@ export function usual(): Run | null {
 /** Where to get those that aren't here. */
 export const toGet = (at: Where): void => menu([{ title: "Not on this computer" }, ...missing().map((x) => ({ label: x.name, note: `Where to get ${x.program}`, icon: "out" as const, act: () => { window.open(x.site, "_blank"); } })), "-", { label: "Look again", note: "If you've just installed one", icon: "search", act: () => void ask.look() }], at);
 export const missingNames = (): string => list(missing().map((x) => x.name));
+export const installedNames = (): string => list(installed().map((x) => `${x.program}${x.version ? ` ${x.version}` : ""}`));
 
 type Model = HarnessInfo["models"][number];
 /** Some come in several strengths, as in "Neon (High)" and "Neon (Low)". Those are together, or the list has no end. */

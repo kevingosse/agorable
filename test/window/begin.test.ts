@@ -94,7 +94,7 @@ test("with more than one, it asks which one, once; and any of them can be picked
         await page.waitForSelector(".sheet .chip.runs-with:has-text('Claude, your usual model')");
         await page.click(".sheet >> text=Cancel");
         await page.click("text=Settings");
-        await page.waitForSelector(".sheet .set-row:has-text('Antigravity CLI'):has-text('your Google AI plan')");
+        await page.waitForSelector(".sheet .set-row:has-text('Assistants and chats run on'):has-text('Antigravity CLI')");
         await page.waitForSelector(".sheet .set-row:has-text('New chats run on') .runs-with:has-text('Claude, Opus')");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(true); }

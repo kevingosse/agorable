@@ -466,13 +466,11 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 
 /* ---------- settings ---------- */
 .set-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 7px 0; border-top: 1px solid var(--line); }
-.set-row > span:not(.ok) { flex: 1; min-width: 0; }
+.set-row > span { flex: 1; min-width: 0; }
 .set-row > .chips, .set-row.ext > span.x-mark { flex: none; }
 .set-row small { display: block; color: var(--t3); font-size: 12.5px; }
 .set-row > .icon { color: var(--t2); }
 .set-row > kbd { font-size: 12.5px; color: var(--t2); }
-.ok { display: inline-flex; align-items: center; gap: 6px; color: #2F7F4F; }
-[data-look="dark"] .ok { color: #7FD09C; }
 
 /* ---------- menus ---------- */
 .menus { position: fixed; inset: 0; z-index: 50; pointer-events: none; } .menus > * { pointer-events: auto; }

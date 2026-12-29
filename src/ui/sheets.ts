@@ -4,7 +4,7 @@
 
 // The few forms: somebody new, or another name and body; a room and its settings; letting somebody go; and the settings.
 
-import { ahead, fill, h, icon, list, low, menu, near, paint, redraws } from "./dom.ts";
+import { ahead, fill, h, icon, list, menu, near, paint, redraws } from "./dom.ts";
 import type { Items } from "./dom.ts";
 import * as easel from "./easel.ts";
 import * as extensions from "./extensions.ts";
@@ -14,7 +14,7 @@ import type { Idea } from "./ideas.ts";
 import { freshBody, freshColor } from "../shared/looks.ts";
 import { OWLS } from "../shared/owl.ts";
 import { accentOf, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
-import { installed, missingNames, modelChip, toGet, usual } from "./runs.ts";
+import { installed, installedNames, missingNames, modelChip, toGet, usual } from "./runs.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings } from "./state.ts";
 import type { Person } from "./state.ts";
 import type { Assistant, Brought, Chat, ExtensionInfo, Permissions, RoomInfo, Settings, Time } from "../shared/types.ts";
@@ -340,8 +340,7 @@ export function settingsSheet(): void {
     const body = h("div.set-main"), row = (name: string, note: string | null, end: Node | null): HTMLElement => h("div.set-row", h("span", h("b", name), note ? h("small", note) : null), end);
     const draw = (): void => fill(body,
         row("Look", null, choice<Settings["look"]>([["system", "As the system"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
-        installed().map((x) => row(x.program, `What assistants run on, with ${low(x.plan)}. ${x.version ? `Version ${x.version}` : "It's on this computer"}`, h("span.ok", icon("check", 14), "Found"))),
-        missingNames() ? row(installed().length ? "Something else to run on" : "Something to run on", missingNames(), h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, "Where to get it")) : null,
+        row(installed().length ? "Assistants and chats run on" : "Something to run on", installedNames() || missingNames(), missingNames() ? h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, installed().length ? "Something else" : "Where to get it") : null),
         installed().length > 1 ? row("New chats run on", "New assistants run on the same program. Each one can have another", modelChip(usual()!, (x) => ask.set({ chatsOn: x.harness, chatsModel: x.model }))) : null,
         row("Before they do something", "For the assistants that have nothing else on their card", permissionsChip(settings.permissions, (p) => ask.set({ permissions: p ?? "auto" }))),
         row("A chat can offer to become an assistant", "Once, when you've told it things that you'd have to say again", choice<boolean>([[true, "Yes"], [false, "No"]], settings.offers, (offers) => ask.set({ offers }))),
