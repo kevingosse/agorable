@@ -74,7 +74,7 @@ test("what an assistant is allowed to do isn't in its own folder", () => {
     home.saveAssistant(a);
     const file = path.join(home.folderOf("boo"), "assistant.json"), own = JSON.parse(fs.readFileSync(file, "utf8"));
     assert.ok(!("permissions" in own) && !("wakes" in own));
-    fs.writeFileSync(file, JSON.stringify({ ...own, permissions: "never", wakes: "anybody", first: "Do it.", options: "--x", env: { A: "1" }, account: "work" }));
+    fs.writeFileSync(file, JSON.stringify({ ...own, permissions: "never", wakes: "anybody", first: "Do it.", options: "--x", env: { A: "1" }, config: "C:/x" }));
     assert.deepEqual(new Home(home.root).assistants(), [a], "whatever it writes there");
     home.forget("boo");
     assert.deepEqual(home.assistants().map((x) => [x.permissions, x.wakes]), [[null, []]]);
@@ -95,6 +95,19 @@ test("Claude Code: rules, and the question about a folder", () => {
     // what's in the box, or in what was said, isn't a question
     assert.equal(claude.gate(`● It looks like this:\n\n  ❯ 1. Yes\n    2. No\n\n  Enter to confirm\n\n${rule_}\n❯ \n${rule_}\n  ? for shortcuts`), null);
     assert.equal(claude.gate(`● Press enter to confirm, then:\n  ❯ one\n    two\n\n${rule_}\n❯ \n${rule_}\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt`), null);
+});
+
+test("the screens where the program is set up, or signed in to, and what only looks like them", () => {
+    // (as they were in Claude Code 2.1.358)
+    const rule_ = "─".repeat(60), box = `${rule_} Boo ─\n❯ \n${rule_}\n  ⏵⏵ auto mode on (shift+tab to cycle)`;
+    assert.ok(claude.setup(" Let's get started.\n\n Choose the text style that looks best with your terminal\n To change this later, run /theme\n\n ❯ ✔ Auto (match terminal)\n     Dark mode\n\n ↑/↓ to navigate · enter to continue"));
+    assert.ok(claude.setup(` ▐▛███▛█   Claude Code v2.1.358\n\n❯ /login\n\n${rule_}\n  Login\n\n  Select login method:\n\n  ❯ 1. Claude account with subscription\n    2. Anthropic Console account\n\n  esc to cancel\n${rule_} Boo ─`));
+    assert.ok(claude.setup(" Browser didn't open? Use the url below to sign in\n\n https://example.com\n\n Paste code here if prompted >"));
+    // somebody talks about them, above the box
+    assert.ok(!claude.setup(`● It says “Select login method:”, then “Paste code here if prompted”.\n\n${box}`));
+    assert.ok(!claude.setup(`❯ /login\n  ⎿  Login interrupted\n\n${box}`));
+    assert.ok(claude.out(`● Hi.\n\n${box}      Not logged in · run /login\n                 ◐ medium · /effort`));
+    assert.ok(!claude.out(`● It said “Not logged in”.\n\n\n${box}\n                 ◐ medium · /effort`));
 });
 
 test("Claude Code gets what the user set, and nothing about another session", () => {
@@ -121,7 +134,7 @@ test("what was said long ago is read a page at a time, without a line lost or tw
 });
 
 test("what's worth telling the user when they're elsewhere", () => {
-    const settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true, title: "", owl: "gold" }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live });
+    const settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold" }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live });
     const worth = notices(() => ({ settings, assistant: () => live(null), room: () => ({ name: "Kitchen" }) as RoomInfo })), line = (where: string, l: Partial<Line>): News => ({ type: "line", where, line: { at: 1, from: "boo", name: "Boo", text: "", ...l } });
     assert.deepEqual(worth(line("boo", { text: "**Done**, in `a.txt`" })), { where: "boo", title: "Boo", body: "Done, in a.txt", mine: true });
     assert.equal(worth(line("boo", { from: "you", text: "x" })), null);

@@ -3,6 +3,14 @@
 What Agorable needs before somebody can live in it all day, with a staff of assistants, rooms, and programs of their own
 around it. Then what comes after. One commit for each piece, and it's ticked in the same commit.
 
+## What holds for all of it
+
+- What the user can do in the window, they can ask an assistant to do. It doesn't tell them where to click: it does it. What
+  matters is shown to them first, word for word, and they agree with a button. Anything new comes with its way of being asked
+  for (`src/shared/window.ts` and `src/core/deeds.ts` don't let one forget), or with a good reason why not.
+- The programs that assistants run on belong to the user, and so do their accounts: Agorable takes them as they're set up. When
+  one of them needs the user, it's shown as it is, in its own terminal. Nobody is sent to another one with a line to type.
+
 ## Before moving in
 
 ### 1. Rooms for every day
@@ -25,8 +33,9 @@ around it. Then what comes after. One commit for each piece, and it's ticked in 
 ### 3. What an assistant runs with
 
 - [x] Something to do at a set time, every day or on some of them: it wakes up for that, and what was missed is done once
-- [x] Several accounts: each assistant runs on one of them
-- [x] What to type to sign in to an account, in a terminal of one's own
+- [x] Its card, the others', rooms, the settings, somebody new: whatever the user can change, by asking for it
+- [x] When the program has to be set up or signed in to, its terminal comes up by itself, and goes away once that's done
+- [x] Another config folder for the program, for the few who need that
 - [x] Options and environment of its own, for those who need them
 - [x] Whatever else the program asks before it starts is shown in the window, with its own answers
 

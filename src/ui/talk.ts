@@ -5,14 +5,14 @@
 // What's said, and the box to answer in: with an assistant (its portrait next to what it says), or in a room (a card each, in
 // everybody's colour).
 
-import { fill, h, hour, icon, line as inline, list, md, menu, near, paint, plain, sameDay, time, when } from "./dom.ts";
+import { fill, h, hour, icon, line as inline, list, low, md, menu, near, paint, plain, sameDay, time, when } from "./dom.ts";
 import { composer, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
 import { Offer } from "./extensions.ts";
 import { attached } from "./files.ts";
 import { accentOf, face, tile } from "./look.ts";
 import * as home from "./home.ts";
-import { ask, awake, lines, members, nameOf, on, people, rooms, unread } from "./state.ts";
+import { ask, awake, harnesses, lines, members, nameOf, on, people, rooms, unread } from "./state.ts";
 import type { Person } from "./state.ts";
 import type { Line, RoomInfo } from "../shared/types.ts";
 
@@ -116,11 +116,15 @@ export class Talk {
     private aside(l: Line): HTMLElement | null {
         if (l.asked?.answer === "blocked") {
             const { what, detail } = l.asked;
-            return h("div.msg.note.blocked", icon("warn", 14), h("span", { title: l.text }, "Blocked for safety: ", what.toLowerCase(), " ", h("code", plain(detail).slice(0, 160))),
+            return h("div.msg.note.blocked", icon("warn", 14), h("span", { title: l.text }, "Blocked for safety: ", low(what), " ", h("code", plain(detail).slice(0, 160))),
                 h("button.inline.wake", { title: "It's put in the box for you to send: it has to come from you", onclick: () => this.draft(`You may do this, once: ${what.toLowerCase()}, \`${detail}\``) }, "Allow it"));
         }
         if (l.asked?.chose !== undefined) return h("div.msg.note", icon("check", 13), h("span", "You picked: ", l.asked.chose));
-        if (l.asked) { const { what, detail, answer } = l.asked; return h("div.msg.note", icon(answer === "no" ? "close" : "check", 13), h("span", answer === "no" ? "You said no: " : answer === "always" ? "You said yes, always: " : "You said yes: ", what.toLowerCase(), " ", h("code", plain(detail).slice(0, 120)))); }
+        if (l.asked?.here) {
+            const { what, detail, answer } = l.asked, more = plain(detail.replaceAll("\n", ", "));
+            return h("div.msg.note", icon(answer === "no" ? "close" : "check", 13), h("span", { title: detail }, answer === "unasked" ? "Done: " : answer === "no" ? "You said no: " : "You said yes: ", low(what), more ? `. ${more.length > 140 ? `${more.slice(0, 140).replace(/\s\S*$/, "")}…` : more}` : null));
+        }
+        if (l.asked) { const { what, detail, answer } = l.asked; return h("div.msg.note", icon(answer === "no" ? "close" : "check", 13), h("span", answer === "no" ? "You said no: " : answer === "always" ? "You said yes, always: " : "You said yes: ", low(what), " ", h("code", plain(detail).slice(0, 120)))); }
         if (l.letter) return h("div.msg.note.letter", icon("letter", 14), h("details", h("summary", h("b", l.letter), " wrote to it", h("span.preview", ": ", plain(l.text).slice(0, 110))), h("div.msg-text", { html: md(l.text) }), l.files ? attached(l.files, () => {}) : null));
         if (l.offer && lines.get(this.id)?.findLast((x) => x.offer === l.offer) === l) { const o = new Offer(l.offer); this.offers.push(o); return o.el; }
         if (l.offer) return null;
@@ -169,13 +173,19 @@ export class Talk {
         const lines = (s: string, cls: string): HTMLElement[] => (s ? s.split("\n").map((l) => h("div", { class: cls }, l || " ")) : []);
         if (unchecked) return h("div.msg.ask-card", h("p", h("b", `Should ${p.name} never ask? `), "You chose that on its card or in the settings, and the program it runs on wants to be sure. Nothing it does will be checked, and what it breaks stays broken."),
             h("div.ask-buttons", h("button.btn", { onclick: say("no") }, "No"), h("button.btn.danger", { onclick: say("yes") }, "Yes, I accept")));
+        const diff = q.change ? h("div.ask-change", lines(q.change.before, "out"), lines(q.change.after, "in")) : null;
+        if (q.kind === "change") return h("div.msg.ask-card.to-change", h("p", h("b", "May I? "), `${q.what}${q.detail || diff ? ":" : "?"}`), q.detail ? h("div.ask-said", q.detail) : null, diff,
+            h("div.ask-buttons", h("button.btn.main", { onclick: say("yes") }, "Go ahead"), h("button.btn", { onclick: say("no") }, "No")));
         return h("div.msg.ask-card",
             h("p", h("b", "May I? "), trust ? "Work in this folder. Say yes only if you trust what's in it: some files can run commands without asking." : `${q.what}:`),
-            h("div.ask-cmd", h("code", q.detail)), q.change ? h("div.ask-change", lines(q.change.before, "out"), lines(q.change.after, "in")) : null,
+            h("div.ask-cmd", h("code", q.detail)), diff,
             h("div.ask-buttons", h("button.btn.main", { onclick: say("yes") }, trust ? "I trust it" : "Go ahead"), q.always ? h("button.btn", { onclick: say("always"), title: q.kind === "wake" ? "It won't ask again for that one" : "It won't ask again for that, in this folder" }, "Always") : null, h("button.btn", { onclick: say("no") }, "No")));
     }
     private alone(p: Person): HTMLElement {
-        const { status, line: doing, stuck, waiting } = p.live;
+        const { status, line: doing, stuck, waiting, needs } = p.live, program = harnesses.find((x) => x.id === p.harness)?.program ?? "the program it runs on";
+        // (its terminal comes up by itself: this is for whoever went back)
+        if (needs === "terminal") return h("div.now-line.warn", icon("warn", 14), h("b", `${program} has something for you to do first`), h("span.grow"), h("button.btn.small.main", { onclick: () => home.terminal(p.id) }, "Show me"));
+        if (needs === "sign-in") return h("div.now-line.warn", icon("warn", 14), h("b", `Sign in, and ${p.name} can answer`), h("span.grow"), h("button.btn.small.main.sign-in", { onclick: () => ask.signIn(p.id) }, "Sign in"));
         // It should have got something by now, or have started. The reason is on its screen.
         if (stuck) return h("div.now-line.warn", icon("warn", 14), h("b", status === "starting" ? `${p.name} doesn't start` : `${p.name} hasn't got ${waiting.length > 1 ? "your messages" : "your message"}`), h("span.grow"),
             status === "starting" ? null : h("button.btn.small", { onclick: () => ask.again(p.id) }, "Send again"), h("button.btn.small", { onclick: () => home.terminal(p.id) }, "See why"));
@@ -188,9 +198,9 @@ export class Talk {
     private inRoom(r: RoomInfo): (HTMLElement | null)[] {
         const there = members(r), busy = there.filter((p) => ["thinking", "working"].includes(p.live.status)), late = there.filter((p) => p.live.stuck);
         return [
-            ...there.filter((p) => p.live.ask).map((p) => { const q = p.live.ask!; return h("div.ask-bar", face(p, 22, "asking"), h("span", h("b", p.name), ["unchecked", "choice"].includes(q.kind) ? " needs your OK" : [" asks: ", q.what.toLowerCase(), " ", h("code", plain(q.detail).slice(0, 90))]), 
+            ...there.filter((p) => p.live.ask).map((p) => { const q = p.live.ask!, first = ["unchecked", "choice"].includes(q.kind), whole = !first && !(q.kind === "change" && (q.change || plain(q.detail).length > 90)); return h("div.ask-bar", face(p, 22, "asking"), h("span", h("b", p.name), first ? " needs your OK" : [" asks: ", low(q.what), " ", h("code", plain(q.detail).slice(0, 90))]),
                 // (what goes with that one has to be read first)
-                ["unchecked", "choice"].includes(q.kind) ? h("button.btn.small", { onclick: () => home.show(p.id) }, "See") : [h("button.btn.small.main", { onclick: () => ask.answer(p.id, q.id, "yes") }, "Go ahead"), h("button.btn.small", { onclick: () => ask.answer(p.id, q.id, "no") }, "No")]); }),
+                !whole ? h("button.btn.small", { onclick: () => home.show(p.id) }, "See") : [h("button.btn.small.main", { onclick: () => ask.answer(p.id, q.id, "yes") }, "Go ahead"), h("button.btn.small", { onclick: () => ask.answer(p.id, q.id, "no") }, "No")]); }),
             late.length ? h("div.now-line.warn", icon("warn", 14), h("b", `${list(late.map((p) => p.name))} ${late.length > 1 ? "haven't" : "hasn't"} read this yet`), h("span.grow"), h("button.btn.small", { onclick: () => late.forEach((p) => ask.again(p.id)) }, "Send again"))
                 : h("div.now-line", busy.length ? [h("i.dots3"), h("span", { html: inline(busy.length > 1 ? `${list(busy.map((p) => p.name))} are busy` : `${busy[0]!.name}: ${busy[0]!.live.line.toLowerCase()}`) })] : null),
         ];

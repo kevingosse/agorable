@@ -19,7 +19,7 @@ const ROOT = path.join(import.meta.dirname, "..");
 
 export function port(): Port {
     const child = fork(path.join(ROOT, "src/host/pty.ts"), { stdio: ["ignore", "ignore", "inherit", "ipc"] });
-    return { post: (m) => { if (child.connected) child.send(m); }, listen: (fn) => { child.on("message", (m) => fn(m as FromHost)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
+    return { post: (m) => { if (child.connected) child.send(m, () => { /* it may have ended just before */ }); }, listen: (fn) => { child.on("message", (m) => fn(m as FromHost)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
 }
 
 export const folder = (): string => fs.mkdtempSync(path.join(os.tmpdir(), "agorable-test-"));
@@ -43,13 +43,7 @@ export async function until<T>(what: () => T, ms = 12_000): Promise<Truthy<T>> {
     throw new Error(`That never happened: ${what.toString()}`);
 }
 
-export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; cwd?: string; instructions?: string; account?: string; env?: Record<string, string> }
-
-/** What the user does in a terminal of their own, with the line that Agorable gives them. */
-export function signIn(account: string): void {
-    const r = spawnSync(process.execPath, [path.join(ROOT, "test/pretend-claude.mjs")], { env: { ...process.env, CLAUDE_CONFIG_DIR: account }, input: "1234\n", encoding: "utf8" });
-    if (!r.stdout.includes("Login successful")) throw new Error(r.stdout + r.stderr);
-}
+export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; cwd?: string; instructions?: string; config?: string | null; signed?: boolean; env?: Record<string, string> }
 
 export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string> } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl");

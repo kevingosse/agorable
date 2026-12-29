@@ -8,7 +8,7 @@
 import { button, capital, fill, h, hour, icon, menu, near, paint, when } from "./dom.ts";
 import { accentOf, face, standing } from "./look.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, bridge, on, people, rooms, settings, signed } from "./state.ts";
+import { ask, awake, bridge, on, people, rooms, settings } from "./state.ts";
 import type { Person } from "./state.ts";
 import { which } from "../shared/times.ts";
 
@@ -23,7 +23,7 @@ export class Card {
     constructor(id: string, close: () => void) {
         this.id = id;
         this.close = close;
-        this.off = on("person cast look signed", () => this.refresh());
+        this.off = on("person cast look", () => this.refresh());
         this.draw();
         void this.remember();
     }
@@ -34,7 +34,7 @@ export class Card {
     private refresh(): void {
         const p = people.get(this.id);
         if (!p) return;
-        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.permissions] }, settings.permissions, settings.accounts, signed, this.memory, [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
+        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.permissions] }, settings.permissions, this.memory, [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
         if (is === this.shown || (at instanceof HTMLTextAreaElement && this.el.contains(at))) return;
         if (JSON.stringify(p.live.status) !== this.status) { this.status = JSON.stringify(p.live.status); void this.remember(); }
         this.shown = is;
@@ -56,7 +56,7 @@ export class Card {
     private draw(): void {
         const p = people.get(this.id);
         if (!p) return;
-        const vars = Object.keys(p.env).length, own = [p.options ? "Its own options" : "", vars ? `${vars} ${vars > 1 ? "variables" : "variable"}` : ""].filter(Boolean);
+        const vars = Object.keys(p.env).length, own = [p.config ? "Another config folder" : "", p.options ? "Its own options" : "", vars ? `${vars} ${vars > 1 ? "variables" : "variable"}` : ""].filter(Boolean);
         const { files, at } = this.memory, others = [...people.values()].filter((x) => x.id !== p.id), set = (patch: Partial<Person>): void => ask.change(p.id, patch);
         const seg = h("div.seg", { role: "radiogroup", "aria-label": "Awake" }, ([[false, "When needed"], [true, "All the time"]] as const).map(([v, name]) => h("button", { role: "radio", "aria-checked": String(p.always === v), class: p.always === v ? "on" : "", onclick: () => { set({ always: v }); if (v && !awake(p)) ask.wake(p.id); } }, name)));
         paint(this.el, accentOf(p.species, p.coat));
@@ -81,12 +81,11 @@ export class Card {
                 p.live.permissions && p.live.permissions !== (p.permissions ?? settings.permissions) ? h("p.dim.for-now", `Until it goes to sleep, it runs with “${sheets.PERMISSIONS[p.live.permissions].name}”.`) : null,
                 h("section.card-line", h("h3", "Works on"), sheets.folderChip(p.folder, (folder) => set({ folder }))),
                 h("section.card-line", h("h3", "Runs on"), sheets.modelChip(p, (x) => set(x))),
-                settings.accounts.some((x) => x.harness === p.harness) ? h("section.card-line", h("h3", "Account"), sheets.accountChip(p, (account) => set({ account }))) : null,
                 h("section.card-line", h("h3", "After a restart"), h("button.chip.resumes", { title: "When Agorable is closed while it's awake, and opened again", onclick: (e: MouseEvent) => menu([
                     { label: "Goes on where it was", note: "With all that was said since it woke up", check: p.resumes, act: () => set({ resumes: true }) }, { label: "Begins again", note: "From its memory only", check: !p.resumes, act: () => set({ resumes: false }) }], near(e, { up: true, right: true })) }, p.resumes ? "Goes on where it was" : "Begins again", icon("down", 12))),
                 h("section.card-line", h("h3", "In the list"), h("button.chip", { "aria-pressed": String(p.pinned), onclick: () => set({ pinned: !p.pinned }) }, icon("pin", 14), p.pinned ? "Always" : "While it's awake")),
-                h("section.card-line", h("h3", "Started with"), h("button.chip.started", { title: "Options and environment of its own", onclick: () => sheets.startedWith(p) }, own.length ? own.join(", ") : "Nothing special")),
-                awake(p) ? h("p.dim", "A new role, folder, model or account counts from the next time it wakes up.") : null));
+                h("section.card-line", h("h3", "Started with"), h("button.chip.started", { title: "Options and environment of its own", onclick: () => sheets.startedWith(p) }, own.length ? own.map((x, i) => (i ? x.charAt(0).toLowerCase() + x.slice(1) : x)).join(", ") : "Nothing special")),
+                awake(p) ? h("p.dim", "A new role, folder or model counts from the next time it wakes up.") : null));
     }
     private keeper(p: Person): HTMLElement {
         return h("button.chip.keeper", { onclick: (e: MouseEvent) => menu([

@@ -3,9 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { signIn } from "../help.ts";
+import { bodies, BODIES, PLACES } from "../../src/shared/looks.ts";
 import { start } from "./help.ts";
 
 suite("app", { concurrency: 3 }, () => {
@@ -97,33 +98,21 @@ test("a question of the program's own is shown with its answers", async () => {
     } finally { await t.close(); }
 });
 
-test("another account, and what somebody is started with", async () => {
+test("what somebody is started with, and another config folder", async () => {
     const t = await start(), { page } = t;
     try {
+        const work = path.join(t.home, "work");
+        fs.mkdirSync(work);
         await t.call("hatch", { name: "Boo" });
-        await page.waitForSelector(".begin.asleep");
-        await page.click("text=Settings");
-        await page.click(".sheet .set-row:has-text('Another account') >> text=Add");
-        await page.fill(".sheet input", "Work");
-        await page.click("text=Go on to sign in");
-        await page.locator(".sheet .to-type", { hasText: "CLAUDE_CONFIG_DIR" }).waitFor();
-        // (an answer from before that account was there says nothing about it, and changes nothing here)
-        await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("news", { type: "signed", signed: { claude: "me@example.com" } }));
-        await page.waitForTimeout(200);
-        assert.ok(await page.isVisible(".sheet .to-type"));
-        await page.click(".sheet >> text=I've done that");
-        await page.waitForSelector(".sheet >> text=Nobody's signed in there yet");
-        signIn(path.join(t.home, "accounts", "work"));
-        await page.click(".sheet >> text=I've done that");
-        await page.waitForSelector(".account-row:has-text('Work') >> text=work@example.com, Max");
-        await page.click(".sheet >> text=Done");
-        await page.click('.head [aria-label="More"], .head >> text=About');
-        if (!await page.locator(".card").count()) { await page.keyboard.press("Escape"); await page.click(".head .whose, .head >> text=About"); }
-        await page.click(".card .chip.account");
-        await page.click(".menu >> text=Work");
+        await t.call("hatch", { name: "Pip", config: work });
+        await page.click('.row[data-id="boo"]');
+        await page.click(".head >> text=About");
         await page.click(".card .chip.started");
         await page.fill('.sheet [aria-label="Options"]', "--settings x");
         await page.fill('.sheet [aria-label="Environment"]', "TRY_A=1\nTRY_B");
+        // (one that somebody else has already is there to be picked)
+        await page.click(".sheet .chip.config");
+        await page.click(".menu .menu-item:has-text('work')");
         await page.click(".sheet >> text=Save");
         await page.waitForSelector(".wrong >> text=“TRY_B” has no =");
         await page.fill('.sheet [aria-label="Environment"]', "TRY_A=1\nTRY_B=");
@@ -131,12 +120,74 @@ test("another account, and what somebody is started with", async () => {
         await page.waitForSelector(".wrong >> text=Agorable uses --settings itself");
         await page.fill('.sheet [aria-label="Options"]', "--effort high");
         await page.click(".sheet >> text=Save");
-        await page.waitForSelector(".card .chip.started >> text=Its own options, 2 variables");
+        await page.waitForSelector(".card .chip.started >> text=Another config folder, its own options, 2 variables");
         await t.write("!say Here.");
         await page.waitForSelector(".msg.it >> text=Here.");
         const with_ = t.entries("Boo").find((e) => e.args)!;
-        assert.deepEqual([with_.env, with_.args!.slice(-2), with_.account], [{ TRY_A: "1", TRY_B: "" }, ["--effort", "high"], path.join(t.home, "accounts", "work")]);
+        assert.deepEqual([with_.env, with_.args!.slice(-2), with_.config], [{ TRY_A: "1", TRY_B: "" }, ["--effort", "high"], work]);
         assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("a program that isn't signed in is shown in its own terminal, and the conversation comes back", async () => {
+    const t = await start({ env: { PRETEND_SIGNED: "out" } }), { page } = t;
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await page.waitForSelector(".begin.asleep");
+        await t.write("!say Here.");
+        await page.click(".now-line .sign-in");
+        await page.waitForSelector(".shell-why >> text=Claude Code has something for you to do before Boo can go on");
+        await page.waitForSelector(".shell .xterm >> text=Select login method");
+        // it can be left, and come back to
+        await page.click(".head >> text=Conversation");
+        await page.click(".now-line >> text=Show me");
+        await page.waitForSelector(".shell .xterm >> text=Select login method");
+        await page.keyboard.press("Enter");
+        await page.waitForSelector(".shell .xterm >> text=Paste code here");
+        await page.keyboard.type("1234");
+        await page.keyboard.press("Enter");
+        await page.waitForSelector(".shell .xterm >> text=Login successful");
+        await page.keyboard.press("Enter");
+        await page.waitForSelector(".msg.it >> text=Here.");
+        assert.equal(await page.locator(".shell").count(), 0);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("an assistant asks before it changes something, and shows what", async () => {
+    const t = await start(), { page } = t;
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await t.call("hatch", { name: "Pip" });
+        await t.call("open", { name: "Garden", members: ["boo"] });
+        await page.click('.row[data-id="boo"]');
+        await t.write('!tool set_time {"what":"Look at the mail, and tell me what matters.","at":"08:00"}');
+        await page.waitForSelector(".ask-card >> text=May I? Do this every day at 08:00:");
+        assert.equal(await page.textContent(".ask-card .ask-said"), "Look at the mail, and tell me what matters.");
+        await page.click(".ask-card >> text=Go ahead");
+        await page.waitForSelector(".msg.note >> text=You said yes: do this every day at 08:00. Look at the mail, and tell me what matters.");
+        assert.equal((await t.call("snapshot")).assistants.find((x: { id: string }) => x.id === "boo").times.length, 1);
+        // the settings, at once; and somebody else's card, with what was there before
+        await t.write('!tool change {"what":"settings","to":{"look":"dark"}}');
+        await page.waitForSelector('html[data-look="dark"]');
+        await page.waitForSelector(".msg.note >> text=Done: change Agorable's settings. Look: dark");
+        await t.write('!tool change {"what":"pip","to":{"job":"Tides"}}');
+        await page.waitForSelector(".ask-card .ask-change .in >> text=Job: Tides");
+        // in a room, what it's about has to be read first
+        await page.click('.row[data-id="room:garden"]');
+        await page.click(".ask-bar:has-text('Boo asks: change Pip') >> text=See");
+        await page.click('.ask-card >> text="No"');
+        await page.waitForSelector(".msg.note >> text=You said no: change Pip's card");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("the bodies and the places have the same names everywhere", async () => {
+    const t = await start();
+    try {
+        await t.call("hatch", { name: "Boo" });
+        const drawn = await t.page.evaluate(() => { const k = (window as any).Kit; return { bodies: Object.fromEntries(k.choices("claude").map((s: any) => [s.id, [s.label, s.coats.map((c: any) => c.id)]])), places: Object.fromEntries(Object.entries(k.scenes.all).map(([id, s]: any) => [id, s.name])) }; });
+        assert.deepEqual(drawn, { bodies: Object.fromEntries(bodies("claude").map((b) => [b, [BODIES[b]!.name, BODIES[b]!.coats]])), places: PLACES });
     } finally { await t.close(); }
 });
 

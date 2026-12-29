@@ -9,7 +9,7 @@ its own, and a face.
 - Rooms, where several of them talk, and you with them.
 - What they ask permission for is asked in the window. How much they ask is up to you, for all of them in the settings and for each on its card. By default, that's Claude Code's auto mode: it decides by itself what's safe, and blocks the rest.
 - Pictures and files, given to them or shown by them.
-- Several accounts, and each assistant runs on one of them.
+- What you can do in the window, you can ask an assistant for: "tell me every weekday at half past seven which plants need water", "I'd like somebody for the taxes". What matters is shown to you first, and you say yes or no.
 - Something to do at a set time, every morning or on Fridays: an assistant wakes up for it. If the computer was off by then, it's done once it's on again.
 - Agorable stays next to the clock when its window is closed, and those who were awake go on where they were after a restart.
 - The `agorable` command, for your own scripts.

@@ -40,8 +40,8 @@ export interface Assistant {
     wakes: "anybody" | string[];
     /** Null: as in the settings. */
     permissions: Permissions | null;
-    /** The account it runs on. Null: the one that the user's own terminal has. */
-    account: string | null;
+    /** Where the program it runs on has its settings and its sign-in. Null: where it always does. */
+    config: string | null;
     /** Options for the program it runs on, as they'd be typed in a terminal. */
     options: string;
     /** What it finds in its environment, besides what everybody does. Some are there and empty, and that means something too. */
@@ -69,15 +69,6 @@ export interface Brought {
     there: string[];
 }
 
-/** Another sign-in, with a plan or a key of its own, for a program that assistants run on. */
-export interface Account {
-    id: string;
-    harness: string;
-    name: string;
-    /** Where that program keeps it. */
-    folder: string;
-}
-
 export interface RoomInfo {
     id: string;
     name: string;
@@ -90,15 +81,16 @@ export interface RoomInfo {
 /** Something that waits for the user's yes or no. */
 export interface Ask {
     id: string;
-    /** unchecked: the program wants to hear from the user that it may work with nothing asked and nothing checked. */
-    kind: "tool" | "trust" | "unchecked" | "wake" | "choice";
+    /** unchecked: the program wants to hear from the user that it may work with nothing asked and nothing checked. change:
+     *  something that the assistant would change in Agorable. */
+    kind: "tool" | "trust" | "unchecked" | "wake" | "choice" | "change";
     /** In a few words: "Run a command". */
     what: string;
     /** The command, the file, the folder: what a yes is about. */
     detail: string;
     /** Whether "always" can be answered. */
     always: boolean;
-    /** What would change in a file. */
+    /** What would change, in a file or in Agorable. */
     change?: { before: string; after: string };
     /** What can be answered, when it isn't yes or no. */
     options?: string[];
@@ -136,8 +128,9 @@ export interface Line {
     wake?: string[];
     /** In an assistant's own conversation: an extension that it made, or changed, for the user to look at. */
     offer?: string;
-    /** A question that has been answered; or something that the program blocked by itself, and the text says why. */
-    asked?: { what: string; detail: string; answer: Answer | "blocked"; /** What was picked, when there was more than yes or no. */ chose?: string };
+    /** A question that has been answered; or something that the program blocked by itself, and the text says why; or
+     *  something that the assistant changed in Agorable, with nothing to ask. */
+    asked?: { what: string; detail: string; answer: Answer | "blocked" | "unasked"; /** What was picked, when there was more than yes or no. */ chose?: string; /** It was about Agorable, and what's in detail is only words. */ here?: boolean };
 }
 
 export type Answer = "yes" | "no" | "always";
@@ -152,6 +145,9 @@ export interface Live {
     waiting: string[];
     /** They should have by now. */
     stuck: boolean;
+    /** The program it runs on needs the user in its own terminal. terminal: there's something to do there now, to set it up or
+     *  to sign in. sign-in: nobody's signed in, and that has to be begun. */
+    needs: "terminal" | "sign-in" | null;
     terminal: boolean;
     /** What it runs with now, whatever was chosen since. */
     permissions: Permissions | null;
@@ -167,8 +163,8 @@ export interface HarnessInfo {
     version: string | null;
     /** Where to get it. */
     site: string;
-    /** Whether it can have several accounts on one computer. */
-    accounts: boolean;
+    /** The variable that tells it to have its settings and its sign-in somewhere else. Null: it can't. */
+    config: string | null;
 }
 
 export interface Settings {
@@ -180,8 +176,6 @@ export interface Settings {
     /** What the user is told about when the window isn't in front. mine: what's said to them, and what needs their OK. */
     tell: "all" | "mine" | "nothing";
     sound: boolean;
-    /** Besides the usual one of each program. */
-    accounts: Account[];
     /** What this Agorable is called, when there are several on one computer, and the colour of its owl. */
     title: string;
     owl: string;
@@ -199,7 +193,6 @@ export interface Snapshot {
     lines: Record<string, Line[]>;
     /** How many of those the user hasn't read, where there are any. */
     unread: Record<string, number>;
-    signed: Signed;
     guests: Guest[];
     extensions: ExtensionInfo[];
 }
@@ -237,8 +230,6 @@ export interface ExtensionInfo {
 
 /** Another program, that listens to what's said in some rooms, and can be written to. */
 export interface Guest { id: string; name: string; rooms: string[] | "all" }
-/** Who's signed in, by the id of an account, or of a program for its usual one. Null: nobody. What isn't there isn't known. */
-export type Signed = Record<string, string | null>;
 
 /** What the window is told as it happens. */
 export type News =
@@ -251,7 +242,6 @@ export type News =
     | { type: "cleared"; where: string; line: Line }
     | { type: "read"; where: string }
     | { type: "settings"; settings: Settings }
-    | { type: "signed"; signed: Signed }
     | { type: "guests"; guests: Guest[] }
     | { type: "extensions"; extensions: ExtensionInfo[] }
     /** Its program tells its pages something, or it's something that they may hear. */

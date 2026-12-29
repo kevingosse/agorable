@@ -10,9 +10,10 @@ import * as extensions from "./extensions.ts";
 import * as home from "./home.ts";
 import { TONES, WHAT, ideas as unused, ideaTile } from "./ideas.ts";
 import type { Idea } from "./ideas.ts";
+import { freshBody, freshColor } from "../shared/looks.ts";
 import { OWLS } from "../shared/owl.ts";
 import { accentOf, choices, owl, scenes, standing, still, tile, view } from "./look.ts";
-import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, signed } from "./state.ts";
+import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings } from "./state.ts";
 import type { Person } from "./state.ts";
 import type { Assistant, Brought, ExtensionInfo, Permissions, RoomInfo, Settings, Time } from "../shared/types.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
@@ -67,17 +68,16 @@ export function modelChip(d: { harness: string; model: string }, change: (x: { h
         `${x?.name ?? d.harness}, ${model.toLowerCase() === "your usual model" ? "your usual model" : model}`, icon("down", 12));
 }
 
-/** Which account it runs on. */
-export function accountChip(p: Person, change: (account: string | null) => void): HTMLElement {
-    const mine = settings.accounts.filter((x) => x.harness === p.harness), who = (id: string): string => (signed[id] === null ? "Nobody's signed in" : signed[id] ?? "");
-    return h("button.chip.account", { type: "button", onclick: (e: MouseEvent) => menu([{ label: "The usual one", note: who(p.harness), check: p.account === null, act: () => change(null) }, "-", ...mine.map((x) => ({ label: x.name, note: who(x.id), check: p.account === x.id, act: () => change(x.id) }))], near(e, { up: true, right: true })) },
-        mine.find((x) => x.id === p.account)?.name ?? "The usual one", icon("down", 12));
-}
-/** Options and environment of its own. */
+/** Its own options and environment, and another place for what the program has set up. For few people. */
 export function startedWith(p: Person): void {
-    const program = harnesses.find((x) => x.id === p.harness)?.program ?? p.harness, wrong = h("p.wrong", { role: "alert" });
+    const runs = harnesses.find((x) => x.id === p.harness), program = runs?.program ?? p.harness, wrong = h("p.wrong", { role: "alert" });
     const area = (label: string, value: string, placeholder: string): HTMLTextAreaElement => { const el = h("textarea.code", { rows: "4", spellcheck: "false", "aria-label": label, placeholder, oninput: () => { wrong.textContent = ""; } }) as HTMLTextAreaElement; el.value = value; return el; };
     const options = area("Options", p.options, "--effort high"), env = area("Environment", Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join("\n"), "NAME=value");
+    let config = p.config;
+    const others = [...new Set([...people.values()].flatMap((x) => (x.harness === p.harness && x.config) || []))], where = h("div"), draw = (): void => fill(where, h("button.chip.folder.config", { type: "button", title: config ?? "", onclick: (e: MouseEvent) => menu([
+        { label: "The usual one", check: !config, act: () => { config = null; draw(); } }, ...others.map((f) => ({ label: f, icon: "folder" as const, check: f === config, act: () => { config = f; draw(); } })), "-",
+        { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) { config = f; draw(); } }); } }], near(e)) }, icon("folder", 14), h("span", config ?? "The usual one"), icon("down", 12)));
+    draw();
     const save = async (): Promise<void> => {
         const all: Record<string, string> = {};
         for (const line of env.value.split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l.trim())) {
@@ -85,9 +85,9 @@ export function startedWith(p: Person): void {
             if (i < 1) { wrong.textContent = `“${line.trim()}” has no =. For one that's there and empty, that's ${line.trim()}=`; return; }
             all[line.slice(0, i).trim()] = line.slice(i + 1);
         }
-        try { await ask.changing(p.id, { options: options.value.replace(/\s*\n\s*/g, " ").trim(), env: all }); close(); } catch (err) { wrong.textContent = err instanceof Error ? err.message : String(err); }
+        try { await ask.changing(p.id, { options: options.value.replace(/\s*\n\s*/g, " ").trim(), env: all, config }); close(); } catch (err) { wrong.textContent = err instanceof Error ? err.message : String(err); }
     };
-    open(`What ${p.name} is started with`, h("div", field("Options", options, h("p.dim", `Added to those that Agorable gives ${program}, as in a terminal.`)), field("Environment", env, h("p.dim", "One on each line. With nothing after =, it's there and empty.")), wrong), [cancel(), h("button.btn.main", { onclick: () => void save() }, "Save")]);
+    open(`What ${p.name} is started with`, h("div", field("Options", options, h("p.dim", `Added to those that Agorable gives ${program}, as in a terminal.`)), field("Environment", env, h("p.dim", "One on each line. With nothing after =, it's there and empty.")), runs?.config ? field("Config folder", where, h("p.dim", `Where ${program} has its settings and its sign-in, as ${runs.config} says.`)) : null, wrong), [cancel(), h("button.btn.main", { onclick: () => void save() }, "Save")]);
 }
 
 /** How much it asks. */
@@ -120,14 +120,9 @@ const bringTile = (): HTMLElement => h("button.idea.own-idea.brings", { type: "b
 const NAMES = ["Juniper", "Biscuit", "Olive", "Pip", "Saffron", "Noodle", "Pebble", "Sorrel", "Tofu", "Waffle", "Clementine", "Pixel", "Fig", "Marlow", "Bean", "Clover"];
 const any = <T>(from: T[]): T => from[Math.floor(Math.random() * from.length)]!;
 const freshName = (): string => { const left = NAMES.filter((n) => ![...people.values()].some((p) => p.name === n)); return left.length ? any(left) : `${any(NAMES)} ${people.size + 1}`; };
-function freshBody(harness: string): { species: string; coat: string } {
-    const all = choices(harness).flatMap((s) => s.coats.map((c) => ({ species: s.id, coat: c.id }))), left = all.filter((b) => ![...people.values()].some((p) => p.species === b.species && p.coat === b.coat));
-    return any(left.length ? left : all);
-}
-
 export function agent(who: Person | null = null, idea: Idea | null = null, brought: Brought | null = null): void {
     const runs = harnesses.find((x) => x.version !== null) ?? harnesses[0]!;
-    const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : freshBody(runs.id));
+    const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : freshBody(runs.id, [...people.values()]));
     const d = { species: look.species, coat: look.coat, name: who?.name ?? (brought?.name || freshName()), harness: who?.harness ?? runs.id, model: who?.model ?? "default", job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: brought?.folder ?? null as string | null, ownMemory: !!brought };
     const into = new Set<string>();
 
@@ -146,7 +141,7 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
         paint(form, accentOf(d.species, d.coat));
     };
     const name = text("name", { maxlength: "18", "aria-label": "Name", data: who ? { first: "" } : {} });
-    const surprise = h("button.icon-btn.surprise", { type: "button", title: "Surprise me", "aria-label": "Surprise me", onclick: () => { Object.assign(d, freshBody(d.harness)); if (!who && !brought) { d.name = name.value = freshName(); label(); } dress(); } }, icon("dice", 17));
+    const surprise = h("button.icon-btn.surprise", { type: "button", title: "Surprise me", "aria-label": "Surprise me", onclick: () => { Object.assign(d, freshBody(d.harness, [...people.values()])); if (!who && !brought) { d.name = name.value = freshName(); label(); } dress(); } }, icon("dice", 17));
 
     // its role first: everything else has a sensible answer already
     const job = text("job", { maxlength: "60", "aria-label": "Its role", placeholder: idea?.project ? "The tide tables" : "Taxes and papers", data: who ? {} : { first: "" } });
@@ -186,10 +181,8 @@ export function letGo(p: Assistant): void {
 
 // ---------- a room, new or not ----------
 
-const COLORS = ["#4E73D2", "#A889CE", "#E59572", "#6DB594", "#C99A3C", "#D4506A"];
-
 export function room(r: RoomInfo | null = null): void {
-    const d = { name: r?.name ?? "", about: r?.about ?? "", scene: r?.scene ?? any(Object.keys(scenes)), color: r?.color ?? COLORS.find((c) => ![...rooms.values()].some((x) => x.color === c)) ?? any(COLORS) }, inside = new Set(r?.members);
+    const d = { name: r?.name ?? "", about: r?.about ?? "", scene: r?.scene ?? any(Object.keys(scenes)), color: r?.color ?? freshColor([...rooms.values()]) }, inside = new Set(r?.members);
     const go = h("button.btn.main", { onclick: () => void done() }, r ? "Save" : "Create") as HTMLButtonElement;
     const text = (key: "name" | "about", props: Record<string, unknown>): HTMLElement => h("input", { type: "text", spellcheck: "false", value: d[key], oninput: (e: Event) => { d[key] = (e.target as HTMLInputElement).value.trim(); go.disabled = !d.name; }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && d.name) void done(); }, ...props });
     const row = h("div.pick-row"), views = h("div.views");
@@ -260,50 +253,6 @@ export function atTime(p: Person, was: Time | null = null): void {
 
 // ---------- the settings ----------
 
-// The usual account, and the others there may be.
-function accounts(harness: string): HTMLElement[] {
-    const mine = settings.accounts.filter((x) => x.harness === harness), who = (id: string): string => (signed[id] === null ? "Nobody's signed in" : signed[id] ?? "");
-    const one = (id: string, name: string, more: Items): HTMLElement => h("div.set-row.account-row", h("span", h("b", name), h("small", who(id))), signed[id] === null ? h("button.btn.small.main", { onclick: () => signIn(id, name) }, "Sign in") : null,
-        h("button.icon-btn", { "aria-label": `More about ${name}`, onclick: (e: MouseEvent) => menu([{ label: signed[id] === null ? "Sign in…" : "Sign in again…", icon: "reply", act: () => signIn(id, name) }, ...more], near(e, { right: true })) }, icon("dots", 16)));
-    return [
-        ...(mine.length ? [one(harness, "The usual account", [])] : signed[harness] === null ? [one(harness, "Your account", [])] : []),
-        ...mine.map((x) => one(x.id, x.name, [
-            { label: "Another name…", icon: "pencil", act: () => account(harness, x) },
-            { label: "Take it off the list", icon: "close", danger: true, act: () => ask.removeAccount(x.id) }])),
-        h("div.set-row", h("span", h("b", mine.length ? "One more account" : "Another account"), h("small", "Each assistant can run on its own")), h("button.btn.small", { onclick: () => account(harness) }, icon("plus", 13), "Add")),
-    ];
-}
-function account(harness: string, was: Settings["accounts"][number] | null = null): void {
-    let folder: string | null = null;
-    const name = h("input", { type: "text", maxlength: "30", spellcheck: "false", placeholder: "Work", value: was?.name ?? "", data: { first: "" }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing) go.click(); }, oninput: () => label() }) as HTMLInputElement;
-    const go = h("button.btn.main", { onclick: () => void save() }) as HTMLButtonElement, label = (): void => { go.textContent = was ? "Save" : folder ? "Add it" : "Go on to sign in"; go.disabled = !name.value.trim(); };
-    const where = h("div"), draw = (): void => { label(); fill(where, h("button.chip.folder", { type: "button", title: folder ?? "", onclick: (e: MouseEvent) => menu([{ label: "A new one", note: "You sign in next", act: () => { folder = null; draw(); } }, { label: "One that's on this computer…", note: "The folder that CLAUDE_CONFIG_DIR says", act: () => { void bridge.pickFolder().then((f) => { if (f) { folder = f; draw(); } }); } }], near(e)) }, h("span", folder ?? "A new one"), icon("down", 12))); };
-    const save = async (): Promise<void> => {
-        if (was) { ask.set({ accounts: settings.accounts.map((x) => (x.id === was.id ? { ...x, name: name.value.trim() } : x)) }); return settingsSheet(); }
-        const id = await ask.addAccount({ harness, name: name.value.trim(), folder });
-        if (folder) settingsSheet(); else signIn(id, name.value.trim());
-    };
-    draw();
-    open(was ? "Another name" : "Another account", h("div", field("Name", name), was ? null : field("Account", where)), [h("button.btn", { onclick: settingsSheet }, "Back"), go]);
-}
-/** Signing in is between the user and the program, in a terminal of theirs. Here is what to type there. */
-function signIn(id: string, name: string): void {
-    const line = h("code.to-type"), said = h("p.dim.lead", { role: "status" }), again = !!signed[id];
-    let looked = false;
-    const look = (): void => { looked = true; said.textContent = ""; ask.whoIs(); };
-    const copy = h("button.btn.small", { onclick: () => { void navigator.clipboard.writeText(line.textContent!); copy.textContent = "Copied"; } }, "Copy") as HTMLButtonElement;
-    void ask.howToSignIn(id).then((what) => { line.textContent = what; });
-    open(`Sign in: ${name}`, h("div", h("p.lead", "Open a terminal, and type this:"), h("div.type-this", line, copy), h("p.dim.lead", "Answer what it asks. Once it says that you're signed in, come back here."), said), [h("button.btn", { onclick: settingsSheet }, "Back"), h("button.btn.main", { onclick: look, data: { first: "" } }, "I've done that")]);
-    const off = on("signed", () => {
-        // (what isn't there isn't known: that's no yes)
-        const who = signed[id];
-        if (who && !again) settingsSheet(); else if (looked) said.textContent = who ? `Signed in: ${who}.` : who === null ? "Nobody's signed in there yet." : "The program doesn't say whether that worked.";
-    });
-    // (coming back from the terminal is enough)
-    window.addEventListener("focus", look);
-    sheet!.off = () => { off(); window.removeEventListener("focus", look); };
-}
-
 /** Another one next to this one; or another name and owl for this one. */
 function agorable(self: boolean): void {
     let coat = self ? settings.owl : Object.keys(OWLS).find((c) => c !== settings.owl)!;
@@ -325,7 +274,6 @@ export function settingsSheet(): void {
     const draw = (): void => fill(body,
         row("Look", null, choice<Settings["look"]>([["system", "As the system"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
         harnesses.map((x) => row(x.program, x.version === null ? "What assistants run on. It isn't on this computer" : `What assistants run on, with your own plan. Version ${x.version}`, x.version === null ? h("button.btn.small", { onclick: () => void ask.look() }, "Look again") : h("span.ok", icon("check", 14), "Ready"))),
-        ...harnesses.filter((x) => x.accounts && x.version !== null).flatMap((x) => accounts(x.id)),
         row("Before they do something", "For the assistants that have nothing else on their card", permissionsChip(settings.permissions, (p) => ask.set({ permissions: p ?? "auto" }))),
         row("Tell me", "When the window isn't in front", choice<Settings["tell"]>([["mine", "What's for me"], ["all", "Everything"], ["nothing", "Nothing"]], settings.tell, (tell) => ask.set({ tell }))),
         settings.tell === "nothing" ? null : row("With a sound", null, choice<boolean>([[true, "Yes"], [false, "No"]], settings.sound, (sound) => ask.set({ sound }))),
@@ -341,6 +289,5 @@ export function settingsSheet(): void {
     void bridge.others().then((all) => { next = all; draw(); });
     void bridge.within().then((is) => { within = is; draw(); }, () => {});
     open("Settings", body, [h("button.btn.main", { onclick: close, data: { first: "" } }, "Done")], { width: 560 });
-    sheet!.off = on("cast signed extensions", (what) => { if (!what) draw(); });
-    ask.whoIs();
+    sheet!.off = on("cast extensions", (what) => { if (!what) draw(); });
 }

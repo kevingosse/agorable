@@ -60,7 +60,8 @@ export type Report =
     | { is: "blocked"; id: string; what: string; detail: string; why: string }
     /** Its turn is over. last: what it wrote at the end. */
     | { is: "done"; last: string }
-    | { is: "failed"; why: string }
+    /** out: because nobody's signed in. */
+    | { is: "failed"; why: string; out?: boolean }
     | { is: "stopped" }
     | { is: "nothing" };
 
@@ -76,21 +77,17 @@ export interface Gate {
 }
 
 export interface Harness {
-    info: Omit<HarnessInfo, "version" | "accounts">;
+    info: Omit<HarnessInfo, "version">;
     /** Its version, or null when it isn't there. */
     find(): Promise<string | null>;
     launch(start: Start): Launch;
-    /** For a program that can have several accounts on one computer, each with a folder. Null as a folder: the usual one. */
-    accounts?: {
-        /** What tells the program which one it's on. */
-        env(folder: string): Record<string, string>;
-        /** Who's signed in there, in a few words. Null: nobody. Undefined: it can't say. */
-        who(folder: string | null): Promise<string | null | undefined>;
-        /** Whether it needs nobody to be signed in, with that in its environment. */
-        without(env: Record<string, string>): boolean;
-        /** What the user types in a terminal of their own to sign in there. */
-        signIn(folder: string | null): string;
-    };
+    /** Whether its screen is for the user: it's being set up for the first time, or somebody signs in. That's between the two of
+     *  them, and Agorable only shows it. */
+    setup(screen: string): boolean;
+    /** Whether its screen says that nobody's signed in. */
+    out(screen: string): boolean;
+    /** What's typed there to sign in. */
+    signIn: string;
     /** Why one of those options can't be used, or null. Some would cut Agorable off from the program. */
     refuses(options: string[]): string | null;
     /** The files of a folder that this program reads by itself when it starts there. */

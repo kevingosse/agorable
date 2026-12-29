@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What an assistant is started with: its account, its options, its environment.
+// What an assistant is started with: its options, its environment, its config folder; and what happens when the program isn't ready for it.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { split } from "../src/core/words.ts";
-import { agora, folder, signIn, until } from "./help.ts";
+import { agora, folder, until } from "./help.ts";
 
 suite("started", { concurrency: 4 }, () => {
 
@@ -33,41 +33,63 @@ test("it gets its options and its environment, and what's empty is there and emp
     assert.equal(t.a.get(boo).options, '--effort high --note "two words"');
     // none of it is in a file that it may write in
     const own = fs.readFileSync(path.join(t.a.home.folderOf(boo), "assistant.json"), "utf8");
-    for (const word of ["options", "env", "account", "first", "permissions"]) assert.ok(!own.includes(`"${word}"`), word);
+    for (const word of ["options", "env", "config", "first", "permissions"]) assert.ok(!own.includes(`"${word}"`), word);
 });
 
-test("several accounts: signing in, running on one, and one that goes away", async () => {
+test("the program can have its settings and its sign-in in another folder", async () => {
     await using t = await agora();
-    const boo = t.a.hatch({ name: "Boo" }), obol = t.a.hatch({ name: "Obol" }), work = t.a.addAccount({ harness: "claude", name: "Work" });
-    await until(() => t.a.snapshot().signed[work] === null && t.a.snapshot().signed.claude);
-    t.a.change(boo, { account: work });
+    const work = path.join(t.home, "work"), boo = t.a.hatch({ name: "Boo", config: work }), obol = t.a.hatch({ name: "Obol" });
     t.a.write(boo, "!say Here.");
     assert.equal(t.a.live(boo).status, "asleep");
-    assert.match(t.lines(boo).at(-1)!.text, /nobody's signed in to “Work”/);
-    // (unless something in its environment does that)
-    const pip = t.a.hatch({ name: "Pip", account: work, env: { ANTHROPIC_API_KEY: "x" } });
-    t.a.wake(pip);
-    await t.idle(pip);
-    // the user does that in a terminal of their own, and is told what to type there
-    const how = t.a.howToSignIn(work), at = t.a.home.accountOf(work);
-    assert.equal(how, process.platform === "win32" ? `$env:CLAUDE_CONFIG_DIR = '${at}'; claude` : `CLAUDE_CONFIG_DIR='${at}' claude`);
-    assert.match(t.a.howToSignIn("claude"), /^claude( auth login)?$/);
-    assert.throws(() => t.a.howToSignIn("nobody"), /no such account/);
-    signIn(at);
-    await t.a.whoIs();
-    assert.equal(t.a.snapshot().signed[work], "work@example.com, Max");
+    assert.match(t.lines(boo).at(-1)!.text, /that isn't there any more/);
+    fs.mkdirSync(work);
+    for (const id of [boo, obol]) { t.a.write(id, "!say Here."); await t.idle(id); }
+    assert.deepEqual([t.entries("Boo").find((e) => e.args)!.config, t.entries("Obol").find((e) => e.args)!.config], [work, process.env.CLAUDE_CONFIG_DIR ?? null]);
+    // and it's in no file that it may write in
+    assert.ok(!fs.readFileSync(path.join(t.a.home.folderOf(boo), "assistant.json"), "utf8").includes("config"));
+});
+
+test("a program that was never set up is shown to the user, until it has started", async () => {
+    await using t = await agora({ env: { PRETEND_SIGNED: "fresh" } });
+    const boo = t.a.hatch({ name: "Boo" });
     t.a.write(boo, "!say Here.");
-    t.a.write(obol, "!say Here.");
-    await Promise.all([t.idle(boo), t.idle(obol)]);
-    assert.equal(t.entries("Boo").find((e) => e.args)!.account, t.a.home.accountOf(work));
-    assert.notEqual(t.entries("Obol").find((e) => e.args)!.account, t.a.home.accountOf(work));
-    await t.a.removeAccount(work);
-    assert.equal(t.a.get(boo).account, null);
-    assert.ok(!fs.existsSync(t.a.home.accountOf(work)));
-    // one that was there before Agorable stays where it is
-    const mine = path.join(t.home, "mine"), old = t.a.addAccount({ harness: "claude", name: "Old", folder: mine });
-    await t.a.removeAccount(old);
-    assert.ok(fs.existsSync(mine));
+    await until(() => t.a.live(boo).needs === "terminal");
+    assert.deepEqual([t.a.live(boo).status, t.a.live(boo).ask, t.a.live(boo).stuck], ["asking", null, false]);
+    const enter = async (typed = ""): Promise<void> => { t.a.input(boo, `${typed}\r`); await new Promise((r) => setTimeout(r, 700)); };
+    await enter();
+    await enter();
+    assert.equal(t.a.live(boo).needs, "terminal", "it stays there from one screen to the next");
+    await enter("1234");
+    await enter();
+    await t.idle(boo);
+    assert.equal(t.a.live(boo).needs, null);
+    assert.ok(t.lines(boo).some((l) => l.from === boo && l.text === "Here."));
+    assert.ok(!t.entries("Boo").some((e) => e.typedInDialog), "nothing was typed over what the user does");
+});
+
+test("when nobody's signed in, the user does it in its terminal, and it answers then", async () => {
+    await using t = await agora({ env: { PRETEND_SIGNED: "out" } });
+    const boo = t.a.hatch({ name: "Boo" });
+    t.a.write(boo, "!say Here.");
+    await until(() => t.a.live(boo).needs === "sign-in");
+    assert.equal(t.a.live(boo).status, "failed");
+    assert.match(t.lines(boo).at(-1)!.text, /Nobody's signed in to Claude Code/);
+    const enter = async (typed = ""): Promise<void> => { t.a.input(boo, `${typed}\r`); await new Promise((r) => setTimeout(r, 700)); };
+    // it changes its mind: it's still not signed in, and nothing is sent again for nothing
+    t.a.signIn(boo);
+    await until(() => t.a.live(boo).needs === "terminal");
+    await enter();
+    await enter("nothing");
+    await until(() => t.a.live(boo).needs === "sign-in");
+    assert.equal(t.entries("Boo").filter((e) => e.got).length, 1);
+    t.a.signIn(boo);
+    await until(() => t.a.live(boo).needs === "terminal");
+    await enter();
+    await enter("1234");
+    await enter();
+    await until(() => t.lines(boo).some((l) => l.from === boo && l.text === "Here."));
+    await t.idle(boo);
+    assert.deepEqual([t.a.live(boo).needs, t.lines(boo).filter((l) => l.from === "you").length], [null, 1]);
 });
 
 test("one that had a folder before keeps its instructions and its own way to remember", async () => {

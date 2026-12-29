@@ -1,0 +1,58 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// All that the window can ask for. What the user can do there, they can also ask an assistant for: so each of those says
+// which tool an assistant has for it, or why it's only in the window. Something new has to say one or the other.
+
+export interface Way {
+    /** The tool that an assistant does the same with. */
+    by?: string;
+    /** Why it has none. */
+    only?: string;
+    /** The window gets an answer to that. */
+    tells?: true;
+}
+
+export const WINDOW: Record<string, Way> = {
+    // who's there
+    hatch: { by: "hatch", tells: true },
+    movesIn: { by: "hatch", tells: true },
+    change: { by: "change" },
+    letGo: { by: "remove" },
+    memory: { only: "It reads and writes its memory by itself.", tells: true },
+    // rooms
+    open: { by: "make_room", tells: true },
+    changeRoom: { by: "change" },
+    join: { by: "change" },
+    leave: { by: "change" },
+    closeRoom: { by: "remove" },
+    // what's said
+    write: { only: "Those are the user's words. An assistant has its own: say, send." },
+    speak: { only: "Those are the user's words. An assistant has its own: post." },
+    clear: { by: "remove" },
+    earlier: { by: "read_messages", tells: true },
+    read: { only: "Only the user knows what they've read." },
+    keepFile: { only: "An assistant has files already.", tells: true },
+    // awake and asleep
+    wake: { by: "wake" },
+    callIn: { by: "wake" },
+    rest: { by: "sleep" },
+    stop: { by: "sleep" },
+    interrupt: { only: "It stops a turn halfway. What an assistant can do is put another one to sleep." },
+    again: { only: "It's about a message that didn't arrive: the user sees that, and nobody else." },
+    // the user's part
+    answer: { only: "An assistant can't say yes to itself." },
+    signIn: { only: "Signing in is between the user and the program." },
+    input: { only: "The terminal is shown to the user, and typed in by them." },
+    size: { only: "It's the window that has a size." },
+    snapshot: { by: "look_up", tells: true },
+    // Agorable itself
+    set: { by: "change" },
+    look: { by: "look_up", tells: true },
+    turnExtension: { by: "change" },
+    againExtension: { by: "change" },
+    removeExtension: { by: "remove" },
+    extensionDoes: { only: "That's how the page of an extension talks with it.", tells: true },
+    extensionAsk: { only: "That's how the page of an extension talks with it.", tells: true },
+};

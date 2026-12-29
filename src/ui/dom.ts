@@ -26,6 +26,9 @@ export function h(tag: string, props?: Props | Child, ...children: Child[]): HTM
     if (children.length) fill(el, ...children);
     return el;
 }
+/** In the middle of a sentence: only the first letter is made small, because of the names. */
+export const low = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
+
 /** The children of an element, replaced. What's null or false among the new ones is passed over. */
 export function fill(el: HTMLElement, ...children: Child[]): void {
     el.replaceChildren(...(children.flat(Infinity as 1) as Child[]).filter((c) => c != null && c !== false).map((c) => (c instanceof Node ? c : String(c))));

@@ -100,8 +100,8 @@ test("one that opens later too, and nothing is typed into it", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" });
     t.a.write(boo, "!menu Red,Green,Blue");
-    await until(() => t.lines(boo).some((l) => l.from === "you"));
-    await until(() => t.a.live(boo).status === "idle");
+    // (idle with nothing on its way: it's idle for a moment before it gets that, too)
+    await t.idle(boo);
     await new Promise((r) => setTimeout(r, 300));
     t.a.write(boo, "!say After.");
     const q = await until(() => t.a.live(boo).ask);

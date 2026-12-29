@@ -30,7 +30,9 @@ export function notices(known: () => Known): (n: News) => Notice | null {
     return (n) => {
         const k = known(), { tell } = k.settings;
         if (n.type === "assistant") {
-            const { name, id, live: { ask } } = n.assistant;
+            const { name, id, live: { ask, needs } } = n.assistant, there = `terminal:${id}`;
+            if (needs !== "terminal") asked.delete(there);
+            else if (!asked.has(there)) { asked.add(there); return tell === "nothing" ? null : { where: id, title: `${name} needs you`, body: "The program it runs on has something for you to do before it can go on.", mine: true }; }
             if (!ask || asked.has(ask.id)) return null;
             asked.add(ask.id);
             return tell === "nothing" ? null : { where: id, title: `${name} needs your OK`, body: short(`${ask.what}: ${plain(ask.detail)}`), mine: true };

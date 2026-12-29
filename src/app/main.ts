@@ -24,6 +24,7 @@ import { notices } from "./notices.ts";
 import type { Notice } from "./notices.ts";
 import { another, idOf, openOther, others, shortcut } from "./others.ts";
 import { within, writeCommand } from "./reach.ts";
+import { WINDOW } from "../shared/window.ts";
 
 const ORIGIN = "app://agorable", MAC = process.platform === "darwin", BAR = 46;
 
@@ -256,16 +257,13 @@ function count(a: Agora): void {
 
 // ---------- what the window may ask for ----------
 
-const DOES = ["set", "change", "letGo", "changeRoom", "closeRoom", "join", "leave", "write", "speak", "callIn", "wake", "rest", "stop", "interrupt", "clear", "read", "again", "answer", "size", "input", "removeAccount", "whoIs", "turnExtension", "againExtension", "removeExtension"] as const;
-const TELLS = ["snapshot", "look", "hatch", "open", "earlier", "memory", "keepFile", "addAccount", "howToSignIn", "movesIn", "extensionDoes", "extensionAsk"] as const;
-
 function listen(a: Agora): void {
     const mine = (e: IpcMainInvokeEvent): void => { if (!e.senderFrame?.url.startsWith(`${ORIGIN}/`)) throw new Error("Not from the window."); };
     ipcMain.handle("call", async (e, method: string, ...args: unknown[]) => {
         mine(e);
-        const does = (DOES as readonly string[]).includes(method);
-        if (!does && !(TELLS as readonly string[]).includes(method)) return { error: `The window can't ask for "${method}".` };
-        try { const r = await (a as unknown as Record<string, (...x: unknown[]) => unknown>)[method]!(...args); return { value: does ? undefined : r }; } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; }
+        const way = Object.hasOwn(WINDOW, method) ? WINDOW[method] : null;
+        if (!way) return { error: `The window can't ask for "${method}".` };
+        try { const r = await (a as unknown as Record<string, (...x: unknown[]) => unknown>)[method]!(...args); return { value: way.tells ? r : undefined }; } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; }
     });
     ipcMain.handle("watch", (e, id: string | null) => { mine(e); a.watch(id, (data, whole) => win?.webContents.send("terminal", id, data, whole)); });
     ipcMain.handle("pick-folder", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "What it works on", properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0] ?? null; });
@@ -337,7 +335,7 @@ else {
         serve();
         serveExtensions();
         await findPath();
-        const a: Agora = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: RESOURCES, discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
+        const a: Agora = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: RESOURCES, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
         listen(a);
         await a.start();
         agora = a;

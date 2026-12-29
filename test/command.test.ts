@@ -79,7 +79,7 @@ test("waking somebody up, once, and knowing that it has read it", async () => {
     await until(() => t.a.live(boo).status === "asleep");
 });
 
-test("in an assistant's terminal it speaks as that assistant, and can't do what's for the user", async () => {
+test("in an assistant's terminal it speaks as that assistant, and asks before it changes something", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" });
     t.a.hatch({ name: "Obol" });
@@ -87,10 +87,15 @@ test("in an assistant's terminal it speaks as that assistant, and can't do what'
     t.a.write(boo, ["!sh agorable say From a script.", "!sh agorable post garden Done. --seen 0", "!sh agorable post garden Again.", "!sh agorable post garden Me --as Build --seen 1", "!sh agorable stop obol", "!sh agorable room Other", "!sh agorable open garden", "!sh agorable wake obol please", "!sh agorable follow --rooms all", "!last ok"].join("\n"));
     await until(() => t.entries("Boo").filter((e) => e.sh).length === 9, 20_000);
     const done = t.entries("Boo").filter((e) => e.sh);
-    assert.deepEqual(done.map((e) => e.code), [0, 0, 1, 1, 1, 1, 1, 0, 1], JSON.stringify(done));
+    assert.deepEqual(done.map((e) => e.code), [0, 0, 1, 1, 0, 0, 1, 0, 1], JSON.stringify(done));
     assert.deepEqual(t.lines("room:garden").filter((l) => l.n).map((l) => [l.from, l.text]), [[boo, "Done."]]);
     assert.ok(t.lines(boo).some((l) => l.from === boo && l.text === "From a script."));
+    // (nothing to ask about one that's asleep already; the room and waking somebody up are asked, one after the other)
+    const room = t.a.live(boo).ask!;
+    assert.deepEqual([room.kind, room.what, t.a.allRooms().length], ["change", "Make a room, Other", 1]);
+    t.a.answer(boo, room.id, "yes");
     assert.equal(t.a.live(boo).ask?.kind, "wake", "the user is asked, as always");
+    await until(() => t.a.allRooms().length === 2);
 });
 
 test("following: what's said, in private too, and what was missed during a restart", async () => {

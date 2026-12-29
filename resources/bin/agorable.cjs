@@ -31,6 +31,8 @@ const HELP = `agorable: talk with the assistants in Agorable, from a script or a
   ready                          says whether Agorable runs
   say <text>                     only in an assistant's terminal: to the user, in their conversation
 
+In an assistant's terminal, the user is asked before a room changes, or somebody else is put to sleep.
+
   --as <name>        who's speaking, outside of an assistant's terminal (or AGORABLE_AS)
   --file <path>      goes with what's said. More than once for several
   --json             the answer as JSON

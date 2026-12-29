@@ -115,11 +115,10 @@ export function onScreen(screen: string): { text: string; options: string[]; at:
 /** What cuts Agorable off from it, or makes it something else than a conversation in a terminal. */
 const OURS = new Set(["--settings", "--append-system-prompt", "--append-system-prompt-file", "--name", "-n", "--resume", "-r", "--continue", "-c", "--session-id", "--fork-session", "--from-pr", "--print", "-p", "--output-format", "--input-format",
     "--bg", "--background", "--cloud", "--teleport", "--desktop", "--tmux", "--bare", "--safe-mode", "--no-session-persistence", "--version", "-v", "--help", "-h"]);
-const on = (folder: string | null): Record<string, string> => withEnv(cleanEnv(), folder ? { CLAUDE_CONFIG_DIR: folder } : {});
 
 const WHY: Record<string, string> = {
     rate_limit: "Your plan's limit is reached for now.",
-    authentication_failed: "Claude Code isn't signed in any more. Its terminal has what it needs to sign in again.",
+    authentication_failed: "Nobody's signed in to Claude Code.",
     billing_error: "There's a problem with the payment of your plan.",
     model_not_found: "The model it runs on isn't available with your plan.",
     server_error: "Claude's servers have a problem.",
@@ -128,7 +127,7 @@ const WHY: Record<string, string> = {
 
 export const claude: Harness = {
     info: {
-        id: "claude", name: "Claude", program: "Claude Code", site: "https://claude.com/claude-code",
+        id: "claude", name: "Claude", program: "Claude Code", site: "https://claude.com/claude-code", config: "CLAUDE_CONFIG_DIR",
         models: [{ id: "default", name: "Your usual model" }, { id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }, { id: "fable", name: "Fable" }],
     },
 
@@ -168,26 +167,13 @@ export const claude: Harness = {
         return { ...runWith(program, args), cwd, env: { ...env, AGORABLE_URL: url, AGORABLE_KEY: key, AGORABLE_NODE: process.execPath } };
     },
 
-    accounts: {
-        env: (folder) => ({ CLAUDE_CONFIG_DIR: folder }),
-        async who(folder) {
-            if (!program) return undefined;
-            const { file, args } = runWith(program, ["auth", "status"]);
-            const out = await new Promise<string>((done) => cp.execFile(file, args, { timeout: 15_000, windowsHide: true, env: { ...on(folder), ELECTRON_RUN_AS_NODE: "1" } }, (_, text) => done(text ?? "")));
-            try {
-                const is = JSON.parse(out) as Record<string, unknown>, plan = str(is.subscriptionType);
-                return is.loggedIn ? [str(is.email) || str(is.authMethod) || "Signed in", plan && plan[0]!.toUpperCase() + plan.slice(1)].filter(Boolean).join(", ") : null;
-            } catch { return undefined; }
-        },
-        without: (env) => Object.keys(env).some((k) => /^(ANTHROPIC_|CLAUDE_)/i.test(k)),
-        // An account that was never used first asks how it should look, and then lets one sign in: that's the program as it
-        // starts without anything. Later on there's a command for it.
-        signIn(folder) {
-            const at = folder ?? process.env.CLAUDE_CONFIG_DIR, known = readJson<{ hasCompletedOnboarding?: boolean }>(path.join(at || os.homedir(), ".claude.json"))?.hasCompletedOnboarding, what = known ? "claude auth login" : "claude";
-            // (PowerShell is what a terminal has on Windows, unless somebody wanted something else)
-            return !folder ? what : WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${folder.replaceAll("'", "''")}'; ${what}` : `CLAUDE_CONFIG_DIR='${folder.replaceAll("'", "'\\''")}' ${what}`;
-        },
+    // Its box is always the last thing on its screen, but for these. (What's in the conversation above a box may look the same.)
+    setup(screen) {
+        const lines = screen.split("\n"), at = lines.findLastIndex((l) => /let's get started\.|choose the text style|select login method|browser didn't open|paste code here|login successful|security notes:/i.test(l));
+        return at >= 0 && !lines.slice(at + 1).some((l) => l.startsWith("❯"));
     },
+    out: (screen) => /not logged in/i.test(screen.split("\n").filter((l) => l.trim()).slice(-4).join("\n")),
+    signIn: "/login",
     refuses(options) {
         for (const o of options) {
             const name = o.split("=")[0]!;
@@ -228,7 +214,7 @@ export const claude: Harness = {
             // (its auto mode doesn't ask: it says no to what looks risky, and the user should know)
             case "PermissionDenied": return { is: "blocked", id: str(body.tool_use_id), ...asking(tool, input), why: str(body.reason) };
             case "Stop": return { is: "done", last: str(body.last_assistant_message) };
-            case "StopFailure": return { is: "failed", why: WHY[str(body.error)] ?? (short(str(body.last_assistant_message) || str(body.error_details) || str(body.error), 200) || "Something went wrong.") };
+            case "StopFailure": return { is: "failed", why: WHY[str(body.error)] ?? (short(str(body.last_assistant_message) || str(body.error_details) || str(body.error), 200) || "Something went wrong."), out: body.error === "authentication_failed" };
             case "Interrupt": return { is: "stopped" };
             default: return { is: "nothing" };
         }

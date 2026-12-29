@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Assistant, Answer, Brought, ExtensionInfo, Guest, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
+import type { Assistant, Answer, Brought, ExtensionInfo, Guest, HarnessInfo, Line, Live, News, RoomInfo, Settings, Snapshot } from "../shared/types.ts";
 import { isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -45,7 +45,7 @@ export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true, title: "", owl: "gold" }, home = "", signed: Signed = {}, guests: Guest[] = [], extensions: ExtensionInfo[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
 /** For a window that shows nothing but one of them. */
 export const only = (x: ExtensionInfo[]): void => { extensions = x; };
 /** What the programs of extensions tell their pages, and what those pages may hear. */
@@ -82,10 +82,8 @@ export const ask = {
     turnExtension: call("turnExtension") as (id: string, on: boolean) => void,
     againExtension: call("againExtension") as (id: string) => void,
     removeExtension: call("removeExtension") as (id: string) => void,
-    whoIs: call("whoIs") as () => void,
-    howToSignIn: (account: string) => bridge.call("howToSignIn", account) as Promise<string>,
-    addAccount: (x: { harness: string; name: string; folder: string | null }) => bridge.call("addAccount", x) as Promise<string>,
-    removeAccount: call("removeAccount") as (id: string) => void,
+    /** To the program it runs on, in its terminal. */
+    signIn: call("signIn") as (id: string) => void,
     movesIn: (folder: string) => bridge.call("movesIn", folder) as Promise<Brought>,
     /** The same as change, for those who want to know why it wasn't. */
     changing: (id: string, patch: Partial<Assistant>) => bridge.call("change", id, patch) as Promise<void>,
@@ -93,9 +91,9 @@ export const ask = {
 };
 
 // ---------- what changes ----------
-// extensions: one was added, changed, or turned on or off. signed: who's signed in to the accounts.
+// extensions: one was added, changed, or turned on or off.
 // line: something was said (where). person: somebody changed (id). cast: somebody or a room came, went or changed. look.
-type Kind = "line" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "signed" | "extensions";
+type Kind = "line" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "extensions";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -144,7 +142,6 @@ export async function begin(): Promise<void> {
                 break;
             }
             case "cleared": lines.set(n.where, [n.line]); unread.delete(n.where); emit("cleared", n.where); emit("unread", n.where); break;
-            case "signed": signed = n.signed; emit("signed", ""); break;
             case "guests": guests = n.guests; emit("cast", "guests"); break;
             case "extensions": extensions = n.extensions; emit("extensions", ""); break;
             case "extension-says": for (const fn of says) fn(n.id, n.what, n.data); break;
@@ -157,7 +154,7 @@ export async function begin(): Promise<void> {
     for (const r of s.rooms) rooms.set(r.id, r);
     for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
     for (const [k, v] of Object.entries(s.unread)) unread.set(k, v);
-    ({ harnesses, settings, home, signed, guests, extensions } = s);
+    ({ harnesses, settings, home, guests, extensions } = s);
     dress();
     ready = true;
     // (a line that the picture has already isn't said twice)

@@ -15,7 +15,7 @@ import { Bar, get, Slot, tabs } from "./extensions.ts";
 import { around, moved } from "./frames.ts";
 import * as sheets from "./sheets.ts";
 import * as side from "./side.ts";
-import { ask, awake, bridge, extensions, guests, lines, mac, members, on, people, read, rooms, unread, whatIsRead } from "./state.ts";
+import { ask, awake, bridge, extensions, guests, harnesses, lines, mac, members, on, people, read, rooms, unread, whatIsRead } from "./state.ts";
 import type { Person } from "./state.ts";
 import { Talk } from "./talk.ts";
 import { Shell } from "./term.ts";
@@ -27,6 +27,8 @@ let app: HTMLElement, main: HTMLElement, head: HTMLElement, bar: Bar;
 let at = "new", kind: "talk" | "asleep" | "terminal" | "other" = "other", page: Page | null = null, about: Card | null = null, wantsCard = false;
 /** The tab that's in front, when it isn't Agorable itself; and the pages that have been opened, which go on out of sight. */
 let front: string | null = null;
+/** Whose terminal came up by itself, because the program has something for the user to do there. It goes away by itself too. */
+let shown: string | null = null;
 const pages = h("div.x-pages", { hidden: true }), opened = new Map<string, Slot>();
 /** A panel of an extension, beside the conversation. */
 let beside: { slot: Slot; el: HTMLElement } | null = null;
@@ -59,6 +61,8 @@ export function build(root: HTMLElement): void {
         if (!p) return;
         // Its page gives way to the conversation when it wakes up. The other way round, what it said last stays there to be read.
         if ((kind === "asleep" && awake(p)) || (kind === "terminal" && !p.live.terminal)) return open(at, "talk");
+        if (p.live.needs === "terminal" && shown !== id) { shown = id; if (kind !== "terminal") return open(id, "terminal"); }
+        if (p.live.needs !== "terminal" && shown === id) { shown = null; if (kind === "terminal") return open(id, "talk"); }
         dressHead();
     });
     on("look", () => { if (kind === "asleep" || kind === "other") open(at); else dressHead(); });
@@ -139,6 +143,7 @@ function open(id: string, as?: "talk" | "terminal" | "write"): void {
     // (the window opens again where it was: anywhere else, something would be marked as read that nobody looked at)
     localStorage.setItem("at", id);
     const p = person(), r = room();
+    if (p && !as && p.live.needs === "terminal") { as = "terminal"; shown = id; }
     if (p && as === "terminal" && p.live.terminal) kind = "terminal";
     else if (p && as !== "talk" && !awake(p) && (as === "write" || !unread.has(id))) kind = "asleep";
     else if (p || r) kind = "talk";
@@ -146,7 +151,7 @@ function open(id: string, as?: "talk" | "terminal" | "write"): void {
     const shell = kind === "terminal" ? new Shell(id) : null;
     page = shell ?? (kind === "talk" ? new Talk(id) : kind === "asleep" ? asleep(p!, { read: () => open(id, "talk") }) : at === "all" ? everybody() : beginning());
     dressHead();
-    fill(main, head, page.el);
+    fill(main, head, shell && p!.live.needs === "terminal" ? h("p.shell-why", h("b", `${harnesses.find((x) => x.id === p!.harness)?.program ?? "The program it runs on"} has something for you to do before ${p!.name} can go on.`), " Answer it right here. Your conversation comes back by itself.") : null, page.el);
     shell?.begin();
     if (page instanceof Talk) page.bottom();
     if (kind === "talk" && !front && document.hasFocus()) read(id);

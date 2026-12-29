@@ -74,6 +74,12 @@ export class Session {
     private busy = false;
     private owed = false;
     private why = "";
+    /** Its screen is for the user: it's being set up, or somebody signs in there. */
+    private setting = false;
+    /** Nobody's signed in, and this is what it couldn't answer because of that. */
+    private out = false;
+    private missed: Letter[] = [];
+    private turn: Letter[] = [];
     private doing = "";
     private push: ((text: string) => Promise<void>) | null = null;
     private letters: Letter[] = [];
@@ -107,13 +113,13 @@ export class Session {
     get working(): boolean { return this.busy; }
     get live(): Live {
         const ask = this.asks[0]?.ask ?? null;
-        const status = ask ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
-        const line = { asking: "Needs your OK", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
-        return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, terminal: true, permissions: this.permissions };
+        const status = ask || this.setting ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
+        const line = { asking: ask ? "Needs your OK" : "Needs you in its terminal", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
+        return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, needs: this.setting ? "terminal" : this.out ? "sign-in" : null, terminal: true, permissions: this.permissions };
     }
     /** Something should have arrived by now, or it should have started. */
     private get stuck(): boolean {
-        if (this.asked || this.ended) return false;
+        if (this.asked || this.setting || this.ended) return false;
         if (!this.ready) return Date.now() - this.began > pace.start;
         return this.halfTyped ? this.letters.length > 0 : !this.tools.size && this.sent.some((l) => Date.now() - l.sent > pace.late);
     }
@@ -132,8 +138,13 @@ export class Session {
     /** Whether there's a question on its screen that no hook has told about. The user gets it, and their answer is picked there. */
     private async dialog(): Promise<boolean> {
         if (this.choosing || this.asked) return true;
-        const g = this.harness.gate(await this.terminal.look());
-        if (!g || this.asked || this.choosing || this.ended) return false;
+        const screen = await this.terminal.look();
+        if (this.ended) return false;
+        if (this.harness.setup(screen)) { this.sets(); return true; }
+        const g = this.harness.gate(screen);
+        if (!g || this.asked || this.choosing) return false;
+        // (that's one more thing to set up, and the user is there already)
+        if (this.setting && g.what === "other") return true;
         this.choosing = true;
         try {
             const yes = g.options.findIndex((o) => /^yes\b/i.test(o));
@@ -149,8 +160,33 @@ export class Session {
         void this.pump();
         return true;
     }
+    /** The user has something to do in its terminal. It's followed until that's over. */
+    private sets(): void {
+        if (this.setting) return;
+        this.setting = true;
+        this.doors.changed();
+        let seen = Date.now();
+        const over = (): void => { clearInterval(still); if (this.setting) { this.setting = false; this.doors.changed(); } };
+        const still = setInterval(() => void this.terminal.look().then((screen) => {
+            if (this.ended || !this.setting) return over();
+            if (this.harness.setup(screen)) { seen = Date.now(); return; }
+            // (between two of its screens there may be nothing for a moment; and before it has started, there's more to come)
+            if (!this.ready || Date.now() - seen < 1500) return;
+            this.halfTyped = false;
+            if (this.out && !this.harness.out(screen)) { this.out = false; this.why = ""; this.letters.unshift(...this.missed.splice(0)); }
+            over();
+            void this.pump();
+        }), 400);
+    }
+    /** Begins to sign in, where the program does that: in its terminal, with the user. */
+    async signIn(): Promise<void> {
+        if (!this.ready || this.busy || this.setting) return;
+        this.deliver({ id: `sign-in:${randomUUID()}`, text: this.harness.signIn, how: "type", proof: this.harness.signIn });
+        for (let left = 20; left && !this.setting && !this.ended; left--) { await wait(300); await this.dialog(); }
+    }
     /** The number of the option that was picked. For a yes or no, 0 is yes. -1: it was answered in the terminal. */
     private wants(q: Omit<Ask, "id">): Promise<number> {
+        this.setting = false;
         return new Promise((done) => {
             const one = this.ask(q, (a) => { clearInterval(still); done(typeof a === "number" ? a : a === "no" ? 1 : 0); });
             const still = setInterval(() => { if (this.ended) { clearInterval(still); done(-1); return; } void this.terminal.look().then((s) => { if (!this.ended && this.harness.gate(s)) return; clearInterval(still); this.drop(one); done(-1); }); }, 1000);
@@ -199,9 +235,11 @@ export class Session {
         this.again();
     }
 
-    // (whether another one may be woken up is Agorable's question: it isn't on that screen)
-    private get asked(): boolean { return this.asks.some((a) => a.ask.kind !== "wake"); }
-    private get mayType(): boolean { return !this.asked && !this.choosing && !this.tools.size && !this.halfTyped; }
+    // (what it would change in Agorable, or whom it would wake up, is Agorable's question: it isn't on that screen)
+    private get asked(): boolean { return this.asks.some((a) => a.ask.kind !== "wake" && a.ask.kind !== "change"); }
+    /** Whether it has asked for something in Agorable, and the user hasn't said anything yet. */
+    get wondering(): boolean { return this.asks.some((a) => a.ask.kind === "wake" || a.ask.kind === "change"); }
+    private get mayType(): boolean { return !this.asked && !this.setting && !this.choosing && !this.tools.size && !this.halfTyped; }
 
     // One after the other, in the order they came.
     private async pump(): Promise<void> {
@@ -248,15 +286,17 @@ export class Session {
             case "ready":
                 this.push = r.push;
                 // (its box needs a moment before it takes anything)
-                if (!this.ready) setTimeout(() => { this.ready = true; this.asks = this.asks.filter((a) => a.ask.kind !== "tool"); this.doors.changed(); void this.pump(); }, 400);
+                if (!this.ready) setTimeout(() => { this.ready = true; this.setting = false; this.halfTyped = false; this.asks = this.asks.filter((a) => a.ask.kind !== "tool"); this.doors.changed(); void this.pump(); }, 400);
                 break;
             case "read": {
                 const text = flat(r.text), here = this.sent.filter((l) => text.includes(flat(l.proof)));
                 this.sent = this.sent.filter((l) => !here.includes(l));
                 if (here.length) this.doors.got(here.map((l) => l.id));
-                if (!this.busy) this.did = [];
+                if (!this.busy) { this.did = []; this.turn = []; }
                 this.busy = true;
+                this.out = false;
                 this.why = this.doing = "";
+                this.turn.push(...here.filter((l) => l.direct));
                 if (here.some((l) => l.direct)) this.owed = true;
                 break;
             }
@@ -299,9 +339,10 @@ export class Session {
                 this.owed = false;
                 this.tools.clear();
                 this.asks = this.asks.filter((a) => a.ask.kind !== "tool");
-                if (r.is === "failed") { this.why = r.why; this.doors.failed(r.why); }
+                if (r.is === "failed") { this.why = r.why; this.out = !!r.out; if (r.out) this.missed.push(...this.turn.map((l) => ({ ...l, twice: false }))); this.doors.failed(r.why); }
                 if (r.is === "done") this.doors.done(r.last, did, owed);
-                if (this.sleepy) this.stop(true);
+                // (one that has asked for something hears what the user says first)
+                if (this.sleepy && !this.wondering) this.stop(true);
                 void this.pump();
                 break;
             }

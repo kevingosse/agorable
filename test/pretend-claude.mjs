@@ -17,7 +17,7 @@
 //   !fail <error>           the turn ends with an error
 //   !menu <a>,<b>,<c>       a question that no hook tells about, once the turn is over
 //
-// Its accounts are signed in, except those in a folder of Agorable's where nobody has done it yet.
+// Somebody's signed in, unless PRETEND_SIGNED says "out"; or "fresh", and then it wants to be set up first.
 // With PRETEND_QUESTION, it has one before it starts, too. A session can be resumed if there was one with that name.
 //
 // What it got goes to the file PRETEND_JOURNAL, so that a test can look at it.
@@ -32,20 +32,14 @@ import { randomUUID } from "node:crypto";
 const args = process.argv.slice(2), option = (n) => args[args.indexOf(n) + 1];
 if (args.includes("--version")) { console.log("9.9.9 (Claude Code)"); process.exit(0); }
 
-const account = process.env.CLAUDE_CONFIG_DIR ?? "", mark = path.join(account, "signed"), signed = !/[\\/]accounts[\\/]/.test(account) || fs.existsSync(mark);
-if (args[0] === "auth" && args[1] === "status") { console.log(JSON.stringify(signed ? { loggedIn: true, email: `${path.basename(account).replace(/^\./, "") || "me"}@example.com`, subscriptionType: "max" } : { loggedIn: false })); process.exit(0); }
-if (!args.length || args[0] === "auth") {
-    process.stdout.write("Paste code here if prompted > ");
-    process.stdin.on("data", (d) => { if (String(d).includes("\r") || String(d).includes("\n")) { fs.writeFileSync(mark, ""); console.log("\r\nLogin successful."); process.exit(0); } process.stdout.write(d); });
-    process.stdin.setRawMode?.(true);
-    await new Promise(() => {});
-}
+const config = process.env.CLAUDE_CONFIG_DIR ?? null;
+let signed = !["fresh", "out"].includes(process.env.PRETEND_SIGNED);
 
 // For one task: it's read from the input, and what's printed is the answer.
 if (args.includes("--print")) {
     let text = "";
     for await (const d of process.stdin.setEncoding("utf8")) text += d;
-    if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: "task", args, cwd: process.cwd(), account, got: text })}\n`);
+    if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: "task", args, cwd: process.cwd(), config, got: text })}\n`);
     await new Promise((r) => setTimeout(r, Number(/^!wait (\d+)/.exec(text)?.[1] ?? 0)));
     const broken = text.startsWith("!broken");
     console.log(JSON.stringify({ type: "result", subtype: broken ? "error_during_execution" : "success", is_error: broken, result: broken ? "It broke" : `Done: ${text.split("\n").at(-1)}` }));
@@ -108,11 +102,26 @@ function choose(title, options, at = 0, hurry = 0) {
     });
 }
 
+/** A screen of its own that waits for Enter, with whatever is typed there until then. */
+function page(text) {
+    print(`\x1b[2J\x1b[H${text}`);
+    return new Promise((done) => { let typed = ""; dialog = (key) => { if (key === "\r") { dialog = null; print("\x1b[2J\x1b[H"); done(typed); } else typed += key; }; });
+}
+async function login() {
+    await page("Login\n\nSelect login method:\n\n ❯ 1. Claude account with subscription\n   2. Anthropic Console account\n\nesc to cancel");
+    // (between two screens there's nothing for a moment)
+    await wait(300);
+    const code = await page("Browser didn't open? Use the url below to sign in\n\nhttps://example.com/sign-in\n\nPaste code here if prompted >");
+    signed = code === "1234";
+    journal({ signed });
+    if (signed) await page("Login successful. Press Enter to continue…");
+}
+
 // ---------- turns ----------
 const queue = [];
 let turn = null;
 let deaf = false, menu = null;
-function got(text) { if (deaf) { deaf = false; journal({ lost: text }); return; } queue.push(text); if (!turn) void run(); }
+function got(text) { if (text === "/login") { void login().then(() => { if (!signed) print("Not logged in · run /login"); }); return; } if (deaf) { deaf = false; journal({ lost: text }); return; } queue.push(text); if (!turn) void run(); }
 let calls = 0;
 async function mcp(name, input) {
     const r = await fetch(server.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: known(server.headers.Authorization) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: input } }) });
@@ -133,6 +142,7 @@ async function run() {
         await hook("UserPromptSubmit", { prompt: text });
         journal({ got: text });
         print(`> ${text}`);
+        if (!signed) { turn = null; print("Not logged in · run /login"); await hook("StopFailure", { error: "authentication_failed" }); if (queue.length) void run(); return; }
         for (const line of text.split("\n")) {
             const [, order, rest = ""] = /^!(\w+) ?(.*)$/.exec(line.trim()) ?? [];
             if (!order || turn.stop) continue;
@@ -175,6 +185,7 @@ async function run() {
 
 // ---------- the beginning ----------
 const token = randomUUID(), inbox = process.platform === "win32" ? `\\\\.\\pipe\\pretend-${randomUUID()}` : path.join(os.tmpdir(), `pretend-${randomUUID().slice(0, 8)}.sock`);
+if (process.env.PRETEND_SIGNED === "fresh") { await page("Welcome to Claude Code\n\n Let's get started.\n\n Choose the text style that looks best with your terminal\n\n ❯ ✔ Auto (match terminal)\n     Dark mode\n\n ↑/↓ to navigate · enter to continue"); await login(); }
 if (process.env.PRETEND_TRUST !== "known") {
     const said = await choose(`Trust this folder?\n\n${process.cwd()}\n`, ["No, exit", "Yes, I trust this folder"]);
     journal({ trust: said });
@@ -196,4 +207,4 @@ net.createServer((s) => {
             if (m.type === "auth") { ok = m.token === token; if (!ok) s.destroy(); } else if (ok && m.type === "user") got(m.message.content);
         }
     });
-}).listen(inbox, () => { print("Claude Code, pretending"); journal({ args, cwd: process.cwd(), account, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("TRY_"))), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });
+}).listen(inbox, () => { print("Claude Code, pretending"); journal({ args, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("TRY_"))), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });

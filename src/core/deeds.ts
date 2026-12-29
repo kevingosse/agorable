@@ -1,0 +1,354 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What an assistant can change in Agorable when the user asks it to: whatever they could change themselves in the window.
+// Most of it is shown to them first, word for word, and they agree with a button. What only changes how something looks, or
+// what an assistant could change about itself anyway, is done at once.
+//
+// The tables below have everything that's on a card, in a room and in the settings: something new there doesn't compile
+// before it's said here how an assistant changes it.
+
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { BODIES, bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
+import { OWLS } from "../shared/owl.ts";
+import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
+import { roomKey } from "../shared/types.ts";
+import type { Assistant, RoomInfo, Settings, Time } from "../shared/types.ts";
+import type { Agora } from "./agora.ts";
+
+/** Something that an assistant wants to have done. */
+export interface Deed {
+    /** As the question says it, after "May I?". */
+    what: string;
+    /** What a yes is about, in full. */
+    detail: string;
+    change?: { before: string; after: string };
+    /** Nobody has to be asked. */
+    free: boolean;
+    /** Does it, and says what the assistant should know then. */
+    act(): string | Promise<string>;
+}
+
+/** What the computer has to do with it: only the app knows how. */
+export interface System {
+    /** Whether Agorable starts with the computer. Without a value, it only says so. */
+    starts(on?: boolean): boolean | Promise<boolean>;
+    /** Whether any terminal has the "agorable" command. */
+    command(on?: boolean): boolean | Promise<boolean>;
+}
+
+type Args = Record<string, unknown>;
+interface Field<T = unknown> {
+    /** What it's for, in a few words. */
+    about: string;
+    /** Never asked: it only changes what's seen. */
+    free?: true;
+    /** Not asked when an assistant changes its own. */
+    own?: true;
+    choices?: (x: { a: Agora; is: T }) => Record<string, string> | string[];
+    /** Makes it out of what was given, or throws what's wrong with that. */
+    as(v: unknown, x: { a: Agora; is: T }): unknown;
+    /** As it's shown to the user. given: what the assistant said, when that's what it comes from. */
+    show?: (v: never, a: Agora, given?: unknown) => string;
+}
+
+const words = (most: number) => (v: unknown): string => { const s = String(v ?? "").trim(); if (s.length > most) throw new Error(`that's too long: ${most} characters at most`); return s; };
+/** On one line, whatever it had: the others read it among their own instructions. */
+const line = (most: number) => (v: unknown): string => words(most)(String(v ?? "").replace(/\s+/g, " "));
+const name = (most: number) => (v: unknown): string => { const s = line(most)(v); if (!s) throw new Error("it can't be empty"); return s; };
+const yes = (v: unknown): boolean => { if (typeof v === "boolean") return v; if (v === "true" || v === "false") return v === "true"; throw new Error("it's true or false"); };
+/** One of those. "": none, where that means something. */
+const one = (from: Record<string, string> | string[], v: unknown): string => { const all = Array.isArray(from) ? from : Object.keys(from), s = String(v ?? ""), it = all.find((x) => x.toLowerCase() === s.toLowerCase()); if (it === undefined) throw new Error(`it's one of these: ${all.join(", ")}`); return it; };
+const folder = (v: unknown): string | null => {
+    const s = String(v ?? "").trim();
+    if (!s) return null;
+    if (!path.isAbsolute(s)) throw new Error("it has to be a full path");
+    if (!fs.existsSync(s) || !fs.statSync(s).isDirectory()) throw new Error(`there's no folder ${s}`);
+    return path.resolve(s);
+};
+const truth = (is: string, isnt: string) => (v: boolean): string => (v ? is : isnt);
+
+const HOW_MUCH = { auto: "Decides by itself: each action is checked, and what looks risky is blocked", edits: "Asks, except for files", ask: "Asks first", never: "Never asks, and nothing is checked" };
+
+const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> = {
+    name: { about: "what it's called", own: true, as: name(18) },
+    job: { about: "what it's for, in a few words, for the user and for the others", own: true, as: line(60) },
+    role: { about: "what it does, and what it never does: its instructions", own: true, as: words(20_000) },
+    personality: { about: "how it is", own: true, as: words(4000) },
+    species: { about: "its body", own: true, choices: ({ is }) => Object.fromEntries(bodies(is.harness).map((b) => [b, BODIES[b]!.name])), as: (v, { is }) => one(bodies(is.harness), v) },
+    coat: { about: "the colour of its body", own: true, choices: ({ is }) => BODIES[is.species]?.coats ?? [], as: (v, { is }) => one(BODIES[is.species]?.coats ?? [], v) },
+    pinned: { about: "whether it's in the list while it's asleep too", free: true, as: yes, show: truth("always", "while it's awake") },
+    resumes: { about: "whether it goes on where it was when Agorable is closed and opened again, or begins again from its memory", own: true, as: yes, show: truth("goes on where it was", "begins again") },
+    always: { about: "whether it's awake all the time, from when Agorable starts. If not, it's awake when it's needed", as: yes, show: truth("all the time", "when needed") },
+    first: { about: "what it has to do when it starts with nobody writing to it. Empty: nothing", as: words(4000) },
+    folder: { about: "the folder it works on, as a full path. Empty: nothing in particular", as: folder },
+    harness: { about: "the program it runs on", choices: ({ a }) => Object.fromEntries(a.harnesses.map((h) => [h.id, h.version === null ? `${h.program}, which isn't on this computer` : h.program])), as: (v, { a }) => one(a.harnesses.map((h) => h.id), v) },
+    model: { about: "the model it runs on", choices: ({ a, is }) => Object.fromEntries((a.harnesses.find((h) => h.id === is.harness)?.models ?? []).map((m) => [m.id, m.name])), as: (v, { a, is }) => one((a.harnesses.find((h) => h.id === is.harness)?.models ?? []).map((m) => m.id), v) },
+    permissions: { about: "how much it asks before it does something. Empty: as in the settings", choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: (v: keyof typeof HOW_MUCH | null) => (v ? HOW_MUCH[v] : "as in the settings") },
+    wakes: {
+        about: 'whom it may wake up without asking: a list of ids, or "anybody"',
+        as: (v, { a, is }) => (v === "anybody" ? v : (Array.isArray(v) ? v : String(v ?? "").split(",").filter((x) => x.trim())).map((x) => { const who = a.find(x); if (!who || who.id === is.id) throw new Error(who ? "it can't be itself" : `there's no assistant called "${String(x)}"`); return who.id; })),
+        show: (v: Assistant["wakes"], a) => (v === "anybody" ? "anybody" : v.map(a.name).join(", ")),
+    },
+    ownMemory: { about: "whether it remembers in a way of its own, from before it came here. If not, Agorable keeps its memory", as: yes, show: truth("its own way", "Agorable keeps it") },
+    config: { about: "another folder where the program it runs on has its settings and its sign-in, as a full path. Empty: the usual one. Few people need that", as: folder },
+    options: { about: "options for the program it runs on, as they'd be typed in a terminal. Few people need that", as: words(4000) },
+    env: {
+        about: "variables for its environment, by name. Those you give are added; null takes one away. Few people need that",
+        as: (v, { is }) => {
+            if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error('it\'s names and values: {"NAME": "value"}');
+            const all: Record<string, string> = { ...is.env };
+            for (const [k, x] of Object.entries(v)) if (x === null) delete all[k]; else all[k] = String(x);
+            return all;
+        },
+        // (the others may be keys, and what's shown comes back to the assistant too)
+        show: (v: Record<string, string>, _, given) => Object.entries(v).map(([k, x]) => (Object.hasOwn(given ?? {}, k) ? `${k}=${x}` : k)).join(", "),
+    },
+};
+
+const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members">, Field<RoomInfo>> = {
+    // (those two are for whoever is in it)
+    name: { about: "what it's called", as: name(30) },
+    about: { about: "what it's about, in a few words", as: line(120) },
+    scene: { about: "the picture behind it", free: true, choices: () => PLACES, as: (v) => one(PLACES, v), show: (v: string) => PLACES[v] ?? v },
+    color: { about: `its colour, as #RRGGBB. For instance ${COLORS.join(", ")}`, free: true, as: (v) => { if (!/^#[0-9a-f]{6}$/i.test(String(v))) throw new Error("it's written as #4E73D2"); return String(v).toUpperCase(); } },
+};
+
+const SETTINGS: Record<keyof Settings, Field<Settings>> = {
+    look: { about: "light or dark", free: true, choices: () => ({ system: "As the system", light: "Light", dark: "Dark" }), as: (v) => one(["system", "light", "dark"], v) },
+    side: { about: "the list at the left", free: true, choices: () => ({ wide: "Whole", rail: "Folded into pictures" }), as: (v) => one(["wide", "rail"], v) },
+    title: { about: "what this Agorable is called, when there are several on this computer", free: true, as: line(24) },
+    owl: { about: "the colour of the owl on its icon", free: true, choices: () => Object.keys(OWLS), as: (v) => one(Object.keys(OWLS), v) },
+    sound: { about: "whether there's a sound when the user is told something", free: true, as: yes, show: truth("yes", "no") },
+    tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's for them", all: "Everything", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v) },
+    permissions: { about: "how much the assistants ask before they do something, when their card doesn't say", choices: () => HOW_MUCH, as: (v) => one(HOW_MUCH, v), show: (v: keyof typeof HOW_MUCH) => HOW_MUCH[v] },
+    stays: { about: "whether everybody stays at work when the window is closed. If not, that quits", as: yes, show: truth("everybody stays at work", "quit") },
+};
+const SYSTEM: Record<keyof System, Field> = {
+    starts: { about: "whether Agorable starts with the computer", as: yes, show: truth("yes", "no") },
+    command: { about: 'whether any terminal has the "agorable" command, for the user\'s scripts', as: yes, show: truth("yes", "no") },
+};
+// What each of those is called in the window, when it isn't the same.
+const CALLED: Record<string, string> = {
+    species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "When it starts by itself", folder: "Works on", harness: "Runs on", wakes: "Can wake up", ownMemory: "Memory", config: "Config folder", env: "Environment",
+    about: "What it's about", scene: "Picture", color: "Colour", side: "List", sound: "With a sound", tell: "Tell me", stays: "When I close the window", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+};
+const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
+
+const list = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+const all = (x: unknown): string[] => (Array.isArray(x) ? x : String(x ?? "").split(",")).map((s) => String(s).trim()).filter(Boolean);
+/** What counts only from the next time it wakes up. */
+const LATER = ["role", "personality", "name", "job", "folder", "harness", "model", "permissions", "config", "options", "env", "ownMemory"];
+
+export class Deeds {
+    private a: Agora;
+    private system: System | null;
+    constructor(a: Agora, system: System | null) { this.a = a; this.system = system; }
+
+    /** What that tool would do, or what it has to say when there's nothing to do. Null: it isn't one of these. */
+    async of(me: string, tool: string, args: Args): Promise<Deed | string | null> {
+        switch (tool) {
+            case "look_up": return this.lookUp(me, args);
+            case "set_time": return this.setTime(me, args);
+            case "change": return this.change(me, args);
+            case "hatch": return this.hatch(me, args);
+            case "make_room": return this.makeRoom(me, args);
+            case "remove": return this.remove(me, args);
+            case "sleep": return this.sleep(me, args);
+            default: return null;
+        }
+    }
+
+    // ---------- what's meant ----------
+
+    /** What somebody calls something: an assistant, a room, an extension, or the settings. */
+    private meant(me: string, x: unknown): { kind: "assistant" | "room" | "extension" | "settings"; id: string } {
+        const { a } = this, s = String(x ?? "").trim(), [, kind, rest] = /^(assistant|room|extension):(.+)$/i.exec(s) ?? [], low = s.toLowerCase();
+        if (["you", "me", "myself", "yourself"].includes(low)) return { kind: "assistant", id: me };
+        const found = [
+            { kind: "assistant" as const, id: a.find(rest ?? s)?.id }, { kind: "room" as const, id: a.roomNamed(rest ?? s)?.id },
+            { kind: "extension" as const, id: a.extensions.list().find((e) => [e.id, e.name.toLowerCase()].includes((rest ?? s).toLowerCase()))?.id },
+        ].flatMap((f) => (f.id && (!kind || f.kind === kind.toLowerCase()) ? [{ kind: f.kind, id: f.id }] : []));
+        if (found.length > 1) throw new Error(`There are several things called "${s}". Say which: ${found.map((f) => `"${f.kind}:${f.id}"`).join(", ")}.`);
+        if (found[0]) return found[0];
+        if (["settings", "agorable"].includes(low)) return { kind: "settings", id: "" };
+        throw new Error(`There's nothing called "${s}". look_up without anything has all there is.`);
+    }
+    private someone(me: string, x: unknown): Assistant {
+        if (x === undefined || x === null || x === "") return this.a.get(me);
+        const m = this.meant(me, x);
+        if (m.kind !== "assistant") throw new Error(`"${String(x)}" isn't an assistant.`);
+        return this.a.get(m.id);
+    }
+
+    // ---------- how it is now ----------
+
+    private async lookUp(me: string, args: Args): Promise<string> {
+        const { a } = this;
+        if (args.what === undefined || args.what === "") {
+            const ones = (title: string, x: string[]): string => `${title}: ${x.join(", ") || "none"}.`;
+            return [ones("Assistants", a.people().map((p) => `${p.name} (${p.id})${p.id === me ? ", you" : ""}`)), ones("Rooms", a.allRooms().map((r) => `${r.name} (${r.id})`)), ones("Extensions", a.extensions.list().map((x) => `${x.name} (${x.id}), ${x.on ? "on" : "off"}`)), 'And "settings", for Agorable itself. look_up with one of them says all that can be changed there.'].join("\n");
+        }
+        const m = this.meant(me, args.what);
+        if (m.kind === "assistant") {
+            const p = a.get(m.id);
+            return [`${p.name} (id: ${p.id})${p.id === me ? ", that's you" : ""}. With change:`, ...this.fields(CARD, p, m.id === me),
+                `With set_time, what it has to do at set times: ${p.times.length ? "" : "nothing yet."}`, ...p.times.map((t) => `- ${t.at}, ${which(t)}: ${t.what} (id: ${t.id})`)].join("\n");
+        }
+        if (m.kind === "room") {
+            const r = a.room(m.id);
+            return [`${r.name} (id: ${r.id}). With change:`, ...this.fields(ROOM, r, false), `- members (who's in it besides the user, as a list of ids; or add and remove, for some of them): ${JSON.stringify(r.members)}`].join("\n");
+        }
+        if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
+        return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : [])].join("\n");
+    }
+    private async isSet(): Promise<Record<keyof System, boolean>> { return { starts: !!await this.system?.starts(), command: !!await this.system?.command() }; }
+    private fields<T extends object>(from: Record<string, Field<T>>, is: T, own: boolean): string[] {
+        return Object.entries(from).map(([key, f]) => {
+            const v = (is as Record<string, unknown>)[key], of = f.choices?.({ a: this.a, is }), some = of && (Array.isArray(of) ? of.join(", ") : Object.entries(of).map(([k, x]) => `${k} (${x})`).join(", "));
+            // (what's in somebody else's environment may be a key)
+            return `- ${key} (${f.about}${some ? `. One of: ${some}` : ""}): ${key === "env" && !own ? `only the names: ${Object.keys(v as object).join(", ") || "none"}` : JSON.stringify(v)}`;
+        });
+    }
+
+    // ---------- something changes ----------
+
+    /** What was given for those fields, made into what they hold. And how the user is shown the difference. */
+    private patch<T extends object>(from: Record<string, Field<T>>, is: T, to: Args, own: boolean, what: string): { patch: Partial<T>; before: string; after: string; free: boolean } {
+        const now = { ...is } as Record<string, unknown>, patch: Record<string, unknown> = {}, wrong: string[] = [], before: string[] = [], after: string[] = [];
+        let free = true;
+        for (const key of Object.keys(to)) if (!from[key]) throw new Error(`${what} has no "${key}". It has: ${Object.keys(from).join(", ")}.${key === "times" ? " For something at a set time, there's set_time." : ""}`);
+        // (in the order of the table: a colour depends on the body, a model on the program)
+        for (const [key, f] of Object.entries(from)) {
+            if (!(key in to)) continue;
+            const was = now[key];
+            try { now[key] = f.as(to[key], { a: this.a, is: now as T }); } catch (err) { wrong.push(`${key}: ${err instanceof Error ? err.message : String(err)}`); continue; }
+            if (JSON.stringify(was) === JSON.stringify(now[key])) continue;
+            const show = (v: unknown, given?: unknown): string => (f.show ? f.show(v as never, this.a, given) : v === null ? "" : String(v)) || "nothing";
+            patch[key] = now[key];
+            before.push(`${called(key)}: ${show(was)}`);
+            after.push(`${called(key)}: ${show(now[key], to[key])}`);
+            free &&= !!f.free || (!!f.own && own);
+        }
+        if (wrong.length) throw new Error(`Nothing was changed. ${wrong.join(". ")}.`);
+        return { patch: patch as Partial<T>, before: before.join("\n"), after: after.join("\n"), free };
+    }
+
+    private async change(me: string, args: Args): Promise<Deed | string> {
+        const { a } = this, m = this.meant(me, args.what ?? "you"), to = args.to, SAME = "That's how it is already: nothing to change.";
+        if (!to || typeof to !== "object" || Array.isArray(to)) throw new Error('Say in "to" what changes, and into what: {"name": "Pip"}. look_up has all there is.');
+        if (m.kind === "assistant") {
+            const p = a.get(m.id), given = { ...to as Args }, own = p.id === me;
+            // (another body comes in a colour of its own, when nobody says which)
+            if ("species" in given && !("coat" in given) && BODIES[String(given.species)] && !BODIES[String(given.species)]!.coats.includes(p.coat)) given.coat = BODIES[String(given.species)]!.coats[0];
+            if ("harness" in given && !("model" in given) && given.harness !== p.harness) given.model = "default";
+            const c = this.patch(CARD, p, given, own, "A card"), keys = Object.keys(c.patch), later = keys.filter((k) => LATER.includes(k));
+            if (!keys.length) return SAME;
+            a.check({ ...p, ...c.patch });
+            return {
+                what: `Change ${p.name}'s card`, detail: "", change: { before: c.before, after: c.after }, free: c.free,
+                act: () => { const up = a.live(p.id).status !== "asleep"; a.change(p.id, "env" in c.patch ? { ...c.patch, env: CARD.env.as((to as Args).env, { a, is: a.get(p.id) }) as Record<string, string> } : c.patch); if (c.patch.always && !up) a.wake(p.id); return `It's done: ${c.after.replaceAll("\n", "; ")}.${up && later.length ? ` ${own ? "You" : "It"} will notice from the next time ${own ? "you wake" : "it wakes"} up.` : ""}`; },
+            };
+        }
+        if (m.kind === "room") {
+            const r = a.room(m.id), { members, add, remove, ...rest } = to as Args, c = this.patch(ROOM, r, rest, false, "A room (it also has members, add and remove)"), who = (x: unknown): string[] => all(x).map((s) => this.someone(me, s).id);
+            const next = [...new Set([...(members === undefined ? r.members : who(members)), ...who(add)])].filter((x) => !who(remove).includes(x)), come = next.filter((x) => !r.members.includes(x)), go = r.members.filter((x) => !next.includes(x)), there = (x: string[]): string => `Who's in it: ${x.map(a.name).join(", ") || "nobody"}`;
+            if (!Object.keys(c.patch).length && !come.length && !go.length) return SAME;
+            const moved = come.length || go.length;
+            return {
+                what: `Change the room ${r.name}`, detail: "", change: { before: [c.before, moved ? there(r.members) : ""].filter(Boolean).join("\n"), after: [c.after, moved ? there(next) : ""].filter(Boolean).join("\n") }, free: c.free && !moved,
+                act: () => { if (Object.keys(c.patch).length) a.changeRoom(r.id, c.patch); for (const x of come) a.join(r.id, x); for (const x of go) a.leave(r.id, x); return `It's done. ${a.room(r.id).name} (id: ${r.id}) has ${a.room(r.id).members.map(a.name).join(", ") || "nobody"} in it, and the user.`; },
+            };
+        }
+        if (m.kind === "extension") {
+            const x = a.extensions.list().find((e) => e.id === m.id)!, on = "on" in to ? yes((to as Args).on) : null;
+            if (on === null) throw new Error('An extension is on or off: {"on": false}. Its files are for you to change.');
+            if (on === x.on && !x.wrong) return SAME;
+            // (what it wants is shown to the user, and that's where they say yes)
+            if (on && x.on) { a.againExtension(x.id); return `${x.name} is loaded again. The "agorable log" command says what goes wrong with it, if it does again.`; }
+            if (on) return a.offers(me, x.id);
+            return { what: `Turn ${x.name} off`, detail: "It stays there, with all that it kept. The settings can turn it on again.", free: false, act: () => { a.turnExtension(x.id, false); return `${x.name} is off.`; } };
+        }
+        const given = to as Args, system = this.system ? Object.keys(SYSTEM).filter((k) => k in given) : [], is = system.length ? await this.isSet() : {} as Record<keyof System, boolean>;
+        const c = this.patch(SETTINGS, a.settings, Object.fromEntries(Object.entries(given).filter(([k]) => !system.includes(k))), false, `Agorable's settings (${this.system ? `they also have ${Object.keys(SYSTEM).join(" and ")}` : "all of them"})`), s = this.patch(SYSTEM as Record<string, Field<object>>, is, Object.fromEntries(system.map((k) => [k, given[k]])), false, "");
+        if (!Object.keys(c.patch).length && !Object.keys(s.patch).length) return SAME;
+        const change = { before: [c.before, s.before].filter(Boolean).join("\n"), after: [c.after, s.after].filter(Boolean).join("\n") };
+        return {
+            what: "Change Agorable's settings", detail: "", change, free: c.free && !Object.keys(s.patch).length,
+            act: async () => { if (Object.keys(c.patch).length) a.set(c.patch); for (const [k, v] of Object.entries(s.patch)) await this.system![k as keyof System](v as boolean); return `It's done: ${change.after.replaceAll("\n", "; ")}.`; },
+        };
+    }
+
+    private setTime(me: string, args: Args): Deed | string {
+        const { a } = this, p = this.someone(me, args.who), own = p.id === me, was = args.id === undefined ? null : p.times.find((t) => t.id === args.id), others = (): Time[] => a.get(p.id).times.filter((t) => t.id !== was?.id), says = (t: Time): string => `${which(t)} at ${t.at}`;
+        if (args.id !== undefined && !was) throw new Error(`${own ? "You have" : `${p.name} has`} nothing at a set time with that id. look_up has what there is.`);
+        if (args.remove) {
+            if (!was) throw new Error("Say which one, with its id. look_up has them.");
+            return { what: own ? `Stop doing this ${says(was)}` : `Have ${p.name} stop doing this ${says(was)}`, detail: was.what, free: false, act: () => { a.change(p.id, { times: others() }); return "It's gone: that won't be done any more."; } };
+        }
+        const [, h = "", m = ""] = /^(\d{1,2}):(\d\d)$/.exec(String(args.at ?? was?.at ?? "").trim()) ?? [], days = args.days === undefined ? was?.days ?? [] : [...new Set(all(args.days).map((d) => { const n = DAYS.findIndex((x) => x.toLowerCase() === d.toLowerCase()); if (n < 0) throw new Error(`"${d}" isn't a day. They're ${DAYS.join(", ")}.`); return n; }))].sort();
+        const t: Time = { id: was?.id ?? crypto.randomUUID().slice(0, 8), at: `${h.padStart(2, "0")}:${m}`, days: days.length === 7 ? [] : days, what: String(args.what ?? was?.what ?? "").trim() };
+        if (!t.what) throw new Error("Say in what has to be done then.");
+        if (!isTime(t)) throw new Error('at is a time of the day, as in "08:00" or "17:30".');
+        if (was && says(was) === says(t) && was.what === t.what) return "That's how it is already: nothing to change.";
+        const next = new Date(nextDue(t, Date.now())), two = (n: number): string => String(n).padStart(2, "0");
+        return {
+            what: was ? `Change what ${own ? "I do" : `${p.name} does`} at a set time` : own ? `Do this ${says(t)}` : `Have ${p.name} do this ${says(t)}`, detail: was ? "" : t.what,
+            ...(was ? { change: { before: `${says(was)}: ${was.what}`, after: `${says(t)}: ${t.what}` } } : {}), free: false,
+            act: () => { a.change(p.id, { times: [...others(), t] }); return `It's set: ${says(t)} (id: ${t.id}). The next one is on ${DAYS[next.getDay()]} ${next.getFullYear()}-${two(next.getMonth() + 1)}-${two(next.getDate())}.`; },
+        };
+    }
+
+    private hatch(me: string, args: Args): Deed {
+        const { a } = this, { rooms, message, ...rest } = args, harness = String(rest.harness ?? a.harnesses.find((h) => h.version !== null)?.id ?? a.harnesses[0]!.id), first = String(message ?? "").trim();
+        const blank = { ...a.blank(), harness, ...freshBody(harness, a.people()) }, given: Args = { ...rest };
+        if (!String(given.name ?? "").trim()) throw new Error("It needs a name.");
+        if ("species" in given && !("coat" in given)) given.coat = BODIES[String(given.species)]?.coats[0];
+        const c = this.patch(CARD, blank, given, false, "A card"), into = all(rooms).map((x) => { const r = a.roomNamed(x); if (!r) throw new Error(`There's no room called "${x}".`); return r; }), who = { ...blank, ...c.patch } as Assistant;
+        a.check(who);
+        const seen = c.after.split("\n").filter((l) => !/^(Name|Body|Colour): /.test(l));
+        return {
+            what: `Hatch ${who.name}, a new assistant`, detail: [...seen, into.length ? `Rooms: ${into.map((r) => r.name).join(", ")}` : "", first ? `Wakes up at once, with this to read: ${first}` : ""].filter(Boolean).join("\n"), free: false,
+            act: () => {
+                const id = a.hatch(who);
+                for (const r of into) a.join(r.id, id);
+                if (first) a.post(id, { from: me, name: a.name(me), text: first, wake: true });
+                if (first) a.rise(id); else if (who.always) a.wake(id);
+                return `${who.name} is here now (id: ${id}), ${a.live(id).status === "asleep" ? "asleep" : "and waking up"}.`;
+            },
+        };
+    }
+
+    private makeRoom(me: string, args: Args): Deed {
+        const { a } = this, { members, ...rest } = args, blank: RoomInfo = { id: "", name: "", about: "", scene: "square", color: freshColor(a.allRooms()), members: [] };
+        const c = this.patch(ROOM, blank, { ...rest, name: rest.name ?? "" }, false, "A room (it also has members)"), inside = [...new Set(all(members).map((x) => this.someone(me, x).id))], r = { ...blank, ...c.patch, members: inside };
+        if (a.roomNamed(r.name)) throw new Error(`There's a room called "${r.name}" already.`);
+        return { what: `Make a room, ${r.name}`, detail: [inside.length ? `With ${list(["you", ...inside.map(a.name)])}` : "With nobody but you", r.about ? `What it's about: ${r.about}` : ""].filter(Boolean).join("\n"), free: false, act: () => { const { id: _, ...is } = r, id = a.open(is); return `The room ${r.name} is there (id: ${id}).`; } };
+    }
+
+    private remove(me: string, args: Args): Deed {
+        const { a } = this, m = this.meant(me, args.what ?? "");
+        if (args.only_messages) {
+            if (m.kind !== "room" && m.kind !== "assistant") throw new Error("Only a room or an assistant has messages.");
+            const where = m.kind === "room" ? roomKey(m.id) : m.id;
+            return { what: m.kind === "room" ? `Clear what was said in ${a.room(m.id).name}` : `Clear what you and ${a.name(m.id)} said to each other`, detail: "It goes to the recycle bin. What was written in a memory stays.", free: false, act: async () => { await a.clear(where); return "It's cleared."; } };
+        }
+        if (m.kind === "assistant") {
+            const p = a.get(m.id);
+            return { what: `Let ${p.name} go`, detail: `Its folder goes to the recycle bin, with its instructions, its memory and what you said to each other.${p.folder ? ` Nothing in ${p.folder} is touched.` : ""}`, free: false, act: async () => { await a.letGo(p.id); return `${p.name} is gone.`; } };
+        }
+        if (m.kind === "room") { const r = a.room(m.id); return { what: `Delete the room ${r.name}`, detail: "What was said there goes to the recycle bin. Those who were in it stay.", free: false, act: async () => { await a.closeRoom(r.id); return `The room ${r.name} is gone.`; } }; }
+        if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return { what: `Remove ${x.name}`, detail: "Its folder goes to the recycle bin, with all that it kept.", free: false, act: async () => { await a.removeExtension(x.id); return `${x.name} is gone.`; } }; }
+        throw new Error("That can't be taken away.");
+    }
+
+    /** Somebody else. (Its own sleep has nothing to ask.) */
+    private sleep(me: string, args: Args): Deed | string {
+        const { a } = this, p = this.someone(me, args.who);
+        if (a.live(p.id).status === "asleep") return `${p.name} is asleep already.`;
+        return args.now ? { what: `Stop ${p.name} at once`, detail: "Whatever it's doing. It has no time to write anything down.", free: false, act: () => { a.stop(p.id); return `${p.name} goes to sleep.`; } }
+            : { what: `Put ${p.name} to sleep`, detail: "It writes down what it'll need first.", free: false, act: () => { a.rest(p.id); return `${p.name} writes down what matters, and goes to sleep.`; } };
+    }
+}
