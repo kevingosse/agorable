@@ -17,7 +17,7 @@ import { slug } from "./files.ts";
 import { reading, transcript, understood } from "./hatching.ts";
 import type { KeptChat, Up } from "./home.ts";
 import type { Session } from "./session.ts";
-import { chatting, withFiles } from "./words.ts";
+import { chatting, refused, withFiles } from "./words.ts";
 
 /** A program costs memory while it's there, and a chat finds its way back without it. So it's ended once nobody has written
  *  for that long (milliseconds), and there are never more than so many waiting. */
@@ -201,9 +201,10 @@ export class Chats {
             done: () => {},
             got: () => {},
             stopped: () => { this.add(whose.id, { from: "app", text: "You stopped it there" }); },
+            refused: (what) => a.note(where(), refused(what)),
             failed: (why) => { this.add(whose.id, { from: "app", text: why }); },
             blocked: (what, detail, why) => { this.add(whose.id, { from: "app", text: why, asked: { what, detail, answer: "blocked" } }); },
-            over: (why, left, again) => {
+            over: (why, left, again, back) => {
                 if (this.ahead?.s === s) this.ahead = null;
                 if (a.awake.get(where()) !== s) return;
                 a.awake.delete(where());
@@ -214,7 +215,7 @@ export class Chats {
                 // hadn't read is given to it the next time)
                 const lost = !!talk && !s.listened && !!why && !a.closing;
                 this.keep({ ...c, ...(lost ? { talk: null } : {}), ...(late.length ? { left: late } : {}) });
-                if (lost || (again && late.length && !a.closing)) { this.rise(whose.id); return; }
+                if (lost || ((back || again && late.length) && !a.closing)) { this.rise(whose.id); return; }
                 if (why && !a.closing) this.add(whose.id, { from: "app", text: why });
                 this.changed(whose.id);
             },

@@ -21,8 +21,10 @@
 //   seen.json                        how far the user has read, everywhere
 //   extensions/<id>/                 what was added to Agorable, and extension-data/<id>/ what each of those keeps
 //   extensions.json                  which ones are on, and what the user agreed to
+//   trusted.json                     the folders where the user has agreed that programs work, for those that don't remember it
 //   door.json                        how the "agorable" command gets in, while Agorable runs
 //   run/                             what the programs behind the assistants need while they run
+//   programs/<id>/                   what one of those programs keeps, when it isn't to use the user's own settings
 //
 // An assistant is its folder: copied somewhere else, it's the same one there. What it's allowed to do isn't in there, because
 // it may write in its own folder, and that's not for it to change.
@@ -54,6 +56,7 @@ export class Home {
     }
 
     get run(): string { return path.join(this.root, "run"); }
+    programOf(id: string): string { return path.join(this.root, "programs", id); }
     get files(): string { return path.join(this.root, "files"); }
     folderOf(id: string): string { return path.join(this.root, "assistants", id); }
     memoryOf(id: string): string { return path.join(this.folderOf(id), "memory"); }
@@ -76,7 +79,7 @@ export class Home {
         if (door) fs.writeFileSync(file, JSON.stringify(door), { mode: 0o600 }); else fs.rmSync(file, { force: true });
     }
     /** The files that no assistant may write in, wherever it works. */
-    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json", "awake.json", "door.json", "extensions.json", "times.json"].map((f) => path.join(this.root, f)); }
+    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json", "awake.json", "door.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
     private allowed(): Record<string, Allowed> { return readJson<Record<string, Allowed>>(path.join(this.root, "allowed.json")) ?? {}; }
     private allow(id: string, what: Allowed | null): void {
         const { [id]: was, ...others } = this.allowed();
@@ -84,6 +87,9 @@ export class Home {
     }
     /** For one that's gone: another one could get its name some day. */
     forget(id: string): void { this.allow(id, null); }
+
+    trusts(folder: string): boolean { return (readJson<string[]>(path.join(this.root, "trusted.json")) ?? []).includes(path.resolve(folder)); }
+    trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
     settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }

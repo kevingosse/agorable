@@ -168,6 +168,9 @@ export function chatting(before: Line[], offers = false): string {
 /** What the user set for a time of the day, when it's that time. late: it couldn't be done then. */
 export const onTime = (t: Time, late: string | null): string => `${t.what.trim()}\n\n(Set for ${t.at}, ${which(t)}.${late ? ` It's ${late} now: Agorable wasn't running then.` : ""} Nobody wrote this just now, and the user may not be there.)`;
 
+/** When the user said no to something, and its program stopped there. */
+export const refused = (what: string): string => `The user said no to this:\n\n${what}\n\nIt wasn't done. Don't try it again, nor the same thing another way. Go on with what's left to do without it, if there's anything, and say what you couldn't do.`;
+
 /** What's asked of it when the user says that's all for now. */
 export const REST = "The user says that's all for now. Write in your memory what you'll need next time, if there's anything new, then call the sleep tool. You don't need to say goodbye.";
 

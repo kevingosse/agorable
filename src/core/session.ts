@@ -11,10 +11,14 @@
 // Typing has a danger: Enter also answers questions. If one opens just before, "Go ahead" is what Enter says. So nothing is
 // typed while a question is open, or while a tool runs, since it may ask for permission at any moment; and while something is
 // being typed, the next tool has to wait.
+//
+// Not all programs tell everything with their hooks. For those that don't, their screen is looked at while they work, and what
+// they write down is read as it comes (see watches).
 
 import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
 import type { Answer, Ask, Live, Permissions, Saying } from "../shared/types.ts";
-import type { Gate, Harness, Launch } from "./harness.ts";
+import type { Gate, Harness, Launch, Report, Seen } from "./harness.ts";
 import type { Terminal, Terminals } from "./terminals.ts";
 
 export interface Letter {
@@ -48,19 +52,24 @@ export interface Doors {
     wrote?(s: Saying, more: boolean): void;
     /** The user stopped it halfway. */
     stopped?(): void;
+    /** They said no to that, and the program left everything there, without a word to its model. */
+    refused?(what: string): void;
     /** The program found words for what this is about. */
     titled?(title: string): void;
     /** Nothing runs any more. why: when nobody asked for that. left: what never reached it. again: that's for its next start,
-     *  because it was only going to sleep. */
-    over(why: string | null, left: Letter[], again: boolean): void;
+     *  because it was only going to sleep. back: it's to start at once, and to go on where it was. */
+    over(why: string | null, left: Letter[], again: boolean, back: boolean): void;
 }
 
 /** How long it takes to worry, in milliseconds. (Shorter in some tests.) */
-export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000 };
+export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000, watch: 400 };
 /** How it says that it has nothing to say. */
 export const isDot = (text: string): boolean => /^[.\s]*$/.test(text);
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
+/** On a screen, a long line is cut anywhere. */
+const squash = (s: string): string => s.replace(/\s+/g, "");
+const same = (a: Gate, b: Gate): boolean => a.what === b.what && squash(a.detail) === squash(b.detail) && a.options.length === b.options.length;
 
 export class Session {
     readonly key = randomUUID();
@@ -77,11 +86,13 @@ export class Session {
     private terminal: Terminal;
     private doors: Doors;
     private trusted: boolean;
+    private trust: () => void;
     private permissions: Permissions;
     private ready = false;
     private ended = false;
     private stopping = false;
     private resumes = false;
+    private back = false;
     private busy = false;
     private owed = false;
     private why = "";
@@ -103,6 +114,19 @@ export class Session {
     private wrote: Saying | null = null;
     /** One that begins, and that's nothing but a dot so far. */
     private dot: { id: string; text: string } | null = null;
+    /** The file where it writes down what it does, and how far that has been read. */
+    private log: { file: string; at: number } | null = null;
+    private reading: Promise<void> = Promise.resolve();
+    /** What it wrote last in this turn, as it's written down there. Null: nothing since the last thing it did. */
+    private words: string | null = null;
+    /** What runs, and may ask something on its screen. */
+    private may = new Map<string, Seen>();
+    private watching = false;
+    /** It was told to stop, or that it can't do that, and not every program says that it has stopped then. */
+    private halted = false;
+    private refused = "";
+    private ending: Promise<void> | null = null;
+    private env: Record<string, string>;
     private halfTyped = false;
     private typing: Promise<void> | null = null;
     private pumping = false;
@@ -111,14 +135,18 @@ export class Session {
     private took = 0;
     private clock: NodeJS.Timeout;
 
-    /** trusted: whether its folder is Agorable's own, so that nobody has to be asked about it. */
-    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch, { permissions, trusted }: { permissions: Permissions; trusted: boolean }, doors: Doors) {
+    /** trusted: whether its folder is Agorable's own, or one that the user has agreed to before, so that nobody has to be asked about
+     *  it. trust: they do now. */
+    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch, { permissions, trusted, trust }: { permissions: Permissions; trusted: boolean; trust: () => void }, doors: Doors) {
         this.who = who;
         this.harness = harness;
         this.permissions = permissions;
         this.trusted = trusted;
+        this.trust = trust;
         this.doors = doors;
-        this.terminal = terminals.start(this.key, launch(this.key), {
+        const how = launch(this.key);
+        this.env = how.env;
+        this.terminal = terminals.start(this.key, how, {
             data: (d, whole) => doors.data(d, whole),
             title: (t) => { const about = harness.title(t); if (about) doors.titled?.(about); },
             exit: (code, why) => this.exit(why ?? `${harness.info.program} ended by itself${code ? ` (code ${code})` : ""}.`),
@@ -148,10 +176,20 @@ export class Session {
     // Some programs ask a question before they start. Whether they can trust the folder: in the assistant's own, that Agorable
     // made for it, the answer is yes. Anything else is for the user to say.
     private async begin(): Promise<void> {
-        while (!this.ready && !this.ended) {
+        while (!this.took && !this.ended) {
             if (await this.dialog()) await wait(1200);
+            else if (this.harness.rests?.(await this.terminal.look())) {
+                await this.harness.prepare?.({ look: () => this.terminal.look(), write: (keys) => this.terminal.write(keys), wait });
+                this.starts();
+            }
             await wait(250);
         }
+    }
+    /** It's there. (Its box needs a moment before it takes anything) */
+    private starts(): void {
+        if (this.took) return;
+        this.took = Math.max(1, Date.now() - this.began);
+        setTimeout(() => { this.ready = true; this.setting = false; this.halfTyped = false; this.asks = this.asks.filter((a) => a.ask.kind !== "tool"); this.doors.changed(); void this.pump(); }, 400);
     }
     private choosing = false;
     /** Whether there's a question on its screen that no hook has told about. The user gets it, and their answer is picked there. */
@@ -166,12 +204,20 @@ export class Session {
         if (this.setting && g.what === "other") return true;
         this.choosing = true;
         try {
+            if (g.what === "tool") { await this.permits(g); return true; }
             const yes = g.options.findIndex((o) => /^yes\b/i.test(o));
             let pick = yes;
             if (g.what === "other" || yes < 0) pick = await this.wants({ kind: "choice", what: "A question from the program it runs on", detail: g.detail, always: false, options: g.options });
             else if (g.what === "unchecked" || !this.trusted) {
                 const q = g.what === "trust" ? { what: "Work in this folder", detail: this.who.folder ?? g.detail } : { what: "Never ask", detail: "Nothing is asked, and nothing is checked" };
-                if (await this.wants({ kind: g.what, ...q, always: false }) !== 0) { this.stop(); return true; }
+                const said = await this.wants({ kind: g.what, ...q, always: false });
+                if (said > 0) this.stop();
+                if (said) return true;
+                if (g.what === "trust" && this.harness.trusts) {
+                    this.trusted = true;
+                    this.trust();
+                    if (this.harness.trusts === "told") { this.back = true; this.stop(true); return true; }
+                }
             }
             if (pick >= 0) await this.pick(g, pick);
         } finally { this.choosing = false; }
@@ -200,25 +246,69 @@ export class Session {
     /** Begins to sign in, where the program does that: in its terminal, with the user. */
     async signIn(): Promise<void> {
         if (!this.ready || this.busy || this.setting) return;
-        this.deliver({ id: `sign-in:${randomUUID()}`, text: this.harness.signIn, how: "type", proof: this.harness.signIn });
+        const words = this.harness.signIn;
+        // (one that only asks for that when it starts is started again, and gets what it couldn't answer)
+        if (words === null) { this.letters.unshift(...this.missed.splice(0)); this.back = true; this.stop(true); return; }
+        this.deliver({ id: `sign-in:${randomUUID()}`, text: words, how: "type", proof: words });
         for (let left = 20; left && !this.setting && !this.ended; left--) { await wait(300); await this.dialog(); }
     }
-    /** The number of the option that was picked. For a yes or no, 0 is yes. -1: it was answered in the terminal. */
-    private wants(q: Omit<Ask, "id">): Promise<number> {
+    /** The number of the option that was picked. For a yes or no, 0 is yes, 1 is no, and 2 is always. -1: it was answered in the
+     *  terminal. about: when another question may take the place of this one. */
+    private wants(q: Omit<Ask, "id">, about?: Gate): Promise<number> {
         this.setting = false;
         return new Promise((done) => {
-            const one = this.ask(q, (a) => { clearInterval(still); done(typeof a === "number" ? a : a === "no" ? 1 : 0); });
-            const still = setInterval(() => { if (this.ended) { clearInterval(still); done(-1); return; } void this.terminal.look().then((s) => { if (!this.ended && this.harness.gate(s)) return; clearInterval(still); this.drop(one); done(-1); }); }, 1000);
+            const one = this.ask(q, (a) => { clearInterval(still); done(typeof a === "number" ? a : ["yes", "no", "always"].indexOf(a)); });
+            let missed = 0;
+            const gone = (): void => { clearInterval(still); this.drop(one); done(-1); };
+            const still = setInterval(() => { if (this.ended) return gone(); void this.terminal.look().then((s) => {
+                const g = this.ended ? null : this.harness.gate(s);
+                // (while it draws its screen again, there may be nothing for a moment)
+                if (g && (!about || same(g, about))) { missed = 0; return; }
+                if (this.ended || ++missed >= 2) gone();
+            }); }, 600);
+            this.gone = gone;
         });
+    }
+    /** That question was answered in the terminal. */
+    private gone: () => void = () => {};
+    /** It asks on its screen whether it may do something. The user is asked that here, and their answer is picked there. */
+    private async permits(g: Gate): Promise<void> {
+        const { yes, no, always } = g.means!, id = this.which(g.detail), seen = (id && this.may.get(id)) || { what: "Do this", detail: g.detail };
+        // (it may ask more than once about the same thing, and then the others come first)
+        if (id) { this.may.delete(id); this.may.set(id, seen); }
+        this.about = id;
+        const said = await this.wants({ kind: "tool", ...seen, always: always >= 0 }, g);
+        this.about = null;
+        if (said >= 0) await this.pick(g, [yes, no, always][said]!);
+        // (nothing may come any more about what it wasn't allowed to do)
+        if (said !== 1) return;
+        this.refused = `${seen.what}: ${seen.detail}`;
+        if (id) { this.may.delete(id); this.tools.delete(id); if (!this.tools.size) this.doing = ""; }
+    }
+    /** What it's asking about now. */
+    private about: string | null = null;
+    /** What that question is about: the one whose words are in it, or else the only one there is. */
+    private which(question: string): string | null {
+        const there = squash(question);
+        let best: string | null = this.may.size === 1 ? [...this.may.keys()][0]! : null, most = 2;
+        for (const [id, { detail }] of this.may) {
+            const all = squash(detail), name = all.split(/[\\/]/).pop()!;
+            let n = 0;
+            while (n < all.length && there.includes(all.slice(0, n + 1))) n++;
+            if (name.length > n && there.includes(name)) n = name.length;
+            if (n > most) { best = id; most = n; }
+        }
+        return best;
     }
     // Enter picks whatever the cursor is on, and that may well be "No, exit". So it only comes once the cursor is seen on the
     // right one.
     private async pick(asked: Gate, option: number): Promise<void> {
         for (let left = 40; left && !this.ended; left--) {
             const g = this.harness.gate(await this.terminal.look());
-            if (g?.what !== asked.what || g.detail !== asked.detail || g.options[option] !== asked.options[option]) return;
-            // (a question that has just come up may not listen yet: then it's still there, and that's done again)
-            if (g.at === option) { this.terminal.write(this.harness.keys.enter); await wait(500); continue; }
+            if (!g || !same(g, asked) || g.options[option] !== asked.options[option]) return;
+            // (a question that has just come up may not listen yet: then it's still there, and that's done again. But two that are
+            // about a tool may look the same, and nobody has answered the second one)
+            if (g.at === option) { this.terminal.write(this.harness.keys.enter); await wait(500); if (g.what === "tool") return; continue; }
             this.terminal.write(g.at < option ? this.harness.keys.down : this.harness.keys.up);
             await wait(200);
         }
@@ -260,21 +350,23 @@ export class Session {
     get wondering(): boolean { return this.asks.some((a) => a.ask.kind === "wake" || a.ask.kind === "change"); }
     private get mayType(): boolean { return !this.asked && !this.setting && !this.choosing && !this.tools.size && !this.halfTyped; }
 
+    /** The next one that can go now: what others wrote may have to wait for a hook that takes it along (see gives). */
+    private get next(): Letter | undefined { return this.letters.find((l) => l.how === "type" || this.push || !(this.busy && this.harness.gives)); }
     // One after the other, in the order they came.
     private async pump(): Promise<void> {
         if (this.pumping) return;
         this.pumping = true;
         try {
-            for (let l = this.letters[0]; l && this.ready && !this.ended; l = this.letters[0]) {
-                if (l.how === "push" && !this.push) l.how = "type";
-                if (l.how === "type") {
+            for (let l = this.next; l && this.ready && !this.ended; l = this.next) {
+                const typed = l.how === "type" || !this.push;
+                if (typed) {
                     if (!this.mayType) break;   // (as soon as it can be: see hook)
-                    if (await this.dialog() || !this.mayType || this.letters[0] !== l) continue;
+                    if (await this.dialog() || !this.mayType || this.next !== l) continue;
                 }
-                this.letters.shift();
+                this.letters = this.letters.filter((x) => x !== l);
                 // (a command of the program's own has no receipt)
-                if (!(l.how === "type" && /^\/\w/.test(l.text))) this.sent.push({ ...l, sent: Date.now() });
-                if (l.how === "type") { await this.type(l.text); void this.entered(l); }
+                if (!(typed && /^\/\w/.test(l.text))) this.sent.push({ ...l, sent: Date.now() });
+                if (typed) { await this.type(l.text); void this.entered(l); }
                 else try { await this.push!(l.text); } catch {
                     this.sent = this.sent.filter((s) => s.id !== l.id);
                     this.letters.unshift({ ...l, how: "type" });
@@ -282,6 +374,15 @@ export class Session {
                 this.doors.changed();
             }
         } finally { this.pumping = false; }
+    }
+    /** What others wrote in the meantime goes with the answer to a hook. */
+    private gives(make: (texts: string[]) => unknown): unknown {
+        const all = this.push ? [] : this.letters.filter((l) => l.how === "push");
+        if (!all.length) return null;
+        this.letters = this.letters.filter((l) => !all.includes(l));
+        this.doors.got(all.map((l) => l.id));
+        this.doors.changed();
+        return make(all.map((l) => l.text));
     }
     // When the computer is slow, the Enter after what's typed can come before its box listens to it: the text is in there, and
     // stays. It only takes another one.
@@ -309,50 +410,42 @@ export class Session {
     // ---------- what it tells ----------
 
     async hook(event: string, body: Record<string, unknown>, gone: AbortSignal): Promise<unknown> {
+        // (what it has written down by now comes before this, and the end of a turn before the next one)
+        while (this.ending) await this.ending;
+        await this.follow(body);
         const r = this.harness.report(event, body);
         this.permissions = this.harness.permissions(body) ?? this.permissions;
         this.talk = this.harness.session(body) ?? this.talk;
         switch (r.is) {
             case "ready":
                 this.push = r.push;
-                // (its box needs a moment before it takes anything)
-                this.took ||= Date.now() - this.began;
-                if (!this.ready) setTimeout(() => { this.ready = true; this.setting = false; this.halfTyped = false; this.asks = this.asks.filter((a) => a.ask.kind !== "tool"); this.doors.changed(); void this.pump(); }, 400);
+                this.starts();
                 break;
-            case "read": {
-                const text = flat(r.text), here = this.sent.filter((l) => text.includes(flat(l.proof)));
-                this.sent = this.sent.filter((l) => !here.includes(l));
-                if (here.length) this.doors.got(here.map((l) => l.id));
+            case "read":
                 if (!this.busy) { this.did = []; this.turn = []; }
                 this.busy = true;
-                this.out = false;
-                this.why = this.doing = "";
-                this.turn.push(...here.filter((l) => l.direct));
-                if (here.some((l) => l.direct)) this.owed = true;
+                this.out = this.halted = false;
+                this.why = this.doing = this.refused = "";
+                this.words = null;
+                this.receives(r.text);
+                void this.watches();
                 break;
-            }
             case "tool":
                 while (this.typing) await this.typing;
                 this.tools.set(r.id, r.what);
+                if (r.asks) this.may.set(r.id, r.asks);
+                this.words = null;
+                this.refused = "";
                 if (r.what) { this.doing = r.what; this.did.push(r.what); }
                 break;
             case "tool-over":
+                if (this.about === r.id) this.gone();
                 this.tools.delete(r.id);
+                this.may.delete(r.id);
                 if (!this.tools.size) this.doing = "";
                 void this.pump();
                 break;
-            case "writes":
-                // (the end of a message may come after the end of the turn, which had all of it already)
-                if (r.id === this.wrote?.id) break;
-                if (this.writing?.id !== r.id) {
-                    // (with nothing but a dot, it says that it has nothing to add: what came before is its answer then)
-                    this.dot = { id: r.id, text: (this.dot?.id === r.id ? this.dot.text : "") + r.text };
-                    if (isDot(this.dot.text)) break;
-                    if (this.writing) this.settle(true);
-                    this.writing = { id: r.id, text: this.dot.text, did: this.did.splice(0) };
-                } else this.writing.text += r.text;
-                this.doors.writing?.(this.writing);
-                break;
+            case "writes": this.writes(r); break;
             case "blocked": {
                 const at = this.did.lastIndexOf(this.tools.get(r.id) ?? "");
                 if (at >= 0) this.did.splice(at, 1);
@@ -374,29 +467,124 @@ export class Session {
                 if (said === "no") this.tools.clear();
                 return said === null ? null : r.reply(typeof said === "number" ? "yes" : said);
             }
-            case "done": case "failed": case "stopped": {
-                // (not every program tells what it writes as it comes, and what it wrote last is the end of it for all of them)
-                if (r.is === "done" && !this.writing && !isDot(r.last) && r.last.trim() !== this.wrote?.text) this.writing = { id: randomUUID(), text: r.last, did: this.doors.wrote ? this.did.splice(0) : [] };
-                this.settle(false, r.is === "done" ? r.last : "");
-                const { did, owed } = this;
-                this.busy = false;
-                this.doing = "";
-                this.did = [];
-                this.owed = false;
-                this.tools.clear();
-                this.asks = this.asks.filter((a) => a.ask.kind !== "tool");
-                if (r.is === "failed") { this.why = r.why; this.out = !!r.out; if (r.out) this.missed.push(...this.turn.map((l) => ({ ...l, twice: false }))); this.doors.failed(r.why); }
-                if (r.is === "done") this.doors.done(r.last, did, owed);
-                if (r.is === "stopped") this.doors.stopped?.();
-                // (one that has asked for something hears what the user says first)
-                if (this.sleepy && !this.wondering) this.stop(true);
-                void this.pump();
+            case "done": case "failed": case "stopped":
+                if (r.is === "done" && r.last === null) this.ends(); else this.over(r);
                 break;
-            }
         }
         this.doors.changed();
-        return null;
+        return r.answer ?? (r.give ? this.gives(r.give) : null);
     }
+    /** Its receipt: whatever is in there has arrived. */
+    private receives(got: string): void {
+        const text = flat(got), here = this.sent.filter((l) => text.includes(flat(l.proof))), direct = here.filter((l) => l.direct);
+        this.sent = this.sent.filter((l) => !here.includes(l));
+        if (here.length) this.doors.got(here.map((l) => l.id));
+        this.turn.push(...direct);
+        if (direct.length) this.owed = true;
+    }
+    private writes(r: { id: string; text: string }): void {
+        // (the end of a message may come after the end of the turn, which had all of it already)
+        if (r.id === this.wrote?.id) return;
+        if (this.writing?.id !== r.id) {
+            // (with nothing but a dot, it says that it has nothing to add: what came before is its answer then)
+            this.dot = { id: r.id, text: (this.dot?.id === r.id ? this.dot.text : "") + r.text };
+            if (isDot(this.dot.text)) return;
+            if (this.writing) this.settle(true);
+            this.writing = { id: r.id, text: this.dot.text, did: this.did.splice(0) };
+        } else this.writing.text += r.text;
+        this.doors.writing?.(this.writing);
+    }
+    /** Its turn is over. */
+    private over(r: Extract<Report, { is: "done" | "failed" | "stopped" }>): void {
+        // (its screen may have said so before)
+        if (r.is === "stopped" && !this.busy && this.harness.rests) return;
+        const last = r.is === "done" ? r.last ?? "" : "";
+        // (not every program tells what it writes as it comes, and what it wrote last is the end of it for all of them)
+        if (!this.writing && !isDot(last) && last.trim() !== this.wrote?.text) this.writing = { id: randomUUID(), text: last, did: this.doors.wrote ? this.did.splice(0) : [] };
+        this.settle(false, last);
+        const { did, owed } = this;
+        this.busy = false;
+        this.doing = "";
+        this.did = [];
+        this.owed = false;
+        this.tools.clear();
+        this.may.clear();
+        this.asks = this.asks.filter((a) => a.ask.kind !== "tool");
+        if (r.is === "failed") { this.why = r.why; this.out = !!r.out; if (r.out) this.missed.push(...this.turn.map((l) => ({ ...l, twice: false }))); this.doors.failed(r.why); }
+        if (r.is === "done") this.doors.done(last, did, owed);
+        if (r.is === "stopped") this.doors.stopped?.();
+        // (one that has asked for something hears what the user says first)
+        if (this.sleepy && !this.wondering) this.stop(true);
+        void this.pump();
+    }
+    /** The same, for one that only writes down what it wrote last. It isn't kept waiting for that: the last line may come only
+     *  once its hook has been answered. */
+    private ends(): void {
+        if (this.ending) return;
+        this.ending = (async () => {
+            for (let left = 20; left && this.words === null && !this.ended; left--) { await wait(150); await this.follow(); }
+        })().then(() => { this.ending = null; if (this.ended) return; this.over({ is: "done", last: this.words ?? "" }); this.doors.changed(); });
+    }
+
+    // ---------- what it doesn't tell ----------
+
+    // Some have hooks for most of what they do, and not for all of it. A question that they only ask on their screen, a turn
+    // that was stopped, what they write: for as long as they work, that's looked for.
+    private async watches(): Promise<void> {
+        const h = this.harness;
+        if (this.watching || !(h.log || h.rests)) return;
+        this.watching = true;
+        let still = 0;
+        while (this.busy && !this.ended) {
+            await wait(pace.watch);
+            await this.follow();
+            if (!this.busy || this.ended || this.choosing) { still = 0; continue; }
+            const screen = await this.terminal.look();
+            if (h.gate(screen)) { still = 0; void this.dialog(); continue; }
+            // (it may be at rest for a moment between two things. And no hook comes when it was stopped, or when something went
+            // wrong that it doesn't tell about)
+            still = h.rests?.(screen) ? still + 1 : 0;
+            if (!this.busy || this.ending || still < (this.halted || this.refused ? 2 : 15)) continue;
+            const { refused } = this;
+            if (this.halted) this.over({ is: "stopped" }); else if (refused) { this.over({ is: "done", last: "" }); this.doors.refused?.(refused); } else this.ends();
+            this.doors.changed();
+        }
+        this.watching = false;
+    }
+    /** Reads what it has written down since the last time. body: what one of its hooks says, which may be about another file. */
+    private follow(body?: Record<string, unknown>): Promise<void> {
+        const { log } = this.harness;
+        if (!log) return this.reading;
+        return (this.reading = this.reading.then(async () => {
+            const file = body && log.at(body, this.env);
+            // (what was in there before is over)
+            if (file && file !== this.log?.file) { this.log = { file, at: await fs.promises.stat(file).then((s) => s.size, () => 0) }; return; }
+            const l = this.log, size = l ? await fs.promises.stat(l.file).then((s) => s.size, () => 0) : 0;
+            if (!l || size <= l.at) return;
+            const f = await fs.promises.open(l.file, "r");
+            try {
+                const { buffer, bytesRead } = await f.read(Buffer.alloc(size - l.at), 0, size - l.at, l.at), end = buffer.subarray(0, bytesRead).lastIndexOf(10);
+                // (its last line may not be all there yet)
+                if (end < 0) return;
+                l.at += end + 1;
+                for (const line of buffer.subarray(0, end).toString("utf8").split("\n")) {
+                    let what: Record<string, unknown>;
+                    try { what = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+                    for (const r of log.means(what)) this.notes(r);
+                }
+            } finally { await f.close(); }
+        }).catch(() => {}));
+    }
+    private notes(r: Report): void {
+        // (the beginning of a turn has a hook)
+        if (!this.busy) return;
+        if (r.is === "read") this.receives(r.text);
+        if (r.is !== "writes") return;
+        this.words = r.text;
+        // (an assistant is only heard when it means to be)
+        if (this.doors.wrote && r.text.trim()) this.writes(r);
+    }
+
     /** What it was writing is all there now. */
     private settle(more: boolean, whole = ""): void {
         const w = this.writing, text = (whole.trim().length > (w?.text.trim().length ?? 0) ? whole : w?.text ?? "").trim();
@@ -442,10 +630,11 @@ export class Session {
         if (/[\r\x03\x15]|^\x1b$/.test(data)) this.halfTyped = false;
         else if (/^(\x1b\[200~|[^\x00-\x1f\x7f])/.test(data)) this.halfTyped = true;
         if (!this.halfTyped) void this.pump();
+        if (this.busy && (data === this.harness.keys.stop || data === "\x1b" || data === "\x03")) this.halted = true;
     }
 
     /** Stops what it's doing, and it stays awake. */
-    interrupt(): void { if (this.busy) this.terminal.write(this.harness.keys.stop); }
+    interrupt(): void { if (this.busy) { this.halted = true; this.terminal.write(this.harness.keys.stop); } }
 
     // ---------- the end ----------
 
@@ -464,6 +653,6 @@ export class Session {
         clearInterval(this.clock);
         this.asks = [];
         this.settle(false);
-        this.doors.over(this.stopping ? null : why, [...this.sent.map(({ sent: _, ...l }) => l), ...this.letters], this.resumes);
+        this.doors.over(this.stopping ? null : why, [...this.sent.map(({ sent: _, ...l }) => l), ...this.letters], this.resumes, this.back);
     }
 }

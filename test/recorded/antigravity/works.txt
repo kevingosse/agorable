@@ -1,0 +1,21 @@
+      ▄▀▀▄
+     ▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.6.5
+  somebody@example.com (Google AI Pro)
+  Gemini Helium (Low)
+  D:/somewhere
+
+────────────────────────────────────────────────────────────
+> Read the file notes.txt in
+  D:\somewhere
+  ow\work
+  and tell me what's in it, in one sentence.
+⡿ Generating...
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+esc to cancel                                                                       auto · Gemini Helium · low
