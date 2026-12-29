@@ -65,6 +65,8 @@ export interface Brought {
     name: string;
     /** The files that tell it what it is: those that the program it runs on reads by itself. */
     says: string[];
+    /** The program that reads those. */
+    harness: string;
     /** Those who work there already, by name. */
     there: string[];
 }
@@ -190,6 +192,8 @@ export interface HarnessInfo {
     name: string;
     /** The program behind it. */
     program: string;
+    /** What the user has for it, as they'd say it: "Your Claude plan". */
+    plan: string;
     models: { id: string; name: string }[];
     /** Null when it isn't on this computer. */
     version: string | null;
@@ -316,8 +320,10 @@ export type News =
     | { type: "cleared"; where: string; line: Line }
     | { type: "read"; where: string }
     | { type: "settings"; settings: Settings }
-    /** One of the programs has told which models it can run on. */
+    /** One of the programs came or went, or has told which models it can run on. */
     | { type: "harnesses"; harnesses: HarnessInfo[] }
+    /** How the program is that was started ahead, for the next thing that's asked. Null: there's none any more. why: it ended by itself. */
+    | { type: "ahead"; harness: string; live: Live | null; why?: string }
     | { type: "guests"; guests: Guest[] }
     | { type: "out"; out: Out }
     | { type: "extensions"; extensions: ExtensionInfo[] }
@@ -330,6 +336,8 @@ export type News =
 
 export const roomKey = (id: string): string => `room:${id}`;
 export const chatKey = (id: string): string => `chat:${id}`;
+/** Where the one is that was started ahead, until something is asked. */
+export const AHEAD = chatKey("");
 const HOUR = 3_600_000;
 /** Whether a chat is still in the list. Nobody goes back to the others, and they can be found. */
 export const isRecent = (c: Chat, now = Date.now()): boolean => c.pinned || now - c.at < 16 * HOUR;

@@ -3,28 +3,34 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The whole app, driven from outside, in a folder of its own, with a stand-in for Claude Code. AGORABLE_APP is the program of
-// a packaged one, to try that instead: "release/win-unpacked/Agorable.exe".
+// a packaged one, to try that instead: "release/win-unpacked/Agorable.exe". None of the programs of this computer is ever found.
 
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { _electron } from "playwright-core";
 import type { Page } from "playwright-core";
+import { harnesses, saysWhere } from "../../src/core/harnesses.ts";
 import { folder, remove, until } from "../help.ts";
 import type { Entry } from "../help.ts";
 
 const ROOT = path.join(import.meta.dirname, "../..");
 
-/** A program that runs the stand-in with Node: in here process.execPath would be Electron. */
-function pretend(home: string): string {
-    const script = path.join(ROOT, "test/pretend-claude.mjs"), windows = process.platform === "win32", file = path.join(home, windows ? "claude.cmd" : "claude");
-    fs.writeFileSync(file, windows ? `@"${process.execPath}" "${script}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
-    return file;
+/** A program that runs the stand-in for one of them with Node: in here process.execPath would be Electron. */
+export function pretend(home: string, id = "claude"): string {
+    const script = path.join(ROOT, `test/pretend-${id}.mjs`), at = file(home, id);
+    fs.writeFileSync(at, process.platform === "win32" ? `@"${process.execPath}" "${script}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
+    return at;
 }
 
-export async function start(o: { home?: string; claude?: string; trust?: "known" | "asks"; env?: Record<string, string> } = {}) {
+/** Where the programs would be that aren't there: a test can put one there later. */
+export const nowhere = (home: string): string => { const dir = path.join(home, "nowhere"); fs.mkdirSync(dir, { recursive: true }); return dir; };
+const file = (dir: string, id: string): string => path.join(dir, process.platform === "win32" ? `${id}.cmd` : id);
+
+/** on: which programs there are, Claude Code if that isn't said. */
+export async function start(o: { home?: string; on?: string[]; trust?: "known" | "asks"; env?: Record<string, string> } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl"), errors: string[] = [];
-    const env = { ...process.env, AGORABLE_HOME: home, AGORABLE_CLAUDE: o.claude ?? pretend(home), PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", AGORABLE_ASIDE: "1", ...o.env } as Record<string, string>;
+    const env = { ...process.env, AGORABLE_HOME: home, ...Object.fromEntries(harnesses.map(({ info: { id } }) => [saysWhere(id), (o.on ?? ["claude"]).includes(id) ? pretend(home, id) : file(nowhere(home), id)])), PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", AGORABLE_ASIDE: "1", ...o.env } as Record<string, string>;
     delete env.ELECTRON_RUN_AS_NODE;
     const packaged = process.env.AGORABLE_APP, app = await _electron.launch({ executablePath: packaged ? path.resolve(ROOT, packaged) : createRequire(import.meta.url)("electron") as unknown as string, args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", ...(packaged ? [] : ["."])], cwd: ROOT, env });
     const page: Page = await app.firstWindow();

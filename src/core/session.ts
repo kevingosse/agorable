@@ -98,8 +98,9 @@ export class Session {
     private why = "";
     /** Its screen is for the user: it's being set up, or somebody signs in there. */
     private setting = false;
-    /** Nobody's signed in, and this is what it couldn't answer because of that. */
+    /** Nobody's signed in, and this is what it couldn't answer because of that. fresh: it hasn't read anything yet. */
     private out = false;
+    private fresh = true;
     private missed: Letter[] = [];
     private turn: Letter[] = [];
     private doing = "";
@@ -122,7 +123,8 @@ export class Session {
     /** What runs, and may ask something on its screen. */
     private may = new Map<string, Seen>();
     private watching = false;
-    /** It was told to stop, or that it can't do that, and not every program says that it has stopped then. */
+    /** It was told to stop, or that it can't do that, and not every program says that it has stopped then. (The key that stops it may
+     *  also have closed something in its terminal: whatever it does after that takes this back) */
     private halted = false;
     private refused = "";
     private ending: Promise<void> | null = null;
@@ -198,6 +200,8 @@ export class Session {
         const screen = await this.terminal.look();
         if (this.ended) return false;
         if (this.harness.setup(screen)) { this.sets(); return true; }
+        // (that's known before anything was asked then. Later on, the end of a turn says it)
+        if (this.fresh && !this.out && this.harness.out(screen)) { this.out = true; this.doors.changed(); }
         const g = this.harness.gate(screen);
         if (!g || this.asked || this.choosing) return false;
         // (that's one more thing to set up, and the user is there already)
@@ -245,7 +249,9 @@ export class Session {
     }
     /** Begins to sign in, where the program does that: in its terminal, with the user. */
     async signIn(): Promise<void> {
-        if (!this.ready || this.busy || this.setting) return;
+        // (it may say that nobody's signed in before it listens to anything)
+        while (!this.ready && !this.setting && !this.ended) await wait(200);
+        if (this.busy || this.setting || this.ended) return;
         const words = this.harness.signIn;
         // (one that only asks for that when it starts is started again, and gets what it couldn't answer)
         if (words === null) { this.letters.unshift(...this.missed.splice(0)); this.back = true; this.stop(true); return; }
@@ -282,7 +288,7 @@ export class Session {
         if (said >= 0) await this.pick(g, [yes, no, always][said]!);
         // (nothing may come any more about what it wasn't allowed to do)
         if (said !== 1) return;
-        this.refused = `${seen.what}: ${seen.detail}`;
+        this.refused = `${seen.what}: ${seen.detail.length > 600 ? `${seen.detail.slice(0, 600)}…` : seen.detail}`;
         if (id) { this.may.delete(id); this.tools.delete(id); if (!this.tools.size) this.doing = ""; }
     }
     /** What it's asking about now. */
@@ -424,14 +430,19 @@ export class Session {
             case "read":
                 if (!this.busy) { this.did = []; this.turn = []; }
                 this.busy = true;
-                this.out = this.halted = false;
+                this.out = this.halted = this.fresh = false;
                 this.why = this.doing = this.refused = "";
                 this.words = null;
                 this.receives(r.text);
                 void this.watches();
                 break;
+            case "goes-on":
+                this.halted = false;
+                if (!this.busy) { this.busy = true; void this.watches(); }
+                break;
             case "tool":
                 while (this.typing) await this.typing;
+                this.halted = false;
                 this.tools.set(r.id, r.what);
                 if (r.asks) this.may.set(r.id, r.asks);
                 this.words = null;
@@ -439,6 +450,7 @@ export class Session {
                 if (r.what) { this.doing = r.what; this.did.push(r.what); }
                 break;
             case "tool-over":
+                this.halted = false;
                 if (this.about === r.id) this.gone();
                 this.tools.delete(r.id);
                 this.may.delete(r.id);
@@ -479,7 +491,7 @@ export class Session {
         const text = flat(got), here = this.sent.filter((l) => text.includes(flat(l.proof))), direct = here.filter((l) => l.direct);
         this.sent = this.sent.filter((l) => !here.includes(l));
         if (here.length) this.doors.got(here.map((l) => l.id));
-        this.turn.push(...direct);
+        this.turn.push(...here);
         if (direct.length) this.owed = true;
     }
     private writes(r: { id: string; text: string }): void {
@@ -579,7 +591,9 @@ export class Session {
         // (the beginning of a turn has a hook)
         if (!this.busy) return;
         if (r.is === "read") this.receives(r.text);
+        if (r.is === "stopped") this.halted = true;
         if (r.is !== "writes") return;
+        this.halted = false;
         this.words = r.text;
         // (an assistant is only heard when it means to be)
         if (this.doors.wrote && r.text.trim()) this.writes(r);

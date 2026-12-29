@@ -91,10 +91,10 @@ around it. Then what it's for in the first place. One commit for each piece, and
 ### 10. Other programs to run on
 
 - [ ] Codex, with a ChatGPT plan
-- [ ] Antigravity, with a Google AI plan
+- [x] Antigravity, with a Google AI plan. Tried with the real one: assistants, chats, a room, its questions, stopping it, going on where it was. Not tried: signing in, "Asks, except for files" and "Never asks"
 - [ ] GitHub Copilot, and Grok
 - [ ] Models that are paid for by the word, or that run on this computer
-- [ ] The first time: "Which one do you already use?"
+- [x] The first time: "Which one do you already use?" It's only asked when there's more than one on the computer, or none
 
 ### 11. Rooms as places
 

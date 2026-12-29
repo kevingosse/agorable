@@ -53,7 +53,7 @@ export const TOOLS: Tool[] = [
         job: { ...text, description: "What it's for, in a few words." },
         role: { ...text, description: "What it does, and what it never does: its instructions, written to it." },
         personality: text,
-        folder: { ...text, description: "The folder it works on, as a full path. One where an assistant worked before Agorable goes here too, with its CLAUDE.md, and then ownMemory is true." },
+        folder: { ...text, description: "The folder it works on, as a full path. One where an assistant worked before Agorable goes here too, with the instructions it has there (CLAUDE.md, AGENTS.md…), and then ownMemory is true." },
         memory: { type: "array", items: text, description: "What it knows from the start: facts about the user, what they like, what was decided. Each in a sentence that makes sense on its own." },
         rooms: { type: "array", items: text, description: "The ids of the rooms it's in." },
         message: { ...text, description: "Wakes it up at once, with that from you to read." },

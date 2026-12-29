@@ -6,11 +6,38 @@
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { suite, test } from "node:test";
 import { agora, folder, remove, until } from "./help.ts";
+import { claude } from "../src/core/claude.ts";
 import { pace } from "../src/core/session.ts";
 
 suite("permissions", { concurrency: 4 }, () => {
+
+test("all that a yes is about is shown", () => {
+    const asked = (tool_name: string, tool_input: object): string[] => { const r = claude.report("PermissionRequest", { tool_name, tool_input }) as { what: string; detail: string }; return [r.what, r.detail]; };
+    assert.deepEqual(asked("Grep", { pattern: "KEY", path: "D:/me/.ssh", output_mode: "content", "-n": true }), ["Look through files", "KEY in D:/me/.ssh"]);
+    assert.deepEqual(asked("Grep", { pattern: "KEY", path: "D:/me", glob: "*.pem" }), ["Look through files", "KEY in D:/me, *.pem"]);
+    assert.deepEqual(asked("Glob", { pattern: "**/*.kdbx" }), ["Look through files", "**/*.kdbx"]);
+    assert.deepEqual(asked("Agent", { description: "Tidy up", prompt: "Delete what's in D:/old", subagent_type: "cleaner" }), ["Have somebody help", "Tidy up\nDelete what's in D:/old\nsubagent_type: cleaner"]);
+    assert.deepEqual(asked("Bash", { command: "npm publish", description: "Look at it", timeout: 1000 }), ["Run a command", "npm publish"], "what it says about it isn't what it does");
+    assert.deepEqual(asked("Bash", { command: "npm publish", dangerouslyDisableSandbox: true }), ["Run a command outside of its sandbox", "npm publish"]);
+    assert.deepEqual(asked("Edit", { file_path: "a.txt", old_string: "a", new_string: "b", replace_all: true }), ["Change a file", "a.txt\nreplace_all: true"]);
+    assert.deepEqual(asked("NotebookEdit", { notebook_path: "a.ipynb", new_source: "", cell_id: "3", edit_mode: "delete" }), ["Change a file", "a.ipynb\ncell_id: 3\nedit_mode: delete"]);
+    assert.deepEqual(asked("Read", { file_path: "a.txt", brand_new: { of: "a later version" }, not_that: false }), ["Read a file", 'a.txt\nbrand_new: {"of":"a later version"}']);
+    assert.deepEqual(asked("mcp__mail__send_it", { to: "pip" }), ["Use mail: send it", '{"to":"pip"}']);
+    assert.match(asked("mcp__mail__send_it", { to: "pip", text: "x".repeat(3000), copy: "everybody" })[1]!, /"copy": "everybody"/);
+    assert.match(asked("mcp__mail__send_it", { text: "x".repeat(30_000) })[1]!, /x\n\(and \d{5} more characters\)$/, "and if that's too much, it says so");
+});
+
+test("what others are started with, and the keys they speak with, are nothing to read for anybody", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" });
+    t.a.wake(boo);
+    await t.idle(boo);
+    const { permissions } = JSON.parse(fs.readFileSync(path.join(t.home, "run", boo, "settings.json"), "utf8")) as { permissions: { deny: string[] } };
+    for (const what of ["allowed.json", "door.json", "run/**"]) assert.ok(permissions.deny.some((r) => r.startsWith("Read(//") && r.endsWith(`/${what})`)), what);
+});
 
 test("a permission is asked in the window, and answered from there", async () => {
     await using t = await agora();

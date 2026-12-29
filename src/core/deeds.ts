@@ -74,9 +74,6 @@ const truth = (is: string, isnt: string) => (v: boolean): string => (v ? is : is
 /** Programs, and the models that one of them has. */
 const programs = (a: Agora): Record<string, string> => Object.fromEntries(a.harnesses.map((h) => [h.id, h.version === null ? `${h.program}, which isn't on this computer` : h.program]));
 const models = (a: Agora, harness: string): Record<string, string> => Object.fromEntries((a.harnesses.find((h) => h.id === harness)?.models ?? []).map((m) => [m.id, m.name]));
-/** What new chats run on, when nothing was chosen. */
-const first = (a: Agora): string => (a.harnesses.find((h) => h.version !== null) ?? a.harnesses[0])!.id;
-
 const HOW_MUCH = { auto: "Decides by itself: each action is checked, and what looks risky is blocked", edits: "Asks, except for files", ask: "Asks first", never: "Never asks, and nothing is checked" };
 
 const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> = {
@@ -147,8 +144,8 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's for them", all: "Everything", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v) },
     permissions: { about: "how much the assistants ask before they do something, when their card doesn't say", choices: () => HOW_MUCH, as: (v) => one(HOW_MUCH, v), show: (v: keyof typeof HOW_MUCH) => HOW_MUCH[v] },
     stays: { about: "whether everybody stays at work when the window is closed. If not, that quits", as: yes, show: truth("everybody stays at work", "quit") },
-    chatsOn: { about: "the program that new chats run on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v), show: (v: string, a) => programs(a)[v] ?? "the first one that's there" },
-    chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || first(a)), as: (v, { a, is }) => one(models(a, is.chatsOn || first(a)), v) },
+    chatsOn: { about: "the program that new chats run on, and new assistants when nobody says which", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v), show: (v: string, a) => programs(a)[v] ?? "the first one that's there" },
+    chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || a.usual), as: (v, { a, is }) => one(models(a, is.chatsOn || a.usual), v) },
     offers: { about: "whether a chat may offer, once, to go on as an assistant that remembers", free: true, as: yes, show: truth("yes", "no") },
     size: { about: "how big they are on the desktop", free: true, choices: () => SIZES, as: (v) => Number(one(SIZES, v)), show: (v: number) => SIZES[v] ?? String(v) },
     askKeys: { about: 'the keys that ask something from any program, as in "Ctrl+Space". No other program can use those then. Empty: none', as: (v) => { const s = String(v ?? "").trim(), keys = keysOf(s); if (s && !keys) throw new Error('it\'s a key with Ctrl, Alt or Super held, as in "Ctrl+Space" or "Ctrl+Alt+K"'); return keys ?? ""; }, show: (v: string) => written(v) || "none" },
@@ -348,7 +345,7 @@ export class Deeds {
     }
 
     private hatch(me: string, args: Args): Deed {
-        const { a } = this, { rooms, message, memory, ...rest } = args, notes = (Array.isArray(memory) ? memory : memory ? [memory] : []).map((n) => String(n).replace(/\s+/g, " ").replace(/^[-*]\s/, "").trim()).filter(Boolean), harness = String(rest.harness ?? a.harnesses.find((h) => h.version !== null)?.id ?? a.harnesses[0]!.id), first = String(message ?? "").trim();
+        const { a } = this, { rooms, message, memory, ...rest } = args, notes = (Array.isArray(memory) ? memory : memory ? [memory] : []).map((n) => String(n).replace(/\s+/g, " ").replace(/^[-*]\s/, "").trim()).filter(Boolean), harness = String(rest.harness ?? (rest.ownMemory && rest.folder ? a.movesIn(String(rest.folder)).harness : a.usual)), first = String(message ?? "").trim();
         const blank = { ...a.blank(), harness, ...freshBody(harness, a.people()) }, given: Args = { ...rest };
         if (!String(given.name ?? "").trim()) throw new Error("It needs a name.");
         if ("species" in given && !("coat" in given)) given.coat = BODIES[String(given.species)]?.coats[0];

@@ -72,8 +72,9 @@ export class Home {
     chatOf(id: string): string { return path.join(this.root, "chats", id); }
     get scratch(): string { return path.join(this.root, "scratch"); }
 
-    /** The files that no assistant may read: what others are started with, and the way in for programs. */
-    get hidden(): string[] { return ["allowed.json", "door.json"].map((f) => path.join(this.root, f)); }
+    /** What no assistant may read: what others are started with, the way in for programs, and the folder with what each one's program
+     *  needs, where the key that it speaks with may be (not all of them take that from their environment). */
+    get hidden(): string[] { return [...["allowed.json", "door.json"].map((f) => path.join(this.root, f)), this.run]; }
     saveDoor(door: { url: string; key: string } | null): void {
         const file = path.join(this.root, "door.json");
         if (door) fs.writeFileSync(file, JSON.stringify(door), { mode: 0o600 }); else fs.rmSync(file, { force: true });

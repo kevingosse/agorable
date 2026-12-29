@@ -17,11 +17,13 @@ export const A_DAY = 86_400;
 
 // ---------- finding it, and starting it ----------
 
-/** Where it is: in the PATH, or where installers put such things. said: a variable that says otherwise. */
+/** Where it is: in the PATH, or where installers put such things. said: a variable that says otherwise, and then that's all there is. */
 export function locate(name: string, said: string, more: string[] = []): string | null {
+    const told = process.env[said];
+    if (told) return fs.existsSync(told) ? told : null;
     const names = WINDOWS ? [`${name}.exe`, `${name}.cmd`] : [name], home = os.homedir();
     const dirs = [...(process.env.PATH ?? "").split(path.delimiter), path.join(home, ".local", "bin"), ...more, ...(WINDOWS ? [path.join(process.env.APPDATA ?? home, "npm"), path.join(process.env.LOCALAPPDATA ?? home, "Microsoft", "WinGet", "Links")] : ["/opt/homebrew/bin", "/usr/local/bin"])];
-    return [process.env[said], ...dirs.filter(Boolean).flatMap((d) => names.map((n) => path.join(d, n)))].find((f) => f && fs.existsSync(f)) ?? null;
+    return dirs.filter(Boolean).flatMap((d) => names.map((n) => path.join(d, n))).find((f) => fs.existsSync(f)) ?? null;
 }
 
 /** A script, for tests, or a .cmd have to be run by something. */
@@ -67,23 +69,32 @@ export const hookCommand = (bin: string, event: string): string => (WINDOWS ? `a
 export const str = (v: unknown): string => (typeof v === "string" ? v : "");
 export const short = (s: string, n = 80): string => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one; };
 export const base = (file: string): string => file.split(/[\\/]/).pop() ?? file;
-const LONG = 4000, some = (s: string): string => (s.length > LONG ? `${s.slice(0, LONG)}\n(and ${s.length - LONG} more characters)` : s);
+const LONG = 20_000, some = (s: string): string => (s.length > LONG ? `${s.slice(0, LONG)}\n(and ${s.length - LONG} more characters)` : s);
 
 /** Something that a program does with one of its tools. Each has names of its own for those. */
-export type Act =
-    /** about: what it says about it itself. */
-    | { does: "run"; command: string; about?: string }
+export type Act = Does & {
+    /** What that tool was given besides, and that nothing here has words for (see besides). */
+    also?: string;
+};
+type Does =
+    /** about: what it says about it itself. free: outside of the sandbox that its commands run in otherwise. */
+    | { does: "run"; command: string; about?: string; free?: boolean }
     | { does: "read"; file: string }
     /** before: empty, or left out, when the file is new or all of it changes. */
     | { does: "write"; file: string; before?: string; after?: string; whole?: boolean }
-    | { does: "find"; what: string }
+    /** where: which folder, and which files in there. None: where it works. */
+    | { does: "find"; what: string; where?: string }
     | { does: "search"; what: string }
     | { does: "page"; url: string }
-    /** It has somebody help. */
-    | { does: "help"; about: string }
+    /** It has somebody help. told: what that one is told to do. */
+    | { does: "help"; about: string; told: string }
     | { does: "use"; tool: string; input: unknown }
     /** Agorable's own tools: what they do is seen anyway. Or something that only concerns itself. */
     | { does: "nothing" };
+
+/** All that a tool was given, but for what's said already, or what changes nothing for anybody. The user says yes to all of it, and
+ *  another version of the program may bring something that matters, and that nobody here has heard of. */
+export const besides = (input: Record<string, unknown>, said: string[]): string => Object.entries(input).filter(([k, v]) => !said.includes(k) && v !== false && v !== "" && v != null).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n");
 
 /** What it's doing, in a few words, or null when that's nobody's business. */
 export function doing(a: Act): string | null {
@@ -99,17 +110,18 @@ export function doing(a: Act): string | null {
         case "nothing": return null;
     }
 }
-/** What the user is shown when it asks whether it may. */
+/** What the user is shown when it asks whether it may: all that a yes is about. If there's too much of it, that's said. */
 export function asking(a: Act): Seen {
+    const all = (...parts: (string | undefined)[]): string => some(parts.filter(Boolean).join("\n"));
     switch (a.does) {
-        case "run": return { what: "Run a command", detail: a.command };
-        case "read": return { what: "Read a file", detail: a.file };
-        case "write": return { what: a.whole ? "Write a file" : "Change a file", detail: a.file, change: { before: some(a.before ?? ""), after: some(a.after ?? "") } };
-        case "find": return { what: "Look through files", detail: a.what };
-        case "search": return { what: "Search the web", detail: a.what };
-        case "page": return { what: "Read a web page", detail: a.url };
-        case "help": return { what: "Have somebody help", detail: a.about };
-        case "use": return { what: `Use ${a.tool}`, detail: short(JSON.stringify(a.input ?? {}), 400) };
+        case "run": return { what: a.free ? "Run a command outside of its sandbox" : "Run a command", detail: all(a.command, a.also) };
+        case "read": return { what: "Read a file", detail: all(a.file, a.also) };
+        case "write": return { what: a.whole ? "Write a file" : "Change a file", detail: all(a.file, a.also), change: { before: some(a.before ?? ""), after: some(a.after ?? "") } };
+        case "find": return { what: "Look through files", detail: all(a.where ? `${a.what} in ${a.where}` : a.what, a.also) };
+        case "search": return { what: "Search the web", detail: all(a.what, a.also) };
+        case "page": return { what: "Read a web page", detail: all(a.url, a.also) };
+        case "help": return { what: "Have somebody help", detail: all(a.about, a.told, a.also) };
+        case "use": { const one = JSON.stringify(a.input ?? {}); return { what: `Use ${a.tool}`, detail: some(one.length > 100 ? JSON.stringify(a.input, null, 2) : one) }; }
         case "nothing": return { what: "Use a tool of Agorable's", detail: "" };
     }
 }

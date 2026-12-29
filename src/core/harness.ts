@@ -37,7 +37,7 @@ export interface Start {
     ownMemory: boolean;
     /** The files it must never write in. */
     guarded: string[];
-    /** Those it must never read. */
+    /** The files and the folders that it must never read. Its own run folder is in one of them: only the program needs that. */
     hidden: string[];
     /** Where this start may put its files. */
     run: string;
@@ -66,6 +66,8 @@ type Told =
     | { is: "ready"; push: ((text: string) => Promise<void>) | null }
     /** It got something: the text as the model has it. */
     | { is: "read"; text: string }
+    /** It asks its model for something more, in the same turn: whatever it looked like, that isn't over. */
+    | { is: "goes-on" }
     /** It's about to do something. what: in a few words, or null when that's nobody's business. asks: what its question would be
      *  about, for the programs that only ask on their screen. */
     | { is: "tool"; id: string; what: string | null; asks?: Seen }
@@ -81,6 +83,7 @@ type Told =
     | { is: "done"; last: string | null }
     /** out: because nobody's signed in. */
     | { is: "failed"; why: string; out?: boolean }
+    /** In what it writes down (see log): something was cancelled, and its turn is over once it's at rest. */
     | { is: "stopped" }
     | { is: "nothing" };
 

@@ -13,6 +13,7 @@ import { Body, caretOf } from "./bodies.ts";
 import { button, fill, h, icon, paint } from "./dom.ts";
 import { Tray } from "./files.ts";
 import { accentOf, face, stamp } from "./look.ts";
+import { modelChip, usual } from "./runs.ts";
 import { ask, awake, begin, bridge, chatAt, chats, mac, on, people, read, rooms, settings, whatIsRead } from "./state.ts";
 import type { Person } from "./state.ts";
 import { Talk } from "./talk.ts";
@@ -41,14 +42,16 @@ function line(): void {
     const shell = freshShell([...chats.values()]), egg = new Body({ species: "egg", coat: shell }), perch = h("div.ask-perch"), list = h("div.ask-list"), why = h("div.ask-why", { hidden: true, role: "status" });
     const text = h("textarea", { rows: "1", "aria-label": "Ask anything", spellcheck: "false" }) as HTMLTextAreaElement, go = h("button.send", { type: "submit", title: "Send", "aria-label": "Send" }, icon("up")) as HTMLButtonElement;
     const whom = h("button.chip.whom", { type: "button", title: "For nobody in particular", onclick: () => { aim(null); text.focus(); } }), hint = h("span.ask-hint", people.size ? [h("kbd", "@"), "somebody"] : null, rooms.size ? [h("kbd", "#"), "a room"] : null);
-    const tray = new Tray(() => { typed(); });
-    const el = h("div.ask", { role: "dialog", "aria-label": "Ask anything" }, perch, h("form.ask-line", { onsubmit: (e: Event) => { e.preventDefault(); void send(); } }, whom, text, hint, go), tray.el, list, why);
+    const tray = new Tray(() => { typed(); }), run = usual() ?? undefined, runs = h("span.runs-on");
+    const chip = (): void => { if (run) fill(runs, modelChip(run, (x) => { Object.assign(run, x); ask.set({ chatsOn: x.harness, chatsModel: x.model }); chip(); text.focus(); }, { brief: true })); };
+    const el = h("div.ask", { role: "dialog", "aria-label": "Ask anything" }, perch, h("form.ask-line", { onsubmit: (e: Event) => { e.preventDefault(); void send(); } }, whom, text, hint, runs, go), tray.el, list, why);
 
     /** For somebody in particular: the egg isn't needed, it goes back down. */
     function aim(x: To | null): void {
         to = x;
         whom.hidden = !x;
         if (x) fill(whom, isRoom(x) ? stamp(x.scene, x.color, 20) : face(x, 20, x.live.status), h("b", x.name), icon("close", 11));
+        runs.hidden = !!x;
         perch.classList.toggle("down", !!x);
         paint(el, x ? (isRoom(x) ? x.color : accentOf(x.species, x.coat)) : accentOf("egg", shell));
         text.placeholder = !x ? "Ask anything" : isRoom(x) ? `Write to everyone in ${x.name}` : `Ask ${x.name}`;
@@ -97,11 +100,11 @@ function line(): void {
         sent = true;
         if (to && isRoom(to)) { ask.speak(to.id, words, null, files); return out(roomKey(to.id)); }
         if (to) { ask.write(to.id, words, files); return out(to.id); }
-        try { out(chatKey(await ask.begins(words, files, { shell }))); } catch (err) { sent = false; tell(err instanceof Error ? err.message : String(err), true); }
+        try { out(chatKey(await ask.begins(words, files, { shell, ...run }))); } catch (err) { sent = false; tell(err instanceof Error ? err.message : String(err), true); }
     }
     function tell(words: string, wrong: boolean, more: HTMLElement | null = null): void { why.hidden = false; why.classList.toggle("wrong", wrong); fill(why, words, more); }
 
-    text.addEventListener("input", () => { ask.getReady({}); typed(); });
+    text.addEventListener("input", () => { ask.getReady({ ...run }); typed(); });
     text.addEventListener("keydown", (e) => {
         const move = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
         if (pick && !pick.soft && move) { pick.i = (pick.i + move + pick.found.length) % pick.found.length; [...list.children].forEach((c, i) => c.classList.toggle("on", i === pick!.i)); }
@@ -115,6 +118,7 @@ function line(): void {
     el.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; } });
     el.addEventListener("drop", (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); e.stopPropagation(); void tray.from(e.dataTransfer); } });
 
+    chip();
     fill(document.body, el);
     egg.is("attentive");
     // (whole, down to its shadow)

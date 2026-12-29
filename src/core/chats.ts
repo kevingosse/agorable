@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { freshShell, SHELLS } from "../shared/looks.ts";
-import { chatKey, isRecent } from "../shared/types.ts";
+import { AHEAD, chatKey, isRecent } from "../shared/types.ts";
 import type { Chat, Draft, Line, Live, Offered, Permissions, Saying } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
@@ -161,12 +161,21 @@ export class Chats {
     /** Somebody's about to ask something: what will answer is started now, so that it's there when they have. */
     ready(on: On = {}): void {
         const o = this.usual(on), { permissions } = this.a.settings;
-        if (this.ahead && this.ahead.harness === o.harness && this.ahead.model === o.model && this.ahead.permissions === permissions) { this.ahead.at = Date.now(); return; }
+        if (this.ahead && this.ahead.harness === o.harness && this.ahead.model === o.model && this.ahead.permissions === permissions) { this.ahead.at = Date.now(); this.saidAhead = ""; return this.aheadIs(); }
         this.ahead?.s.stop();
         const whose = { id: "" };
         // (if it can't be, that's said when something is really asked)
         try { this.ahead = { whose, s: this.run(whose, { ...o, talk: null }, []), ...o, permissions, at: Date.now() }; } catch { this.ahead = null; }
+        this.aheadIs();
     }
+    /** Somebody may have to sign in first, and it's better to know that before anything is asked. */
+    private aheadIs(why?: string): void {
+        const x = this.ahead, now = JSON.stringify([x?.harness, x?.s.live]);
+        if (now === this.saidAhead) return;
+        this.saidAhead = now;
+        this.a.tell({ type: "ahead", harness: x?.harness ?? "", live: x?.s.live ?? null, ...(why ? { why } : {}) });
+    }
+    private saidAhead = "[null,null]";
 
     /** Starts it, if it isn't there. mine: what the user has just written, which isn't part of what was said before. */
     private rise(id: string, mine?: string): Session | null {
@@ -174,12 +183,13 @@ export class Chats {
         if (was) return was;
         const before = c.talk ? [] : this.a.log(where).lines.filter((l) => l.id !== mine && !c.left?.some((o) => o.id === l.id));
         let s: Session;
-        if (x && !c.talk && !before.length && x.harness === c.harness && x.model === c.model && x.permissions === this.a.settings.permissions && this.a.awake.get(chatKey("")) === x.s) {
+        if (x && !c.talk && !before.length && x.harness === c.harness && x.model === c.model && x.permissions === this.a.settings.permissions && this.a.awake.get(AHEAD) === x.s) {
             this.ahead = null;
+            this.aheadIs();
             x.whose.id = id;
             s = x.s;
             s.who.id = where;
-            this.a.awake.delete(chatKey(""));
+            this.a.awake.delete(AHEAD);
             this.a.awake.set(where, s);
         } else try { s = this.run({ id }, c, before); } catch (err) { this.a.add(where, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) }); this.changed(id); return null; }
         if (c.left) { const { left, ...rest } = c; this.keep(rest); for (const l of left) s.deliver({ id: l.id, text: l.text, how: "type", proof: l.text, direct: true }); }
@@ -193,7 +203,7 @@ export class Chats {
             called: "This chat", folder: null, config: null, harness, permissions: a.settings.permissions,
             start: { name: null, model, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before, this.mayOffer(whose.id)) },
         }, {
-            changed: () => this.changed(whose.id),
+            changed: () => (whose.id ? this.changed(whose.id) : this.aheadIs()),
             data: (d, whole) => a.shows(where(), d, whole),
             writing: (w) => { this.saying.set(where(), { ...w }); a.tell({ type: "saying", where: where(), saying: { ...w } }); },
             wrote: ({ id, text, did }, more) => { this.saying.delete(where()); if (this.has(whose.id)) this.add(whose.id, { from: "it", id, text, ...(did.length ? { did } : {}), ...(more ? { onTheWay: true } : {}) }); },
@@ -205,10 +215,12 @@ export class Chats {
             failed: (why) => { this.add(whose.id, { from: "app", text: why }); },
             blocked: (what, detail, why) => { this.add(whose.id, { from: "app", text: why, asked: { what, detail, answer: "blocked" } }); },
             over: (why, left, again, back) => {
-                if (this.ahead?.s === s) this.ahead = null;
+                const ahead = this.ahead?.s === s;
+                if (ahead) this.ahead = null;
                 if (a.awake.get(where()) !== s) return;
                 a.awake.delete(where());
                 fs.rmSync(run, { recursive: true, force: true });
+                if (ahead) { if (back && !a.closing) this.ready({ harness, model }); else this.aheadIs(why ?? undefined); return; }
                 const c = this.all.get(whose.id), late = left.filter((l) => l.direct).map(({ id, text }) => ({ id, text }));
                 if (!c) return;
                 // (its session can't be found any more: it's told what was said, and goes on from there. Anything else that it
@@ -225,7 +237,8 @@ export class Chats {
 
     /** Ends the programs that nobody has needed for a while. */
     tidy(now: number): void {
-        if (this.ahead && now - this.ahead.at > UNUSED) this.ahead.s.stop();
+        // (unless somebody is signing in there)
+        if (this.ahead && now - this.ahead.at > UNUSED && !this.a.isShown(AHEAD)) this.ahead.s.stop();
         const idle = [...this.all.values()].flatMap((c) => { const where = chatKey(c.id), s = this.a.awake.get(where); return s?.listened && s.live.status === "idle" && !s.live.waiting.length && !this.a.isShown(where) ? [{ c, s }] : []; }).sort((x, y) => y.c.at - x.c.at);
         idle.forEach(({ c, s }, i) => { if (i >= IDLE || now - c.at > QUIET) s.stop(); });
     }

@@ -15,7 +15,7 @@ import type { Permissions } from "../shared/types.ts";
 import type { Harness, Report } from "./harness.ts";
 import { readJson, write, writeJson } from "./files.ts";
 import { TOOLS } from "./tools.ts";
-import { A_DAY, around, asking, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, printed, runWith, short, str, there, versionOf, withEnv } from "./running.ts";
+import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, printed, runWith, short, str, there, versionOf, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const NAME = "Antigravity CLI";
@@ -41,20 +41,26 @@ function pieces(text: string): string[] {
     return all;
 }
 
+/** What it gives its tools, and that's either said already or changes nothing for anybody. */
+const SAID = ["CommandLine", "BypassSandbox", "toolSummary", "toolAction", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "IsDaemon", "Path", "TargetFile", "AbsolutePath", "DirectoryPath", "StartLine", "EndLine", "ByteOffset", "Content", "CodeContent", "Overwrite", "Append", "EmptyFile",
+    "ArtifactMetadata", "Target", "TargetContent", "Replacement", "ReplacementContent", "Query", "Pattern", "SearchPath", "SearchDirectory", "IsRegex", "CaseInsensitive", "MatchPerLine", "MaxDepth", "query", "Url", "url", "TaskName", "Subagents"];
 /** What it does with a tool, in Agorable's words. (Its hooks and its own lists don't always call them the same) */
 function act(tool: string, a: Record<string, unknown>): Act {
-    const file = str(a.Path) || str(a.TargetFile) || str(a.AbsolutePath) || str(a.DirectoryPath);
+    const file = str(a.Path) || str(a.TargetFile) || str(a.AbsolutePath) || str(a.DirectoryPath), also = besides(a, SAID);
     if (tool === "call_mcp_tool") return str(a.ServerName) === "agorable" ? { does: "nothing" } : { does: "use", tool: `${str(a.ServerName)}: ${str(a.ToolName)}`.replaceAll("_", " "), input: a.Arguments };
     if (/^mcp_agorable_/.test(tool)) return { does: "nothing" };
     switch (tool) {
-        case "run_command": return { does: "run", command: str(a.CommandLine), about: str(a.toolSummary) };
-        case "read_file": case "view_file": case "list_dir": return { does: "read", file };
-        case "write_file": case "write_to_file": return { does: "write", file, whole: true, after: str(a.Content) || str(a.CodeContent) };
-        case "edit_file": case "replace_file_content": case "multi_replace_file_content": case "sed_file": case "notebook_edit": return { does: "write", file, before: str(a.Target) || str(a.TargetContent), after: str(a.Replacement) || str(a.ReplacementContent) };
-        case "grep_search": case "find_by_name": return { does: "find", what: str(a.Query) || str(a.Pattern) };
-        case "search_web": return { does: "search", what: str(a.query) || str(a.Query) };
-        case "read_url_content": case "open_browser_url": case "read_browser_page": return { does: "page", url: str(a.Url) || str(a.url) };
-        case "invoke_subagent": case "browser_subagent": return { does: "help", about: str(a.TaskName) || str(a.toolSummary) };
+        case "run_command": return { does: "run", command: str(a.CommandLine), about: str(a.toolSummary), free: a.BypassSandbox === true, also };
+        case "read_file": case "view_file": case "list_dir": return { does: "read", file, also };
+        case "write_file": case "write_to_file": return { does: "write", file, whole: !a.Append, after: str(a.Content) || str(a.CodeContent), also };
+        case "edit_file": case "replace_file_content": case "multi_replace_file_content": case "sed_file": case "notebook_edit": return { does: "write", file, before: str(a.Target) || str(a.TargetContent), after: str(a.Replacement) || str(a.ReplacementContent), also };
+        case "grep_search": case "find_by_name": return { does: "find", what: str(a.Query) || str(a.Pattern), where: str(a.SearchPath) || str(a.SearchDirectory), also };
+        case "search_web": return { does: "search", what: str(a.query) || str(a.Query), also };
+        case "read_url_content": case "open_browser_url": case "read_browser_page": return { does: "page", url: str(a.Url) || str(a.url), also };
+        case "invoke_subagent": case "browser_subagent": {
+            const all = Array.isArray(a.Subagents) ? a.Subagents as Record<string, unknown>[] : [];
+            return { does: "help", about: all.map((s) => str(s.Role) || str(s.TypeName)).filter(Boolean).join(", ") || str(a.TaskName) || str(a.toolSummary), told: all.map((s) => [str(s.Prompt), besides(s, ["Prompt", "Role"])].filter(Boolean).join("\n")).join("\n\n"), also };
+        }
         case "wait": case "wait_5_seconds": case "command_status": case "finish": case "manage_task": case "list_permissions": return { does: "nothing" };
         default: return { does: "use", tool: tool.replace(/^mcp_/, "").replaceAll("_", " "), input: a };
     }
@@ -72,7 +78,7 @@ const lastLine = (screen: string): string => screen.split("\n").findLast((l) => 
 const OURS = new Set(["--settings", "--conversation", "--continue", "-c", "--print", "-p", "--prompt", "--prompt-interactive", "-i", "--output-format", "--input-format", "--json-schema", "--print-timeout", "--hub", "--hub-port", "--server", "--no-server", "--remote-agent", "--version", "--help", "-h"]);
 
 export const antigravity: Harness = {
-    info: { id: "antigravity", name: "Google AI", program: NAME, site: "https://antigravity.google/docs/install?tab=cli", config: null, models: [{ id: "default", name: "Your usual model" }] },
+    info: { id: "antigravity", name: "Google AI", program: NAME, plan: "Your Google AI plan", site: "https://antigravity.google/docs/install?tab=cli", config: null, models: [{ id: "default", name: "Your usual model" }] },
 
     async find() {
         program = locate("agy", "AGORABLE_ANTIGRAVITY", process.platform === "win32" ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "agy", "bin")] : []);
@@ -149,7 +155,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
             // (every time it asks its model for something. The first one is the beginning of a turn)
             case "PreInvocation":
                 if (helper) return { is: "nothing" };
-                return body.invocationNum ? { is: "nothing", give: (texts) => ({ injectSteps: texts.map((t) => ({ userMessage: t })) }) } : { is: "read", text: str(body.lastUserInput) };
+                return body.invocationNum ? { is: "goes-on", give: (texts) => ({ injectSteps: texts.map((t) => ({ userMessage: t })) }) } : { is: "read", text: str(body.lastUserInput) };
             case "PreToolUse": {
                 // (it asks its questions in its own words, where the user is)
                 if (call.name === "ask_question") return { is: "nothing", answer: { decision: "deny", reason: "Nobody sees that here. Ask it in your own words, the way you answer, and end your turn." } };
@@ -175,13 +181,15 @@ The "agorable" command isn't for you, only the tools of its server: from the san
         means(line) {
             const text = str(line.content);
             if (line.type === "USER_INPUT") return [{ is: "read", text: /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(text)?.[1] ?? text }];
-            // (one line for each thing it has written, once it's all there. With a tool, it goes on after that)
-            return line.type === "PLANNER_RESPONSE" && (text.trim() || !Array.isArray(line.tool_calls)) ? [{ is: "writes", id: `${str(line.created_at)}:${String(line.step_index)}`, text }] : [];
+            // (one line for each thing it has written, once it's all there. With a tool, it goes on after that. What it was at when it
+            // was stopped says so, whether that was something to write or a tool)
+            return [...(line.type === "PLANNER_RESPONSE" && (text.trim() || !Array.isArray(line.tool_calls)) ? [{ is: "writes" as const, id: `${str(line.created_at)}:${String(line.step_index)}`, text }] : []), ...(line.status === "CANCELED" ? [{ is: "stopped" as const }] : [])];
         },
     },
 
     gate(screen) {
-        const m = menu(screen, ">", /↑\/↓ navigate|enter confirm/i);
+        // (what the user opens there isn't a question: a page has their box above it, and a list completes what they type)
+        const m = box(screen)?.inside.trim() === "" ? null : menu(screen, ">", /↑\/↓ navigate(?!.*tab complete)|enter confirm/i);
         if (!m) return null;
         return /do you trust the contents/i.test(m.text) ? { what: "trust", detail: folderIn(m.text), options: m.options, at: m.at } : mayIt(m);
     },

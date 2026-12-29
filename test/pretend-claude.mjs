@@ -204,6 +204,7 @@ async function run() {
 
 // ---------- the beginning ----------
 const token = randomUUID(), inbox = process.platform === "win32" ? `\\\\.\\pipe\\pretend-${randomUUID()}` : path.join(os.tmpdir(), `pretend-${randomUUID().slice(0, 8)}.sock`);
+if (process.env.PRETEND_ENDS) process.exit(3);
 if (process.env.PRETEND_SIGNED === "fresh") { await page("Welcome to Claude Code\n\n Let's get started.\n\n Choose the text style that looks best with your terminal\n\n ❯ ✔ Auto (match terminal)\n     Dark mode\n\n ↑/↓ to navigate · enter to continue"); await login(); }
 if (process.env.PRETEND_TRUST !== "known") {
     const said = await choose(`Trust this folder?\n\n${process.cwd()}\n`, ["No, exit", "Yes, I trust this folder"]);
@@ -226,4 +227,4 @@ net.createServer((s) => {
             if (m.type === "auth") { ok = m.token === token; if (!ok) s.destroy(); } else if (ok && m.type === "user") got(m.message.content);
         }
     });
-}).listen(inbox, () => { if (process.env.PRETEND_SLOW) slow = Date.now() + Number(process.env.PRETEND_SLOW); print("Claude Code, pretending"); process.stdout.write("\x1b]0;✳ Claude Code\x07"); journal({ args, alwaysLoad: !!server.alwaysLoad, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("TRY_"))), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });
+}).listen(inbox, () => { if (process.env.PRETEND_SLOW) slow = Date.now() + Number(process.env.PRETEND_SLOW); print(`Claude Code, pretending${signed ? "" : "\nNot logged in · run /login"}`); process.stdout.write("\x1b]0;✳ Claude Code\x07"); journal({ args, alwaysLoad: !!server.alwaysLoad, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("TRY_"))), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });

@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { folder } from "../help.ts";
-import { start } from "./help.ts";
+import { nowhere, pretend, start } from "./help.ts";
 
 suite("begin", { concurrency: 3 }, () => {
 
@@ -46,18 +46,83 @@ test("the first assistant: from an idea to its first answer, to sleep, and back 
     } finally { await again.close(); }
 });
 
-test("without Claude Code, it says what's missing", async () => {
-    const home = folder(), t = await start({ home, claude: path.join(home, "nothing"), env: { PATH: process.env.SystemRoot ? `${process.env.SystemRoot}\\System32` : "/usr/bin:/bin", USERPROFILE: home, HOME: home, APPDATA: home, SHELL: "/bin/sh" } });
+test("with nothing to run on, it asks what you use already, and goes on once that's there", async () => {
+    const home = folder(), t = await start({ home, on: [], env: { USERPROFILE: home, HOME: home } }), { page } = t;
     try {
-        await t.page.waitForSelector("text=Something to run on");
-        assert.equal(await t.page.getAttribute(".begin a", "href"), "https://claude.com/claude-code");
-        // (and somebody who's there already says why it can't start, after what it was told)
+        await page.waitForSelector("text=Which one do you already use?");
+        assert.deepEqual((await page.locator(".run").allTextContents()).slice(0, 2), ["ClaudeYour Claude plan", "Google AIYour Google AI plan"]);
+        await page.click('.run[data-id="claude"]');
+        assert.equal(await page.getAttribute(".run-missing a", "href"), "https://claude.com/claude-code");
+        // (somebody who's there already says why it can't start, after what it was told)
         const id = await t.call<string>("hatch", { name: "Boo" });
-        await t.page.click('.row[data-id="boo"]');
-        await t.page.waitForSelector(".begin.asleep");
+        await page.click('.row[data-id="boo"]');
+        await page.waitForSelector(".begin.asleep");
         await t.write("Hello?");
-        await t.page.waitForSelector(".msg.note:has-text(\"isn't on this computer\")");
+        await page.waitForSelector(".msg.note:has-text(\"isn't on this computer\")");
         assert.deepEqual((await t.call("snapshot")).lines[id].map((l: { from: string }) => l.from), ["you", "app"]);
+        await page.click('[aria-label^="New chat"]');
+        await page.click('.run[data-id="antigravity"]');
+        await page.waitForSelector("text=That goes through Antigravity CLI, and it isn't on this computer yet.");
+        // they install it, and come back
+        pretend(nowhere(home), "antigravity");
+        await page.click("text=Look again");
+        await page.waitForSelector(".chip.runs-with:has-text('Google AI, your usual model')");
+        await t.write("Hello");
+        await page.waitForSelector(".msg.it >> text=You said: Hello");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("with more than one, it asks which one, once; and any of them can be picked later", async () => {
+    const home = folder(), on = ["claude", "antigravity"], env = { USERPROFILE: home, HOME: home }, t = await start({ home, on, env }), { page } = t;
+    try {
+        await page.click('.run[data-id="antigravity"]');
+        await page.waitForSelector(".chip.runs-with:has-text('Google AI, your usual model')");
+        // (its models come once it has said which there are, and the strengths of one are together)
+        while ((await t.call("snapshot")).harnesses[1].models.length < 2) await page.waitForTimeout(50);
+        await page.click(".chip.runs-with");
+        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude\nClaude Code"]);
+        await page.click(".menu-item:has-text('Gemini Neon')");
+        await page.click(".menu-item:has-text('Low')");
+        await page.waitForSelector(".chip.runs-with:has-text('Google AI, Gemini Neon (Low)')");
+        await page.click(".chip.runs-with");
+        await page.click(".menu-item:has-text('Claude Code')");
+        await page.click(".menu-item:has-text('Opus')");
+        await page.waitForSelector(".chip.runs-with:has-text('Claude, Opus')");
+        // (a new assistant runs on the same program, with its usual model)
+        await page.click(".something");
+        await page.waitForSelector(".sheet .chip.runs-with:has-text('Claude, your usual model')");
+        await page.click(".sheet >> text=Cancel");
+        await page.click("text=Settings");
+        await page.waitForSelector(".sheet .set-row:has-text('Antigravity CLI'):has-text('your Google AI plan')");
+        await page.waitForSelector(".sheet .set-row:has-text('New chats run on') .runs-with:has-text('Claude, Opus')");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(true); }
+    const again = await start({ home, on, env });
+    try {
+        await again.page.waitForSelector(".chip.runs-with:has-text('Claude, Opus')");
+        assert.deepEqual(again.errors, []);
+    } finally { await again.close(); }
+});
+
+test("nobody's signed in yet: that's done right there, and what was being written is still in the box", async () => {
+    const t = await start({ env: { PRETEND_SIGNED: "fresh" } }), { page } = t, enter = async (typed = ""): Promise<void> => { await page.waitForTimeout(700); if (typed) await page.keyboard.type(typed); await page.keyboard.press("Enter"); };
+    try {
+        await page.fill(".composer textarea", "Hello");
+        await page.click(".needs-first:has-text('Claude Code has something for you to do first') >> text=Show me");
+        await page.waitForSelector(".first-shell .xterm >> text=Choose the text style");
+        // it can be left, and come back to
+        await page.click(".first-shell >> text=Back");
+        assert.equal(await page.inputValue(".composer textarea"), "Hello");
+        await page.click(".needs-first >> text=Show me");
+        await page.waitForSelector(".first-shell .xterm >> text=Choose the text style");
+        for (const typed of ["", "", "1234", ""]) await enter(typed);
+        await page.waitForSelector(".first-shell", { state: "detached" });
+        assert.equal(await page.locator(".needs-first > *").count(), 0);
+        assert.equal(await page.inputValue(".composer textarea"), "Hello");
+        await page.press(".composer textarea", "Enter");
+        await page.waitForSelector(".msg.it >> text=You said: Hello");
+        assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
 

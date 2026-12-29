@@ -71,8 +71,8 @@ test("when nobody's signed in, the user does it in its terminal, and it answers 
     await using t = await agora({ env: { PRETEND_SIGNED: "out" } });
     const boo = t.a.hatch({ name: "Boo" });
     t.a.write(boo, "!say Here.");
-    await until(() => t.a.live(boo).needs === "sign-in");
-    assert.equal(t.a.live(boo).status, "failed");
+    await until(() => t.a.live(boo).status === "failed");
+    assert.equal(t.a.live(boo).needs, "sign-in");
     assert.match(t.lines(boo).at(-1)!.text, /Nobody's signed in to Claude Code/);
     const enter = async (typed = ""): Promise<void> => { t.a.input(boo, `${typed}\r`); await new Promise((r) => setTimeout(r, 700)); };
     // it changes its mind: it's still not signed in, and nothing is sent again for nothing
@@ -92,12 +92,23 @@ test("when nobody's signed in, the user does it in its terminal, and it answers 
     assert.deepEqual([t.a.live(boo).needs, t.lines(boo).filter((l) => l.from === "you").length], [null, 1]);
 });
 
+test("what it was woken up for is done once somebody has signed in", async () => {
+    await using t = await agora({ env: { PRETEND_SIGNED: "out" } });
+    const boo = t.a.hatch({ name: "Boo", first: "!say Good morning." });
+    t.a.wake(boo);
+    await until(() => t.a.live(boo).needs === "sign-in" && t.a.live(boo).status === "failed");
+    t.a.signIn(boo);
+    await until(() => t.a.live(boo).needs === "terminal");
+    for (const typed of ["", "1234", ""]) { t.a.input(boo, `${typed}\r`); await new Promise((r) => setTimeout(r, 700)); }
+    await until(() => t.lines(boo).some((l) => l.from === boo && l.text === "Good morning."));
+});
+
 test("one that had a folder before keeps its instructions and its own way to remember", async () => {
     await using t = await agora();
     const before = folder(), dir = path.join(before, "old-friend");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "CLAUDE.md"), "You keep the bees.");
-    assert.deepEqual(t.a.movesIn(dir), { folder: dir, name: "Old friend", says: ["CLAUDE.md"], there: [] });
+    assert.deepEqual(t.a.movesIn(dir), { folder: dir, name: "Old friend", says: ["CLAUDE.md"], harness: "claude", there: [] });
     const bee = t.a.hatch({ name: "Old friend", folder: dir, ownMemory: true }), boo = t.a.hatch({ name: "Boo" });
     for (const id of [bee, boo]) { t.a.wake(id); await t.idle(id); }
     const settings = (id: string) => JSON.parse(fs.readFileSync(path.join(t.home, "run", id, "settings.json"), "utf8"));
