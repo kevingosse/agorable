@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Permissions } from "../shared/types.ts";
 import type { Harness, Report } from "./harness.ts";
-import { write, writeJson } from "./files.ts";
+import { readJson, write, writeJson } from "./files.ts";
 
 const WINDOWS = process.platform === "win32";
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
@@ -37,6 +37,11 @@ function runWith(file: string, args: string[]): { file: string; args: string[] }
 
 /** What the program is started with. If Agorable was itself started from a Claude Code session, that session left things
  *  about itself there, which would be wrong for another one. What the user set on purpose stays. */
+/** One on top of the other. On Windows, Path and PATH are the same. */
+function withEnv(env: Record<string, string>, more: Record<string, string>): Record<string, string> {
+    const names = new Set(Object.keys(more).map((k) => k.toUpperCase()));
+    return { ...(WINDOWS ? Object.fromEntries(Object.entries(env).filter(([k]) => !names.has(k.toUpperCase()))) : env), ...more };
+}
 export function cleanEnv(from: NodeJS.ProcessEnv = process.env): Record<string, string> {
     const theirs = (k: string): boolean => /^(CLAUDE_CODE_|CLAUDE_AGENT|CLAUDECODE$|CLAUDE_PID$|CLAUDE_EFFORT$|CLAUDE_AFK_|AI_AGENT)/i.test(k) && !/^CLAUDE_CODE_(USE_|SKIP_|OAUTH_TOKEN$|GIT_BASH_PATH$)/i.test(k);
     return Object.fromEntries(Object.entries(from).filter((e): e is [string, string] => e[1] !== undefined && e[0] !== "ELECTRON_RUN_AS_NODE" && !(from.CLAUDECODE && theirs(e[0]))));
@@ -107,6 +112,11 @@ export function onScreen(screen: string): { text: string; options: string[]; at:
     return { text: text.slice(from + 1).join("\n").replace(/\n{3,}/g, "\n\n").trim(), options: at.map((i) => lines[i]!.replace("❯", " ").trim().replace(/^\d+[.)]\s+/, "")), at: at.indexOf(cursor) };
 }
 
+/** What cuts Agorable off from it, or makes it something else than a conversation in a terminal. */
+const OURS = new Set(["--settings", "--append-system-prompt", "--append-system-prompt-file", "--name", "-n", "--resume", "-r", "--continue", "-c", "--session-id", "--fork-session", "--from-pr", "--print", "-p", "--output-format", "--input-format",
+    "--bg", "--background", "--cloud", "--teleport", "--desktop", "--tmux", "--bare", "--safe-mode", "--no-session-persistence", "--version", "-v", "--help", "-h"]);
+const on = (folder: string | null): Record<string, string> => withEnv(cleanEnv(), folder ? { CLAUDE_CONFIG_DIR: folder } : {});
+
 const WHY: Record<string, string> = {
     rate_limit: "Your plan's limit is reached for now.",
     authentication_failed: "Claude Code isn't signed in any more. Its terminal has what it needs to sign in again.",
@@ -129,7 +139,7 @@ export const claude: Harness = {
         return new Promise((done) => cp.execFile(file, args, { timeout: 15_000, windowsHide: true, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }, (err, out) => done(err ? null : /[\d.]+/.exec(out)?.[0] ?? "")));
     },
 
-    launch({ assistant, permissions, env: more, reads, guarded, own, cwd, run, bin, resume, instructions, url, key }) {
+    launch({ assistant, permissions, options, env: more, reads, guarded, own, cwd, run, bin, resume, instructions, url, key }) {
         if (!program) throw new Error("Claude Code isn't on this computer.");
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
@@ -151,11 +161,40 @@ export const claude: Harness = {
             "--disallowedTools", "AskUserQuestion,EnterPlanMode,ExitPlanMode",
             ...(resume ? ["--resume", resume] : []),
             ...(assistant.model === "default" ? [] : ["--model", assistant.model]),
-            ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? []),
+            ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? []),
         ];
-        const env = { ...cleanEnv(), ...more }, PATH = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+        const env = withEnv(cleanEnv(), more), PATH = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
         env[PATH] = `${bin}${path.delimiter}${env[PATH] ?? ""}`;
         return { ...runWith(program, args), cwd, env: { ...env, AGORABLE_URL: url, AGORABLE_KEY: key, AGORABLE_NODE: process.execPath } };
+    },
+
+    accounts: {
+        env: (folder) => ({ CLAUDE_CONFIG_DIR: folder }),
+        async who(folder) {
+            if (!program) return undefined;
+            const { file, args } = runWith(program, ["auth", "status"]);
+            const out = await new Promise<string>((done) => cp.execFile(file, args, { timeout: 15_000, windowsHide: true, env: { ...on(folder), ELECTRON_RUN_AS_NODE: "1" } }, (_, text) => done(text ?? "")));
+            try {
+                const is = JSON.parse(out) as Record<string, unknown>, plan = str(is.subscriptionType);
+                return is.loggedIn ? [str(is.email) || str(is.authMethod) || "Signed in", plan && plan[0]!.toUpperCase() + plan.slice(1)].filter(Boolean).join(", ") : null;
+            } catch { return undefined; }
+        },
+        without: (env) => Object.keys(env).some((k) => /^(ANTHROPIC_|CLAUDE_)/i.test(k)),
+        // An account that was never used first asks how it should look, and then lets one sign in: that's the program as it
+        // starts without anything. Later on there's a command for it.
+        signIn(folder, cwd) {
+            if (!program) throw new Error("Claude Code isn't on this computer.");
+            const env = on(folder), known = readJson<{ hasCompletedOnboarding?: boolean }>(folder ? path.join(folder, ".claude.json") : env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, ".claude.json") : path.join(os.homedir(), ".claude.json"))?.hasCompletedOnboarding;
+            return { ...runWith(program, known ? ["auth", "login"] : []), cwd, env };
+        },
+    },
+    refuses(options) {
+        for (const o of options) {
+            const name = o.split("=")[0]!;
+            if (/^(--permission-mode|--(allow-)?dangerously-skip-permissions)$/.test(name)) return `${name} is on its card already, under “Permissions”.`;
+            if (OURS.has(name)) return `Agorable uses ${name} itself, to talk with Claude Code.`;
+        }
+        return null;
     },
 
     report(event, body): Report {

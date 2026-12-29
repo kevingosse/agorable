@@ -29,7 +29,7 @@ export async function until<T>(what: () => T, ms = 12_000): Promise<Truthy<T>> {
     throw new Error(`That never happened: ${what.toString()}`);
 }
 
-export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; unchecked?: string; typedInDialog?: string; chose?: string; args?: string[]; cwd?: string; instructions?: string }
+export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; unchecked?: string; typedInDialog?: string; chose?: string; args?: string[]; cwd?: string; instructions?: string; account?: string; env?: Record<string, string> }
 
 export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string> } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl");

@@ -20,6 +20,8 @@ export interface Start {
     own: string;
     cwd: string;
     permissions: Permissions;
+    /** Options of its own. */
+    options: string[];
     /** What goes in its environment. */
     env: Record<string, string>;
     /** Folders it may read in without asking: what the user gives it is there. */
@@ -70,10 +72,23 @@ export interface Gate {
 }
 
 export interface Harness {
-    info: Omit<HarnessInfo, "version">;
+    info: Omit<HarnessInfo, "version" | "accounts">;
     /** Its version, or null when it isn't there. */
     find(): Promise<string | null>;
     launch(start: Start): Launch;
+    /** For a program that can have several accounts on one computer, each with a folder. Null as a folder: the usual one. */
+    accounts?: {
+        /** What tells the program which one it's on. */
+        env(folder: string): Record<string, string>;
+        /** Who's signed in there, in a few words. Null: nobody. Undefined: it can't say. */
+        who(folder: string | null): Promise<string | null | undefined>;
+        /** Whether it needs nobody to be signed in, with that in its environment. */
+        without(env: Record<string, string>): boolean;
+        /** What the user goes through to sign in, in a terminal. */
+        signIn(folder: string | null, cwd: string): Launch;
+    };
+    /** Why one of those options can't be used, or null. Some would cut Agorable off from the program. */
+    refuses(options: string[]): string | null;
     /** What one of its hooks means. */
     report(event: string, body: Record<string, unknown>): Report;
     gate(screen: string): Gate | null;

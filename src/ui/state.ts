@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Assistant, Answer, HarnessInfo, Line, Live, News, RoomInfo, Settings, Snapshot } from "../shared/types.ts";
+import type { Assistant, Answer, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
 import { isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -34,7 +34,7 @@ export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true }, home = "";
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true }, home = "", signed: Signed = {};
 
 const failed = (err: unknown): void => { console.error(err); emit("error", err instanceof Error ? err.message : String(err)); };
 const call = (method: string) => (...args: unknown[]): void => { bridge.call(method, ...args).catch(failed); };
@@ -64,12 +64,20 @@ export const ask = {
     open: (room: Partial<RoomInfo>) => bridge.call("open", room) as Promise<string>,
     earlier: (where: string, have: number) => bridge.call("earlier", where, have) as Promise<Line[]>,
     look: async () => { harnesses = await bridge.call("look") as HarnessInfo[]; emit("cast", ""); },
+    whoIs: call("whoIs") as () => void,
+    signIn: call("signIn") as (account: string) => void,
+    signedIn: call("signedIn") as () => void,
+    addAccount: (x: { harness: string; name: string; folder: string | null }) => bridge.call("addAccount", x) as Promise<string>,
+    removeAccount: call("removeAccount") as (id: string) => void,
+    /** The same as change, for those who want to know why it wasn't. */
+    changing: (id: string, patch: Partial<Assistant>) => bridge.call("change", id, patch) as Promise<void>,
     memory: (id: string) => bridge.call("memory", id) as Promise<{ files: number; at: number }>,
 };
 
 // ---------- what changes ----------
+// signed: who's signed in to the accounts. terminal-over: a plain one ended.
 // line: something was said (where). person: somebody changed (id). cast: somebody or a room came, went or changed. look.
-type Kind = "line" | "cleared" | "person" | "cast" | "look" | "unread" | "error";
+type Kind = "line" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "signed" | "terminal-over";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -118,6 +126,8 @@ export async function begin(): Promise<void> {
                 break;
             }
             case "cleared": lines.set(n.where, [n.line]); unread.delete(n.where); emit("cleared", n.where); emit("unread", n.where); break;
+            case "signed": signed = n.signed; emit("signed", ""); break;
+            case "terminal-over": emit("terminal-over", n.id); break;
             case "read": if (unread.delete(n.where)) emit("unread", n.where); break;
         }
     };
@@ -127,7 +137,7 @@ export async function begin(): Promise<void> {
     for (const r of s.rooms) rooms.set(r.id, r);
     for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
     for (const [k, v] of Object.entries(s.unread)) unread.set(k, v);
-    ({ harnesses, settings, home } = s);
+    ({ harnesses, settings, home, signed } = s);
     dress();
     ready = true;
     // (a line that the picture has already isn't said twice)

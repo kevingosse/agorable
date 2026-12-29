@@ -10,10 +10,11 @@ import * as home from "./home.ts";
 import { TONES, WHAT, ideas as unused, ideaTile } from "./ideas.ts";
 import type { Idea } from "./ideas.ts";
 import { accentOf, choices, scenes, standing, still, tile, view } from "./look.ts";
-import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings } from "./state.ts";
+import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, signed } from "./state.ts";
 import type { Person } from "./state.ts";
 import type { Assistant, Permissions, RoomInfo, Settings } from "../shared/types.ts";
-import { roomKey } from "../shared/types.ts";
+import { roomKey, SIGN_IN } from "../shared/types.ts";
+import { Shell } from "./term.ts";
 
 // ---------- a dialog ----------
 
@@ -62,6 +63,29 @@ export function modelChip(d: { harness: string; model: string }, change: (x: { h
     const x = harnesses.find((y) => y.id === d.harness), model = x?.models.find((m) => m.id === d.model)?.name ?? d.model;
     return h("button.chip", { type: "button", title: x?.version ? `${x.program} ${x.version}` : `${x?.program ?? d.harness} isn't on this computer`, onclick: (e: MouseEvent) => menu(harnesses.flatMap((y) => [{ title: y.version === null ? `${y.program}: not on this computer` : y.program }, ...y.models.map((m) => ({ label: m.name, check: y.id === d.harness && m.id === d.model, act: () => change({ harness: y.id, model: m.id }) }))]), near(e, { up: true })) },
         `${x?.name ?? d.harness}, ${model.toLowerCase() === "your usual model" ? "your usual model" : model}`, icon("down", 12));
+}
+
+/** Which account it runs on. */
+export function accountChip(p: Person, change: (account: string | null) => void): HTMLElement {
+    const mine = settings.accounts.filter((x) => x.harness === p.harness), who = (id: string): string => (signed[id] === null ? "Nobody's signed in" : signed[id] ?? "");
+    return h("button.chip.account", { type: "button", onclick: (e: MouseEvent) => menu([{ label: "The usual one", note: who(p.harness), check: p.account === null, act: () => change(null) }, "-", ...mine.map((x) => ({ label: x.name, note: who(x.id), check: p.account === x.id, act: () => change(x.id) }))], near(e, { up: true, right: true })) },
+        mine.find((x) => x.id === p.account)?.name ?? "The usual one", icon("down", 12));
+}
+/** Options and environment of its own. */
+export function startedWith(p: Person): void {
+    const program = harnesses.find((x) => x.id === p.harness)?.program ?? p.harness, wrong = h("p.wrong", { role: "alert" });
+    const area = (label: string, value: string, placeholder: string): HTMLTextAreaElement => { const el = h("textarea.code", { rows: "4", spellcheck: "false", "aria-label": label, placeholder, oninput: () => { wrong.textContent = ""; } }) as HTMLTextAreaElement; el.value = value; return el; };
+    const options = area("Options", p.options, "--effort high"), env = area("Environment", Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join("\n"), "NAME=value");
+    const save = async (): Promise<void> => {
+        const all: Record<string, string> = {};
+        for (const line of env.value.split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l.trim())) {
+            const i = line.indexOf("=");
+            if (i < 1) { wrong.textContent = `“${line.trim()}” has no =. For one that's there and empty, that's ${line.trim()}=`; return; }
+            all[line.slice(0, i).trim()] = line.slice(i + 1);
+        }
+        try { await ask.changing(p.id, { options: options.value.replace(/\s*\n\s*/g, " ").trim(), env: all }); close(); } catch (err) { wrong.textContent = err instanceof Error ? err.message : String(err); }
+    };
+    open(`What ${p.name} is started with`, h("div", field("Options", options, h("p.dim", `Added to those that Agorable gives ${program}, as in a terminal.`)), field("Environment", env, h("p.dim", "One on each line. With nothing after =, it's there and empty.")), wrong), [cancel(), h("button.btn.main", { onclick: () => void save() }, "Save")]);
 }
 
 /** How much it asks. */
@@ -194,12 +218,49 @@ function remove(r: RoomInfo): void {
 
 // ---------- the settings ----------
 
+// The usual account, and the others there may be.
+function accounts(harness: string): HTMLElement[] {
+    const mine = settings.accounts.filter((x) => x.harness === harness), who = (id: string): string => (signed[id] === null ? "Nobody's signed in" : signed[id] ?? "");
+    const one = (id: string, name: string, more: Items): HTMLElement => h("div.set-row.account-row", h("span", h("b", name), h("small", who(id))), signed[id] === null ? h("button.btn.small.main", { onclick: () => signIn(id, name) }, "Sign in") : null,
+        h("button.icon-btn", { "aria-label": `More about ${name}`, onclick: (e: MouseEvent) => menu([{ label: signed[id] === null ? "Sign in…" : "Sign in again…", icon: "reply", act: () => signIn(id, name) }, ...more], near(e, { right: true })) }, icon("dots", 16)));
+    return [
+        ...(mine.length ? [one(harness, "The usual account", [])] : signed[harness] === null ? [one(harness, "Your account", [])] : []),
+        ...mine.map((x) => one(x.id, x.name, [
+            { label: "Another name…", icon: "pencil", act: () => account(harness, x) },
+            { label: "Take it off the list", icon: "close", danger: true, act: () => ask.removeAccount(x.id) }])),
+        h("div.set-row", h("span", h("b", mine.length ? "One more account" : "Another account"), h("small", "Each assistant can run on its own")), h("button.btn.small", { onclick: () => account(harness) }, icon("plus", 13), "Add")),
+    ];
+}
+function account(harness: string, was: Settings["accounts"][number] | null = null): void {
+    let folder: string | null = null;
+    const name = h("input", { type: "text", maxlength: "30", spellcheck: "false", placeholder: "Work", value: was?.name ?? "", data: { first: "" }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing) go.click(); }, oninput: () => label() }) as HTMLInputElement;
+    const go = h("button.btn.main", { onclick: () => void save() }) as HTMLButtonElement, label = (): void => { go.textContent = was ? "Save" : folder ? "Add it" : "Go on to sign in"; go.disabled = !name.value.trim(); };
+    const where = h("div"), draw = (): void => { label(); fill(where, h("button.chip.folder", { type: "button", title: folder ?? "", onclick: (e: MouseEvent) => menu([{ label: "A new one", note: "You sign in next", act: () => { folder = null; draw(); } }, { label: "One that's on this computer…", note: "The folder that CLAUDE_CONFIG_DIR says", act: () => { void bridge.pickFolder().then((f) => { if (f) { folder = f; draw(); } }); } }], near(e)) }, h("span", folder ?? "A new one"), icon("down", 12))); };
+    const save = async (): Promise<void> => {
+        if (was) { ask.set({ accounts: settings.accounts.map((x) => (x.id === was.id ? { ...x, name: name.value.trim() } : x)) }); return settingsSheet(); }
+        const id = await ask.addAccount({ harness, name: name.value.trim(), folder });
+        if (folder) settingsSheet(); else signIn(id, name.value.trim());
+    };
+    draw();
+    open(was ? "Another name" : "Another account", h("div", field("Name", name), was ? null : field("Account", where)), [h("button.btn", { onclick: settingsSheet }, "Back"), go]);
+}
+/** A terminal with the program's own way to sign in. What's typed there is between the user and the program. */
+function signIn(id: string, name: string): void {
+    ask.signIn(id);
+    const shell = new Shell(SIGN_IN), done = (): void => settingsSheet();
+    open(`Sign in: ${name}`, h("div", h("p.dim.lead", "This is the program itself, in a terminal. Answer what it asks, and come back here once it says that you're signed in."), h("div.sheet-shell", shell.el)), [h("button.btn.main", { onclick: done }, "Done")], { width: 860 });
+    const off = on("terminal-over", (which) => { if (which === SIGN_IN) done(); });
+    sheet!.off = () => { off(); shell.dispose(); ask.signedIn(); home.terminalAgain(); };
+    shell.begin();
+}
+
 let starts: boolean | null = null;
 export function settingsSheet(): void {
     const body = h("div.set-main"), row = (name: string, note: string | null, end: Node | null): HTMLElement => h("div.set-row", h("span", h("b", name), note ? h("small", note) : null), end);
     const draw = (): void => fill(body,
         row("Look", null, choice<Settings["look"]>([["system", "As the system"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
         harnesses.map((x) => row(x.program, x.version === null ? "What assistants run on. It isn't on this computer" : `What assistants run on, with your own plan. Version ${x.version}`, x.version === null ? h("button.btn.small", { onclick: () => void ask.look() }, "Look again") : h("span.ok", icon("check", 14), "Ready"))),
+        ...harnesses.filter((x) => x.accounts && x.version !== null).flatMap((x) => accounts(x.id)),
         row("Before they do something", "For the assistants that have nothing else on their card", permissionsChip(settings.permissions, (p) => ask.set({ permissions: p ?? "auto" }))),
         row("Tell me", "When the window isn't in front", choice<Settings["tell"]>([["mine", "What's for me"], ["all", "Everything"], ["nothing", "Nothing"]], settings.tell, (tell) => ask.set({ tell }))),
         settings.tell === "nothing" ? null : row("With a sound", null, choice<boolean>([[true, "Yes"], [false, "No"]], settings.sound, (sound) => ask.set({ sound }))),
@@ -209,5 +270,6 @@ export function settingsSheet(): void {
     draw();
     void bridge.starts().then((is) => { starts = is; draw(); });
     open("Settings", body, [h("button.btn.main", { onclick: close, data: { first: "" } }, "Done")], { width: 560 });
-    sheet!.off = on("cast", (what) => { if (!what) draw(); });
+    sheet!.off = on("cast signed", (what) => { if (!what) draw(); });
+    ask.whoIs();
 }

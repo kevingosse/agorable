@@ -16,6 +16,7 @@
 //   !fail <error>           the turn ends with an error
 //   !menu <a>,<b>,<c>       a question that no hook tells about, once the turn is over
 //
+// Its accounts are signed in, except those in a folder of Agorable's where nobody has done it yet.
 // With PRETEND_QUESTION, it has one before it starts, too. A session can be resumed if there was one with that name.
 //
 // What it got goes to the file PRETEND_JOURNAL, so that a test can look at it.
@@ -29,6 +30,15 @@ import { randomUUID } from "node:crypto";
 
 const args = process.argv.slice(2), option = (n) => args[args.indexOf(n) + 1];
 if (args.includes("--version")) { console.log("9.9.9 (Claude Code)"); process.exit(0); }
+
+const account = process.env.CLAUDE_CONFIG_DIR ?? "", mark = path.join(account, "signed"), signed = !/[\\/]accounts[\\/]/.test(account) || fs.existsSync(mark);
+if (args[0] === "auth" && args[1] === "status") { console.log(JSON.stringify(signed ? { loggedIn: true, email: `${path.basename(account).replace(/^\./, "") || "me"}@example.com`, subscriptionType: "max" } : { loggedIn: false })); process.exit(0); }
+if (!args.length || args[0] === "auth") {
+    process.stdout.write("Paste code here if prompted > ");
+    process.stdin.on("data", (d) => { if (String(d).includes("\r") || String(d).includes("\n")) { fs.writeFileSync(mark, ""); console.log("\r\nLogin successful."); process.exit(0); } process.stdout.write(d); });
+    process.stdin.setRawMode?.(true);
+    await new Promise(() => {});
+}
 
 const settings = JSON.parse(fs.readFileSync(option("--settings"), "utf8")), server = JSON.parse(fs.readFileSync(option("--mcp-config"), "utf8")).mcpServers.agorable;
 const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: option("--name"), ...what })}\n`); };
@@ -173,4 +183,4 @@ net.createServer((s) => {
             if (m.type === "auth") { ok = m.token === token; if (!ok) s.destroy(); } else if (ok && m.type === "user") got(m.message.content);
         }
     });
-}).listen(inbox, () => { print("Claude Code, pretending"); journal({ args, cwd: process.cwd(), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });
+}).listen(inbox, () => { print("Claude Code, pretending"); journal({ args, cwd: process.cwd(), account, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("TRY_"))), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });

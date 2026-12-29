@@ -5,7 +5,7 @@
 // Where Agorable keeps everything: plain files, in one folder.
 //
 //   agorable.json                    the settings
-//   allowed.json                     what each assistant may do without asking, and whom it may wake up
+//   allowed.json                     what each assistant may do without asking, whom it may wake up, and what it's started with
 //   assistants/<id>/assistant.json   its name, its body, what it runs on
 //                   instructions.md  its role and its personality
 //                   memory/          what it wrote down. How that's organized is its own business
@@ -13,6 +13,7 @@
 //                   mail.json        what others wrote to it, until it has read it
 //   rooms/<id>/room.json             its name, and who's in it
 //              log.jsonl             what was said there
+//   accounts/<id>/                   other sign-ins, as the program they're for keeps them
 //   files/                           pictures and files that were pasted in the window
 //   awake.json                       who was awake, and in which session, to go on after a restart
 //   seen.json                        how far the user has read, everywhere
@@ -32,7 +33,8 @@ export interface Mail { id: string; at: number; from: string; name: string; text
 /** Somebody who was awake when Agorable was last there. */
 export interface Up { talk: string | null; busy: boolean; /** What the user wrote, and that it hadn't read. */ left?: { text: string; id: string }[] }
 
-type Allowed = Pick<Assistant, "permissions" | "wakes">;
+type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "account" | "options" | "env">;
+export const NOTHING: Allowed = { permissions: null, wakes: [], first: "", account: null, options: "", env: {} };
 type Kept = Omit<Assistant, "id" | "role" | "personality" | keyof Allowed>;
 
 export class Home {
@@ -56,10 +58,11 @@ export class Home {
         const { [id]: was, ...others } = this.allowed();
         if (JSON.stringify(was ?? null) !== JSON.stringify(what)) writeJson(path.join(this.root, "allowed.json"), what ? { ...others, [id]: what } : others);
     }
+    accountOf(id: string): string { return path.join(this.root, "accounts", id); }
     /** For one that's gone: another one could get its name some day. */
     forget(id: string): void { this.allow(id, null); }
 
-    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true, ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
 
     up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }
@@ -95,18 +98,18 @@ export class Home {
             if (!kept) return [];
             const { role, personality } = parts(read(path.join(this.folderOf(id), "instructions.md")) ?? "");
             return [{
-                name: id, job: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, always: false, first: "", resumes: true, pinned: true,
-                ...kept, wakes: allowed[id]?.wakes ?? [], permissions: allowed[id]?.permissions ?? null, id, role, personality,
+                name: id, job: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, always: false, resumes: true, pinned: true,
+                ...kept, ...NOTHING, ...allowed[id], id, role, personality,
             }];
         });
     }
-    saveAssistant({ id, role, personality, wakes, permissions, ...kept }: Assistant): void {
+    saveAssistant({ id, role, personality, wakes, permissions, first, account, options, env, ...kept }: Assistant): void {
         fs.mkdirSync(this.memoryOf(id), { recursive: true });
         const file = path.join(this.folderOf(id), "instructions.md"), before = parts(read(file) ?? "");
         // (it's a file that the user, or the assistant, may write in too: it's left alone unless one of those two changed)
         if (before.role !== role || before.personality !== personality || !fs.existsSync(file)) write(file, instructions(role, personality));
         writeJson(path.join(this.folderOf(id), "assistant.json"), kept);
-        this.allow(id, { wakes, permissions });
+        this.allow(id, { wakes, permissions, first, account, options, env });
     }
 
     rooms(): RoomInfo[] {

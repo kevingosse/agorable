@@ -24,9 +24,9 @@ around it. Then what comes after. One commit for each piece, and it's ticked in 
 
 ### 3. What an assistant runs with
 
-- [ ] Several accounts: each assistant runs on one of them
-- [ ] Signing in to an account, in a plain terminal in the window
-- [ ] Options and environment of its own, for those who need them
+- [x] Several accounts: each assistant runs on one of them
+- [x] Signing in to an account, in a plain terminal in the window
+- [x] Options and environment of its own, for those who need them
 - [x] Whatever else the program asks before it starts is shown in the window, with its own answers
 
 ### 4. The `agorable` command

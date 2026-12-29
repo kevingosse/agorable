@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import assert from "node:assert/strict";
+import * as path from "node:path";
 import { suite, test } from "node:test";
 import { start } from "./help.ts";
 
@@ -91,6 +92,43 @@ test("a question of the program's own is shown with its answers", async () => {
         await page.waitForSelector(".msg.it >> text=Here.");
         await page.waitForSelector(".msg.note >> text=You picked: Resume");
         assert.equal(t.entries("Boo").find((e) => e.chose)!.chose, "1. Resume");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("another account, and what somebody is started with", async () => {
+    const t = await start(), { page } = t;
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await page.waitForSelector(".begin.asleep");
+        await page.click("text=Settings");
+        await page.click(".sheet .set-row:has-text('Another account') >> text=Add");
+        await page.fill(".sheet input", "Work");
+        await page.click("text=Go on to sign in");
+        await page.waitForFunction(() => document.querySelector(".sheet .xterm-rows")?.textContent?.includes("Paste code"));
+        await page.keyboard.type("1234");
+        await page.keyboard.press("Enter");
+        await page.waitForSelector(".account-row:has-text('Work') >> text=work@example.com, Max");
+        await page.click(".sheet >> text=Done");
+        await page.click('.head [aria-label="More"], .head >> text=About');
+        if (!await page.locator(".card").count()) { await page.keyboard.press("Escape"); await page.click(".head .whose, .head >> text=About"); }
+        await page.click(".card .chip.account");
+        await page.click(".menu >> text=Work");
+        await page.click(".card .chip.started");
+        await page.fill('.sheet [aria-label="Options"]', "--settings x");
+        await page.fill('.sheet [aria-label="Environment"]', "TRY_A=1\nTRY_B");
+        await page.click(".sheet >> text=Save");
+        await page.waitForSelector(".wrong >> text=“TRY_B” has no =");
+        await page.fill('.sheet [aria-label="Environment"]', "TRY_A=1\nTRY_B=");
+        await page.click(".sheet >> text=Save");
+        await page.waitForSelector(".wrong >> text=Agorable uses --settings itself");
+        await page.fill('.sheet [aria-label="Options"]', "--effort high");
+        await page.click(".sheet >> text=Save");
+        await page.waitForSelector(".card .chip.started >> text=Its own options, 2 variables");
+        await t.write("!say Here.");
+        await page.waitForSelector(".msg.it >> text=Here.");
+        const with_ = t.entries("Boo").find((e) => e.args)!;
+        assert.deepEqual([with_.env, with_.args!.slice(-2), with_.account], [{ TRY_A: "1", TRY_B: "" }, ["--effort", "high"], path.join(t.home, "accounts", "work")]);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

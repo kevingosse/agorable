@@ -36,6 +36,21 @@ export interface Assistant {
     wakes: "anybody" | string[];
     /** Null: as in the settings. */
     permissions: Permissions | null;
+    /** The account it runs on. Null: the one that the user's own terminal has. */
+    account: string | null;
+    /** Options for the program it runs on, as they'd be typed in a terminal. */
+    options: string;
+    /** What it finds in its environment, besides what everybody does. Some are there and empty, and that means something too. */
+    env: Record<string, string>;
+}
+
+/** Another sign-in, with a plan or a key of its own, for a program that assistants run on. */
+export interface Account {
+    id: string;
+    harness: string;
+    name: string;
+    /** Where that program keeps it. */
+    folder: string;
 }
 
 export interface RoomInfo {
@@ -123,6 +138,8 @@ export interface HarnessInfo {
     version: string | null;
     /** Where to get it. */
     site: string;
+    /** Whether it can have several accounts on one computer. */
+    accounts: boolean;
 }
 
 export interface Settings {
@@ -134,6 +151,8 @@ export interface Settings {
     /** What the user is told about when the window isn't in front. mine: what's said to them, and what needs their OK. */
     tell: "all" | "mine" | "nothing";
     sound: boolean;
+    /** Besides the usual one of each program. */
+    accounts: Account[];
     /** Closing the window leaves everybody at work. If not, it quits. */
     stays: boolean;
 }
@@ -148,7 +167,10 @@ export interface Snapshot {
     lines: Record<string, Line[]>;
     /** How many of those the user hasn't read, where there are any. */
     unread: Record<string, number>;
+    signed: Signed;
 }
+/** Who's signed in, by the id of an account, or of a program for its usual one. Null: nobody. What isn't there isn't known. */
+export type Signed = Record<string, string | null>;
 
 /** What the window is told as it happens. */
 export type News =
@@ -160,8 +182,13 @@ export type News =
     /** That conversation starts again from nothing. */
     | { type: "cleared"; where: string; line: Line }
     | { type: "read"; where: string }
-    | { type: "settings"; settings: Settings };
+    | { type: "settings"; settings: Settings }
+    | { type: "signed"; signed: Signed }
+    /** A plain terminal ended by itself. */
+    | { type: "terminal-over"; id: string };
 
+/** The terminal to sign in. (No assistant can be called that.) */
+export const SIGN_IN = "terminal:sign-in";
 export const roomKey = (id: string): string => `room:${id}`;
 
 /** Whether that's something the user may have missed, and not only a note about what happens. */

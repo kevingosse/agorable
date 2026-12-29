@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The terminal behind an assistant: the program it runs on, as it is. For those who want to know.
+// A terminal: the one behind an assistant, with the program it runs on as it is, for those who want to know; or a plain one,
+// to sign in.
 
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
@@ -48,7 +49,7 @@ export class Shell {
     }
     // It ends and starts again with the assistant.
     private follow(): void {
-        const now = people.get(this.id)?.live.terminal ? "on" : "off";
+        const p = people.get(this.id), now = !p || p.live.terminal ? "on" : "off";
         if (now === this.live) return;
         this.live = now;
         if (now === "on") { this.adjust(); bridge.watch(this.id, (d, whole) => { if (whole) this.term.reset(); this.term.write(d); }); }

@@ -8,19 +8,19 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isNews, roomKey } from "../shared/types.ts";
-import type { Answer, Assistant, HarnessInfo, Line, Live, News, RoomInfo, Settings, Snapshot } from "../shared/types.ts";
+import { isNews, roomKey, SIGN_IN } from "../shared/types.ts";
+import type { Answer, Assistant, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
 import { slug } from "./files.ts";
 import type { Harness } from "./harness.ts";
-import { Home } from "./home.ts";
+import { Home, NOTHING } from "./home.ts";
 import type { Mail, Up } from "./home.ts";
 import { Log } from "./log.ts";
 import { Server } from "./server.ts";
 import type { Result } from "./server.ts";
 import { Session } from "./session.ts";
-import type { Terminals } from "./terminals.ts";
+import type { Terminal, Terminals } from "./terminals.ts";
 import { TOOLS } from "./tools.ts";
-import { frame, frameRoom, instructions, notice, REST, withFiles, written } from "./words.ts";
+import { frame, frameRoom, instructions, notice, REST, split, withFiles, written } from "./words.ts";
 
 const ASLEEP: Live = { status: "asleep", line: "Asleep", ask: null, waiting: [], stuck: false, terminal: false, permissions: null };
 const SHOWN = 200, PAGE = 20, MISSED = 10;
@@ -70,7 +70,7 @@ export class Agora {
 
     async start(): Promise<void> {
         await this.server.listen();
-        this.found = await Promise.all(this.o.harnesses.map(async (h) => ({ ...h.info, version: await h.find() })));
+        await this.look();
         // Those who were awake go on with what they were at. Whoever begins again from its memory does so if it's always there.
         const before = this.home.up();
         this.ready = true;
@@ -82,7 +82,8 @@ export class Agora {
     }
     /** Looks again for the programs that assistants can run on. */
     async look(): Promise<HarnessInfo[]> {
-        this.found = await Promise.all(this.o.harnesses.map(async (h) => ({ ...h.info, version: await h.find() })));
+        this.found = await Promise.all(this.o.harnesses.map(async (h) => ({ ...h.info, accounts: !!h.accounts, version: await h.find() })));
+        void this.whoIs();
         return this.found;
     }
     private closing = false;
@@ -112,7 +113,7 @@ export class Agora {
         const lines: Record<string, Line[]> = {};
         for (const id of this.all.keys()) lines[id] = this.log(id).lines.slice(-SHOWN);
         for (const id of this.rooms.keys()) lines[roomKey(id)] = this.log(roomKey(id)).lines.slice(-SHOWN);
-        return { home: this.home.root, settings: this.kept, harnesses: this.found, assistants: [...this.all.values()].map((a) => ({ ...a, live: this.live(a.id) })), rooms: [...this.rooms.values()], lines, unread: this.unread() };
+        return { home: this.home.root, settings: this.kept, harnesses: this.found, assistants: [...this.all.values()].map((a) => ({ ...a, live: this.live(a.id) })), rooms: [...this.rooms.values()], lines, unread: this.unread(), signed: this.signed };
     }
 
     set(patch: Partial<Settings>): void {
@@ -158,7 +159,8 @@ export class Agora {
 
     hatch(who: Partial<Omit<Assistant, "id">> & { name: string }): string {
         const id = slug(who.name, (x) => this.all.has(x) || fs.existsSync(this.home.folderOf(x)));
-        const a: Assistant = { job: "", role: "", personality: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, always: false, first: "", resumes: true, pinned: true, wakes: [], permissions: null, ...who, name: who.name.trim() || "Nameless", id };
+        const a: Assistant = { job: "", role: "", personality: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, always: false, resumes: true, pinned: true, ...NOTHING, ...who, name: who.name.trim() || "Nameless", id };
+        this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);
         this.changed(id);
@@ -167,10 +169,64 @@ export class Agora {
     change(id: string, patch: Partial<Omit<Assistant, "id">>): void {
         const a = { ...this.get(id), ...patch, id };
         a.name = a.name.trim() || this.get(id).name;
+        this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);
         this.changed(id);
     }
+    private check(a: Assistant): void {
+        const wrong = this.o.harnesses.find((h) => h.info.id === a.harness)?.refuses(split(a.options)) ?? Object.keys(a.env).filter((k) => !/^[^\s=]+$/.test(k)).map((k) => `“${k}” can't be the name of a variable.`)[0];
+        if (wrong) throw new Error(wrong);
+    }
+
+    // ---------- accounts ----------
+
+    private signed: Signed = {};
+    /** Looks again who's signed in, everywhere. */
+    async whoIs(): Promise<Signed> {
+        const all = this.o.harnesses.filter((h) => this.found.find((f) => f.id === h.info.id)?.version != null).flatMap((h) => [[h.info.id, h, null] as const, ...this.kept.accounts.filter((x) => x.harness === h.info.id).map((x) => [x.id, h, x.folder] as const)]);
+        const is = await Promise.all(all.map(async ([id, h, folder]) => [id, await h.accounts?.who(folder)] as const));
+        this.signed = Object.fromEntries(is.filter((x): x is [string, string | null] => x[1] !== undefined));
+        this.tell({ type: "signed", signed: this.signed });
+        return this.signed;
+    }
+    /** folder: where one is already, that the program was used with before. */
+    addAccount({ harness, name, folder }: { harness: string; name: string; folder?: string | null }): string {
+        const id = slug(name, (x) => this.kept.accounts.some((a) => a.id === x) || this.o.harnesses.some((h) => h.info.id === x) || fs.existsSync(this.home.accountOf(x))), at = folder ?? this.home.accountOf(id);
+        fs.mkdirSync(at, { recursive: true });
+        this.set({ accounts: [...this.kept.accounts, { id, harness, name: name.trim() || id, folder: at }] });
+        void this.whoIs();
+        return id;
+    }
+    /** Those who run on it go back to the usual one. A folder that was there before Agorable stays where it is. */
+    async removeAccount(id: string): Promise<void> {
+        const it = this.kept.accounts.find((x) => x.id === id);
+        if (!it) return;
+        this.set({ accounts: this.kept.accounts.filter((x) => x !== it) });
+        for (const a of this.all.values()) if (a.account === id) this.change(a.id, { account: null });
+        if (path.resolve(it.folder) === path.resolve(this.home.accountOf(id))) await this.discard(it.folder);
+    }
+
+    /** A terminal with nobody in it: to sign in. */
+    private plain: { id: string; terminal: Terminal } | null = null;
+    signIn(id: string): void {
+        this.signedIn();
+        const account = this.kept.accounts.find((x) => x.id === id), h = this.o.harnesses.find((x) => x.info.id === (account?.harness ?? id)), run = path.join(this.home.run, "sign-in");
+        if (!h?.accounts) throw new Error("There's no such account.");
+        fs.mkdirSync(run, { recursive: true });
+        const key = `sign-in:${randomUUID()}`, terminal = this.o.terminals.start(key, h.accounts.signIn(account?.folder ?? null, run), {
+            data: (d, whole) => { if (this.watched?.id === SIGN_IN && this.plain?.terminal === terminal) this.watched.data(d, whole); },
+            exit: () => { if (this.plain?.terminal !== terminal) return; this.plain = null; this.tell({ type: "terminal-over", id: SIGN_IN }); void this.whoIs(); },
+        });
+        this.plain = { id, terminal };
+    }
+    /** That's done, or given up. */
+    signedIn(): void {
+        const was = this.plain;
+        this.plain = null;
+        if (was) { was.terminal.kill(); void this.whoIs(); }
+    }
+
     /** It leaves, and its folder goes where it can still be found. */
     async letGo(id: string): Promise<void> {
         const s = this.awake.get(id), folder = this.home.folderOf(this.get(id).id);
@@ -352,12 +408,15 @@ export class Agora {
         if (!harness || this.found.find((f) => f.id === a.harness)?.version == null) return fail(`${a.name} runs on ${harness?.info.program ?? a.harness}, and that isn't on this computer.`);
         const own = this.home.folderOf(id), cwd = a.folder ?? own, run = path.join(this.home.run, id);
         if (!fs.existsSync(cwd)) return fail(`${a.name} works in ${cwd}, and that folder isn't there any more.`);
+        const account = this.kept.accounts.find((x) => x.id === a.account);
+        if (a.account && !account) return fail(`${a.name} runs on an account that isn't there any more. Its card has the others.`);
+        if (this.signed[account?.id ?? a.harness] === null && !harness.accounts?.without(a.env)) { void this.whoIs(); return fail(`${a.name} can't wake up: nobody's signed in to ${account ? `“${account.name}”` : harness.info.program}. That's in the settings.`); }
         const others = [...this.all.values()].filter((o) => o.id !== id);
         const words = instructions(a, { own, memory: this.home.memoryOf(id), others, rooms: this.roomsOf(id).map((room) => ({ room, last: this.log(roomKey(room.id)).last, others: others.filter((o) => room.members.includes(o.id)) })) });
         const permissions = a.permissions ?? this.kept.permissions;
         let s: Session;
         try {
-            s = new Session(a, harness, this.o.terminals, (key) => harness.launch({ assistant: a, permissions, env: { ...this.o.env }, reads: [this.home.files], guarded: this.home.guarded, own, cwd, run, bin: path.join(this.o.resources, "bin"), resume: was?.talk ?? null, instructions: words, url: this.server.url, key }), { permissions, trusted: !a.folder }, {
+            s = new Session(a, harness, this.o.terminals, (key) => harness.launch({ assistant: a, permissions, options: split(a.options), env: { ...this.o.env, ...(account ? harness.accounts?.env(account.folder) : {}), ...a.env }, reads: [this.home.files], guarded: this.home.guarded, own, cwd, run, bin: path.join(this.o.resources, "bin"), resume: was?.talk ?? null, instructions: words, url: this.server.url, key }), { permissions, trusted: !a.folder }, {
                 changed: () => this.changed(id),
                 data: (d, whole) => { if (this.watched?.id === id) this.watched.data(d, whole); },
                 // The user wrote to it, and it only answered in its terminal. That happens, and shouldn't be lost.
@@ -416,12 +475,13 @@ export class Agora {
 
     /** Shows one terminal, or none. What's on its screen comes first (whole), then what follows. */
     watch(id: string | null, data: (d: string, whole: boolean) => void = () => {}): void {
-        if (this.watched) this.awake.get(this.watched.id)?.watch(false);
+        if (this.watched) this.terminal(this.watched.id)?.watch(false);
         this.watched = id ? { id, data } : null;
-        if (id) this.awake.get(id)?.watch(true);
+        if (id) this.terminal(id)?.watch(true);
     }
-    size(id: string, cols: number, rows: number): void { this.awake.get(id)?.size(cols, rows); }
-    input(id: string, data: string): void { this.awake.get(id)?.input(data); }
+    private terminal(id: string): { watch(on: boolean): void; size(cols: number, rows: number): void } | undefined { return id === SIGN_IN ? this.plain?.terminal : this.awake.get(id); }
+    size(id: string, cols: number, rows: number): void { this.terminal(id)?.size(cols, rows); }
+    input(id: string, data: string): void { if (id === SIGN_IN) this.plain?.terminal.write(data); else this.awake.get(id)?.input(data); }
 
     // ---------- what assistants do ----------
 
