@@ -1,0 +1,22 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* What somebody says over its head (bubbles.ts): cream by day and by night, in a frame of the mascots' own pixels (--px). */
+.bubble { position: absolute; width: max-content; max-width: min(236px, 100% - 20px); color: #2B2233; font: 13px/1.48 var(--ui); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; animation: bubble .16s steps(3, end); }
+@keyframes bubble { from { transform: scale(.72) translateY(8px); opacity: .3; } }
+.bubble:has(.bubble-buttons) { max-width: min(300px, 100% - 20px); }
+.bubble.nowhere { visibility: hidden; }
+.bubble.closing { opacity: 0; transform: scale(.9); transition: opacity .1s steps(2), transform .1s steps(2); pointer-events: none; }
+.bubble-box { position: relative; padding: 6px 10px 7px; background: #FFF5E2; box-shadow: 0 calc(-1 * var(--px)) 0 0 #2B2233, 0 var(--px) 0 0 #2B2233, calc(-1 * var(--px)) 0 0 0 #2B2233, var(--px) 0 0 0 #2B2233; }
+.bubble-text > * > * + * { margin-top: 6px; }
+.bubble code { padding: 1px 4px; background: #F1E2C6; }
+.bubble pre { margin: 0; padding: 7px 10px; background: #F6E9CF; box-shadow: none; border-radius: 0; overflow-x: auto; font-size: 12px; } .bubble pre code { padding: 0; background: none; } .bubble .copy { display: none; }
+.bubble ul, .bubble ol { margin: 0; padding-left: 17px; }
+.bubble a { color: inherit; }
+.bubble .unsaid { visibility: hidden; }
+.bubble-buttons { display: flex; flex-wrap: wrap; gap: calc(6px + var(--px)); margin: 10px 2px 3px; opacity: 0; } .bubble.typed .bubble-buttons { opacity: 1; animation: bubble .14s steps(3, end); }
+.bubble-buttons button { padding: 3px 10px 4px; font-size: 12.5px; font-weight: 600; background: #FFF5E2; color: #2B2233; box-shadow: 0 -2px 0 0 #2B2233, 0 2px 0 0 #2B2233, -2px 0 0 0 #2B2233, 2px 0 0 0 #2B2233; } .bubble-buttons button:hover { background: #F3E3C4; } .bubble-buttons button.main { background: #2B2233; color: #FFF5E2; } .bubble-buttons button.main:hover { background: #463A52; } .bubble-buttons button:active { transform: translateY(1px); } .bubble-buttons button:focus-visible { outline-color: #7A5FC0; outline-offset: 4px; }
+.bubble .tail { position: absolute; top: 100%; image-rendering: pixelated; } .bubble .tail.flip { transform: scaleX(-1); } .bubble.lifted .tail { display: none; }
+.bubble[data-side="right"] .tail { top: 50%; left: calc(-6 * var(--px)); transform: rotate(90deg); } .bubble[data-side="left"] .tail { top: 50%; right: calc(-6 * var(--px)); transform: rotate(-90deg) scaleX(-1); }
+@media (prefers-reduced-motion: reduce) { .bubble, .bubble.typed .bubble-buttons { animation: none; } }
