@@ -4,12 +4,15 @@
 
 // Where something begins: a box for something new; somebody who's asleep; and everybody there is.
 
+import { Body, caretOf } from "./bodies.ts";
+import type { Doing, Who } from "./bodies.ts";
 import { ahead, button, fill, h, icon, list, menu, near, paint, plain, when } from "./dom.ts";
 import { composer, draft, drops } from "./composer.ts";
+import type { Box } from "./composer.ts";
 import * as home from "./home.ts";
 import type { Page } from "./home.ts";
 import { WHAT, ideas, ideaTile } from "./ideas.ts";
-import { accentOf, face, standing, tile } from "./look.ts";
+import { accentOf, face, tile } from "./look.ts";
 import * as sheets from "./sheets.ts";
 import { modelChip } from "./sheets.ts";
 import { ask, awake, bridge, chats, failed, harnesses, lines, on, people, settings } from "./state.ts";
@@ -18,11 +21,19 @@ import { nextDue } from "../shared/times.ts";
 import { chatKey } from "../shared/types.ts";
 
 const EGG = { species: "egg", coat: "cream" };
+/** Somebody in the middle of a page, as big as it can be and still be whole. */
+function nest(who: Who, doing: Doing): { stage: HTMLElement; body: Body; dress(who: Who): void } {
+    const stage = h("div.nest"), body = new Body(who), dress = (now: Who): void => { body.dress(now); body.stand(stage, "50%", "calc(100% - 6px)", body.fits(168)); };
+    body.is(doing);
+    dress(who);
+    return { stage, body, dress };
+}
+const reads = (body: Body, box: Box): void => { const at = caretOf(box.text); body.look(at.x, at.y); };
 
 /** Nothing's there to run on. */
 function nothing(): Page {
     const again = h("button.btn.main", { onclick: () => { again.textContent = "Looking…"; void ask.look(); } }, "Look again");
-    const el = h("div.begin.welcome", h("div.begin-in", h("div.nest", standing(EGG, "idle", 4)), h("h2", "Something to run on"), h("p.dim.lead", "Agorable is free. It runs on a program of yours, with your own plan, and none was found on this computer."),
+    const el = h("div.begin.welcome", h("div.begin-in", nest(EGG, "attentive").stage, h("h2", "Something to run on"), h("p.dim.lead", "Agorable is free. It runs on a program of yours, with your own plan, and none was found on this computer."),
         harnesses.map((x) => h("p.lead", h("b", x.program), " ", h("a", { href: x.site, target: "_blank" }, "Where to get it"))), h("p.dim.lead", "Install it, and come back."), again));
     paint(el, accentOf(EGG.species, EGG.coat));
     return { el };
@@ -63,8 +74,9 @@ export function beginning(): Page {
         }).catch(() => {}), 150);
     };
     const box = composer({ id: "new", placeholder: "Ask anything", chips: [runs], send });
-    box.text.addEventListener("input", () => { ready(); suggest(); });
-    const el = h("div.begin", h("div.begin-in", h("div.nest", standing(EGG, "idle", 4)), h("h2", "What do you need?"), box.el, hint, under));
+    const { stage, body } = nest(EGG, "attentive");
+    box.text.addEventListener("input", () => { ready(); suggest(); reads(body, box); });
+    const el = h("div.begin", h("div.begin-in", stage, h("h2", "What do you need?"), box.el, hint, under));
     const refresh = (): void => {
         const before = [...chats.values()].sort((a, b) => b.at - a.at);
         if (before.length) return fill(under, h("div.lately", h("h3", "Lately"), before.slice(0, all ? undefined : 5).map((c) => h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", c.title), h("time", when(c.at)))),
@@ -87,11 +99,18 @@ function comeDown(from: DOMRect): void {
 /** It wakes up when it's written to, and begins with its memory. */
 export function asleep(p: Person, { read }: { read: () => void }): Page {
     // (or a letter, when so many came since that nothing else is at hand)
-    const id = p.id, last = home.lastSaid(id) ?? lines.get(id)?.findLast((l) => l.letter) ?? null, name = h("h2"), job = h("p.job"), own = h("p.dim"), nest = h("div.nest.sleeps");
+    const id = p.id, last = home.lastSaid(id) ?? lines.get(id)?.findLast((l) => l.letter) ?? null, name = h("h2"), job = h("p.job"), own = h("p.dim"), { stage, body, dress } = nest(p, "asleep");
     const box = composer({ id, placeholder: "", send: (text, files) => { ask.write(id, text, files); read(); } });
     const times = last ? h("section.times", h("h3", "Last time"), h("button", { title: "Read what was said", onclick: read }, h("span", `${last.letter ? `${last.letter}: ` : last.from === "you" ? "You: " : ""}${plain(last.text)}`), h("time", when(last.at)))) : null;
     const mail = h("p.dim.mail");
-    const el = h("div.begin.asleep", h("div.begin-in", nest, name, job, box.el, mail, times, own));
+    const el = h("div.begin.asleep", h("div.begin-in", stage, name, job, box.el, mail, times, own));
+    // One eye open while something's typed, and back to sleep if it isn't sent.
+    let back: ReturnType<typeof setTimeout>;
+    box.text.addEventListener("input", () => {
+        clearTimeout(back);
+        back = setTimeout(() => { if (!box.text.value) body.is("asleep"); }, 1800);
+        if (box.text.value) { body.is("attentive"); reads(body, box); }
+    });
     // (what others wrote to it since it went to sleep)
     const letters = (): void => {
         const all = lines.get(id) ?? [], since = all.slice(all.findLastIndex((l) => l.turn) + 1).flatMap((l) => l.letter ?? []);
@@ -101,7 +120,7 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
         const now = people.get(id);
         if (!now) return;
         paint(el, accentOf(now.species, now.coat));
-        fill(nest, standing(now, "asleep", 4));
+        dress(now);
         name.textContent = now.name;
         box.text.placeholder = box.text.ariaLabel = `Write to ${now.name}, and it wakes up`;
         fill(job, now.job, now.folder ? h("span.where", { title: "What it works on" }, icon("folder", 13), now.folder) : null,

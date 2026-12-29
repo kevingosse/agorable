@@ -1,0 +1,9 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Somebody who moves (bodies.ts). Its feet are where it's put, it's never cut, and it lets the clicks through: only .body-grab,
+   which is as big as it is, can take them where that's wanted. */
+.body { position: absolute; width: 0; height: 0; pointer-events: none; }
+.body > canvas { position: absolute; display: block; max-width: none; image-rendering: pixelated; }
+.body > .body-grab { position: absolute; }
