@@ -20,8 +20,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { HarnessInfo, Permissions } from "../shared/types.ts";
 import type { Harness, Launch, Link, Report, Seen, Served, Start } from "./harness.ts";
-import { around, asking, base, besides, cleanEnv, doing, locate, printed, runWith, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
-import type { Act } from "./running.ts";
+import { around, asking, base, besides, changing, cleanEnv, doing, locate, printed, runWith, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import type { Act, Change } from "./running.ts";
 
 const NAME = "Codex";
 let program: string | null = null;
@@ -41,7 +41,6 @@ const LEVELS: Record<Permissions, { sandbox: "workspace-write" | "read-only" | "
 type Json = Record<string, unknown>;
 export interface Message { id?: number | string; method: string; params: Json }
 type Item = Json & { id: string; type: string };
-interface Change { path: string; kind: { type: "add" | "delete" | "update"; move_path?: string | null }; diff: string }
 
 /** What's known of a conversation so far: a question only says which thing it's about, and the end of a turn not what was written. */
 export interface Known {
@@ -72,16 +71,6 @@ export function bare(command: string): string {
 }
 
 const files = (i: Item | undefined): Change[] => (Array.isArray(i?.changes) ? i.changes as Change[] : []);
-/** One side of a change: the lines that go, or those that come, with what's around them. */
-function side({ kind, diff }: Change, sign: "-" | "+"): string {
-    if (kind.type !== "update") return (kind.type === "add") === (sign === "+") ? diff.replace(/\n$/, "") : "";
-    return diff.split("\n").filter((l) => l && !l.startsWith(sign === "-" ? "+" : "-") && !l.startsWith("\\")).flatMap((l, i) => (l.startsWith("@@") ? (i ? ["…"] : []) : [l.slice(1)])).join("\n");
-}
-function changing(all: Change[]): Seen {
-    const name = (c: Change): string => (c.kind.move_path ? `${c.path}\nto ${c.kind.move_path}` : c.path), [one] = all, sides = (sign: "-" | "+"): string => all.map((c) => (all.length > 1 ? `${base(c.path)}:\n${side(c, sign)}` : side(c, sign))).join("\n\n");
-    const seen = asking({ does: "write", file: all.map(name).join("\n"), before: sides("-"), after: sides("+") });
-    return { ...seen, what: all.length > 1 ? `Change ${all.length} files` : one?.kind.type === "add" ? "Write a file" : one?.kind.type === "delete" ? "Delete a file" : one?.kind.move_path ? "Move a file" : "Change a file" };
-}
 
 /** What it does, in Agorable's words. Null: that isn't something it does (it thinks, plans, writes). */
 function act(i: Item): Act | null {

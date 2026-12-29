@@ -34,8 +34,9 @@ export const standIn = (id: string): string => path.join(import.meta.dirname, `p
 /** Its terminal, once there's something in it: some only start it when somebody looks. */
 export async function shown(t: Awaited<ReturnType<typeof begin>>, id: string): Promise<void> { let there = false; t.a.watch(id, (d) => { there ||= /\w{3}/.test(d.replace(/\x1b(\[[\d;?]*[a-zA-Z]|\][^\x07]*\x07)/g, "")); }); await until(() => there); }
 
-/** goesOn: whether it goes on by itself when it isn't allowed to do something. Those that don't are told. */
-export const works = (on: Harness, { goesOn = false } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
+/** goesOn: whether it goes on by itself when it isn't allowed to do something. Those that don't are told. always: whether a yes can
+ *  be meant for all that comes until it goes to sleep. (With some, it could only be meant for good) */
+export const works = (on: Harness, { goesOn = false, always = true } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
 
 test("an assistant gets the user's words as they are, and says something back in its first turn", async () => {
     await using t = await begin(on);
@@ -80,19 +81,21 @@ test("it asks in the window: yes, always, and no, which it's told about", async 
     const boo = t.hatch({ permissions: "ask" }), asked = async () => until(() => t.a.live(boo).ask);
     t.a.write(boo, "!run echo one\n!run echo two\n!run echo two\n!write ../cake.txt yes\n!run echo three\n!say not that far");
     const one = await asked();
-    assert.deepEqual([one.kind, one.what, one.detail, one.always], ["tool", "Run a command", "echo one", true]);
+    assert.deepEqual([one.kind, one.what, one.detail, one.always], ["tool", "Run a command", "echo one", always]);
     t.a.answer(boo, one.id, "yes");
     const two = await until(() => { const q = t.a.live(boo).ask; return q && q.id !== one.id && q; });
     assert.equal(two.detail, "echo two");
-    t.a.answer(boo, two.id, "always");
-    const file = await until(() => { const q = t.a.live(boo).ask; return q && q.id !== two.id && q; });
+    t.a.answer(boo, two.id, always ? "always" : "yes");
+    const again = always ? two : await until(() => { const q = t.a.live(boo).ask; return q && q.id !== two.id && q; });
+    if (!always) { assert.equal(again.detail, "echo two"); t.a.answer(boo, again.id, "yes"); }
+    const file = await until(() => { const q = t.a.live(boo).ask; return q && q.id !== again.id && q; });
     assert.deepEqual([file.what, path.basename(file.detail), file.change?.after], ["Write a file", "cake.txt", "yes"]);
     t.a.answer(boo, file.id, "yes");
     const three = await until(() => { const q = t.a.live(boo).ask; return q && q.id !== file.id && q; });
     t.a.answer(boo, three.id, "no");
     if (goesOn) await until(() => t.lines(boo).some((l) => l.text === "not that far"));
     else assert.match(await until(() => t.all().map((e) => String(e.got ?? e.given ?? "")).find((g) => /The user said no to this/.test(g))), /Run a command: echo three/);
-    assert.deepEqual(t.all().flatMap((e) => (e.ran ? [[e.ran, e.yes]] : [])), [["echo one", true], ["echo two", true], ["../cake.txt", true], ["echo three", false]], "always was asked once");
+    assert.deepEqual(t.all().flatMap((e) => (e.ran ? [[e.ran, e.yes]] : [])), [["echo one", true], ["echo two", true], ...(always ? [] : [["echo two", true]]), ["../cake.txt", true], ["echo three", false]], "always was asked once");
     await t.idle(boo);
     assert.equal(t.lines(boo).some((l) => l.text === "not that far"), goesOn);
 });

@@ -1,0 +1,34 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+                                                                                                             ┃
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Create file                                                                                                │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ long.txt +70 -0                                                                                            │
+│ D:\cake       │
+│                                                                                                            │
+│  1 +   line 1 of the list                                                                                  │
+│  2 +   line 2 of the list                                                                                  │
+│  3 +   line 3 of the list                                                                                  │
+│  4 +   line 4 of the list                                                                                  │
+│  5 +   line 5 of the list                                                                                  │
+│  6 +   line 6 of the list                                                                                  │
+│  7 +   line 7 of the list                                                                                  │
+│  8 +   line 8 of the list                                                                                  │
+│  9 +   line 9 of the list                                                                                  │
+│ 10 +   line 10 of the list                                                                                 │
+│ 11 +   line 11 of the list                                                                                 │
+│ 12 +   line 12 of the list                                                                                 │
+│ 13 +   line 13 of the list                                                                                 │
+│ ↓ 57 more lines below · pgdn/space to scroll                                                               │
+│                                                                                                            │
+│ Do you want to create D:\somewhere │
+│ ng-my9bl979\work\long.txt?                                                                                 │
+│                                                                                                            │
+│ ❯ 1. Yes                                                                                                   │
+│   2. Yes, and don't ask again for file operations when in this directory                                   │
+│   (~/somewhere                                                                 │
+│   3. No, and tell Copilot what to do differently (Esc to stop)                                             │
+│                                                                                                            │
+│ ↑/↓ to navigate · pgup/pgdn to scroll · enter to select · esc to cancel                                    │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

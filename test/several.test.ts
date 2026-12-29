@@ -20,7 +20,7 @@ const both = (o: Parameters<typeof agora>[0] = {}): ReturnType<typeof agora> => 
 suite("several programs", { concurrency: 4 }, () => {
 
 test("each one says what the user has for it, and where it is can be told", async () => {
-    assert.deepEqual(harnesses.map((h) => [h.info.id, h.info.plan]), [["claude", "Your Claude plan"], ["codex", "Your ChatGPT plan"], ["antigravity", "Your Google AI plan"]]);
+    assert.deepEqual(harnesses.map((h) => [h.info.id, h.info.plan]), [["claude", "Your Claude plan"], ["codex", "Your ChatGPT plan"], ["antigravity", "Your Google AI plan"], ["copilot", "Your Copilot plan"]]);
     assert.equal(new Set(harnesses.map((h) => h.info.id)).size, harnesses.length);
     // (a variable that says where it is counts, even when there's nothing there: nothing else is looked for)
     for (const h of harnesses) {

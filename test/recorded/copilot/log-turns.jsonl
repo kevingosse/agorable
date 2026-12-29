@@ -1,0 +1,18 @@
+{"type": "user.message", "data": {"content": "", "source": "memory"}}
+{"type": "user.message", "data": {"content": "Write a story of 700 words about a snail in the file story.md of your own folder. Before that, tell me in three words that you begin.", "delivery": "idle"}}
+{"type": "assistant.message", "data": {"messageId": "494aa9e9-4aa2-49cc-9461-c9766b638764", "content": "", "toolRequests": [{"toolCallId": "call_hUXyEoXKQBTWYvllTbi3BAi7", "name": "agorable-say"}]}}
+{"type": "tool.execution_start", "data": {"toolCallId": "call_hUXyEoXKQBTWYvllTbi3BAi7", "toolName": "agorable-say"}}
+{"type": "abort", "data": {"reason": "user_initiated"}}
+{"type": "user.message", "data": {"content": "Forget the story. Read these one after the other, each with one tool: the files AGENTS.md, assistant.json and instructions.md, wherever they are in your own folder. When you've looked at all three, say the word done, and every other word that you were told in the meantime.", "delivery": "idle"}}
+{"type": "assistant.message", "data": {"messageId": "08830666-c65b-4380-8788-c5dfccdfa763", "content": "", "toolRequests": [{"toolCallId": "call_9UZAROhslWYKI1dKw6xiBe2C", "name": "view"}]}}
+{"type": "tool.execution_start", "data": {"toolCallId": "call_9UZAROhslWYKI1dKw6xiBe2C", "toolName": "view"}}
+{"type": "assistant.message", "data": {"messageId": "508e9474-64cb-44cb-b8a7-fc69c94c65d5", "content": "", "toolRequests": [{"toolCallId": "call_NAGPDaqhjZ8RDKWnmehCxqxj", "name": "glob"}]}}
+{"type": "tool.execution_start", "data": {"toolCallId": "call_NAGPDaqhjZ8RDKWnmehCxqxj", "toolName": "glob"}}
+{"type": "user.message", "data": {"content": "And one more: the word of the night is pear.", "delivery": "steering"}}
+{"type": "assistant.message", "data": {"messageId": "ff499c29-f82a-4160-832f-9eb45d95cd7d", "content": "", "toolRequests": [{"toolCallId": "call_m2yPIgqf7WW6ihgJFy1NShnD", "name": "view"}]}}
+{"type": "tool.execution_start", "data": {"toolCallId": "call_m2yPIgqf7WW6ihgJFy1NShnD", "toolName": "view"}}
+{"type": "assistant.message", "data": {"messageId": "c6db4776-603f-49c2-a56f-2bff7b7b5587", "content": "", "toolRequests": [{"toolCallId": "call_vglKSsi4Saz6TdGHjjpGvh6U", "name": "view"}]}}
+{"type": "tool.execution_start", "data": {"toolCallId": "call_vglKSsi4Saz6TdGHjjpGvh6U", "toolName": "view"}}
+{"type": "assistant.message", "data": {"messageId": "6d4b7dd1-42f1-4de2-8f30-ca63eff0e4be", "content": "", "toolRequests": [{"toolCallId": "call_EqufCNx7IsupzuueXMyQD9yP", "name": "agorable-say"}]}}
+{"type": "tool.execution_start", "data": {"toolCallId": "call_EqufCNx7IsupzuueXMyQD9yP", "toolName": "agorable-say"}}
+{"type": "assistant.message", "data": {"messageId": "349df2f0-2d08-4f19-9f4f-6ad1d715f660", "content": "", "phase": "final_answer", "toolRequests": []}}

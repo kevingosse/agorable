@@ -63,10 +63,18 @@ test("a message that the program took and lost is sent again by itself, once", a
     t.a.write(id, "!say one\n!deaf");
     await until(() => t.lines(id).some((l) => l.text === "one"));
     await t.idle(id);
-    t.a.write(id, "!say two");
+    t.a.write(id, "And now?\n!say two");
     await until(() => t.lines(id).some((l) => l.text === "two"), 14_000);
     await new Promise((r) => setTimeout(r, 2500));
     assert.equal(t.entries("Pip").filter((e) => e.lost).length, 1);
     assert.equal(t.entries("Pip").filter((e) => e.got?.includes("!say two")).length, 1);
     assert.equal(t.a.live(id).stuck, false);
+    // (but not what begins with a "!": that runs in the program's own shell, without a receipt, and twice would be once too many)
+    t.a.write(id, "Once more.\n!deaf");
+    await until(() => t.entries("Pip").some((e) => e.got?.startsWith("Once more")));
+    await t.idle(id);
+    t.a.write(id, "!npm publish");
+    await until(() => t.lines(id).some((l) => /^What begins with “!” is run as a command, in Claude Code's own shell/.test(l.text)), 14_000);
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.deepEqual([t.entries("Pip").filter((e) => e.lost).length, t.entries("Pip").filter((e) => e.got?.includes("publish")).length, t.a.live(id).waiting.length, t.a.live(id).stuck], [2, 0, 0, false]);
 });

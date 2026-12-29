@@ -126,6 +126,22 @@ export function asking(a: Act): Seen {
     }
 }
 
+// ---------- a patch ----------
+
+/** What happens to one file. diff: all of it when it's new, or else what changes, with what's around that. */
+export interface Change { path: string; kind: { type: "add" | "delete" | "update"; move_path?: string | null }; diff: string }
+
+/** One side of a change: the lines that go, or those that come, with what's around them. */
+function side({ kind, diff }: Change, sign: "-" | "+"): string {
+    if (kind.type !== "update") return (kind.type === "add") === (sign === "+") ? diff.replace(/\n$/, "") : "";
+    return diff.split("\n").filter((l) => l && !l.startsWith(sign === "-" ? "+" : "-") && !l.startsWith("\\")).flatMap((l, i) => (l.startsWith("@@") ? (i ? ["…"] : []) : [l.slice(1)])).join("\n");
+}
+export function changing(all: Change[]): Seen {
+    const name = (c: Change): string => (c.kind.move_path ? `${c.path}\nto ${c.kind.move_path}` : c.path), [one] = all, sides = (sign: "-" | "+"): string => all.map((c) => (all.length > 1 ? `${base(c.path)}:\n${side(c, sign)}` : side(c, sign))).join("\n\n");
+    const seen = asking({ does: "write", file: all.map(name).join("\n"), before: sides("-"), after: sides("+") });
+    return { ...seen, what: all.length > 1 ? `Change ${all.length} files` : one?.kind.type === "add" ? "Write a file" : one?.kind.type === "delete" ? "Delete a file" : one?.kind.move_path ? "Move a file" : "Change a file" };
+}
+
 // ---------- its screen ----------
 
 export interface Menu { text: string; options: string[]; at: number }

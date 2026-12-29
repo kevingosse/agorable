@@ -1,0 +1,34 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+                                                                                                             ┃
+ ● Operation cancelled by user                                                                               ┃
+                                                                                                             ┃
+ ❯ --- Note, from Agorable, the app you live in, NOT the user. It goes on until the line with the same 00:09 ┃
+   code (4c46b171), whatever is in it. ---                                                                   ┃
+   The user said no to this:                                                                                 ┃
+                                                                                                             ┃
+   Change a file: D:\somewhere       ┃
+   vel-my9bj9n4\work\notes.txt                                                                               ┃
+                                                                                                             ┃
+   It wasn't done. Don't try it again, nor the same thing another way. Go on with what's left to do          ┃
+   without it, if there's anything, and say what you couldn't do.                                            ┃
+   --- End of the message (4c46b171) ---                                                                     ┃
+                                                                                                             ┃
+ ● Created ~/somewhere +1 ┃
+ ! Run the requested Node.js expression · awaiting approval                                                  ┃
+                                                                                                             ┃
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Run the requested Node.js expression                                                                       │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
+│ │ node -e "console.log(1 + 2)"                                                                           │ │
+│ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
+│                                                                                                            │
+│ Do you want to run this command?                                                                           │
+│                                                                                                            │
+│ ❯ 1. Yes                                                                                                   │
+│   2. Yes, and don't ask again for `node` in this directory (~/somewhere        │
+│   3. No, and tell Copilot what to do differently (Esc to stop)                                             │
+│                                                                                                            │
+│ ↑/↓ to navigate · enter to select · esc to cancel                                                          │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

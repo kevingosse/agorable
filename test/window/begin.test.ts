@@ -50,7 +50,7 @@ test("with nothing to run on, it asks what you use already, and goes on once tha
     const home = folder(), t = await start({ home, on: [], env: { USERPROFILE: home, HOME: home } }), { page } = t;
     try {
         await page.waitForSelector("text=Which one do you already use?");
-        assert.deepEqual((await page.locator(".run").allTextContents()).slice(0, 3), ["ClaudeYour Claude plan", "ChatGPTYour ChatGPT plan", "Google AIYour Google AI plan"]);
+        assert.deepEqual((await page.locator(".run").allTextContents()).slice(0, 4), ["ClaudeYour Claude plan", "ChatGPTYour ChatGPT plan", "Google AIYour Google AI plan", "GitHub CopilotYour Copilot plan"]);
         await page.click('.run[data-id="claude"]');
         assert.equal(await page.getAttribute(".run-missing a", "href"), "https://claude.com/claude-code");
         // (somebody who's there already says why it can't start, after what it was told)
@@ -81,7 +81,7 @@ test("with more than one, it asks which one, once; and any of them can be picked
         // (its models come once it has said which there are, and the strengths of one are together)
         while ((await t.call("snapshot")).harnesses.find((h: { id: string }) => h.id === "antigravity").models.length < 2) await page.waitForTimeout(50);
         await page.click(".chip.runs-with");
-        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude\nClaude Code", "Others\nChatGPT"]);
+        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude\nClaude Code", "Others\nChatGPT and GitHub Copilot"]);
         await page.click(".menu-item:has-text('Gemini Neon')");
         await page.click(".menu-item:has-text('Low')");
         await page.waitForSelector(".chip.runs-with:has-text('Google AI, Gemini Neon (Low)')");
@@ -122,6 +122,26 @@ test("nobody's signed in yet: that's done right there, and what was being writte
         assert.equal(await page.inputValue(".composer textarea"), "Hello");
         await page.press(".composer textarea", "Enter");
         await page.waitForSelector(".msg.it >> text=You said: Hello");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("on one that loses what it's told while nobody's signed in: that's found out before, and signing in is done in its terminal", async () => {
+    const t = await start({ on: ["copilot"], env: { PRETEND_SIGNED: "out" } }), { page } = t;
+    try {
+        await page.fill(".composer textarea", "Hello");
+        await page.click(".needs-first:has-text(\"Nobody's signed in to GitHub Copilot CLI\") >> text=Sign in");
+        await page.waitForSelector(".first-shell .xterm >> text=What account do you want to log into?");
+        await page.waitForTimeout(300);
+        await page.keyboard.type("1234");
+        await page.keyboard.press("Enter");
+        await page.waitForSelector(".first-shell", { state: "detached" });
+        assert.equal(await page.inputValue(".composer textarea"), "Hello");
+        await page.press(".composer textarea", "Enter");
+        await page.waitForSelector(".msg.it >> text=You said: Hello");
+        await page.click("text=Settings");
+        await page.waitForSelector(".sheet .set-row:has-text('Assistants and chats run on'):has-text('GitHub Copilot CLI')");
+        assert.ok(!fs.readFileSync(path.join(t.home, "journal.jsonl"), "utf8").includes('"dropped"'));
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
