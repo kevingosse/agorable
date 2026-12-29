@@ -1,0 +1,88 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Somebody's card: what makes it who it is, to read and to change. Its memory is its own business: the card only says where
+// it is.
+
+import { button, fill, h, icon, menu, near, paint, when } from "./dom.ts";
+import { accentOf, face, standing } from "./look.ts";
+import * as sheets from "./sheets.ts";
+import { ask, awake, bridge, on, people, rooms, settings } from "./state.ts";
+import type { Person } from "./state.ts";
+
+export class Card {
+    readonly el = h("aside.card");
+    readonly id: string;
+    private close: () => void;
+    private shown = "";
+    private off: () => void;
+    private memory = { files: 0, at: 0 };
+
+    constructor(id: string, close: () => void) {
+        this.id = id;
+        this.close = close;
+        this.off = on("person cast look", () => this.refresh());
+        this.draw();
+        void this.remember();
+    }
+    dispose(): void { this.off(); this.el.remove(); }
+
+    private async remember(): Promise<void> { this.memory = await ask.memory(this.id); this.refresh(); }
+    // Only when something on it has changed, and not while somebody's writing in it.
+    private refresh(): void {
+        const p = people.get(this.id);
+        if (!p) return;
+        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.permissions] }, settings.permissions, this.memory, [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
+        if (is === this.shown || (at instanceof HTMLTextAreaElement && this.el.contains(at))) return;
+        if (JSON.stringify(p.live.status) !== this.status) { this.status = JSON.stringify(p.live.status); void this.remember(); }
+        this.shown = is;
+        const y = this.el.scrollTop;
+        this.draw();
+        this.el.scrollTop = y;
+    }
+    private status = "";
+
+    private area(p: Person, key: "job" | "role" | "personality", label: string, more: Record<string, unknown> = {}): HTMLElement {
+        const box = h("textarea", { rows: "1", spellcheck: "false", "aria-label": label, ...more }) as HTMLTextAreaElement, fit = (): void => { box.style.height = "auto"; box.style.height = `${box.scrollHeight}px`; };
+        box.value = p[key];
+        box.addEventListener("input", fit);
+        box.addEventListener("change", () => ask.change(this.id, { [key]: box.value.trim() }));
+        box.addEventListener("blur", () => setTimeout(() => this.refresh()));
+        requestAnimationFrame(fit);
+        return box;
+    }
+    private draw(): void {
+        const p = people.get(this.id);
+        if (!p) return;
+        const { files, at } = this.memory, others = [...people.values()].filter((x) => x.id !== p.id), set = (patch: Partial<Person>): void => ask.change(p.id, patch);
+        const seg = h("div.seg", { role: "radiogroup", "aria-label": "Awake" }, ([[false, "When needed"], [true, "All the time"]] as const).map(([v, name]) => h("button", { role: "radio", "aria-checked": String(p.always === v), class: p.always === v ? "on" : "", onclick: () => { set({ always: v }); if (v && !awake(p)) ask.wake(p.id); } }, name)));
+        paint(this.el, accentOf(p.species, p.coat));
+        this.el.ariaLabel = p.name;
+        fill(this.el,
+            h("header", h("div.card-pic", standing(p, p.live.status, 3)), button("Close", "close", () => this.close())),
+            h("div.card-body",
+                h("div.card-name", h("b", p.name), button("Another name, or another body", "pencil", () => sheets.agent(p))),
+                this.area(p, "job", "Its job, in a few words", { maxlength: "60", class: "card-job", placeholder: "Its job, in a few words" }),
+                h("section", h("h3", "Role"), this.area(p, "role", "Role", { placeholder: "What it does, and what it never does" })),
+                h("section", h("h3", "Personality"), this.area(p, "personality", "Personality", { placeholder: "However it likes" })),
+                h("section", h("h3", "Memory"), h("button.its-memory", { title: "Look inside", onclick: () => bridge.openFolder("memory", p.id) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Nothing yet"), files ? h("small", `Last written ${when(at)}`) : null), icon("right", 12))),
+                h("section", h("h3", "Awake"), seg, h("p.dim", p.always ? "It starts with Agorable, and follows what goes on." : "It costs nothing the rest of the time, and hears nothing. When it's done, it goes back to sleep by itself.")),
+                others.length ? this.wakes(p, others) : null,
+                rooms.size ? h("section", h("h3", "Rooms"), h("div.chips", [...rooms.values()].map((r) => { const in_ = r.members.includes(p.id); return h("button.chip", { class: in_ ? "on" : "", "aria-pressed": String(in_), onclick: () => (in_ ? ask.leave : ask.join)(r.id, p.id) }, r.name); }))) : null,
+                h("section.card-line", h("h3", "Permissions"), sheets.permissionsChip(p.permissions, (permissions) => set({ permissions }), settings.permissions)),
+                p.live.permissions && p.live.permissions !== (p.permissions ?? settings.permissions) ? h("p.dim.for-now", `Until it goes to sleep, it runs with “${sheets.PERMISSIONS[p.live.permissions].name}”.`) : null,
+                h("section.card-line", h("h3", "Works on"), sheets.folderChip(p.folder, (folder) => set({ folder }))),
+                h("section.card-line", h("h3", "Runs on"), sheets.modelChip(p, (x) => set(x))),
+                h("section.card-line", h("h3", "In the list"), h("button.chip", { "aria-pressed": String(p.pinned), onclick: () => set({ pinned: !p.pinned }) }, icon("pin", 14), p.pinned ? "Always" : "While it's awake")),
+                awake(p) ? h("p.dim", "A new role, folder or model counts from the next time it wakes up.") : null));
+    }
+    // Whom it may wake up without asking.
+    private wakes(p: Person, others: Person[]): HTMLElement {
+        const any = p.wakes === "anybody", chosen = p.wakes === "anybody" ? [] : p.wakes.flatMap((id) => people.get(id) ?? []), left = others.filter((x) => !chosen.includes(x)), allow = (wakes: Person["wakes"]): void => ask.change(p.id, { wakes });
+        const out = (pic: Node, name: string, wakes: Person["wakes"]): HTMLElement => h("button.chip.who-chip", { title: `${name}: take it off the list`, onclick: () => allow(wakes) }, pic, name, icon("close", 11));
+        return h("section.wakes", h("h3", "Can wake up"), h("div.chips", any ? out(icon("everyone", 14), "Anybody", []) : null, chosen.map((x) => out(face(x, 18), x.name, chosen.filter((c) => c !== x).map((c) => c.id))),
+            any || !left.length ? null : h("button.chip", { "aria-label": "Add somebody", onclick: (e: MouseEvent) => menu([{ label: "Anybody", note: "Those to come too", icon: "everyone", act: () => allow("anybody") }, "-", ...left.map((x) => ({ label: x.name, note: x.job, face: face(x, 20), act: () => allow([...chosen.map((c) => c.id), x.id]) }))], near(e, { up: true })) }, icon("plus", 12), chosen.length ? "Add" : "Add somebody")),
+            h("p.dim", any ? "Whenever it needs them, without asking you." : chosen.length ? "Whenever it needs them. For anybody else, it asks you first." : "It asks you first, each time."));
+    }
+}

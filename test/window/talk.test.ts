@@ -1,0 +1,114 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { test } from "node:test";
+import { start } from "./help.ts";
+
+test("a room: made in the window, who's asleep in it, and what's not read yet", async () => {
+    const t = await start(), { page } = t;
+    try {
+        for (const name of ["Obol", "Boo", "Inky"]) await t.call("hatch", { name, job: `The job of ${name}` });
+        await page.click('[data-sec="channels"] [aria-label="New room"]');
+        await page.fill('.sheet input[aria-label="Name"]', "Garden");
+        await page.click(".sheet .pick:has-text('Obol')");
+        await page.click(".sheet .pick:has-text('Inky')");
+        await page.click(".sheet >> text=Create");
+        await page.waitForSelector('.talk[data-kind="channel"]');
+        await t.call("wake", "obol");
+        await t.idle("obol");
+
+        await t.write("Inky, what about Saturday?");
+        await page.click("text=Wake Inky up");
+        await t.until(() => t.entries("Inky").some((e) => e.got?.includes("what about Saturday?")));
+        assert.equal(await page.locator(".wake").count(), 0);
+        await t.idle("inky");
+
+        // for one of them, who posts; the other one reads it all, and answers nobody
+        await page.click(".chip.to");
+        await page.click('.menu-item:has-text("The job of Inky")');
+        const last = Math.max(...(await t.call("snapshot")).lines["room:garden"].map((l: { n?: number }) => l.n ?? 0));
+        await t.write(`!post garden ${last + 1} It rains`);
+        await page.waitForSelector(".msg.it >> text=It rains");
+        assert.match(await page.locator(".msg.you").last().textContent() ?? "", /to Inky/);
+
+        // what's said elsewhere is counted, until it's looked at
+        await page.click('.row[data-id="obol"]');
+        await t.write("!post garden 99 no");
+        await t.call("speak", "garden", `!post garden ${last + 3} Later`, "inky");
+        await page.waitForSelector('.row.channel .unread:text("1")');
+        await page.click(".row.channel");
+        await page.waitForSelector(".msg.new-mark");
+        assert.equal(await page.locator(".row.channel .unread:not(:empty)").count(), 0);
+
+        // settings: somebody leaves. And the room can be deleted, not without being asked.
+        await page.click('.head [aria-label^="Settings"]');
+        await page.click(".sheet .pick:has-text('Obol')");
+        await page.click(".sheet >> text=Save");
+        await page.waitForSelector(".msg.note:has-text('Obol left')");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("questions: answered in the conversation or in the room, and what was answered stays there", async () => {
+    const t = await start(), { page } = t;
+    try {
+        await t.call("hatch", { name: "Obol" });
+        await t.call("open", { name: "Garden", members: ["obol"] });
+        await page.click('.row[data-id="obol"]');
+        await t.write("!run rm old.txt");
+        await page.waitForSelector(".ask-card code:text('rm old.txt')");
+        assert.match(await page.textContent('.row[data-id="obol"] .row-line') ?? "", /Needs your OK/);
+        await page.click(".ask-card >> text=No");
+        await page.waitForSelector(".msg.note:has-text('You said no')");
+        await t.idle("obol");
+        await t.write("!run ls");
+        await page.waitForSelector(".ask-card");
+        await page.click(".row.channel");
+        await page.click(".ask-bar >> text=Go ahead");
+        await t.idle("obol");
+        assert.deepEqual(t.entries("Obol").filter((e) => e.behavior).map((e) => e.behavior), ["deny", "allow"]);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("a file shows what would change, and what's blocked can be allowed in the user's own words", async () => {
+    const t = await start(), { page } = t;
+    try {
+        await t.call("hatch", { name: "Obol" });
+        await page.click('.row[data-id="obol"]');
+        await t.write("!write list.txt milk <b>and</b> eggs");
+        await page.waitForSelector(".ask-change .in");
+        assert.equal(await page.textContent(".ask-change .in"), "milk <b>and</b> eggs");
+        await page.click(".ask-card >> text=Go ahead");
+        await t.idle("obol");
+        await t.write("!block git push --force");
+        await page.click(".msg.blocked >> text=Allow it");
+        assert.equal(await page.inputValue(".composer textarea"), "You may do this, once: run a command, `git push --force`");
+        await page.press(".composer textarea", "Enter");
+        await t.until(() => t.entries("Obol").some((e) => e.got?.startsWith("You may do this, once")));
+        assert.equal(await page.locator(".msg.blocked .wake").count(), 0);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("a folder it doesn't know: the question is the user's, whatever is typed in the meantime", async () => {
+    const t = await start({ trust: "asks" }), { page } = t, work = path.join(t.home, "work");
+    fs.mkdirSync(work);
+    try {
+        await t.call("hatch", { name: "Inky", folder: work });
+        await page.waitForSelector(".begin.asleep");
+        await t.write("!say Here");
+        await page.waitForSelector(".ask-card >> text=I trust it");
+        assert.equal(await page.locator(".msg.it").count(), 0);
+        assert.equal(await page.locator(".msg.you.waits").count(), 1);
+        await page.click("text=I trust it");
+        await page.waitForSelector(".msg.it >> text=Here");
+        await t.idle("inky");
+        assert.equal(await page.locator(".msg.you.waits").count(), 0);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});

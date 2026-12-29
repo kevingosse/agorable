@@ -1,0 +1,143 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What the window and the rest of Agorable say to each other.
+
+/** What an assistant is up to. Asleep only means that nothing is running for it. */
+export type Status = "asleep" | "starting" | "idle" | "thinking" | "working" | "asking" | "failed";
+
+/** How much it asks before it does something. auto: the program judges by itself, and blocks what looks risky. edits: files
+ *  change without asking where it works, the rest is asked. ask: everything is. never: nothing is asked, nor checked. */
+export type Permissions = "auto" | "edits" | "ask" | "never";
+
+export interface Assistant {
+    /** Its folder's name. It stays the same when the assistant gets another name. */
+    id: string;
+    name: string;
+    /** What it's for, in a few words. */
+    job: string;
+    role: string;
+    personality: string;
+    species: string;
+    coat: string;
+    harness: string;
+    model: string;
+    /** The folder it works on, if any. Its own folder is something else. */
+    folder: string | null;
+    /** Starts with Agorable. */
+    always: boolean;
+    pinned: boolean;
+    /** Whom it may wake up without asking. */
+    wakes: "anybody" | string[];
+    /** Null: as in the settings. */
+    permissions: Permissions | null;
+}
+
+export interface RoomInfo {
+    id: string;
+    name: string;
+    about: string;
+    color: string;
+    scene: string;
+    members: string[];
+}
+
+/** Something that waits for the user's yes or no. */
+export interface Ask {
+    id: string;
+    /** unchecked: the program wants to hear from the user that it may work with nothing asked and nothing checked. */
+    kind: "tool" | "trust" | "unchecked" | "wake";
+    /** In a few words: "Run a command". */
+    what: string;
+    /** The command, the file, the folder: what a yes is about. */
+    detail: string;
+    /** Whether "always" can be answered. */
+    always: boolean;
+    /** What would change in a file. */
+    change?: { before: string; after: string };
+}
+
+/** One line of a conversation. */
+export interface Line {
+    at: number;
+    /** Its number in a room. An assistant has to say which one it has read last before it can post. */
+    n?: number;
+    /** "you", "app", or an assistant's id. */
+    from: string;
+    /** What it was called then. */
+    name?: string;
+    text: string;
+    /** In a room: who it's for, when it's for one of them. */
+    to?: string;
+    /** In an assistant's own conversation: to find it again. */
+    id?: string;
+    /** What it did before it said that. */
+    did?: string[];
+    /** It didn't say it: that's what it wrote at the end of a turn. */
+    quiet?: boolean;
+    /** It woke up, or went to sleep. */
+    turn?: "up" | "down";
+    /** Those who were asleep when they were named, so that they can be woken up for it. */
+    wake?: string[];
+    /** A question that has been answered; or something that the program blocked by itself, and the text says why. */
+    asked?: { what: string; detail: string; answer: Answer | "blocked" };
+}
+
+export type Answer = "yes" | "no" | "always";
+
+/** What only matters while Agorable runs. */
+export interface Live {
+    status: Status;
+    /** What it's doing, in a few words. */
+    line: string;
+    ask: Ask | null;
+    /** The messages (by id, or by room and number) that haven't reached it yet. */
+    waiting: string[];
+    /** They should have by now. */
+    stuck: boolean;
+    terminal: boolean;
+    /** What it runs with now, whatever was chosen since. */
+    permissions: Permissions | null;
+}
+
+export interface HarnessInfo {
+    id: string;
+    name: string;
+    /** The program behind it. */
+    program: string;
+    models: { id: string; name: string }[];
+    /** Null when it isn't on this computer. */
+    version: string | null;
+    /** Where to get it. */
+    site: string;
+}
+
+export interface Settings {
+    look: "system" | "light" | "dark";
+    /** The list at the left: whole, or folded into pictures. */
+    side: "wide" | "rail";
+    /** For the assistants that have nothing else on their card. */
+    permissions: Permissions;
+}
+
+export interface Snapshot {
+    home: string;
+    settings: Settings;
+    harnesses: HarnessInfo[];
+    assistants: (Assistant & { live: Live })[];
+    rooms: RoomInfo[];
+    /** The end of each conversation, by the id of its assistant or "room:" and the id of its room. */
+    lines: Record<string, Line[]>;
+}
+
+/** What the window is told as it happens. */
+export type News =
+    | { type: "assistant"; assistant: Assistant & { live: Live } }
+    | { type: "assistant-gone"; id: string }
+    | { type: "room"; room: RoomInfo }
+    | { type: "room-gone"; id: string }
+    | { type: "line"; where: string; line: Line }
+    | { type: "settings"; settings: Settings };
+
+export const roomKey = (id: string): string => `room:${id}`;

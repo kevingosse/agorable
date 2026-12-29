@@ -1,0 +1,101 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* base.css: fonts, colours, and the few controls that everything shares. */
+
+@font-face { font-family: "Inter"; src: url("../fonts/inter-latin.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Pixelify Sans"; src: url("../fonts/pixelify-sans-latin.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+
+:root {
+    --ink: #2B2233;
+    --cream: #FFF5E2;
+    --gold: #D1B06E;
+    --pixel: "Pixelify Sans", ui-monospace, monospace;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, Menlo, monospace;
+}
+:root[data-os="mac"] { --ui: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", sans-serif; --round: 11px; }
+:root[data-os="windows"] { --ui: "Segoe UI Variable Text", "Segoe UI", "Inter", sans-serif; --round: 8px; }
+
+[data-look="light"] {
+    --bg: #FFFFFF; --side: #F4F1F7; --raised: #FFFFFF; --sunk: #F6F3F9;
+    --line: rgba(43, 34, 51, .11); --line2: rgba(43, 34, 51, .2);
+    --t1: #2B2233; --t2: #5E5369; --t3: #756A82;
+    --hover: rgba(43, 34, 51, .055); --press: rgba(43, 34, 51, .1);
+    --btn: #2B2233; --on-btn: #FFF5E2;
+    --a: #6B5B95; --on-a: #FFF5E2; --a-text: #6B5B95; --a-line: #6B5B95; --a-soft: #EDE9F5; --a-softer: #F6F4FA;
+    --glass: rgba(255, 255, 255, .68); --glass-line: rgba(255, 255, 255, .6); --shadow: 0 18px 50px rgba(24, 16, 34, .3), 0 2px 8px rgba(24, 16, 34, .14);
+    color-scheme: light;
+}
+[data-look="dark"] {
+    --bg: #211B28; --side: #1A1520; --raised: #2B2433; --sunk: #1C1722;
+    --line: rgba(255, 245, 226, .1); --line2: rgba(255, 245, 226, .2);
+    --t1: #F6EFE3; --t2: #C0B4CB; --t3: #998DA6;
+    --hover: rgba(255, 245, 226, .06); --press: rgba(255, 245, 226, .12);
+    --btn: #FFF5E2; --on-btn: #2B2233;
+    --a: #B7A6E0; --on-a: #2B2233; --a-text: #C6B8EA; --a-line: #8B7BB8; --a-soft: #362D45; --a-softer: #2A2335;
+    --glass: rgba(34, 27, 42, .66); --glass-line: rgba(255, 245, 226, .12); --shadow: 0 18px 50px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .35);
+    color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--bg); font: 13.5px/1.45 var(--ui); color: var(--t1); -webkit-font-smoothing: antialiased; }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+b { font-weight: 600; }
+code { font-family: var(--mono); font-size: .9em; font-variant-ligatures: none; }
+img { display: block; }
+[hidden] { display: none !important; }
+.grow { flex: 1; min-width: 0; }
+.dim { color: var(--t3); }
+.icon { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.icon.fat { stroke-width: 2.4; }
+.owl { display: block; width: 18px; height: 18px; flex: none; }
+.owl svg { display: block; width: 100%; height: 100%; }
+.face { image-rendering: pixelated; flex: none; }
+.hash { font-style: normal; font-weight: 600; color: var(--a-text); }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--a-line); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--a-line) 34%, transparent); }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); font-weight: 500; white-space: nowrap; }
+.btn:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); }
+.btn:active { background: linear-gradient(var(--press), var(--press)), var(--raised); }
+.btn.small { height: 27px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
+.btn.main { background: var(--btn); color: var(--on-btn); box-shadow: none; }
+.btn.main:hover { background: color-mix(in srgb, var(--btn) 88%, var(--on-btn)); }
+.btn.danger { background: #C5394F; color: #fff; box-shadow: none; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn kbd { opacity: .7; }
+.icon-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--t2); flex: none; }
+.icon-btn:hover { background: var(--hover); color: var(--t1); }
+.icon-btn:active { background: var(--press); }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 7px; color: var(--t2); font-size: 12.5px; white-space: nowrap; }
+.chip:hover { background: var(--hover); color: var(--t1); }
+.chip:disabled { cursor: default; }
+kbd { font: 500 11px/1 var(--ui); color: var(--t3); white-space: nowrap; }
+
+/* a switch */
+.switch { position: relative; width: 36px; height: 21px; border-radius: 11px; background: var(--line2); flex: none; transition: background .15s; }
+.switch i { position: absolute; left: 2px; top: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .15s; }
+.switch[aria-checked="true"] { background: #3E9B62; }
+.switch[aria-checked="true"] i { transform: translateX(15px); }
+
+/* three dots, thinking */
+.dots3 { display: inline-block; width: 22px; height: 6px; background: radial-gradient(circle 2.6px at 3px 3px, currentColor 98%, transparent), radial-gradient(circle 2.6px at 11px 3px, currentColor 98%, transparent), radial-gradient(circle 2.6px at 19px 3px, currentColor 98%, transparent); animation: dots 1.1s steps(1) infinite; }
+@keyframes dots {
+    0%, 100% { -webkit-mask: linear-gradient(90deg, #000 30%, #0004 30%); mask: linear-gradient(90deg, #000 30%, #0004 30%); }
+    33% { -webkit-mask: linear-gradient(90deg, #0004 33%, #000 33%, #000 66%, #0004 66%); mask: linear-gradient(90deg, #0004 33%, #000 33%, #000 66%, #0004 66%); }
+    66% { -webkit-mask: linear-gradient(90deg, #0004 68%, #000 68%); mask: linear-gradient(90deg, #0004 68%, #000 68%); }
+}
+
+/* scrollbars: a thin line, no arrows, whatever the system likes */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--line2) padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--t3); }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: none; }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--line2) transparent; } }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; } }

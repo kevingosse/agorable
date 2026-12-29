@@ -1,0 +1,182 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Claude Code: the user's own, unmodified, with their own sign-in, in a terminal. It tells what it does through hooks,
+// and lets other programs write to a running session: that's how messages reach it (see "push").
+
+import * as cp from "node:child_process";
+import * as fs from "node:fs";
+import * as net from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
+import type { Permissions } from "../shared/types.ts";
+import type { Harness, Report } from "./harness.ts";
+import { write, writeJson } from "./files.ts";
+
+const WINDOWS = process.platform === "win32";
+const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
+const A_DAY = 86_400;   // seconds: a question can wait for the user that long
+
+let program: string | null = null;
+
+/** Where it is: in the PATH, or where its installers put it. AGORABLE_CLAUDE says otherwise. */
+function locate(): string | null {
+    const names = WINDOWS ? ["claude.exe", "claude.cmd"] : ["claude"], home = os.homedir();
+    const dirs = [...(process.env.PATH ?? "").split(path.delimiter), path.join(home, ".local", "bin"), path.join(home, ".claude", "local"), ...(WINDOWS ? [path.join(process.env.APPDATA ?? home, "npm")] : ["/opt/homebrew/bin", "/usr/local/bin"])];
+    const all = [process.env.AGORABLE_CLAUDE, ...dirs.filter(Boolean).flatMap((d) => names.map((n) => path.join(d, n)))];
+    return all.find((f) => f && fs.existsSync(f)) ?? null;
+}
+
+/** A script, for tests, or a .cmd have to be run by something. */
+function runWith(file: string, args: string[]): { file: string; args: string[] } {
+    if (/\.[cm]?js$/.test(file)) return { file: process.execPath, args: [file, ...args] };
+    if (/\.cmd$/i.test(file)) return { file: "cmd.exe", args: ["/d", "/c", file, ...args] };
+    return { file, args };
+}
+
+/** What the program is started with. If Agorable was itself started from a Claude Code session, that session left things
+ *  about itself there, which would be wrong for another one. What the user set on purpose stays. */
+export function cleanEnv(from: NodeJS.ProcessEnv = process.env): Record<string, string> {
+    const theirs = (k: string): boolean => /^(CLAUDE_CODE_|CLAUDE_AGENT|CLAUDECODE$|CLAUDE_PID$|CLAUDE_EFFORT$|CLAUDE_AFK_|AI_AGENT)/i.test(k) && !/^CLAUDE_CODE_(USE_|SKIP_|OAUTH_TOKEN$|GIT_BASH_PATH$)/i.test(k);
+    return Object.fromEntries(Object.entries(from).filter((e): e is [string, string] => e[1] !== undefined && e[0] !== "ELECTRON_RUN_AS_NODE" && !(from.CLAUDECODE && theirs(e[0]))));
+}
+
+const MODES: Record<Permissions, string> = { auto: "auto", edits: "acceptEdits", ask: "default", never: "bypassPermissions" };
+
+/** A file as a permission rule wants it: //c/Users/me/x.txt; and a folder with all that's in it: //c/Users/me/x/** */
+const place = (file: string): string => `/${file.replaceAll("\\", "/").replace(/^([A-Za-z]):/, (_, d: string) => `/${d.toLowerCase()}`)}`;
+export const rule = (dir: string): string => `${place(dir)}/**`;
+
+/** Writes to a session's inbox. Nothing ever comes back from there, except that the door closes on a wrong key. So the
+ *  receipt is the hook that fires when the model gets the message. */
+const push = (address: string, token: string) => (text: string): Promise<void> => new Promise((done, fail) => {
+    const s = net.connect(address, () => {
+        s.write(`${JSON.stringify({ type: "auth", token })}\n${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`, () => setTimeout(() => { s.end(); done(); }, 200));
+    });
+    s.on("error", fail);
+});
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const short = (s: string, n = 80): string => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one; };
+const base = (file: string): string => file.split(/[\\/]/).pop() ?? file;
+
+/** What it's doing, in a few words, or null when that's Agorable's own tools: what they do is seen anyway. */
+export function doing(tool: string, input: Record<string, unknown>): string | null {
+    if (tool.startsWith("mcp__agorable")) return null;
+    const file = base(str(input.file_path) || str(input.notebook_path) || str(input.path));
+    switch (tool) {
+        case "Bash": case "PowerShell": return str(input.description) ? short(str(input.description)) : `Running \`${short(str(input.command), 60)}\``;
+        case "Read": return `Reading ${file}`;
+        case "Write": case "Edit": case "NotebookEdit": return `Writing in ${file}`;
+        case "Grep": case "Glob": return `Looking for \`${short(str(input.pattern), 50)}\``;
+        case "WebSearch": return `Searching the web for “${short(str(input.query), 50)}”`;
+        case "WebFetch": { let host = str(input.url); try { host = new URL(host).hostname; } catch { /* as it is */ } return `Reading a page of ${short(host, 50)}`; }
+        case "Agent": case "Task": return str(input.description) ? `Having somebody help: ${short(str(input.description), 50)}` : "Having somebody help";
+        case "ToolSearch": case "TodoWrite": return null;
+        default: return `Using ${tool.replace(/^mcp__/, "").replaceAll("__", ": ").replaceAll("_", " ")}`;
+    }
+}
+
+const LONG = 4000, some = (s: string): string => (s.length > LONG ? `${s.slice(0, LONG)}\n(and ${s.length - LONG} more characters)` : s);
+function asking(tool: string, input: Record<string, unknown>): { what: string; detail: string; change?: { before: string; after: string } } {
+    if (tool === "Bash" || tool === "PowerShell") return { what: "Run a command", detail: str(input.command) };
+    if (tool === "WebFetch") return { what: "Read a web page", detail: str(input.url) };
+    if (["Write", "Edit", "NotebookEdit"].includes(tool)) return { what: tool === "Write" ? "Write a file" : "Change a file", detail: str(input.file_path) || str(input.notebook_path), change: { before: some(str(input.old_string)), after: some(str(input.new_string) || str(input.content) || str(input.new_source)) } };
+    if (tool === "Read") return { what: "Read a file", detail: str(input.file_path) };
+    return { what: `Use ${tool.replace(/^mcp__/, "").replaceAll("__", ": ")}`, detail: short(JSON.stringify(input), 400) };
+}
+
+const WHY: Record<string, string> = {
+    rate_limit: "Your plan's limit is reached for now.",
+    authentication_failed: "Claude Code isn't signed in any more. Its terminal has what it needs to sign in again.",
+    billing_error: "There's a problem with the payment of your plan.",
+    model_not_found: "The model it runs on isn't available with your plan.",
+    server_error: "Claude's servers have a problem.",
+    max_output_tokens: "Its answer was too long, and was cut.",
+};
+
+export const claude: Harness = {
+    info: {
+        id: "claude", name: "Claude", program: "Claude Code", site: "https://claude.com/claude-code",
+        models: [{ id: "default", name: "Your usual model" }, { id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }, { id: "fable", name: "Fable" }],
+    },
+
+    async find() {
+        program = locate();
+        if (!program) return null;
+        const { file, args } = runWith(program, ["--version"]);
+        return new Promise((done) => cp.execFile(file, args, { timeout: 15_000, windowsHide: true, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }, (err, out) => done(err ? null : /[\d.]+/.exec(out)?.[0] ?? "")));
+    },
+
+    launch({ assistant, permissions, guarded, own, cwd, run, bin, instructions, url, key }) {
+        if (!program) throw new Error("Claude Code isn't on this computer.");
+        // (the key is in the environment, not in those files)
+        const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
+        const web = (event: string) => [{ hooks: [{ type: "http", url: `${url}/hook/${event}`, headers, allowedEnvVars, ...(event === "PermissionRequest" ? { timeout: A_DAY } : {}) }] }];
+        const hello = WINDOWS ? { command: "cmd.exe", args: ["/d", "/c", "agorable", "hello"] } : { command: "/bin/sh", args: [path.join(bin, "agorable"), "hello"] };
+        const settings = path.join(run, "settings.json"), mcp = path.join(run, "mcp.json"), told = path.join(run, "instructions.md");
+        writeJson(settings, {
+            hooks: { SessionStart: [{ hooks: [{ type: "command", ...hello }] }], ...Object.fromEntries(HOOKS.map((e) => [e, web(e)])) },
+            crossSessionInbound: "accept",
+            // (what it remembers is in its own folder, whatever it runs on)
+            autoMemoryEnabled: false,
+            permissions: { allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`], deny: guarded.map((f) => `Edit(${place(f)})`) },
+        });
+        writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, alwaysLoad: true } } });
+        write(told, instructions);
+        const args = [
+            "--name", assistant.name, "--permission-mode", MODES[permissions] ?? MODES.auto, "--settings", settings, "--mcp-config", mcp, "--append-system-prompt-file", told,
+            // (it asks its questions with "say", where the user is)
+            "--disallowedTools", "AskUserQuestion,EnterPlanMode,ExitPlanMode",
+            ...(assistant.model === "default" ? [] : ["--model", assistant.model]),
+            ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? []),
+        ];
+        const env = cleanEnv(), PATH = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+        env[PATH] = `${bin}${path.delimiter}${env[PATH] ?? ""}`;
+        return { ...runWith(program, args), cwd, env: { ...env, AGORABLE_URL: url, AGORABLE_KEY: key, AGORABLE_NODE: process.execPath } };
+    },
+
+    report(event, body): Report {
+        const tool = str(body.tool_name), input = (body.tool_input ?? {}) as Record<string, unknown>;
+        switch (event) {
+            case "SessionStart": return { is: "ready", push: body.inbox && body.token ? push(str(body.inbox), str(body.token)) : null };
+            case "UserPromptSubmit": return { is: "read", text: str(body.prompt) };
+            // (what a helper of its own does isn't its own doing)
+            case "PreToolUse": return { is: "tool", id: str(body.tool_use_id), what: body.agent_id ? null : doing(tool, input) };
+            case "PostToolUse": case "PostToolUseFailure": return { is: "tool-over", id: str(body.tool_use_id) };
+            case "PermissionRequest": {
+                const rules = (Array.isArray(body.permission_suggestions) ? body.permission_suggestions : []) as unknown[];
+                return {
+                    is: "asks", ...asking(tool, input), always: rules.length > 0,
+                    reply: (yes) => ({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: yes === "no" ? { behavior: "deny", message: "The user said no." } : { behavior: "allow", ...(yes === "always" ? { updatedPermissions: rules.slice(0, 1) } : {}) } } }),
+                };
+            }
+            // (its auto mode doesn't ask: it says no to what looks risky, and the user should know)
+            case "PermissionDenied": return { is: "blocked", id: str(body.tool_use_id), ...asking(tool, input), why: str(body.reason) };
+            case "Stop": return { is: "done", last: str(body.last_assistant_message) };
+            case "StopFailure": return { is: "failed", why: WHY[str(body.error)] ?? (short(str(body.last_assistant_message) || str(body.error_details) || str(body.error), 200) || "Something went wrong.") };
+            case "Interrupt": return { is: "stopped" };
+            default: return { is: "nothing" };
+        }
+    },
+
+    // In a folder it doesn't know, it first asks whether it can be trusted; and the first time it's to check nothing, whether
+    // that's really what's wanted. Both have "No, exit" as the answer that Enter gives.
+    gate(screen) {
+        const what = !/yes, /i.test(screen) ? null : /trust (the files in )?this folder/i.test(screen) ? "trust" : /bypass permissions mode/i.test(screen) ? "unchecked" : null;
+        if (!what) return null;
+        const lines = screen.split("\n").map((l) => l.trim());
+        return {
+            what, detail: lines.find((l) => /^([A-Za-z]:[\\/]|[~/]|\\\\)/.test(l)) ?? "",
+            onYes: lines.some((l) => /^[❯>]\s*(\d[.)]\s*)?yes/i.test(l)), onNo: lines.some((l) => /^[❯>]\s*(\d[.)]\s*)?no/i.test(l)),
+        };
+    },
+    permissions(body) {
+        const mode = body.permission_mode === "manual" ? "default" : body.permission_mode;
+        return body.agent_id ? null : (Object.keys(MODES) as Permissions[]).find((p) => MODES[p] === mode) ?? null;
+    },
+    busy: (screen) => /esc to interrupt/i.test(screen),
+    hurries: (screen) => /automatically\s+(block|deny)/i.test(screen),
+    keys: { down: "\x1b[B", up: "\x1b[A", enter: "\r", stop: "\x1b" },
+};

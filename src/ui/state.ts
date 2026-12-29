@@ -1,0 +1,116 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What the window knows. The truth is on the other side (core/agora.ts): this follows it.
+
+import type { Assistant, Answer, HarnessInfo, Line, Live, News, RoomInfo, Settings, Snapshot } from "../shared/types.ts";
+import { roomKey } from "../shared/types.ts";
+
+/** What the window may ask for. The names are those of Agora's methods. */
+export interface Bridge {
+    platform: string;
+    call(method: string, ...args: unknown[]): Promise<unknown>;
+    news(fn: (n: News) => void): void;
+    watch(id: string | null, fn?: (data: string, whole: boolean) => void): void;
+    pickFolder(): Promise<string | null>;
+    openFolder(which: "home" | "assistant" | "memory", id?: string): void;
+    frame(dark: boolean): void;
+}
+export type Person = Assistant & { live: Live };
+
+export const bridge = (window as unknown as { agorable: Bridge }).agorable;
+export const mac = bridge.platform === "darwin";
+export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
+
+export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto" }, home = "";
+
+const failed = (err: unknown): void => { console.error(err); emit("error", err instanceof Error ? err.message : String(err)); };
+const call = (method: string) => (...args: unknown[]): void => { bridge.call(method, ...args).catch(failed); };
+export const ask = {
+    write: call("write") as (id: string, text: string) => void,
+    speak: call("speak") as (room: string, text: string, to: string | null) => void,
+    change: call("change") as (id: string, patch: Partial<Assistant>) => void,
+    letGo: call("letGo") as (id: string) => void,
+    wake: call("wake") as (id: string) => void,
+    rest: call("rest") as (id: string) => void,
+    stop: call("stop") as (id: string) => void,
+    interrupt: call("interrupt") as (id: string) => void,
+    again: call("again") as (id: string) => void,
+    callIn: call("callIn") as (room: string, who: string) => void,
+    answer: call("answer") as (id: string, ask: string, a: Answer) => void,
+    changeRoom: call("changeRoom") as (id: string, patch: Partial<RoomInfo>) => void,
+    closeRoom: call("closeRoom") as (id: string) => void,
+    join: call("join") as (room: string, who: string) => void,
+    leave: call("leave") as (room: string, who: string) => void,
+    set: call("set") as (patch: Partial<Settings>) => void,
+    size: call("size") as (id: string, cols: number, rows: number) => void,
+    input: call("input") as (id: string, data: string) => void,
+    hatch: (who: Partial<Assistant>) => bridge.call("hatch", who) as Promise<string>,
+    open: (room: Partial<RoomInfo>) => bridge.call("open", room) as Promise<string>,
+    earlier: (where: string, before: number) => bridge.call("earlier", where, before) as Promise<Line[]>,
+    look: async () => { harnesses = await bridge.call("look") as HarnessInfo[]; emit("cast", ""); },
+    memory: (id: string) => bridge.call("memory", id) as Promise<{ files: number; at: number }>,
+};
+
+// ---------- what changes ----------
+// line: something was said (where). person: somebody changed (id). cast: somebody or a room came, went or changed. look.
+type Kind = "line" | "person" | "cast" | "look" | "unread" | "error";
+const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
+export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
+    const all = kinds.split(" ") as Kind[];
+    for (const k of all) (ears.get(k) ?? ears.set(k, new Set()).get(k)!).add(fn);
+    return () => { for (const k of all) ears.get(k)?.delete(fn); };
+}
+export function emit(kind: Kind, what: string, l?: Line): void { for (const fn of [...(ears.get(kind) ?? [])]) { try { fn(what, l); } catch (err) { console.error(err); } } }
+
+let reading: (where: string) => boolean = () => false;
+export function whatIsRead(fn: (where: string) => boolean): void { reading = fn; }
+export function read(where: string): void { if (unread.delete(where)) emit("unread", where); }
+
+const night = matchMedia("(prefers-color-scheme: dark)");
+function dress(): void {
+    const look = settings.look === "system" ? (night.matches ? "dark" : "light") : settings.look, root = document.documentElement;
+    if (root.dataset.look === look) return;
+    root.dataset.look = look;
+    bridge.frame(look === "dark");
+    emit("look", look);
+}
+night.addEventListener("change", dress);
+
+export const members = (r: RoomInfo): Person[] => r.members.flatMap((m) => people.get(m) ?? []);
+export const awake = (p: Person): boolean => p.live.status !== "asleep";
+export const nameOf = (id: string, l?: Line): string => people.get(id)?.name ?? l?.name ?? "Somebody who left";
+
+export async function begin(): Promise<void> {
+    document.documentElement.dataset.os = mac ? "mac" : "windows";
+    // (what happens while the first picture of it all is on its way comes after it)
+    const early: News[] = [];
+    let ready = false;
+    const hear = (n: News): void => {
+        switch (n.type) {
+            case "assistant": { const was = people.get(n.assistant.id); people.set(n.assistant.id, n.assistant); if (!lines.has(n.assistant.id)) lines.set(n.assistant.id, []); emit("person", n.assistant.id); if (!was || JSON.stringify({ ...was, live: awake(was) }) !== JSON.stringify({ ...n.assistant, live: awake(n.assistant) })) emit("cast", n.assistant.id); break; }
+            case "assistant-gone": people.delete(n.id); lines.delete(n.id); unread.delete(n.id); emit("cast", n.id); break;
+            case "room": rooms.set(n.room.id, n.room); if (!lines.has(roomKey(n.room.id))) lines.set(roomKey(n.room.id), []); emit("cast", roomKey(n.room.id)); break;
+            case "room-gone": rooms.delete(n.id); lines.delete(roomKey(n.id)); unread.delete(roomKey(n.id)); emit("cast", roomKey(n.id)); break;
+            case "settings": settings = n.settings; dress(); emit("cast", ""); break;
+            case "line": {
+                lines.get(n.where)?.push(n.line);
+                if (n.line.from !== "you" && (n.line.from !== "app" || (!n.line.turn && !n.line.asked && !n.where.startsWith("room:"))) && !reading(n.where)) { unread.set(n.where, (unread.get(n.where) ?? 0) + 1); emit("unread", n.where); }
+                emit("line", n.where, n.line);
+                break;
+            }
+        }
+    };
+    bridge.news((n) => { if (ready) hear(n); else early.push(n); });
+    const s = await bridge.call("snapshot") as Snapshot;
+    for (const a of s.assistants) people.set(a.id, a);
+    for (const r of s.rooms) rooms.set(r.id, r);
+    for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
+    ({ harnesses, settings, home } = s);
+    dress();
+    ready = true;
+    // (a line that the picture has already isn't said twice)
+    for (const n of early) if (n.type !== "line" || !lines.get(n.where)?.some((l) => l.at === n.line.at && l.text === n.line.text && l.from === n.line.from)) hear(n);
+}

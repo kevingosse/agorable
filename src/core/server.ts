@@ -1,0 +1,81 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Agorable's own server, on this computer only. Assistants find their tools there (MCP, over HTTP), and the programs they
+// run on tell there what goes on (hooks). Each start of an assistant has its own key: that's how it's known who's calling.
+
+import * as http from "node:http";
+import type { AddressInfo } from "node:net";
+
+export interface Tool {
+    name: string;
+    description: string;
+    inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
+}
+export interface Result { text: string; failed?: boolean }
+
+export interface Caller {
+    tools: Tool[];
+    call(tool: string, args: Record<string, unknown>): Result | Promise<Result>;
+    /** What a hook says. gone: whoever asked doesn't wait for the answer any more. */
+    hook(event: string, body: Record<string, unknown>, gone: AbortSignal): unknown;
+}
+
+const MOST = 20 * 1024 * 1024;
+
+export class Server {
+    url = "";
+    private http: http.Server;
+    private who: (key: string) => Caller | null;
+
+    constructor(who: (key: string) => Caller | null) {
+        this.who = who;
+        this.http = http.createServer((req, res) => { this.answer(req, res).catch((err) => { console.error(err); if (!res.headersSent) res.statusCode = 500; res.end(); }); });
+        // (a question may wait for the user for hours)
+        this.http.requestTimeout = 0;
+    }
+
+    listen(): Promise<void> {
+        return new Promise((done, fail) => {
+            this.http.once("error", fail).listen(0, "127.0.0.1", () => { this.url = `http://127.0.0.1:${(this.http.address() as AddressInfo).port}`; done(); });
+        });
+    }
+    close(): void { this.http.close(); this.http.closeAllConnections(); }
+
+    private async answer(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+        const end = (status: number, body?: unknown): void => { res.statusCode = status; if (body === undefined) { res.end(); return; } res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(body)); };
+        // (web pages have no business here, even with a key)
+        if (req.headers.origin) return end(403);
+        const caller = this.who(/^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "");
+        if (!caller) return end(401);
+        if (req.method !== "POST") return end(405);
+        let size = 0;
+        const pieces: Buffer[] = [];
+        for await (const p of req as AsyncIterable<Buffer>) { size += p.length; if (size > MOST) return end(413); pieces.push(p); }
+        let body: Record<string, unknown>;
+        try { body = JSON.parse(Buffer.concat(pieces).toString("utf8") || "{}") as Record<string, unknown>; } catch { return end(400); }
+
+        const url = req.url ?? "", event = /^\/hook\/(\w+)$/.exec(url)?.[1];
+        if (event) {
+            const gone = new AbortController();
+            res.on("close", () => { if (!res.writableEnded) gone.abort(); });
+            const said = await caller.hook(event, body, gone.signal);
+            return end(200, said ?? {});
+        }
+        if (url !== "/mcp") return end(404);
+        if (body.id === undefined) return end(202);   // (a notification: nothing to say to it)
+        const params = (body.params ?? {}) as Record<string, unknown>, reply = (result: unknown): void => end(200, { jsonrpc: "2.0", id: body.id, result });
+        switch (body.method) {
+            case "initialize": return reply({ protocolVersion: params.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "agorable", version: "1" } });
+            case "ping": return reply({});
+            case "tools/list": return reply({ tools: caller.tools });
+            case "tools/call": {
+                let r: Result;
+                try { r = await caller.call(String(params.name), (params.arguments ?? {}) as Record<string, unknown>); } catch (err) { r = { text: err instanceof Error ? err.message : String(err), failed: true }; }
+                return reply({ content: [{ type: "text", text: r.text }], ...(r.failed ? { isError: true } : {}) });
+            }
+            default: return end(200, { jsonrpc: "2.0", id: body.id, error: { code: -32601, message: `Unknown method: ${String(body.method)}` } });
+        }
+    }
+}

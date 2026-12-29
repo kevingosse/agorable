@@ -1,0 +1,7 @@
+#!/bin/sh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Agorable's own program, used as Node: nothing else has to be on this computer.
+ELECTRON_RUN_AS_NODE=1 exec "$AGORABLE_NODE" "$(dirname "$0")/agorable.cjs" "$@"

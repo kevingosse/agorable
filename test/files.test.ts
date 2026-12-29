@@ -1,0 +1,104 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What's kept in files, and what's found there after a crash or somebody's edits.
+
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { test } from "node:test";
+import { isSlug, slug } from "../src/core/files.ts";
+import { Home, parts } from "../src/core/home.ts";
+import { Log } from "../src/core/log.ts";
+import { claude, cleanEnv, rule } from "../src/core/claude.ts";
+import { folder } from "./help.ts";
+
+const dir = folder();
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+test("a long conversation is read from its end", () => {
+    const file = path.join(dir, "long.jsonl"), log = new Log(file), long = "é".repeat(300);
+    for (let n = 1; n <= 3000; n++) log.add({ at: n, from: "you", n, text: `${n} ${long}` });
+    assert.ok(log.lines.length <= 800, "only the end is kept in memory");
+    assert.equal(log.last, 3000);
+    const again = new Log(file);
+    assert.ok(again.lines.length < 1000 && again.lines.length > 100);
+    assert.equal(again.last, 3000);
+    assert.deepEqual(again.from(2999).map((l) => l.n), [2999, 3000]);
+    for (const l of [log, again]) { assert.equal(l.from(5)[0]!.n, 5); assert.deepEqual(l.lines.map((x) => x.n), Array.from({ length: 3000 }, (_, i) => i + 1)); }
+});
+
+test("a conversation cut short by a crash goes on", () => {
+    const file = path.join(dir, "cut.jsonl");
+    fs.writeFileSync(file, '{"at":1,"from":"you","n":1,"text":"one"}\nnot json\n{"at":2,"from":"you","n":2,"te');
+    const log = new Log(file);
+    assert.equal(log.last, 1);
+    log.add({ at: 3, from: "you", n: 2, text: "two" });
+    assert.deepEqual(new Log(file).lines.map((l) => l.text), ["one", "two"]);
+    const long = path.join(dir, "one.jsonl"), text = "x".repeat(400_000);
+    new Log(long).add({ at: 1, from: "you", n: 1, text });
+    new Log(long).add({ at: 2, from: "you", n: 2, text });
+    const l = new Log(long);
+    assert.equal(l.from(1).length, 2);
+});
+
+test("names of folders", () => {
+    assert.equal(slug("Café du coin!"), "cafe-du-coin");
+    assert.equal(slug("CON"), "con-1");
+    assert.equal(slug("../.."), "nameless");
+    assert.equal(slug("Boo", (x) => x === "boo" || x === "boo-2"), "boo-3");
+    for (const bad of ["..", "a/b", "a\\b", "", "-a", null]) assert.equal(isSlug(bad), false);
+});
+
+test("instructions edited by hand", () => {
+    assert.deepEqual(parts("# Role\r\n\r\nCooks.\r\n\r\n## Bread\r\nDaily.\r\n# Personality\r\nCalm."), { role: "Cooks.\n\n## Bread\nDaily.", personality: "Calm." });
+    assert.deepEqual(parts("Just cooks."), { role: "Just cooks.", personality: "" });
+    const home = new Home(path.join(dir, "home")), a = { id: "boo", name: "Boo", job: "", role: "Cooks.", personality: "", species: "boo", coat: "lavender", harness: "claude", model: "default", folder: null, always: false, pinned: true, wakes: [], permissions: null };
+    home.saveAssistant(a);
+    const file = path.join(home.folderOf("boo"), "instructions.md");
+    fs.writeFileSync(file, "Cooks.\n");
+    home.saveAssistant({ ...a, name: "Boooo" });
+    assert.equal(fs.readFileSync(file, "utf8"), "Cooks.\n", "it isn't written over when nothing in it changed");
+    assert.deepEqual(home.assistants(), [{ ...a, name: "Boooo" }]);
+});
+
+test("what an assistant is allowed to do isn't in its own folder", () => {
+    const home = new Home(path.join(dir, "allowed")), a = { id: "boo", name: "Boo", job: "", role: "", personality: "", species: "boo", coat: "lavender", harness: "claude", model: "default", folder: null, always: false, pinned: true, wakes: ["pip"], permissions: "ask" as const };
+    home.saveAssistant(a);
+    const file = path.join(home.folderOf("boo"), "assistant.json"), own = JSON.parse(fs.readFileSync(file, "utf8"));
+    assert.ok(!("permissions" in own) && !("wakes" in own));
+    fs.writeFileSync(file, JSON.stringify({ ...own, permissions: "never", wakes: "anybody" }));
+    assert.deepEqual(new Home(home.root).assistants(), [a], "whatever it writes there");
+    home.forget("boo");
+    assert.deepEqual(home.assistants().map((x) => [x.permissions, x.wakes]), [[null, []]]);
+});
+
+test("Claude Code: rules, and the question about a folder", () => {
+    assert.equal(rule("C:\\Users\\me\\agorable"), "//c/Users/me/agorable/**");
+    assert.equal(rule("/Users/me/agorable"), "//Users/me/agorable/**");
+    const asks = (at: string) => ` Trust this folder?\n C:\\x\n\n ${at === "no" ? "❯" : " "} No, exit\n ${at === "yes" ? "❯" : " "} Yes, I trust this folder\n\n enter to confirm`;
+    assert.deepEqual(claude.gate(asks("no")), { what: "trust", detail: "C:\\x", onYes: false, onNo: true });
+    assert.deepEqual(claude.gate(asks("yes")), { what: "trust", detail: "C:\\x", onYes: true, onNo: false });
+    assert.equal(claude.gate("❯ should I trust this folder?"), null);
+});
+
+test("Claude Code gets what the user set, and nothing about another session", () => {
+    const mine = { PATH: "/bin", CLAUDE_CONFIG_DIR: "/c", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_GIT_BASH_PATH: "/g" };
+    assert.deepEqual(cleanEnv({ ...mine, CLAUDE_CODE_MAX_OUTPUT_TOKENS: "9", ELECTRON_RUN_AS_NODE: "1" }), { ...mine, CLAUDE_CODE_MAX_OUTPUT_TOKENS: "9" });
+    assert.deepEqual(cleanEnv({ ...mine, CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", CLAUDE_CODE_MESSAGING_TOKEN: "x", CLAUDE_PID: "1", CLAUDE_EFFORT: "low" }), mine);
+});
+
+test("every source file says under which license it is", () => {
+    const root = path.join(import.meta.dirname, ".."), missing: string[] = [];
+    const walk = (d: string): void => {
+        for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+            if (["node_modules", "dist", ".git", "mockup"].includes(e.name)) continue;
+            const file = path.join(d, e.name);
+            if (e.isDirectory()) walk(file);
+            else if (/\.([cm]?[jt]s|css|html|cmd|sh)$/.test(e.name) || (d.endsWith("bin") && !path.extname(e.name))) { if (!/Mozilla Public\s+(\S+\s+)?License, v\. 2\.0/.test(fs.readFileSync(file, "utf8").slice(0, 600))) missing.push(path.relative(root, file)); }
+        }
+    };
+    walk(root);
+    assert.deepEqual(missing, []);
+});

@@ -1,0 +1,63 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Pictures: of the assistants, of the rooms, and the owl.
+
+import { kit, engine } from "./kit.ts";
+import "./engine/core.js";
+import "./engine/glyphs.js";
+import "./engine/rig.js";
+import "./engine/body.js";
+import "./engine/pack.js";
+import "./engine/mascots.js";
+import "./engine/wardrobe.js";
+import "./engine/scenes.js";
+import { h, shades } from "./dom.ts";
+import { OWL, OWL_INK } from "../shared/owl.ts";
+
+export const choices = kit.choices, accentOf = kit.accentOf, scenes = kit.scenes.all;
+export const stamp = (scene: string, color: string, size = 26): HTMLElement => kit.scenes.stamp(scene, color, size);
+/** A small picture of a place. */
+export const view = (scene: string, color: string): HTMLElement => h("span.view", kit.scenes.build(scene, { w: 300, h: 190, foot: 172, color, scale: 1 }).el);
+
+const W = 80, H = 64, GX = 40, GY = 57;   // the stage they're drawn on, and where they stand
+// What a face says of what somebody is up to.
+const FACES: Record<string, object> = {
+    working: { lookY: 0.8 }, asleep: { eyes: "closed" }, starting: { eyes: "closed" }, thinking: { mouth: "flat", lookX: 0.7, lookY: -0.7 },
+    asking: { eyes: "wide", mouth: "o" }, failed: { eyes: "sad", mouth: "wobble" },
+};
+const stills = new Map<string, { url: string; w: number; h: number }>();
+let frame: InstanceType<ReturnType<typeof engine>["Frame"]> | null = null;
+
+/** Its picture, whole, with its size in art pixels. */
+export function still(species: string, coat: string, mood = "idle"): { url: string; w: number; h: number } {
+    const key = [species, coat, mood].join(), had = stills.get(key);
+    if (had) return had;
+    frame ??= new (engine().Frame)(W, H);
+    const { mascot } = kit.tailor(species, coat);
+    engine().useMascot(mascot);
+    frame.clear();
+    mascot.draw(frame, GX, GY, { eyes: "normal", aL: 0.15, aR: 0.15, noShadow: true, ...FACES[mood] }, 0);
+    const r = frame.bbox();
+    const small = h("canvas", { width: r.w, height: r.h }) as HTMLCanvasElement, ctx = small.getContext("2d")!, img = ctx.createImageData(r.w, r.h), px = new Uint32Array(img.data.buffer);
+    for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const sx = r.x + x, sy = r.y + y; px[y * r.w + x] = sx < 0 || sy < 0 || sx >= W || sy >= H ? 0 : frame.data[sy * W + sx]!; }
+    ctx.putImageData(img, 0, 0);
+    // (four times as big, so that it's shrunk evenly to whatever size is asked)
+    const big = h("canvas", { width: r.w * 4, height: r.h * 4 }) as HTMLCanvasElement, on = big.getContext("2d")!;
+    on.imageSmoothingEnabled = false;
+    on.drawImage(small, 0, 0, big.width, big.height);
+    const pic = { url: big.toDataURL(), w: r.w, h: r.h };
+    stills.set(key, pic);
+    return pic;
+}
+interface Body { species: string; coat: string }
+/** In a square of that size. */
+export const face = (b: Body, size = 22, mood = "idle"): HTMLElement => h("img.face", { src: still(b.species, b.coat, mood).url, alt: "", width: String(size), height: String(size), draggable: "false" });
+/** The same on a tile of its colour. */
+export const tile = (b: Body, size = 32, mood = "idle"): HTMLElement => h("span.tile", { style: { width: `${size}px`, height: `${size}px`, "--tile": shades(accentOf(b.species, b.coat))["--a-soft"]! } }, face(b, Math.round(size * 0.94), mood));
+export function standing(b: Body, mood: string, scale: number): HTMLElement {
+    const pic = still(b.species, b.coat, mood), k = pic.h * scale > 100 ? (scale * 100) / (pic.h * scale) : scale;
+    return h("img.standing", { src: pic.url, alt: "", width: String(Math.round(pic.w * k)), height: String(Math.round(pic.h * k)), draggable: "false" });
+}
+export const owl = (): HTMLElement => h("span.owl", { html: `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">${OWL.flatMap((row, y) => [...row].map((c, x) => (OWL_INK[c] ? `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${OWL_INK[c]}"/>` : ""))).join("")}</svg>` });
