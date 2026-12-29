@@ -26,6 +26,8 @@ export interface Start {
     env: Record<string, string>;
     /** Folders it may read in without asking: what the user gives it is there. */
     reads: string[];
+    /** It remembers in its own way: the program's own memory isn't in the way then. */
+    ownMemory: boolean;
     /** The files it must never write in. */
     guarded: string[];
     /** Those it must never read. */
@@ -91,6 +93,8 @@ export interface Harness {
     };
     /** Why one of those options can't be used, or null. Some would cut Agorable off from the program. */
     refuses(options: string[]): string | null;
+    /** The files of a folder that this program reads by itself when it starts there. */
+    reads: string[];
     /** For one task and nothing else: it's given on its standard input, and the program ends once it's done. read: what it
      *  answered, out of all that it printed. Null when that didn't work. */
     once(o: { cwd: string; model: string; permissions: Permissions; options: string[]; env: Record<string, string> }): Launch & { read(out: string): { text: string } | { wrong: string } };

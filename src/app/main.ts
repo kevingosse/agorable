@@ -22,6 +22,7 @@ import { badge, SIZE } from "./badge.ts";
 import { owl } from "./icon.ts";
 import { notices } from "./notices.ts";
 import type { Notice } from "./notices.ts";
+import { another, idOf, openOther, others, shortcut } from "./others.ts";
 import { within, writeCommand } from "./reach.ts";
 
 const ORIGIN = "app://agorable", MAC = process.platform === "darwin", BAR = 46;
@@ -30,12 +31,15 @@ const ORIGIN = "app://agorable", MAC = process.platform === "darwin", BAR = 46;
 const asked = process.argv.find((a) => a.startsWith("--home="))?.slice(7) || process.env.AGORABLE_HOME;
 const home = path.resolve(asked || path.join(os.homedir(), "agorable"));
 if (asked) app.setPath("userData", path.join(home, ".window"));
+if (process.platform === "win32" && app.isPackaged) app.setAppUserModelId(idOf(asked ? home : null));
 
 /** What comes with the app. (Programs that aren't Agorable read those files too, so they aren't in its archive.) */
 const RESOURCES = path.join(app.getAppPath().replace(/app\.asar$/, "app.asar.unpacked"), "resources");
 
 // For tests: the window is there, but out of sight, and it never takes the keyboard from whoever is working.
 const ASIDE = process.env.AGORABLE_ASIDE === "1";
+/** Where the other Agorables are, next to the first one. */
+const NEAR = ASIDE ? home : os.homedir();
 /** Started with the computer: it stays next to the clock until it's asked for. */
 const HIDDEN = process.argv.includes("--hidden");
 
@@ -141,16 +145,19 @@ function openPath(file: string): void {
 
 const outside = (url: string): void => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); };
 
+/** What it's called, also in the taskbar. */
+const called = (): string => (agora?.settings.title ? `${agora.settings.title}: Agorable` : "Agorable");
 function show(): void {
     const file = path.join(app.getPath("userData"), "window.json"), was = readJson<{ width: number; height: number; x?: number; y?: number; max?: boolean }>(file);
     // (the screen it was on may be gone)
     const seen = was?.x !== undefined && was.y !== undefined && screen.getAllDisplays().some(({ workArea: a }) => was.x! + was.width > a.x + 80 && was.x! < a.x + a.width - 80 && was.y! >= a.y - 10 && was.y! < a.y + a.height - 80);
     const w = win = new BrowserWindow({
-        width: was?.width ?? 1180, height: was?.height ?? 800, ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true } : seen ? { x: was!.x, y: was!.y } : {}), minWidth: 700, minHeight: 460, show: false, title: "Agorable", backgroundColor: "#211B28", icon: owl(64),
+        width: was?.width ?? 1180, height: was?.height ?? 800, ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true } : seen ? { x: was!.x, y: was!.y } : {}), minWidth: 700, minHeight: 460, show: false, title: called(), backgroundColor: "#211B28", icon: owl(64, false, agora?.settings.owl),
         titleBarStyle: MAC ? "hiddenInset" : "hidden", ...(MAC ? { trafficLightPosition: { x: 16, y: 16 } } : { titleBarOverlay: { color: "#00000000", symbolColor: "#808080", height: BAR - 2 } }),
         webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
     });
     if (was?.max) w.maximize();
+    w.on("page-title-updated", (e) => e.preventDefault());
     w.on("focus", () => { w.flashFrame(false); for (const n of shown.values()) n.close(); });
     counted = -1;
     if (agora) count(agora);
@@ -178,20 +185,20 @@ function front(where?: string, draft?: { text: string; files: string[] }): void 
 let tray: Tray | null = null, leaving = false;
 function besideClock(a: Agora): void {
     if (ASIDE) return;
-    tray = new Tray(owl(32));
+    tray = new Tray(owl(32, false, a.settings.owl));
     tray.on("click", () => front());
     dressTray(a);
 }
 let trayWas = "";
 function dressTray(a: Agora): void {
     if (!tray) return;
-    const s = a.people().filter((p) => p.live.status !== "asleep"), unread = Object.values(a.unread()).some(Boolean) || s.some((p) => p.live.ask), looks = a.extensions.list().filter((x) => x.on && x.style), now = JSON.stringify([s.map((p) => [p.id, p.name, p.live.line]), unread, looks.map((x) => x.name)]);
+    const s = a.people().filter((p) => p.live.status !== "asleep"), unread = Object.values(a.unread()).some(Boolean) || s.some((p) => p.live.ask), looks = a.extensions.list().filter((x) => x.on && x.style), now = JSON.stringify([s.map((p) => [p.id, p.name, p.live.line]), unread, looks.map((x) => x.name), a.settings.title, a.settings.owl]);
     if (now === trayWas) return;
     trayWas = now;
-    tray.setImage(owl(32, unread));
-    tray.setToolTip(s.length ? `Agorable: ${s.length} awake` : "Agorable: everybody's asleep");
+    tray.setImage(owl(32, unread, a.settings.owl));
+    tray.setToolTip(`${a.settings.title || "Agorable"}: ${s.length ? `${s.length} awake` : "everybody's asleep"}`);
     tray.setContextMenu(Menu.buildFromTemplate([
-        { label: "Open Agorable", click: () => front() }, { type: "separator" },
+        { label: `Open ${a.settings.title || "Agorable"}`, click: () => front() }, { type: "separator" },
         // (one that makes the window unreadable has to be turned off from somewhere else)
         ...looks.map((x) => ({ label: `Without the look of ${x.name}`, click: () => a.turnExtension(x.id, false) })), ...(looks.length ? [{ type: "separator" as const }] : []),
         ...s.slice(0, 20).map((p) => ({ label: `${p.name}: ${p.live.line.toLowerCase()}`.slice(0, 70), click: () => front(p.id) })), ...(s.length ? [{ type: "separator" as const }] : []),
@@ -250,7 +257,7 @@ function count(a: Agora): void {
 // ---------- what the window may ask for ----------
 
 const DOES = ["set", "change", "letGo", "changeRoom", "closeRoom", "join", "leave", "write", "speak", "callIn", "wake", "rest", "stop", "interrupt", "clear", "read", "again", "answer", "size", "input", "removeAccount", "signIn", "signedIn", "whoIs", "turnExtension", "againExtension", "removeExtension"] as const;
-const TELLS = ["snapshot", "look", "hatch", "open", "earlier", "memory", "keepFile", "addAccount", "extensionDoes", "extensionAsk"] as const;
+const TELLS = ["snapshot", "look", "hatch", "open", "earlier", "memory", "keepFile", "addAccount", "movesIn", "extensionDoes", "extensionAsk"] as const;
 
 function listen(a: Agora): void {
     const mine = (e: IpcMainInvokeEvent): void => { if (!e.senderFrame?.url.startsWith(`${ORIGIN}/`)) throw new Error("Not from the window."); };
@@ -267,6 +274,17 @@ function listen(a: Agora): void {
     ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory" | "extension", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "extension" ? a.extensions.folder(id!)?.dir ?? a.extensions.dir : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
     ipcMain.handle("within", (e, on?: boolean) => { mine(e); return ASIDE ? false : within(path.join(a.home.root, "bin"), on); });
     ipcMain.handle("end-frames", (e, id: string) => { mine(e); endFrames(e.sender, id); });
+    ipcMain.handle("others", (e) => { mine(e); return others(NEAR, home); });
+    ipcMain.handle("another", (e, title: string, coat: string) => {
+        mine(e);
+        try {
+            const dir = another(NEAR, String(title), String(coat));
+            if (app.isPackaged && !ASIDE) shortcut({ home: dir, title: String(title).trim(), owl: String(coat) });
+            if (!ASIDE) openOther(dir);
+            return null;
+        } catch (err) { return err instanceof Error ? err.message : String(err); }
+    });
+    ipcMain.handle("open-other", (e, dir: string) => { mine(e); if (others(NEAR, home).some((o) => o.home === dir)) openOther(dir); });
     ipcMain.handle("starts", (e, on?: boolean) => { mine(e); return starts(on); });
     ipcMain.handle("frame", (e, dark: boolean) => { mine(e); win?.setBackgroundColor(dark ? "#211B28" : "#FFFFFF"); if (!MAC) win?.setTitleBarOverlay({ color: "#00000000", symbolColor: dark ? "#C0B4CB" : "#5E5369", height: BAR - 2 }); });
     const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id) }));
@@ -278,6 +296,7 @@ function listen(a: Agora): void {
         if (n.type === "notify" && a.settings.tell !== "nothing") tell(a, { where: n.where ?? "", title: n.title, body: n.body, mine: true }, true);
         if (n.type === "open") front(n.where ?? undefined, { text: n.text, files: n.files });
         if (["line", "read", "cleared", "assistant-gone", "room-gone"].includes(n.type)) count(a);
+        if (n.type === "settings" && win) { win.setTitle(called()); if (!MAC) win.setIcon(owl(64, false, a.settings.owl)); }
         if (n.type !== "line") dressTray(a);
     });
 }

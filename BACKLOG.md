@@ -51,9 +51,9 @@ around it. Then what comes after. One commit for each piece, and it's ticked in 
 ### 6. Moving in
 
 - [ ] An installer for Windows, and a package for macOS and Linux
-- [ ] An assistant that already has a folder, with instructions of its own, can be brought in
-- [ ] Two of them side by side, each with its own folder, name and icon
-- [ ] A day with many messages, rooms and assistants: nothing lost, and the window stays quick
+- [x] An assistant that already has a folder, with instructions of its own, can be brought in
+- [x] Two of them side by side, each with its own folder, name and icon
+- [x] A day with many messages, rooms and assistants: nothing lost, and the window stays quick
 
 ## After
 

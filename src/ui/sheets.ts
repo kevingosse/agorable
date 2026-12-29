@@ -4,16 +4,17 @@
 
 // The few forms: somebody new, or another name and body; a room and its settings; letting somebody go; and the settings.
 
-import { fill, h, icon, menu, near, paint } from "./dom.ts";
+import { fill, h, icon, list, menu, near, paint } from "./dom.ts";
 import type { Items } from "./dom.ts";
 import * as extensions from "./extensions.ts";
 import * as home from "./home.ts";
 import { TONES, WHAT, ideas as unused, ideaTile } from "./ideas.ts";
 import type { Idea } from "./ideas.ts";
-import { accentOf, choices, scenes, standing, still, tile, view } from "./look.ts";
+import { OWLS } from "../shared/owl.ts";
+import { accentOf, choices, owl, scenes, standing, still, tile, view } from "./look.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, signed } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, ExtensionInfo, Permissions, RoomInfo, Settings } from "../shared/types.ts";
+import type { Assistant, Brought, ExtensionInfo, Permissions, RoomInfo, Settings } from "../shared/types.ts";
 import { roomKey, SIGN_IN } from "../shared/types.ts";
 import { Shell } from "./term.ts";
 
@@ -109,8 +110,12 @@ export function permissionsChip(now: Permissions | null, change: (p: Permissions
 export function ideas(): void {
     if (!people.size) return home.show("new");
     open("New assistant", h("div", h("p.dim.lead", WHAT), h("div.ideas", unused().map((x) => ideaTile(x, (i) => agent(null, i))),
-        h("button.idea.own-idea", { type: "button", data: { first: "" }, onclick: () => agent() }, h("span.idea-mark", icon("plus", 18)), h("span", h("b", "Something else"), h("small", "Say what it's for, the rest can come later"))))), [cancel()], { width: 720 });
+        h("button.idea.own-idea", { type: "button", data: { first: "" }, onclick: () => agent() }, h("span.idea-mark", icon("plus", 18)), h("span", h("b", "Something else"), h("small", "Say what it's for, the rest can come later"))), bringTile())), [cancel()], { width: 720 });
 }
+
+/** For those who had assistants before Agorable. */
+export const brings = (): void => { void bridge.pickFolder().then(async (f) => { if (f) agent(null, null, await ask.movesIn(f)); }); };
+const bringTile = (): HTMLElement => h("button.idea.own-idea.brings", { type: "button", onclick: brings }, h("span.idea-mark", icon("folder", 18)), h("span", h("b", "One that you have already"), h("small", "It has a folder with its instructions. It moves in as it is")));
 
 const NAMES = ["Juniper", "Biscuit", "Olive", "Pip", "Saffron", "Noodle", "Pebble", "Sorrel", "Tofu", "Waffle", "Clementine", "Pixel", "Fig", "Marlow", "Bean", "Clover"];
 const any = <T>(from: T[]): T => from[Math.floor(Math.random() * from.length)]!;
@@ -120,14 +125,14 @@ function freshBody(harness: string): { species: string; coat: string } {
     return any(left.length ? left : all);
 }
 
-export function agent(who: Person | null = null, idea: Idea | null = null): void {
+export function agent(who: Person | null = null, idea: Idea | null = null, brought: Brought | null = null): void {
     const runs = harnesses.find((x) => x.version !== null) ?? harnesses[0]!;
     const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : freshBody(runs.id));
-    const d = { species: look.species, coat: look.coat, name: who?.name ?? freshName(), harness: who?.harness ?? runs.id, model: who?.model ?? "default", job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: null as string | null };
+    const d = { species: look.species, coat: look.coat, name: who?.name ?? (brought?.name || freshName()), harness: who?.harness ?? runs.id, model: who?.model ?? "default", job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: brought?.folder ?? null as string | null, ownMemory: !!brought };
     const into = new Set<string>();
 
     const go = h("button.btn.main", { onclick: () => (who ? save() : void create()) }) as HTMLButtonElement;
-    const label = (): void => { go.textContent = who ? "Save" : `Say hello to ${d.name || "it"}`; go.disabled = !d.name || (!who && !d.job); go.title = who || d.job ? "" : "What's its role?"; };
+    const label = (): void => { go.textContent = who ? "Save" : `Say hello to ${d.name || "it"}`; go.disabled = !d.name || (!who && !brought && !d.job); go.title = go.disabled ? "What's its role?" : ""; };
     const text = (key: "name" | "job" | "personality", props: Record<string, unknown>): HTMLInputElement => h("input", { type: "text", spellcheck: "false", value: d[key], oninput: (e: Event) => { d[key] = (e.target as HTMLInputElement).value.trim(); label(); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing) go.click(); }, ...props }) as HTMLInputElement;
 
     // its body
@@ -141,7 +146,7 @@ export function agent(who: Person | null = null, idea: Idea | null = null): void
         paint(form, accentOf(d.species, d.coat));
     };
     const name = text("name", { maxlength: "18", "aria-label": "Name", data: who ? { first: "" } : {} });
-    const surprise = h("button.icon-btn.surprise", { type: "button", title: "Surprise me", "aria-label": "Surprise me", onclick: () => { Object.assign(d, freshBody(d.harness)); if (!who) { d.name = name.value = freshName(); label(); } dress(); } }, icon("dice", 17));
+    const surprise = h("button.icon-btn.surprise", { type: "button", title: "Surprise me", "aria-label": "Surprise me", onclick: () => { Object.assign(d, freshBody(d.harness)); if (!who && !brought) { d.name = name.value = freshName(); label(); } dress(); } }, icon("dice", 17));
 
     // its role first: everything else has a sensible answer already
     const job = text("job", { maxlength: "60", "aria-label": "Its role", placeholder: idea?.project ? "The tide tables" : "Taxes and papers", data: who ? {} : { first: "" } });
@@ -157,10 +162,11 @@ export function agent(who: Person | null = null, idea: Idea | null = null): void
     const works = field("Works on", folder);
     fill(form, h("div.dress-side", h("div.dress-frame", stage, surprise), species, coats),
         h("div.dress-main", field("Name", name), who ? h("p.dim", "Its role, its personality and its memory stay as they are.") : [
-            idea?.project ? works : null, field("Role", job), field("Personality", tones, own),
+            brought ? field("Its folder", h("p.its-folder", d.folder), h("p.dim", brought.says.length ? `It reads ${list(brought.says)} there each time it wakes up, as it did before. Nothing in there is changed.` : "There's nothing there that it would read by itself when it wakes up. Is it the right one?", brought.there.length ? ` ${list(brought.there)} ${brought.there.length > 1 ? "work" : "works"} there already.` : "")) : null,
+            idea?.project ? works : null, field(brought ? "In a few words, for the others" : "Role", job), brought ? field("Memory", choice<boolean>([[true, "Its own way, as before"], [false, "Agorable keeps it"]], d.ownMemory, (v) => { d.ownMemory = v; })) : field("Personality", tones, own),
             field("Awake", choice<boolean>([[false, "When needed"], [true, "All the time"]], d.always, (v) => { d.always = v; })),
-            idea?.project ? null : works, rooms.size ? field("Rooms", where) : null, field("Runs on", model)]));
-    open(who ? `Another ${who.name}` : people.size ? "New assistant" : "Your first assistant", form, [who || !people.size ? null : h("button.btn.to-ideas", { onclick: ideas }, icon("reply", 14), "Ideas"), h("span.grow"), cancel(), go], { width: 660, cls: "wide" });
+            idea?.project || brought ? null : works, rooms.size ? field("Rooms", where) : null, field("Runs on", model)]));
+    open(who ? `Another ${who.name}` : brought ? "One that moves in" : people.size ? "New assistant" : "Your first assistant", form, [who || !people.size ? null : h("button.btn.to-ideas", { onclick: ideas }, icon("reply", 14), "Ideas"), h("span.grow"), cancel(), go], { width: 660, cls: "wide" });
 
     function save(): void { ask.change(who!.id, { name: d.name, species: d.species, coat: d.coat }); close(); }
     async function create(): Promise<void> {
@@ -186,14 +192,14 @@ export function room(r: RoomInfo | null = null): void {
     const d = { name: r?.name ?? "", about: r?.about ?? "", scene: r?.scene ?? any(Object.keys(scenes)), color: r?.color ?? COLORS.find((c) => ![...rooms.values()].some((x) => x.color === c)) ?? any(COLORS) }, inside = new Set(r?.members);
     const go = h("button.btn.main", { onclick: () => void done() }, r ? "Save" : "Create") as HTMLButtonElement;
     const text = (key: "name" | "about", props: Record<string, unknown>): HTMLElement => h("input", { type: "text", spellcheck: "false", value: d[key], oninput: (e: Event) => { d[key] = (e.target as HTMLInputElement).value.trim(); go.disabled = !d.name; }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && d.name) void done(); }, ...props });
-    const list = h("div.pick-row"), views = h("div.views");
-    const drawPeople = (): void => fill(list, [...people.values()].sort((a, b) => Number(r?.members.includes(b.id)) - Number(r?.members.includes(a.id)) || a.name.localeCompare(b.name)).map((p) => h("button.pick", { type: "button", title: `${p.job}${awake(p) ? "" : " (asleep)"}`, class: inside.has(p.id) ? "on" : "", "aria-pressed": String(inside.has(p.id)), onclick: () => { if (!inside.delete(p.id)) inside.add(p.id); drawPeople(); } }, tile(p, 38, awake(p) ? "idle" : "asleep"), p.name)));
+    const row = h("div.pick-row"), views = h("div.views");
+    const drawPeople = (): void => fill(row, [...people.values()].sort((a, b) => Number(r?.members.includes(b.id)) - Number(r?.members.includes(a.id)) || a.name.localeCompare(b.name)).map((p) => h("button.pick", { type: "button", title: `${p.job}${awake(p) ? "" : " (asleep)"}`, class: inside.has(p.id) ? "on" : "", "aria-pressed": String(inside.has(p.id)), onclick: () => { if (!inside.delete(p.id)) inside.add(p.id); drawPeople(); } }, tile(p, 38, awake(p) ? "idle" : "asleep"), p.name)));
     const drawViews = (): void => fill(views, Object.entries(scenes).map(([id, s]) => h("button.view-pick", { type: "button", title: s.about ?? s.name, class: id === d.scene ? "on" : "", "aria-pressed": String(id === d.scene), onclick: () => { d.scene = id; for (const b of views.children) { const on = b === views.children[Object.keys(scenes).indexOf(id)]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } } }, view(id, d.color), h("span", s.name))));
     drawPeople();
     drawViews();
     go.disabled = !d.name;
     const el = open(r ? r.name : "A new room", h("div.room", h("div.room-top", field("Name", text("name", { placeholder: "Garden", maxlength: "30", "aria-label": "Name" })), field("What it's about", text("about", { placeholder: "Who does what, and when it rains", maxlength: "120", "aria-label": "What it's about" }))),
-        people.size ? field("Who's in it", list, h("p.dim", "Those who are awake read all that's said here. The others don't, until somebody wakes them up.")) : null, field("Its picture", views)),
+        people.size ? field("Who's in it", row, h("p.dim", "Those who are awake read all that's said here. The others don't, until somebody wakes them up.")) : null, field("Its picture", views)),
         [r ? h("button.btn.quiet-danger", { onclick: () => remove(r) }, icon("trash", 14), "Delete the room") : null, h("span.grow"), cancel(), go], { width: 660 });
     paint(el, d.color);
 
@@ -266,6 +272,21 @@ function signIn(id: string, name: string): void {
     shell.begin();
 }
 
+/** Another one next to this one; or another name and owl for this one. */
+function agorable(self: boolean): void {
+    let coat = self ? settings.owl : Object.keys(OWLS).find((c) => c !== settings.owl)!;
+    const name = h("input", { type: "text", maxlength: "24", spellcheck: "false", placeholder: self ? "Agorable" : "Work", value: self ? settings.title : "", data: { first: "" }, oninput: () => { go.disabled = !self && !name.value.trim(); wrong.textContent = ""; }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && !go.disabled) go.click(); } }) as HTMLInputElement;
+    const wrong = h("p.wrong", { role: "alert" }), row = h("div.dress-row"), draw = (): void => fill(row, Object.keys(OWLS).map((c) => h("button.dress.of-owl", { type: "button", class: c === coat ? "on" : "", title: c, "aria-label": c, "aria-pressed": String(c === coat), onclick: () => { coat = c; draw(); } }, owl(c))));
+    const go = h("button.btn.main", { disabled: !self, onclick: async () => {
+        if (self) { ask.set({ title: name.value.trim(), owl: coat }); return settingsSheet(); }
+        const no = await bridge.another(name.value.trim(), coat);
+        if (no) wrong.textContent = no; else settingsSheet();
+    } }, self ? "Save" : "Open it") as HTMLButtonElement;
+    draw();
+    open(self ? "This Agorable" : "Another Agorable", h("div", self ? null : h("p.dim.lead", "It runs next to this one, with a folder, assistants, rooms and settings of its own. Neither knows about the other."), field("Name", name), field("Owl", row), wrong), [h("button.btn", { onclick: settingsSheet }, "Back"), go], { width: 440 });
+}
+
+let next: { home: string; title: string; owl: string }[] = [];
 let starts: boolean | null = null, within: boolean | null = null;
 export function settingsSheet(): void {
     const body = h("div.set-main"), row = (name: string, note: string | null, end: Node | null): HTMLElement => h("div.set-row", h("span", h("b", name), note ? h("small", note) : null), end);
@@ -280,9 +301,12 @@ export function settingsSheet(): void {
         starts === null ? null : row("Start with the computer", "Without opening its window", choice<boolean>([[true, "Yes"], [false, "No"]], starts, (on_) => { starts = on_; void bridge.starts(on_); })),
         within === null ? null : row("The “agorable” command", "For your scripts, in any terminal", choice<boolean>([[true, "Yes"], [false, "No"]], within, (yes) => { within = yes; bridge.within(yes).catch(() => { within = !yes; draw(); }); })),
         row("Where everything is", root, h("button.btn.small", { onclick: () => bridge.openFolder("home") }, icon("folder", 14), "Open")),
+        row("Another Agorable", next.length ? null : "For work, or to try things in. With a folder and assistants of its own", h("div.chips", next.map((o) => h("button.btn.small.other", { title: o.home, onclick: () => void bridge.openOther(o.home) }, owl(o.owl), o.title || "Agorable")), h("button.btn.small", { onclick: () => agorable(false) }, icon("plus", 13), "New"))),
+        settings.title || next.length ? row("This one", "Its name, and the colour of its owl", h("button.btn.small", { onclick: () => agorable(true) }, owl(), settings.title || "Agorable")) : null,
         ...extensions.rows());
     draw();
     void bridge.starts().then((is) => { starts = is; draw(); });
+    void bridge.others().then((all) => { next = all; draw(); });
     void bridge.within().then((is) => { within = is; draw(); }, () => {});
     open("Settings", body, [h("button.btn.main", { onclick: close, data: { first: "" } }, "Done")], { width: 560 });
     sheet!.off = on("cast signed extensions", (what) => { if (!what) draw(); });

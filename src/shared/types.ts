@@ -25,6 +25,8 @@ export interface Assistant {
     model: string;
     /** The folder it works on, if any. Its own folder is something else. */
     folder: string | null;
+    /** It has a way of its own to remember, from before it came here. If not, Agorable keeps its memory for it. */
+    ownMemory: boolean;
     /** Starts with Agorable. */
     always: boolean;
     /** What it has to do when it starts with nobody writing to it. */
@@ -42,6 +44,17 @@ export interface Assistant {
     options: string;
     /** What it finds in its environment, besides what everybody does. Some are there and empty, and that means something too. */
     env: Record<string, string>;
+}
+
+/** A folder where an assistant worked before it came here. */
+export interface Brought {
+    folder: string;
+    /** What it could be called, after its folder. */
+    name: string;
+    /** The files that tell it what it is: those that the program it runs on reads by itself. */
+    says: string[];
+    /** Those who work there already, by name. */
+    there: string[];
 }
 
 /** Another sign-in, with a plan or a key of its own, for a program that assistants run on. */
@@ -155,6 +168,9 @@ export interface Settings {
     sound: boolean;
     /** Besides the usual one of each program. */
     accounts: Account[];
+    /** What this Agorable is called, when there are several on one computer, and the colour of its owl. */
+    title: string;
+    owl: string;
     /** Closing the window leaves everybody at work. If not, it quits. */
     stays: boolean;
 }

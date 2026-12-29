@@ -30,7 +30,7 @@ export function dress(): void {
     const rail = settings.side === "rail", at = list?.scrollTop ?? 0, arrow = button(`${rail ? "Unfold" : "Fold"} the list (${cmd("B")})`, "sidebar", fold, "fold");
     side.classList.toggle("rail", rail);
     fill(side,
-        h("header.side-top", { data: { drag: "" } }, h("div.app-mark", owl(), h("b", "Agorable")), rail ? null : arrow),
+        h("header.side-top", { data: { drag: "" } }, h("div.app-mark", owl(), h("b", settings.title || "Agorable")), rail ? null : arrow),
         rail ? h("div.starters", arrow) : null,
         list = h("div.side-list", sections()),
         h("footer.side-foot", rail ? button("Settings", "gear", () => sheets.settingsSheet()) : h("button.side-link", { onclick: () => sheets.settingsSheet() }, icon("gear"), "Settings")));

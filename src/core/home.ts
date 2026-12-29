@@ -71,7 +71,7 @@ export class Home {
     /** For one that's gone: another one could get its name some day. */
     forget(id: string): void { this.allow(id, null); }
 
-    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true, ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true, title: "", owl: "gold", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
 
     up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }
@@ -107,7 +107,7 @@ export class Home {
             if (!kept) return [];
             const { role, personality } = parts(read(path.join(this.folderOf(id), "instructions.md")) ?? "");
             return [{
-                name: id, job: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, always: false, resumes: true, pinned: true,
+                name: id, job: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, ownMemory: false, always: false, resumes: true, pinned: true,
                 ...kept, ...NOTHING, ...allowed[id], id, role, personality,
             }];
         });

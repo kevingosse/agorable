@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Assistant, Answer, ExtensionInfo, Guest, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
+import type { Assistant, Answer, Brought, ExtensionInfo, Guest, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
 import { isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -28,6 +28,11 @@ export interface Bridge {
     frame(dark: boolean): void;
     /** Whether terminals find the "agorable" command; or decides it. */
     within(on?: boolean): Promise<boolean>;
+    /** The Agorables that are there besides this one. */
+    others(): Promise<{ home: string; title: string; owl: string }[]>;
+    /** Makes one, and opens it; or opens one that's there. */
+    another(title: string, owl: string): Promise<string | null>;
+    openOther(home: string): Promise<void>;
     /** Whether it starts with the computer; or decides it. */
     starts(on?: boolean): Promise<boolean>;
 }
@@ -38,7 +43,7 @@ export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true }, home = "", signed: Signed = {}, guests: Guest[] = [], extensions: ExtensionInfo[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true, title: "", owl: "gold" }, home = "", signed: Signed = {}, guests: Guest[] = [], extensions: ExtensionInfo[] = [];
 /** For a window that shows nothing but one of them. */
 export const only = (x: ExtensionInfo[]): void => { extensions = x; };
 /** What the programs of extensions tell their pages, and what those pages may hear. */
@@ -80,6 +85,7 @@ export const ask = {
     signedIn: call("signedIn") as () => void,
     addAccount: (x: { harness: string; name: string; folder: string | null }) => bridge.call("addAccount", x) as Promise<string>,
     removeAccount: call("removeAccount") as (id: string) => void,
+    movesIn: (folder: string) => bridge.call("movesIn", folder) as Promise<Brought>,
     /** The same as change, for those who want to know why it wasn't. */
     changing: (id: string, patch: Partial<Assistant>) => bridge.call("change", id, patch) as Promise<void>,
     memory: (id: string) => bridge.call("memory", id) as Promise<{ files: number; at: number }>,

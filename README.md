@@ -13,6 +13,8 @@ its own, and a face.
 - Agorable stays next to the clock when its window is closed, and those who were awake go on where they were after a restart.
 - The `agorable` command, for your own scripts.
 - Extensions: a page of your own in a tab, something to see at a glance, a panel beside a conversation, another look, new things that assistants can do. You ask an assistant for it, it makes it, and nothing is on before you've seen what it wants and said yes.
+- One that you had before, in a folder with a `CLAUDE.md` and a memory of its own, moves in as it is.
+- Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
 
 Not there yet: conversations with nobody in particular, assistants on the desktop, other programs to run on
@@ -29,8 +31,9 @@ npm start
 
 It was only tried on Windows so far. It's meant to work on macOS and Linux too, but nobody has checked.
 
-Everything is in one folder, `agorable`, in your home folder: plain files, laid out as `src/core/home.ts` says. To have
-another Agorable next to it, with a folder of its own, set `AGORABLE_HOME`, or start it with `npm start -- --home=<folder>`.
+Everything is in one folder, `agorable`, in your home folder: plain files, laid out as `src/core/home.ts` says. The
+settings can open another Agorable next to it, with a folder of its own. So does `AGORABLE_HOME`, or
+`npm start -- --home=<folder>`, for a folder that's somewhere else.
 
 ## From a script
 

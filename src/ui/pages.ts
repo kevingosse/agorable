@@ -23,7 +23,7 @@ export function beginning(): Page {
     const refresh = (): void => {
         const nest = h("div.nest", standing(EGG, "idle", 4));
         if (harnesses.some((x) => x.version !== null)) return fill(inside, nest, h("h2", "Your first assistant"), h("p.dim.lead", WHAT),
-            h("div.ideas", ideas().slice(0, 6).map((x) => ideaTile(x, (i) => sheets.agent(null, i)))), h("button.inline.something", { onclick: () => sheets.agent() }, "Something else"));
+            h("div.ideas", ideas().slice(0, 6).map((x) => ideaTile(x, (i) => sheets.agent(null, i)))), h("div.other-ways", h("button.inline.something", { onclick: () => sheets.agent() }, "Something else"), h("button.inline.brings", { onclick: sheets.brings }, "One that you have already")));
         const again = h("button.btn.main", { onclick: () => { again.textContent = "Looking…"; void ask.look(); } }, "Look again");
         fill(inside, nest, h("h2", "Something to run on"), h("p.dim.lead", "Agorable is free. Assistants run on a program of yours, with your own plan, and none was found on this computer."),
             harnesses.map((x) => h("p.lead", h("b", x.program), " ", h("a", { href: x.site, target: "_blank" }, "Where to get it"))), h("p.dim.lead", "Install it, sign in once in a terminal, and come back."), again);

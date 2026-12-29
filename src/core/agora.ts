@@ -10,7 +10,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isNews, roomKey, SIGN_IN } from "../shared/types.ts";
-import type { Answer, Assistant, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
 import { endAll, Extensions } from "./extensions.ts";
 import { slug } from "./files.ts";
 import type { Harness } from "./harness.ts";
@@ -219,12 +219,17 @@ export class Agora {
 
     hatch(who: Partial<Omit<Assistant, "id">> & { name: string }): string {
         const id = slug(who.name, (x) => this.all.has(x) || fs.existsSync(this.home.folderOf(x)));
-        const a: Assistant = { job: "", role: "", personality: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, always: false, resumes: true, pinned: true, ...NOTHING, ...who, name: who.name.trim() || "Nameless", id };
+        const a: Assistant = { job: "", role: "", personality: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, ownMemory: false, always: false, resumes: true, pinned: true, ...NOTHING, ...who, name: who.name.trim() || "Nameless", id };
         this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);
         this.changed(id);
         return id;
+    }
+    /** What's in a folder where an assistant worked before. It stays as it is: Agorable only gives it a name and a face. */
+    movesIn(folder: string, harness = "claude"): Brought {
+        const at = path.resolve(folder), reads = this.o.harnesses.find((h) => h.info.id === harness)?.reads ?? [], words = path.basename(at).replace(/[-_.]+/g, " ").trim();
+        return { folder: at, name: (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 18).trim(), says: reads.filter((f) => fs.existsSync(path.join(at, f))), there: [...this.all.values()].filter((a) => a.folder && path.resolve(a.folder) === at).map((a) => a.name) };
     }
     change(id: string, patch: Partial<Omit<Assistant, "id">>): void {
         const a = { ...this.get(id), ...patch, id };
@@ -482,7 +487,7 @@ export class Agora {
         const permissions = a.permissions ?? this.kept.permissions;
         let s: Session;
         try {
-            s = new Session(a, harness, this.o.terminals, (key) => harness.launch({ assistant: a, permissions, options: split(a.options), env: { ...this.o.env, ...(account ? harness.accounts?.env(account.folder) : {}), ...a.env }, reads: [this.home.files, this.extensions.dir], guarded: this.home.guarded, hidden: this.home.hidden, own, cwd, run, bin: path.join(this.o.resources, "bin"), resume: was?.talk ?? null, instructions: words, url: this.server.url, key }), { permissions, trusted: !a.folder }, {
+            s = new Session(a, harness, this.o.terminals, (key) => harness.launch({ assistant: a, permissions, options: split(a.options), env: { ...this.o.env, ...(account ? harness.accounts?.env(account.folder) : {}), ...a.env }, reads: [this.home.files, this.extensions.dir], ownMemory: a.ownMemory, guarded: this.home.guarded, hidden: this.home.hidden, own, cwd, run, bin: path.join(this.o.resources, "bin"), resume: was?.talk ?? null, instructions: words, url: this.server.url, key }), { permissions, trusted: !a.folder }, {
                 changed: () => this.changed(id),
                 data: (d, whole) => { if (this.watched?.id === id) this.watched.data(d, whole); },
                 // The user wrote to it, and it only answered in its terminal. That happens, and shouldn't be lost.

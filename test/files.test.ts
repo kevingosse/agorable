@@ -59,7 +59,7 @@ test("names of folders", () => {
 test("instructions edited by hand", () => {
     assert.deepEqual(parts("# Role\r\n\r\nCooks.\r\n\r\n## Bread\r\nDaily.\r\n# Personality\r\nCalm."), { role: "Cooks.\n\n## Bread\nDaily.", personality: "Calm." });
     assert.deepEqual(parts("Just cooks."), { role: "Just cooks.", personality: "" });
-    const home = new Home(path.join(dir, "home")), a = { id: "boo", name: "Boo", job: "", role: "Cooks.", personality: "", species: "boo", coat: "lavender", harness: "claude", model: "default", folder: null, always: false, resumes: true, pinned: true, ...NOTHING };
+    const home = new Home(path.join(dir, "home")), a = { id: "boo", name: "Boo", job: "", role: "Cooks.", personality: "", species: "boo", coat: "lavender", harness: "claude", model: "default", folder: null, ownMemory: false, always: false, resumes: true, pinned: true, ...NOTHING };
     home.saveAssistant(a);
     const file = path.join(home.folderOf("boo"), "instructions.md");
     fs.writeFileSync(file, "Cooks.\n");
@@ -69,7 +69,7 @@ test("instructions edited by hand", () => {
 });
 
 test("what an assistant is allowed to do isn't in its own folder", () => {
-    const home = new Home(path.join(dir, "allowed")), a = { id: "boo", name: "Boo", job: "", role: "", personality: "", species: "boo", coat: "lavender", harness: "claude", model: "default", folder: null, always: false, resumes: true, pinned: true, ...NOTHING, wakes: ["pip"], permissions: "ask" as const };
+    const home = new Home(path.join(dir, "allowed")), a = { id: "boo", name: "Boo", job: "", role: "", personality: "", species: "boo", coat: "lavender", harness: "claude", model: "default", folder: null, ownMemory: false, always: false, resumes: true, pinned: true, ...NOTHING, wakes: ["pip"], permissions: "ask" as const };
     home.saveAssistant(a);
     const file = path.join(home.folderOf("boo"), "assistant.json"), own = JSON.parse(fs.readFileSync(file, "utf8"));
     assert.ok(!("permissions" in own) && !("wakes" in own));
@@ -126,7 +126,7 @@ test("what was said long ago is read a page at a time, without a line lost or tw
 });
 
 test("what's worth telling the user when they're elsewhere", () => {
-    const settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live });
+    const settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true, title: "", owl: "gold" }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live });
     const worth = notices(() => ({ settings, assistant: () => live(null), room: () => ({ name: "Kitchen" }) as RoomInfo })), line = (where: string, l: Partial<Line>): News => ({ type: "line", where, line: { at: 1, from: "boo", name: "Boo", text: "", ...l } });
     assert.deepEqual(worth(line("boo", { text: "**Done**, in `a.txt`" })), { where: "boo", title: "Boo", body: "Done, in a.txt", mine: true });
     assert.equal(worth(line("boo", { from: "you", text: "x" })), null);

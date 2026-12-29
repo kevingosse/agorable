@@ -14,7 +14,8 @@ import "./engine/mascots.js";
 import "./engine/wardrobe.js";
 import "./engine/scenes.js";
 import { h, shades } from "./dom.ts";
-import { OWL, OWL_INK } from "../shared/owl.ts";
+import { settings } from "./state.ts";
+import { OWL, owlInk } from "../shared/owl.ts";
 
 export const choices = kit.choices, accentOf = kit.accentOf, scenes = kit.scenes.all;
 export const stamp = (scene: string, color: string, size = 26): HTMLElement => kit.scenes.stamp(scene, color, size);
@@ -60,4 +61,4 @@ export function standing(b: Body, mood: string, scale: number): HTMLElement {
     const pic = still(b.species, b.coat, mood), k = pic.h * scale > 100 ? (scale * 100) / (pic.h * scale) : scale;
     return h("img.standing", { src: pic.url, alt: "", width: String(Math.round(pic.w * k)), height: String(Math.round(pic.h * k)), draggable: "false" });
 }
-export const owl = (): HTMLElement => h("span.owl", { html: `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">${OWL.flatMap((row, y) => [...row].map((c, x) => (OWL_INK[c] ? `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${OWL_INK[c]}"/>` : ""))).join("")}</svg>` });
+export const owl = (coat = settings.owl, ink = owlInk(coat)): HTMLElement => h("span.owl", { html: `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">${OWL.flatMap((row, y) => [...row].map((c, x) => (ink[c] ? `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${ink[c]}"/>` : ""))).join("")}</svg>` });

@@ -126,6 +126,34 @@ suite("Extensions", { concurrency: 4 }, () => {
         await until(() => !running(child), 9000);
     });
 
+    test("turned on and off while the one before is finishing: one program at a time, and none is left behind", async () => {
+        const t = await agora(), pids = (): number[] => { try { return fs.readFileSync(path.join(t.home, "extension-data/slow/pids.txt"), "utf8").trim().split("\n").map(Number); } catch { return []; } };
+        try {
+            const SLOW = `const a = require(process.env.AGORABLE_LIB), fs = require("node:fs"), path = require("node:path"), pids = path.join(a.data, "pids.txt");
+fs.appendFileSync(pids, process.pid + "\\n");
+a.answers({ pid: () => process.pid });
+a.on("stop", async () => { await new Promise((r) => setTimeout(r, 700)); await a.store.set("last", process.pid); });`;
+            extension(t.home, "slow", { "program.js": SLOW, "extension.json": { name: "Slow", program: ["node", "program.js"] } });
+            await until(() => is(t, "slow"));
+            t.a.turnExtension("slow", true);
+            const { version } = await ready(t, "slow"), first = await t.a.extensionAsk("slow", "pid", null);
+            extension(t.home, "slow", { "program.js": `${SLOW}\n// changed` });
+            await until(() => is(t, "slow")!.version > version);
+            // (the first one is still finishing)
+            t.a.turnExtension("slow", true);
+            t.a.turnExtension("slow", false);
+            t.a.turnExtension("slow", true);
+            const second = await t.a.extensionAsk("slow", "pid", null);
+            assert.equal(await t.a.extensions.does("slow", "store.get", { key: "last" }), first, "it had the time to save, before the next one began");
+            await new Promise((r) => setTimeout(r, 1200));
+            assert.deepEqual(pids(), [first, second], "nothing was started twice");
+            assert.equal(await t.a.extensionAsk("slow", "pid", null), second);
+            t.a.turnExtension("slow", false);
+        } finally { await t.a.close(); }
+        assert.deepEqual(pids().filter(running), [], "Agorable is closed, and so are they");
+        fs.rmSync(t.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    });
+
     test("a task is done by somebody who's only there for that, and it counts as work", async () => {
         await using t = await agora();
         extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"], needs: ["tasks"] } });

@@ -172,7 +172,6 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 .first-ideas { display: grid; justify-items: center; width: 100%; margin-top: 2px; }
 .first-ideas h3 { font-size: 15px; }
 .first-ideas p { margin: 3px 0 13px; }
-.first-ideas > .inline { margin-top: 11px; }
 
 /* what an assistant could be for */
 .ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 7px; width: 100%; }
@@ -451,7 +450,6 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .toast button { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .field > .seg.seg { width: fit-content; }
 .begin.welcome h2 { margin-bottom: 0; } .begin.welcome .lead { margin: 4px 0 16px; text-align: center; max-width: 56ch; } .begin.welcome h2 ~ .lead + .lead { margin-top: -6px; }
-.something { margin-top: 14px; }
 .face { object-fit: contain; } .tile .face { object-position: bottom; }
 .for-now { margin-top: -9px; }
 .menu-item.danger .menu-label small { color: inherit; opacity: .8; }
@@ -496,3 +494,4 @@ textarea.code { width: 100%; padding: 8px 11px; border: 0; border-radius: 8px; b
 .wrong { margin-top: 10px; color: #C5394F; font-size: 13px; } [data-look="dark"] .wrong { color: #F08A98; } .wrong:empty { display: none; }
 /* other programs */
 .tile.nobody { display: grid; place-items: center; color: var(--t3); } .guests { display: inline-flex; align-items: center; gap: 3px; color: var(--t3); }
+.other-ways { display: flex; align-items: baseline; gap: 22px; margin-top: 13px; } .other-ways .inline { margin: 0; } .its-folder { font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; } .dress.of-owl .owl { width: 28px; height: 28px; } .btn .owl { width: 15px; height: 15px; } .set-row > .chips { max-width: 60%; justify-content: flex-end; } .card .keeper { margin-top: 8px; }

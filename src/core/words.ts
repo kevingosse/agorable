@@ -124,7 +124,9 @@ An assistant who's asleep hears nothing. ${mayWake.length === others.length ? "Y
         `# Changing Agorable
 
 Agorable can be changed: pages of its own for the user, something to see at a glance, another look, tools for assistants. When the user wants something like that, read ${around.guide} first. It says how.`,
-        `# Your memory
+        a.ownMemory ? `# Your memory
+
+You only remember what you write down. You have a way of your own to do that, with instructions for it: go on with those. Agorable keeps no memory for you. If you need a place for something else, you have a folder in Agorable: ${around.own}` : `# Your memory
 
 You only remember what you write down. Your own folder is ${around.own}, and your memory is ${around.memory}: plain files, organized however you like. Write there what you'll need another day, when you learn it: what the user likes, what was decided and why, where things are. Keep it short and current, and correct what's no longer true. You don't need to ask before writing there. Don't use any other memory you may have.
 

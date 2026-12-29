@@ -12,7 +12,7 @@ import { around, Frame } from "./frames.ts";
 import { owl } from "./look.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
-import { ask, bridge, extensions, on, people, unread } from "./state.ts";
+import { ask, bridge, extensions, on, people, settings, unread } from "./state.ts";
 import type { ExtensionInfo } from "../shared/types.ts";
 
 const WIDE = 320;
@@ -121,12 +121,12 @@ export class Bar {
         if (!shown) this.was = "";
         this.glance(small);
         if (!shown) return;
-        const n = [...unread.values()].reduce((a, b) => a + b, 0), at = this.at(), is = JSON.stringify([at, n, all.map((x) => [x.id, x.name, x.icon, x.count, ails(x)])]);
+        const n = [...unread.values()].reduce((a, b) => a + b, 0), at = this.at(), is = JSON.stringify([at, n, settings.title, settings.owl, all.map((x) => [x.id, x.name, x.icon, x.count, ails(x)])]);
         // (drawn again only if it isn't the same: a click that began on a tab still ends on it)
         if (is === this.was) return;
         this.was = is;
         const tab = (id: string | null, pic: Node, name: string, count: number, more: Items | null): HTMLElement => h("button.top-tab", { role: "tab", "aria-selected": String(at === id), class: at === id ? "on" : "", data: { tab: id ?? "" }, onclick: () => home.tab(id), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); if (more) menu(more, { x: e.clientX, y: e.clientY }); } }, pic, h("span", name), count ? h("i.unread", String(count)) : null);
-        fill(this.tabs, tab(null, owl(), "Agorable", n, null), all.map((x) => tab(x.id, ails(x) ? icon("warn", 15) : mark(x), x.name, x.wrong ? 0 : x.count, itsMenu(x))),
+        fill(this.tabs, tab(null, owl(), settings.title || "Agorable", n, null), all.map((x) => tab(x.id, ails(x) ? icon("warn", 15) : mark(x), x.name, x.wrong ? 0 : x.count, itsMenu(x))),
             button("Something more", "plus", create));
     }
     private glance(all: ExtensionInfo[]): void {

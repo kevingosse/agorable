@@ -139,7 +139,7 @@ export const claude: Harness = {
         return new Promise((done) => cp.execFile(file, args, { timeout: 15_000, windowsHide: true, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }, (err, out) => done(err ? null : /[\d.]+/.exec(out)?.[0] ?? "")));
     },
 
-    launch({ assistant, permissions, options, env: more, reads, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
+    launch({ assistant, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
         if (!program) throw new Error("Claude Code isn't on this computer.");
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
@@ -149,8 +149,8 @@ export const claude: Harness = {
         writeJson(settings, {
             hooks: { SessionStart: [{ hooks: [{ type: "command", ...hello }] }], ...Object.fromEntries(HOOKS.map((e) => [e, web(e)])) },
             crossSessionInbound: "accept",
-            // (what it remembers is in its own folder, whatever it runs on)
-            autoMemoryEnabled: false,
+            // (what it remembers is in its own folder, whatever it runs on. One that came with a way of its own keeps it)
+            ...(ownMemory ? {} : { autoMemoryEnabled: false }),
             permissions: { allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: [...guarded.map((f) => `Edit(${place(f)})`), ...hidden.map((f) => `Read(${place(f)})`)] },
         });
         writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, alwaysLoad: true } } });
@@ -197,6 +197,7 @@ export const claude: Harness = {
         return null;
     },
 
+    reads: ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
     once({ cwd, model, permissions, options, env }) {
         if (!program) throw new Error("Claude Code isn't on this computer.");
         // (with nothing but what it's asked: no server, no memory)

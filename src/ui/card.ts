@@ -67,7 +67,8 @@ export class Card {
                 this.area(p, "job", "Its job, in a few words", { maxlength: "60", class: "card-job", placeholder: "Its job, in a few words" }),
                 h("section", h("h3", "Role"), this.area(p, "role", "Role", { placeholder: "What it does, and what it never does" })),
                 h("section", h("h3", "Personality"), this.area(p, "personality", "Personality", { placeholder: "However it likes" })),
-                h("section", h("h3", "Memory"), h("button.its-memory", { title: "Look inside", onclick: () => bridge.openFolder("memory", p.id) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Nothing yet"), files ? h("small", `Last written ${when(at)}`) : null), icon("right", 12))),
+                p.ownMemory ? h("section", h("h3", "Memory"), h("p.dim", "It remembers in its own way, as it did before it came here."), this.keeper(p)) :
+                h("section", h("h3", "Memory"), h("button.its-memory", { title: "Look inside", onclick: () => bridge.openFolder("memory", p.id) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Nothing yet"), files ? h("small", `Last written ${when(at)}`) : null), icon("right", 12)), p.folder ? this.keeper(p) : null),
                 h("section", h("h3", "Awake"), seg, h("p.dim", p.always ? "It starts with Agorable, and follows what goes on." : "It costs nothing the rest of the time, and hears nothing. When it's done, it goes back to sleep by itself."),
                     p.always || p.first ? [h("h4", "When it starts by itself"), this.area(p, "first", "What it has to do when it starts by itself", { placeholder: "Nothing: it waits until somebody writes to it" })] : null),
                 others.length ? this.wakes(p, others) : null,
@@ -82,6 +83,11 @@ export class Card {
                 h("section.card-line", h("h3", "In the list"), h("button.chip", { "aria-pressed": String(p.pinned), onclick: () => set({ pinned: !p.pinned }) }, icon("pin", 14), p.pinned ? "Always" : "While it's awake")),
                 h("section.card-line", h("h3", "Started with"), h("button.chip.started", { title: "Options and environment of its own", onclick: () => sheets.startedWith(p) }, own.length ? own.join(", ") : "Nothing special")),
                 awake(p) ? h("p.dim", "A new role, folder, model or account counts from the next time it wakes up.") : null));
+    }
+    private keeper(p: Person): HTMLElement {
+        return h("button.chip.keeper", { onclick: (e: MouseEvent) => menu([
+            { label: "Agorable keeps it", note: "In a folder of its own, whatever it runs on", check: !p.ownMemory, act: () => ask.change(p.id, { ownMemory: false }) },
+            { label: "Its own way", note: "For one that had a memory before, and instructions for it", check: p.ownMemory, act: () => ask.change(p.id, { ownMemory: true }) }], near(e)) }, p.ownMemory ? "Its own way" : "Agorable keeps it", icon("down", 12));
     }
     // Whom it may wake up without asking.
     private wakes(p: Person, others: Person[]): HTMLElement {

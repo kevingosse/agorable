@@ -128,7 +128,20 @@ export class Extensions {
         this.closing = true;
         this.watcher?.close();
         for (const t of this.soon.values()) clearTimeout(t);
-        await Promise.all([...this.all.values()].map((x) => x.program?.stop()));
+        for (const x of this.all.values()) void this.end(x);
+        await Promise.all(this.ending.values());
+    }
+    /** Programs that were told to stop, and are finishing, by the id of their extension. */
+    private ending = new Map<string, Promise<void>>();
+    /** The only way that a program ends from here: it's waited for, before another one starts and before Agorable is closed. */
+    private end(x: One): Promise<void> {
+        const p = x.program, before = this.ending.get(x.id);
+        if (!p) return before ?? Promise.resolve();
+        x.program = null;
+        x.busy = null;
+        const done: Promise<void> = Promise.all([before, p.stop()]).then(() => { if (this.ending.get(x.id) === done) this.ending.delete(x.id); });
+        this.ending.set(x.id, done);
+        return done;
     }
 
     // ---------- from its folder to something that's on ----------
@@ -137,7 +150,7 @@ export class Extensions {
         const dir = path.join(this.dir, id), was = this.all.get(id);
         if (!fs.existsSync(path.join(dir, "extension.json"))) {
             // (begun, and without its first file yet; or gone)
-            if (was) { void was.program?.stop(); this.all.delete(id); this.changed(); }
+            if (was) { void this.end(was); this.all.delete(id); this.changed(); }
             return;
         }
         const now = Date.now(), x: One = { id, is: null, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, count: 0, busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
@@ -150,16 +163,19 @@ export class Extensions {
             if (x.loads.length > 12) throw new Error("It changes the files in its own folder all the time, and is loaded again each time. What it keeps goes in its data folder.");
         } catch (err) { x.wrong = err instanceof Error ? err.message : String(err); this.log(id, x.wrong); }
         this.all.set(id, x);
-        const go = (): void => { if (this.all.get(id) === x && !this.closing) this.run(x); };
-        if (was?.program) void was.program.stop().then(go); else go();
+        if (was) void this.end(was);
+        this.run(x);
         this.changed();
     }
+    /** Starts its program, if it has to run and doesn't yet. There's never more than one of it: they'd have the same data. */
     private run(x: One): void {
-        if (!this.isOn(x) || !x.is?.program || x.wrong) return;
+        if (this.closing || this.all.get(x.id) !== x || x.program || !this.isOn(x) || !x.is?.program || x.wrong) return;
+        const before = this.ending.get(x.id);
+        if (before) { void before.then(() => { this.run(x); this.changed(); }); return; }
         const dir = path.join(this.dir, x.id), data = this.dataOf(x.id);
         fs.mkdirSync(data, { recursive: true });
         const p = x.program = new Program(x.is.program, dir, { ...this.a.around, AGORABLE_DATA: data, AGORABLE_LIB: path.join(this.bin, "program.cjs"), AGORABLE_HOME: this.a.home.root, AGORABLE_EXTENSION: x.id }, {
-            says: (m) => this.heard(x, m),
+            says: (m) => this.heard(x, m, p),
             log: (text) => this.log(x.id, text),
             over: (why) => {
                 if (x.program !== p) return;
@@ -168,7 +184,7 @@ export class Extensions {
                 if (this.closing || this.all.get(x.id) !== x || !this.isOn(x)) return;
                 this.log(x.id, `Its program ended by itself: ${why}`);
                 // (once can happen. Twice in a minute, it isn't going to work)
-                if (Date.now() - x.fell > 60_000) { x.fell = Date.now(); setTimeout(() => { if (this.all.get(x.id) === x && !x.program && !this.closing) this.run(x); }, 1000); } else { x.wrong = `Its program ended by itself: ${why}`; }
+                if (Date.now() - x.fell > 60_000) { x.fell = Date.now(); setTimeout(() => { this.run(x); this.changed(); }, 1000); } else { x.wrong = `Its program ended by itself: ${why}`; }
                 this.changed();
             },
         });
@@ -193,7 +209,7 @@ export class Extensions {
         const x = this.all.get(id);
         if (!x || (on && !x.is)) return;
         this.keep(id, { on, no: !on, ...(on ? { agreed: wants(x.is!) } : {}) });
-        if (on) { if (x.wrong && !this.closing) return this.load(id); if (!x.program) this.run(x); } else { void x.program?.stop(); x.program = null; x.count = 0; x.busy = null; }
+        if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.busy = null; }
         this.changed();
     }
     private keep(id: string, what: Partial<Kept>): void {
@@ -205,7 +221,7 @@ export class Extensions {
     async remove(id: string, discard: (dir: string) => Promise<void>): Promise<void> {
         const x = this.all.get(id);
         if (!x) return;
-        await x.program?.stop();
+        await this.end(x);
         await discard(path.join(this.dir, id));
         await discard(this.dataOf(id));
         this.all.delete(id);
@@ -254,19 +270,24 @@ export class Extensions {
     async ask(id: string, what: string, data: unknown): Promise<unknown> {
         const x = this.all.get(id);
         if (!x?.is?.program) throw new Error("It has no program to ask.");
-        // (it may only be starting, or starting again)
-        for (let left = 60; left && !x.program && !x.wrong && this.isOn(x) && this.all.get(id) === x; left--) await new Promise((r) => setTimeout(r, 50));
-        if (!x.program) throw new Error(x.wrong ?? "Its program isn't running.");
-        return x.program.ask({ ask: what, data: data ?? null });
+        return (await this.up(x)).ask({ ask: what, data: data ?? null });
     }
-    private heard(x: One, m: Record<string, unknown>): void {
-        if (this.all.get(x.id) !== x) return;
+    /** Its program. It may only be starting, or starting again, and that's waited for. */
+    private async up(x: One): Promise<Program> {
+        for (let left = 120; left && !x.program && !x.wrong && this.isOn(x) && this.all.get(x.id) === x; left--) await new Promise((r) => setTimeout(r, 50));
+        if (!x.program) throw new Error(x.wrong ?? `The program of "${x.name}" isn't running.`);
+        return x.program;
+    }
+    private heard(x: One, m: Record<string, unknown>, p: Program): void {
+        if (!this.all.has(x.id)) return;
+        // (one that's finishing may still save something, and that's all)
+        if (x.program !== p) m = { id: m.id, call: m.call, args: m.args, ..."log" in m ? { log: m.log } : {} };
         if (typeof m.tell === "string") this.a.tell({ type: "extension-says", id: x.id, what: m.tell, data: m.data ?? null });
         if ("count" in m) void this.does(x.id, "count", { n: m.count }).catch(() => {});
         if ("busy" in m) void this.does(x.id, "busy", { what: m.busy }).catch(() => {});
         if ("log" in m) this.log(x.id, String(m.log));
         if (typeof m.call === "string") {
-            const reply = (r: Record<string, unknown>): void => { if (m.id !== undefined) x.program?.send({ id: m.id, ...r }); };
+            const reply = (r: Record<string, unknown>): void => { if (m.id !== undefined) p.send({ id: m.id, ...r }); };
             this.does(x.id, m.call, (m.args ?? {}) as Record<string, unknown>).then((answer) => reply({ answer }), (err: unknown) => reply({ error: err instanceof Error ? err.message : String(err) }));
         }
     }
@@ -279,8 +300,7 @@ export class Extensions {
         for (const x of this.all.values()) {
             const t = this.isOn(x) ? x.is!.tools.find((o) => `${x.id.replaceAll("-", "_")}_${o.name}` === name) : undefined;
             if (!t) continue;
-            if (!x.program) return Promise.reject(new Error(x.wrong ?? `"${x.is!.name}" isn't running.`));
-            return x.program.ask({ tool: t.name, args, who }).then((r) => (typeof r === "string" ? r : JSON.stringify(r, null, 1) ?? "Done."));
+            return this.up(x).then((p) => p.ask({ tool: t.name, args, who })).then((r) => (typeof r === "string" ? r : JSON.stringify(r, null, 1) ?? "Done."));
         }
         return null;
     }

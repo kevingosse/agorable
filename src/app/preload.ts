@@ -29,6 +29,9 @@ contextBridge.exposeInMainWorld("agorable", {
     /** An extension's pages don't answer any more: what runs them is ended. */
     endFrames: (id: string) => ipcRenderer.invoke("end-frames", id),
     within: (on?: boolean) => ipcRenderer.invoke("within", on),
+    others: () => ipcRenderer.invoke("others"),
+    another: (title: string, owl: string) => ipcRenderer.invoke("another", title, owl),
+    openOther: (home: string) => ipcRenderer.invoke("open-other", home),
     starts: (on?: boolean) => ipcRenderer.invoke("starts", on),
     frame(dark: boolean) { void ipcRenderer.invoke("frame", dark); },
 });

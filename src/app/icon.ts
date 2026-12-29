@@ -6,13 +6,13 @@
 
 import { nativeImage } from "electron";
 import type { NativeImage } from "electron";
-import { OWL, OWL_INK } from "../shared/owl.ts";
+import { OWL, owlInk } from "../shared/owl.ts";
 
-/** size: a multiple of 16. news: with a red dot, for what hasn't been read. */
-export function owl(size: number, news = false): NativeImage {
-    const out = Buffer.alloc(size * size * 4), k = size / 16;
+/** size: a multiple of 16. news: with a red dot, for what hasn't been read. coat: its colour. */
+export function owl(size: number, news = false, coat = "gold"): NativeImage {
+    const out = Buffer.alloc(size * size * 4), k = size / 16, inks = owlInk(coat);
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-        const ink = OWL_INK[OWL[Math.floor(y / k)]![Math.floor(x / k)]!], dot = news && Math.hypot(x / k - 12, y / k - 3.5) < 3.6;
+        const ink = inks[OWL[Math.floor(y / k)]![Math.floor(x / k)]!], dot = news && Math.hypot(x / k - 12, y / k - 3.5) < 3.6;
         const c = dot ? "#D1344E" : ink;
         if (c) out.set([parseInt(c.slice(5, 7), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(1, 3), 16), 255], (y * size + x) * 4);
     }

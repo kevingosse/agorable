@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { suite, test } from "node:test";
 import { split } from "../src/core/words.ts";
 import { SIGN_IN } from "../src/shared/types.ts";
-import { agora, until } from "./help.ts";
+import { agora, folder, until } from "./help.ts";
 
 suite("started", { concurrency: 4 }, () => {
 
@@ -69,6 +69,26 @@ test("several accounts: signing in, running on one, and one that goes away", asy
     const mine = path.join(t.home, "mine"), old = t.a.addAccount({ harness: "claude", name: "Old", folder: mine });
     await t.a.removeAccount(old);
     assert.ok(fs.existsSync(mine));
+});
+
+test("one that had a folder before keeps its instructions and its own way to remember", async () => {
+    await using t = await agora();
+    const before = folder(), dir = path.join(before, "old-friend");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "CLAUDE.md"), "You keep the bees.");
+    assert.deepEqual(t.a.movesIn(dir), { folder: dir, name: "Old friend", says: ["CLAUDE.md"], there: [] });
+    const bee = t.a.hatch({ name: "Old friend", folder: dir, ownMemory: true }), boo = t.a.hatch({ name: "Boo" });
+    for (const id of [bee, boo]) { t.a.wake(id); await t.idle(id); }
+    const settings = (id: string) => JSON.parse(fs.readFileSync(path.join(t.home, "run", id, "settings.json"), "utf8"));
+    assert.deepEqual([settings(bee).autoMemoryEnabled, settings(boo).autoMemoryEnabled], [undefined, false]);
+    const start = t.entries("Old friend").find((e) => e.args)!;
+    assert.equal(start.cwd, dir);
+    assert.match(start.instructions!, /You have a way of your own/);
+    assert.ok(!start.instructions!.includes(t.a.home.memoryOf(bee)) && t.entries("Boo").find((e) => e.args)!.instructions!.includes(t.a.home.memoryOf(boo)));
+    assert.deepEqual([fs.readdirSync(dir), t.a.movesIn(dir).there], [["CLAUDE.md"], ["Old friend"]]);
+    await t.a.letGo(bee);
+    assert.ok(fs.existsSync(path.join(dir, "CLAUDE.md")), "what it was before stays where it is");
+    fs.rmSync(before, { recursive: true, force: true });
 });
 
 });
