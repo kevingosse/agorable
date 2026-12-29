@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { isTime, lastDue } from "../shared/times.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
-import type { Answer, Assistant, Brought, Draft, HarnessInfo, Hit, Line, Live, News, Part, Permissions, RoomInfo, Settings, Snapshot, Time } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Draft, HarnessInfo, Hit, Line, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Snapshot, Time } from "../shared/types.ts";
 import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
@@ -94,6 +94,7 @@ export class Agora {
         for (const a of this.home.assistants()) this.all.set(a.id, a);
         for (const r of this.home.rooms()) this.rooms.set(r.id, { ...r, members: r.members.filter((m) => this.all.has(m)) });
         this.chats = new Chats(this);
+        this.outside = Object.fromEntries(Object.entries(this.home.out()).filter(([who]) => this.isHere(who)));
         this.seen = this.home.seen() ?? Object.fromEntries([...this.all.keys(), ...[...this.rooms.keys()].map(roomKey)].map((w) => [w, this.log(w).lines.at(-1)?.at ?? 0]));
         this.server = new Server((key) => {
             if (key === this.key) return { tools: [], call: () => no("Programs have the agorable command."), do: (c, args) => this.programs.do(c, args), follow: (args, hear, gone) => this.programs.follow(args, hear, gone) };
@@ -240,7 +241,7 @@ export class Agora {
         const lines: Record<string, Line[]> = {};
         for (const id of this.all.keys()) lines[id] = this.log(id).lines.slice(-SHOWN);
         for (const where of [...[...this.rooms.keys()].map(roomKey), ...this.chats.recent()]) lines[where] = this.log(where).lines.slice(-SHOWN);
-        return { home: this.home.root, settings: this.kept, harnesses: this.found, assistants: this.people(), rooms: [...this.rooms.values()], chats: this.chats.list(), lines, saying: Object.fromEntries(this.chats.saying), unread: this.unread(), guests: this.programs.guests, extensions: this.extensions.list() };
+        return { home: this.home.root, settings: this.kept, harnesses: this.found, assistants: this.people(), rooms: [...this.rooms.values()], chats: this.chats.list(), lines, saying: Object.fromEntries(this.chats.saying), unread: this.unread(), guests: this.programs.guests, extensions: this.extensions.list(), out: this.outside };
     }
 
     set(patch: Partial<Settings>): void {
@@ -341,7 +342,7 @@ export class Agora {
         this.tell({ type: "assistant-gone", id });
     }
     /** That conversation isn't there any more. */
-    forget(where: string): void { this.logs.delete(where); delete this.seen[where]; }
+    forget(where: string): void { this.logs.delete(where); delete this.seen[where]; this.callBack(where); }
     /** Puts something where it can still be found. */
     async discard(what: string): Promise<void> {
         if (!fs.existsSync(what)) return;
@@ -350,6 +351,24 @@ export class Agora {
         fs.mkdirSync(to, { recursive: true });
         fs.renameSync(what, path.join(to, `${path.basename(what)}-${Date.now()}`));
     }
+
+    // ---------- out on the desktop ----------
+
+    private outside: Out;
+    get out(): Out { return this.outside; }
+    /** Out of the window: somebody, or a chat. at: where its feet go. Without that, it stays where it is, or goes wherever there's
+     *  room. */
+    takeOut(who: string, at: Point | null = null): void {
+        if (!this.isHere(who)) throw new Error(`There's nobody called "${who}" to take out.`);
+        const was = this.outside[who], to = at && { x: Math.round(at.x), y: Math.round(at.y) };
+        if (was === undefined || (to && (was?.x !== to.x || was.y !== to.y))) this.nowOut({ ...this.outside, [who]: to });
+    }
+    /** Back into the window. */
+    callBack(who: string): void {
+        const { [who]: was, ...others } = this.outside;
+        if (was !== undefined) this.nowOut(others);
+    }
+    private nowOut(out: Out): void { this.outside = out; this.home.saveOut(out); this.tell({ type: "out", out }); }
 
     // ---------- rooms ----------
 
@@ -476,7 +495,7 @@ export class Agora {
     keepFile(name: string, bytes: Uint8Array): string { return this.home.keep(name, bytes); }
 
     /** The user asks something, to nobody in particular. */
-    begins(text: string, files: string[] = [], on: { harness?: string; model?: string } = {}): string { return this.chats.begin(text, files, on); }
+    begins(text: string, files: string[] = [], on: { harness?: string; model?: string; shell?: string } = {}): string { return this.chats.begin(text, files, on); }
     /** They're about to. */
     getReady(on: { harness?: string; model?: string } = {}): void { this.chats.ready(on); }
     changeChat(id: string, patch: Parameters<Chats["change"]>[1]): void { this.chats.change(id, patch); }

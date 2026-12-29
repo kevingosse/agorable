@@ -15,7 +15,7 @@ import { WHAT, ideas, ideaTile } from "./ideas.ts";
 import { accentOf, face, tile } from "./look.ts";
 import * as sheets from "./sheets.ts";
 import { modelChip } from "./sheets.ts";
-import { ask, awake, bridge, chats, failed, harnesses, lines, on, people, settings } from "./state.ts";
+import { ask, awake, bridge, chats, failed, harnesses, lines, on, out, people, settings } from "./state.ts";
 import type { Person } from "./state.ts";
 import { nextDue } from "../shared/times.ts";
 import { chatKey } from "../shared/types.ts";
@@ -120,7 +120,8 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
         const now = people.get(id);
         if (!now) return;
         paint(el, accentOf(now.species, now.coat));
-        dress(now);
+        // (there's only one of it: it isn't here while it's out there)
+        if (id in out) { body.leave(); fill(stage, h("p.is-away", "On your desktop", h("button.inline", { onclick: () => ask.callBack(id) }, "Call it back"))); } else { stage.querySelector(".is-away")?.remove(); dress(now); }
         name.textContent = now.name;
         box.text.placeholder = box.text.ariaLabel = `Write to ${now.name}, and it wakes up`;
         fill(job, now.job, now.folder ? h("span.where", { title: "What it works on" }, icon("folder", 13), now.folder) : null,

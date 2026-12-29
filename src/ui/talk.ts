@@ -8,12 +8,10 @@
 import { button, capital, fill, h, hour, icon, line as inline, list, low, md, menu, near, paint, plain, sameDay, time, when } from "./dom.ts";
 import { composer, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
-import { Offer } from "./extensions.ts";
 import { attached } from "./files.ts";
 import { accentOf, face, tile } from "./look.ts";
-import { End } from "./hatch.ts";
-import * as home from "./home.ts";
-import { modelChip } from "./sheets.ts";
+import { there as home } from "./there.ts";
+import type { Part as Piece } from "./there.ts";
 import { ask, awake, chatAt, harnesses, lines, members, nameOf, on, people, roomAt, saying, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { query } from "../shared/find.ts";
@@ -64,12 +62,12 @@ export class Talk {
         this.log = h("div.talk-log", { role: "log", tabindex: "-1" }, this.lines = h("div.talk-lines", this.tail));
         this.words = h("div.talk-now");
         if (this.room) this.chip = h("button.chip.to", { type: "button", title: "Who it's for", onclick: (e: MouseEvent) => this.aim(e) });
-        if (this.chat) this.runs = h("span.runs-on");
+        if (this.chat && home.modelChip) this.runs = h("span.runs-on");
         this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone here", chips: [this.chip, this.runs].filter((x) => x !== null), send: (text, files) => { if (this.past) this.toNow(); if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
         this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.box.el)));
         drops(this.el, this.box.tray);
         if (this.room) this.address(null);
-        if (this.chat) this.end = new End(this.chat.id, (change) => { const { near } = this; change(); if (near) this.bottom(); });
+        if (this.chat) this.end = home.end?.(this.chat.id, (change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
         this.redraw();
         this.offs = [
             on("person", (x) => { if (x === this.id) this.end?.refresh(); }),
@@ -95,9 +93,9 @@ export class Talk {
         const { id, person: p, chat: c } = this;
         return p ? { id, name: p.name, live: p.live, harness: p.harness, rests: !p.always } : c ? { id, name: "it", live: c.live, harness: c.harness, rests: false } : null;
     }
-    private offers: Offer[] = [];
+    private offers: (Piece & { id: string })[] = [];
     /** Of a chat: what it could become. */
-    private end: End | null = null;
+    private end: Piece | null = null;
     dispose(): void { this.end?.dispose(); CSS.highlights.delete("found"); this.offs.forEach((f) => f()); this.offers.forEach((o) => o.dispose()); this.el.remove(); }
 
     // (a picture has no size before it's there, and pushes the end away once it has)
@@ -240,8 +238,9 @@ export class Talk {
         }
         if (l.asked) { const { what, detail, answer } = l.asked; return h("div.msg.note", icon(answer === "no" ? "close" : "check", 13), h("span", answer === "no" ? "You said no: " : answer === "always" ? "You said yes, always: " : "You said yes: ", low(what), " ", h("code", plain(detail).slice(0, 120)))); }
         if (l.letter) return h("div.msg.note.letter", icon("letter", 14), h("details", h("summary", h("b", l.letter), " wrote to it", h("span.preview", ": ", plain(l.text).slice(0, 110))), h("div.msg-text", { html: md(l.text) }), l.files ? attached(l.files, () => {}) : null));
-        if (l.offer && lines.get(this.id)?.findLast((x) => x.offer === l.offer) === l) { const o = new Offer(l.offer); this.offers.push(o); return o.el; }
-        if (l.offer) return null;
+        if (l.offer && lines.get(this.id)?.findLast((x) => x.offer === l.offer) !== l) return null;
+        if (l.offer && home.offer) { const o = home.offer(l.offer); this.offers.push(o); return o.el; }
+        if (l.offer) return h("div.msg.note", icon("puzzle", 14), h("span", l.text), h("button.inline.wake", { onclick: () => home.show(this.id) }, "Look at it"));
         if (l.hatched) return h("div.msg.note", icon("hatch", 14), h("span", l.text), people.has(l.hatched) ? h("button.inline.wake", { onclick: () => home.show(l.hatched!) }, "Open") : null);
         if (l.time) return h("div.msg.note.on-time", icon("clock", 14), h("span", h("b", hour(l.time)), " ", l.text));
         if (l.turn) return h("div.msg.note", icon(l.turn === "up" ? "sun" : "moon", 14), h("span", l.text));
@@ -264,15 +263,15 @@ export class Talk {
     private portrait(p: Person): HTMLElement {
         const el = tile(p, 36);
         el.title = `${p.name}${p.job ? `: ${p.job}` : ""}`;
-        el.addEventListener("click", () => (home.view() === p.id ? home.card() : home.show(p.id)));
-        el.addEventListener("contextmenu", (e) => { e.preventDefault(); menu(home.personMenu(p), { x: e.clientX, y: e.clientY }); });
+        el.addEventListener("click", () => (home.view() === p.id ? home.card?.() : home.show(p.id)));
+        el.addEventListener("contextmenu", (e) => { e.preventDefault(); if (home.personMenu) menu(home.personMenu(p), { x: e.clientX, y: e.clientY }); });
         return el;
     }
 
     // ---------- what goes on now, just above the box ----------
     private update(): void {
         const { near, other: p, room, chat: c } = this;
-        if (c && this.runs) fill(this.runs, modelChip(c, (x) => ask.changeChat(c.id, x)));
+        if (c && this.runs) fill(this.runs, home.modelChip!(c, (x) => ask.changeChat(c.id, x)));
         if (c) { const all = this.lines.querySelectorAll(".msg.it"); all.forEach((el, i) => el.classList.toggle("last", i === all.length - 1)); }
         fill(this.words, room ? this.inRoom(room) : p ? this.alone(p) : null);
         fill(this.tail, p ? this.question(p) : null);

@@ -215,7 +215,17 @@ export interface Settings {
     chatsModel: string;
     /** A chat that has learned something about the user can offer to go on as an assistant. */
     offers: boolean;
+    /** How big they are on the desktop: of the screen, for each of their own pixels. */
+    size: number;
+    /** The keys that ask something from any program: "Ctrl+Space" (see keys.ts). Empty: none. */
+    askKeys: string;
 }
+
+/** Somewhere on the user's screens. */
+export interface Point { x: number; y: number }
+/** Those who are out on the desktop, by conversation, and where their feet are. Null: wherever there's room, till the desktop
+ *  says where that is. */
+export type Out = Record<string, Point | null>;
 
 export interface Snapshot {
     home: string;
@@ -233,6 +243,7 @@ export interface Snapshot {
     unread: Record<string, number>;
     guests: Guest[];
     extensions: ExtensionInfo[];
+    out: Out;
 }
 /** Something that was added to Agorable: a folder with pages, a program, or both. */
 export interface ExtensionInfo {
@@ -303,6 +314,7 @@ export type News =
     | { type: "read"; where: string }
     | { type: "settings"; settings: Settings }
     | { type: "guests"; guests: Guest[] }
+    | { type: "out"; out: Out }
     | { type: "extensions"; extensions: ExtensionInfo[] }
     /** Its program tells its pages something, or it's something that they may hear. */
     | { type: "extension-says"; id: string; what: string; data: unknown }

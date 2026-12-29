@@ -16,6 +16,7 @@ import { accentOf, choices, owl, scenes, standing, still, tile, view } from "./l
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings } from "./state.ts";
 import type { Person } from "./state.ts";
 import type { Assistant, Brought, Chat, ExtensionInfo, Permissions, RoomInfo, Settings, Time } from "../shared/types.ts";
+import { pressed, written } from "../shared/keys.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
 import { roomKey } from "../shared/types.ts";
 
@@ -275,6 +276,34 @@ function agorable(self: boolean): void {
     open(self ? "This Agorable" : "Another Agorable", h("div", self ? null : h("p.dim.lead", "It runs next to this one, with a folder, assistants, rooms and settings of its own. Neither knows about the other."), field("Name", name), field("Owl", row), wrong), [h("button.btn", { onclick: settingsSheet }, "Back"), go], { width: 440 });
 }
 
+/** The keys that ask something from any program: what they are, and others. */
+let bound: "none" | "ours" | "taken" = "ours";
+function keysField(): HTMLElement {
+    const { askKeys } = settings, el = h("button.btn.small.keys", { type: "button", title: "Others, or none", onclick: () => record() }, askKeys ? written(askKeys, mac) : "None") as HTMLButtonElement;
+    function record(): void {
+        el.classList.add("on");
+        fill(el, "Press them, or Delete for none");
+        void bridge.keys(true);
+        const over = (keys?: string): void => {
+            window.removeEventListener("keydown", press, true);
+            el.removeEventListener("blur", none);
+            el.classList.remove("on");
+            void bridge.keys(false);
+            if (keys !== undefined && keys !== askKeys) ask.set({ askKeys: keys }); else fill(el, askKeys ? written(askKeys, mac) : "None");
+        };
+        const none = (): void => over(), press = (e: KeyboardEvent): void => {
+            e.preventDefault();
+            e.stopPropagation();
+            const alone = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey, keys = pressed(e);
+            if (alone && e.key === "Escape") over(); else if (alone && ["Delete", "Backspace"].includes(e.key)) over(""); else if (keys) over(keys);
+        };
+        window.addEventListener("keydown", press, true);
+        el.addEventListener("blur", none);
+        el.focus();
+    }
+    return el;
+}
+
 let next: { home: string; title: string; owl: string }[] = [];
 let starts: boolean | null = null, within: boolean | null = null;
 export function settingsSheet(): void {
@@ -286,6 +315,8 @@ export function settingsSheet(): void {
         row("A chat can offer to become an assistant", "Once, when you've told it things that you'd have to say again", choice<boolean>([[true, "Yes"], [false, "No"]], settings.offers, (offers) => ask.set({ offers }))),
         row("Tell me", "When the window isn't in front", choice<Settings["tell"]>([["mine", "What's for me"], ["all", "Everything"], ["nothing", "Nothing"]], settings.tell, (tell) => ask.set({ tell }))),
         settings.tell === "nothing" ? null : row("With a sound", null, choice<boolean>([[true, "Yes"], [false, "No"]], settings.sound, (sound) => ask.set({ sound }))),
+        row("Ask something from any program", bound === "taken" ? "Another program has those keys: choose others" : "In a line of its own, over whatever you're doing", keysField()),
+        row("On the desktop", "How big they are, once they're out of the window", choice<number>([[2, "Small"], [3, "Medium"], [4, "Big"]], settings.size, (size) => ask.set({ size }))),
         row("When I close the window", mac ? null : "Agorable stays next to the clock, or not", choice<boolean>([[true, "Everybody stays at work"], [false, "Quit"]], settings.stays, (stays) => ask.set({ stays }))),
         starts === null ? null : row("Start with the computer", "Without opening its window", choice<boolean>([[true, "Yes"], [false, "No"]], starts, (on_) => { starts = on_; void bridge.starts(on_); })),
         within === null ? null : row("The “agorable” command", "For your scripts, in any terminal", choice<boolean>([[true, "Yes"], [false, "No"]], within, (yes) => { within = yes; bridge.within(yes).catch(() => { within = !yes; draw(); }); })),
@@ -297,6 +328,8 @@ export function settingsSheet(): void {
     void bridge.starts().then((is) => { starts = is; draw(); });
     void bridge.others().then((all) => { next = all; draw(); });
     void bridge.within().then((is) => { within = is; draw(); }, () => {});
+    const bind = (): void => void bridge.keys().then((is) => { if (is !== bound) { bound = is; draw(); } });
+    bind();
     open("Settings", body, [h("button.btn.main", { onclick: close, data: { first: "" } }, "Done")], { width: 560 });
-    sheet!.off = on("cast extensions", (what) => { if (!what) draw(); });
+    sheet!.off = on("cast extensions", (what) => { if (!what) { draw(); bind(); } });
 }

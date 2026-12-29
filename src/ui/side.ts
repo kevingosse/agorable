@@ -7,13 +7,13 @@
 
 import { button, fill, h, icon, menu, near, paint } from "./dom.ts";
 import type { Icon } from "./dom.ts";
-import { accentOf, owl, stamp, standing, tile } from "./look.ts";
+import { accentOf, owl, stamp, tile } from "./look.ts";
 import { lifts, takes } from "./drag.ts";
 import { find } from "./find.ts";
 import { start } from "./hatch.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, chatAt, chats, cmd, on, people, read, roomAt, rooms, settings, unread } from "./state.ts";
+import { ask, awake, chatAt, chats, cmd, on, out, people, read, roomAt, rooms, settings, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import type { RoomInfo } from "../shared/types.ts";
 import { chatKey, isRecent, roomKey } from "../shared/types.ts";
@@ -74,26 +74,27 @@ takes((what, at) => {
     const p = people.get(what), el = at?.closest<HTMLElement>('.row.channel, .talk[data-kind="channel"]'), r = p && el ? roomAt(el.dataset.id ?? home.view()) : null;
     return p && el && r ? r.members.includes(p.id) ? { el: null, says: `Already in ${r.name}`, act: () => {} } : { el, says: `Joins ${r.name}`, act: () => ask.join(r.id, p.id) } : null;
 });
+const outside = (id: string): SVGSVGElement | null => { if (!(id in out)) return null; const i = icon("out", 12); i.classList.add("is-out"); return i; };
 const count = (id: string): HTMLElement => h("i.unread", unread.has(id) ? String(unread.get(id)) : "");
 
 function personRow(p: Person): HTMLElement {
     const items = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
     const el = row(p.id, "agent", () => home.show(p.id), items,
         h("span.row-pic", tile(p, 26, p.live.status)), h("span.row-words", h("b.row-name", p.name), h("span.row-line", awake(p) ? p.live.line : p.job)),
-        h("span.row-end", count(p.id)), h("span.row-more", button("More", "dots", items)));
+        h("span.row-end", outside(p.id), count(p.id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = p.live.status;
     el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? p.live.line : p.job}` : p.job;
     paint(el, accentOf(p.species, p.coat));
-    lifts(el, p.id, () => standing(p, "idle", 2));
+    lifts(el, p.id, () => people.get(p.id) ?? p);
     return el;
 }
 function chatRow(c: Asked): HTMLElement {
     const id = chatKey(c.id), { status, line } = c.live, busy = ["thinking", "working", "starting"].includes(status), items = (e: MouseEvent): void => menu(home.chatMenu(c), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
     const el = row(id, "chat", () => home.show(id), items,
-        h("b.row-name", c.title), status === "asking" ? h("span.row-line", line) : busy ? h("i.dots3", { title: line }) : null, h("span.row-end", c.pinned ? icon("pin", 12) : null, count(id)), h("span.row-more", button("More", "dots", items)));
+        h("b.row-name", c.title), status === "asking" ? h("span.row-line", line) : busy ? h("i.dots3", { title: line }) : null, h("span.row-end", outside(id), c.pinned ? icon("pin", 12) : null, count(id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = status;
     el.title = c.title;
-    lifts(el, id, () => standing({ species: "egg", coat: c.shell }, "idle", 2));
+    lifts(el, id, () => ({ species: "egg", coat: c.shell }));
     return el;
 }
 function roomRow(r: RoomInfo): HTMLElement {

@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { SHELLS } from "../shared/looks.ts";
+import { freshShell, SHELLS } from "../shared/looks.ts";
 import { chatKey, isRecent } from "../shared/types.ts";
 import type { Chat, Draft, Line, Live, Offered, Permissions, Saying } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
@@ -32,7 +32,7 @@ export function titleOf(text: string, files: string[] = []): string {
     return cut.charAt(0).toUpperCase() + cut.slice(1);
 }
 
-type On = { harness?: string; model?: string };
+type On = { harness?: string; model?: string; shell?: string };
 /** Which chat a program is there for. Empty: for the next one, that nobody has begun yet. */
 interface Whose { id: string }
 
@@ -100,9 +100,7 @@ export class Chats {
         if (!text.trim() && !files.length) throw new Error("There's nothing to ask in that.");
         const now = Date.now(), d = new Date(now), two = (n: number): string => String(n).padStart(2, "0"), title = titleOf(text, files);
         const id = slug(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${title}`, (x) => this.all.has(x) || fs.existsSync(this.a.home.chatOf(x)));
-        // (two that are next to each other in the list are told apart by their eggs)
-        const last = [...this.all.values()].sort((x, y) => y.began - x.began).slice(0, 2).map((c) => c.shell), shells = SHELLS.filter((s) => !last.includes(s));
-        this.keep({ id, title, named: false, ...this.usual(on), shell: shells[Math.floor(Math.random() * shells.length)]!, began: now, at: now, pinned: false, talk: null });
+        this.keep({ id, title, named: false, ...this.usual(on), shell: SHELLS.includes(on.shell ?? "") ? on.shell! : freshShell([...this.all.values()]), began: now, at: now, pinned: false, talk: null });
         this.write(id, text, files);
         return id;
     }

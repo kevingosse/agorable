@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { reason } from "../src/core/extensions.ts";
-import { agora, extension, fromGuide, until } from "./help.ts";
+import { agora, extension, fromGuide, remove, until } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof agora>>;
 const is = (t: T, id: string) => t.a.extensions.list().find((x) => x.id === id);
@@ -171,7 +171,7 @@ a.on("stop", async () => { await new Promise((r) => setTimeout(r, 700)); await a
             t.a.turnExtension("slow", false);
         } finally { await t.a.close(); }
         assert.deepEqual(pids().filter(running), [], "Agorable is closed, and so are they");
-        fs.rmSync(t.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        await remove(t.home);
     });
 
     test("a task is done by somebody who's only there for that, and it counts as work", async () => {
