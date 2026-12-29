@@ -16,24 +16,8 @@ const size = (n: number | [number, number] | string): string => (Array.isArray(n
 const pieces = (): string => Object.entries(PIECES).map(([name, p]) => `- ${name}: ${p.is}, ${size(p.w)} × ${size(p.h)}${p.color ? `. color: ${p.color}` : ""}${p.on ? `. on: "${p.on}"` : ""}`).join("\n");
 const any = (of: readonly string[]): string => of.map((x) => `"${x}"`).join(", ");
 
-/** was: the one that they've just seen, when they want it changed, or another one. */
-export function sketching(words: string, was: Drawing | null = null): string {
-    const { id: _, words: before = "", ...seen } = was ?? {} as Partial<Drawing>;
-    return `Somebody talks with their AI assistants in an app. The assistants are small animals and the like, drawn in pixels. They stand in a place, and speak in bubbles. You draw that place: what's behind them. This is what was asked for:
-
-<asked>
-${words}
-</asked>
-${was ? `
-They've just seen this one, which was asked for with "${before}":
-
-<seen>
-${JSON.stringify(seen)}
-</seen>
-
-If what they ask for now corrects that one, or adds to it, keep all that they don't mention. If it's something else, begin again. If it's the same words, they want another idea of the same place.
-` : ""}
-No image is needed: you write a text in JSON, and the app draws it in pixels. It's a stage, seen from the front, about 300 pixels wide and 190 high; in some windows it's 180 wide, or 500. The upper 115 are the wall, or the sky and what's far away. The lower 75 are the floor, seen a little from above. An assistant is 45 pixels high. They stand in the middle of the floor, so whatever is high goes to the left, to the right, or to the back. The chat covers the top of the picture, so nothing that matters is in its first 50 pixels.
+/** What goes into one, whoever draws it. */
+const how = (): string => `No image is needed: you write a text in JSON, and the app draws it in pixels. It's a stage, seen from the front, about 300 pixels wide and 190 high; in some windows it's 180 wide, or 500. The upper 115 are the wall, or the sky and what's far away. The lower 75 are the floor, seen a little from above. An assistant is 45 pixels high. They stand in the middle of the floor, so whatever is high goes to the left, to the right, or to the back. The chat covers the top of the picture, so nothing that matters is in its first 50 pixels.
 
 These are its keys. Those that aren't needed are left out.
 
@@ -65,10 +49,94 @@ Colours are "#RRGGBB", as they'd be in full daylight: the light is added. "room"
 The assistants and their words have to stand out in front of it: the ground and the wall in quiet colours, and the strong ones for small things. No people and no animals, unless they were asked for. When it isn't clear what's meant, choose something and make it a place where one would like to be.
 
 An example, for "a diner in the fifties, at night":
-{"name":"The diner","light":"night","where":"inside","wall":{"is":"plain","color":"#A9CFC4","low":"#C65A5A","windows":[{"x":0.5,"w":110,"h":44}]},"far":[{"is":"city","h":40}],"ground":{"is":"tiles","color":"#D8D2C6"},"own":{"jukebox":{"w":34,"h":54,"art":[{"oval":[17,17,16,16],"c":"#C98A3C"},{"box":[1,16,32,38],"c":"#C98A3C"},{"oval":[17,18,11,11],"c":"#F7D774","glow":true},{"box":[7,20,20,10],"c":"#8A3B4A"},{"box":[9,22,3,6],"c":"#F5F0E1","times":[4,1],"step":[4,0]},{"box":[4,34,3,18],"c":"#E5728A","glow":true},{"box":[27,34,3,18],"c":"#6AC5D9","glow":true},{"box":[10,36,14,14],"c":"#7A5236"}]},"counter":{"w":96,"h":30,"art":[{"box":[2,4,92,26],"c":"#C65A5A"},{"box":[0,0,96,5],"c":"#E4E2EE"},{"box":[2,14,92,2],"c":"#E4E2EE","flat":true}]},"stool":{"w":14,"h":20,"art":[{"box":[6,4,2,14],"c":"#A9A6C4"},{"oval":[7,18,6,1],"c":"#A9A6C4"},{"box":[0,0,14,5],"c":"main"}]},"sign":{"w":62,"h":18,"art":[{"box":[0,0,62,18],"c":"#3A2A3C"},{"text":"DINER","at":[12,4],"size":2,"c":"#FF7A8A","glow":true}]}},"things":[{"is":"counter","x":0.5,"y":0},{"is":"jukebox","x":0.1,"y":0.08},{"is":"sign","x":0.15,"y":0.62,"on":"wall"},{"is":"stool","x":0.4,"y":0.12,"color":"#C65A5A"},{"is":"stool","x":0.5,"y":0.12,"color":"#C65A5A"},{"is":"stool","x":0.6,"y":0.12,"color":"#C65A5A"},{"is":"sofa","x":0.88,"y":0.1,"color":"#C65A5A"},{"is":"table","x":0.86,"y":0.4,"w":56},{"is":"lamp","x":0.35},{"is":"lamp","x":0.65}]}
+{"name":"The diner","light":"night","where":"inside","wall":{"is":"plain","color":"#A9CFC4","low":"#C65A5A","windows":[{"x":0.5,"w":110,"h":44}]},"far":[{"is":"city","h":40}],"ground":{"is":"tiles","color":"#D8D2C6"},"own":{"jukebox":{"w":34,"h":54,"art":[{"oval":[17,17,16,16],"c":"#C98A3C"},{"box":[1,16,32,38],"c":"#C98A3C"},{"oval":[17,18,11,11],"c":"#F7D774","glow":true},{"box":[7,20,20,10],"c":"#8A3B4A"},{"box":[9,22,3,6],"c":"#F5F0E1","times":[4,1],"step":[4,0]},{"box":[4,34,3,18],"c":"#E5728A","glow":true},{"box":[27,34,3,18],"c":"#6AC5D9","glow":true},{"box":[10,36,14,14],"c":"#7A5236"}]},"counter":{"w":96,"h":30,"art":[{"box":[2,4,92,26],"c":"#C65A5A"},{"box":[0,0,96,5],"c":"#E4E2EE"},{"box":[2,14,92,2],"c":"#E4E2EE","flat":true}]},"stool":{"w":14,"h":20,"art":[{"box":[6,4,2,14],"c":"#A9A6C4"},{"oval":[7,18,6,1],"c":"#A9A6C4"},{"box":[0,0,14,5],"c":"main"}]},"sign":{"w":62,"h":18,"art":[{"box":[0,0,62,18],"c":"#3A2A3C"},{"text":"DINER","at":[12,4],"size":2,"c":"#FF7A8A","glow":true}]}},"things":[{"is":"counter","x":0.5,"y":0},{"is":"jukebox","x":0.1,"y":0.08},{"is":"sign","x":0.15,"y":0.62,"on":"wall"},{"is":"stool","x":0.4,"y":0.12,"color":"#C65A5A"},{"is":"stool","x":0.5,"y":0.12,"color":"#C65A5A"},{"is":"stool","x":0.6,"y":0.12,"color":"#C65A5A"},{"is":"sofa","x":0.88,"y":0.1,"color":"#C65A5A"},{"is":"table","x":0.86,"y":0.4,"w":56},{"is":"lamp","x":0.35},{"is":"lamp","x":0.65}]}`;
+
+/** was: the one that they've just seen, when they want it changed, or another one. */
+export function sketching(words: string, was: Drawing | null = null): string {
+    const { id: _, words: before = "", ...seen } = was ?? {} as Partial<Drawing>;
+    return `Somebody talks with their AI assistants in an app. The assistants are small animals and the like, drawn in pixels. They stand in a place, and speak in bubbles. You draw that place: what's behind them. This is what was asked for:
+
+<asked>
+${words}
+</asked>
+${was ? `
+They've just seen this one, which was asked for with "${before}":
+
+<seen>
+${JSON.stringify(seen)}
+</seen>
+
+If what they ask for now corrects that one, or adds to it, keep all that they don't mention. If it's something else, begin again. If it's the same words, they want another idea of the same place.
+` : ""}
+${how()}
 
 Answer with that JSON and nothing else.`;
 }
+
+const CLEARING = `{
+    "name": "The clearing",
+    "light": "any",
+    "where": "outside",
+    "far": [{ "is": "forest", "h": 48 }, { "is": "bushes", "h": 16 }],
+    "ground": { "is": "grass", "flowers": true },
+    "own": {
+        "stump": { "w": 34, "h": 20, "art": [
+            { "box": [3, 6, 28, 14], "c": "#8A6242" },
+            { "oval": [17, 6, 15, 5], "c": "#D9B889", "flat": true },
+            { "oval": [17, 6, 9, 3], "c": "#B98F5E", "flat": true }
+        ] }
+    },
+    "things": [
+        { "is": "tree", "x": 0.1, "y": 0.1, "h": 104 },
+        { "is": "pine", "x": 0.88, "y": 0.05, "w": 52, "h": 96 },
+        { "is": "stump", "x": 0.74, "y": 0.35 },
+        { "is": "mushrooms", "x": 0.22, "y": 0.7 },
+        { "is": "rocks", "x": 0.93, "y": 0.75 }
+    ]
+}`;
+/** For those who make an extension of some: PLACES.md, next to GUIDE.md. */
+export const guide = (): string => `# Drawing a place
+
+A room can be shown as a place: its assistants stand in it, and speak in bubbles. An extension can bring more places, for any
+room. Each is one file, and nothing in it runs. (Agorable writes this file again each time it starts. \`GUIDE.md\`, next to it,
+says what an extension is.)
+
+If it's for one room only, no extension is needed: \`change\` that room, with \`{"draw": "a clearing in the woods"}\`.
+
+\`outdoors/extension.json\`:
+
+\`\`\`json
+{
+    "name": "Outdoors",
+    "icon": "globe",
+    "what": "A clearing for your rooms",
+    "places": ["clearing.json"]
+}
+\`\`\`
+
+\`outdoors/clearing.json\`:
+
+\`\`\`json
+${CLEARING}
+\`\`\`
+
+A room that has it keeps it as it is, also when the extension is gone. What you change in the file is for those who choose it after
+that.
+
+## What's in it
+
+${how()}
+
+## Before you offer it
+
+\`agorable look outdoors --place clearing.json\` takes a picture of it, with two assistants in it. \`--dark\` is for when
+the app is dark: with the light "any", it's at night then. \`--width 360\` and \`--width 1000\` are a narrow window and a wide one.
+**Look at the picture**, and correct what's off: is that place recognized at first sight? Do the two stand out, and is there room
+for more of them? What isn't known or is out of bounds is left out without a word, so check that everything's there.
+
+Then \`agorable offer outdoors\`. Once the user has said yes, it's among the pictures in each room's settings, and you can put it
+there yourself: \`change\`, with \`{"scene": "The clearing"}\`.
+`;
 
 /** What it answered, as something that can be drawn. Null: it can't be. */
 export function sketched(answer: string, words: string): Drawing | null {

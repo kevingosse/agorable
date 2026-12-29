@@ -19,7 +19,7 @@ its own, and a face.
 - Something to do at a set time, every morning or on Fridays: an assistant wakes up for it. If the computer was off by then, it's done once it's on again.
 - Agorable stays next to the clock when its window is closed, and those who were awake go on where they were after a restart.
 - The `agorable` command, for your own scripts.
-- Extensions: a page of your own in a tab or in its own window, something to see at a glance, in the window or next to the clock, a panel beside a conversation, another way to see a room, a line above the box, rows in the list, more that the search finds, another look, new things that assistants can do, answers that are drawn instead of told. You ask an assistant for it, it makes it, and nothing is on before you've seen what it wants and said yes.
+- Extensions: a page of your own in a tab or in its own window, something to see at a glance, in the window or next to the clock, a panel beside a conversation, another way to see a room, a line above the box, rows in the list, more that the search finds, another look, new mascots and places for rooms, new things that assistants can do, answers that are drawn instead of told. You ask an assistant for it, it makes it, and nothing is on before you've seen what it wants and said yes.
 - One that you had before, in a folder with instructions (a `CLAUDE.md`, an `AGENTS.md`) and a memory of its own, moves in as it is. A new one that begins to work in a folder starts with what Claude Code has learned about it.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
@@ -64,7 +64,8 @@ Ask one of your assistants, or in a chat, in your own words: they know how it's 
 all the places where something can go. An extension is a folder in `extensions`, in
 Agorable's own folder, with a small file that says what it adds and what it needs. It's loaded as soon as it's saved. Its
 pages run apart from the window and from each other, and can only do what you agreed to; its program, if it has one, runs as
-you do, and that's said too. [The guide](resources/extension/GUIDE.md) has everything.
+you do, and that's said too. [The guide](resources/extension/GUIDE.md) has everything, and [another one](resources/extension/MASCOTS.md)
+says how a mascot is drawn: a fox, from its ears to its tail.
 
 ## Work on it
 

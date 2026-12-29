@@ -11,11 +11,10 @@ import { Body, still } from "./bodies.ts";
 import { button, fill, h, icon, paint } from "./dom.ts";
 import * as home from "./home.ts";
 import { kit } from "./kit.ts";
-import { accentOf, choices, still as picture } from "./look.ts";
+import { accentOf, anyBody, choices, still as picture } from "./look.ts";
 import { freshName, toneField } from "./sheets.ts";
 import { ask, chats, failed, harnesses, people } from "./state.ts";
 import type { Asked } from "./state.ts";
-import { freshBody } from "../shared/looks.ts";
 import { chatKey } from "../shared/types.ts";
 import type { Offered } from "../shared/types.ts";
 
@@ -166,7 +165,7 @@ export class End {
         requestAnimationFrame(stand);
 
         const hatch = async (): Promise<void> => {
-            const look = m.look ?? freshBody(c.harness, [...people.values()]);
+            const look = m.look ?? anyBody(c.harness);
             (document.activeElement as HTMLElement | null)?.blur();
             el.classList.add("hatching");
             body.is("attentive");

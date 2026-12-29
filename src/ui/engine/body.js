@@ -17,7 +17,7 @@
 //   blush (0..1), gloom (0..1), ramp (body colours) or tint + tintK, tears,
 //   emote + emoteK (0..1 pop) + emoteAge, smear (0..1), bursts ([{x, y, k}] in body space)
 
-window.Clawd = window.Clawd || {};
+globalThis.Clawd = globalThis.Clawd || {};
 (function (C) {
     "use strict";
     const { clamp, lerp, PAL, mix, bodyRamp, EYES, BLINK, SQUINT, SHADES, MOUTHS, BLUSH, BLUSH_HOT } = C;
@@ -176,4 +176,4 @@ window.Clawd = window.Clawd || {};
     function useMascot(m) { C.mascot = m || CLAWD; }
 
     Object.assign(C, { U, VIEWS, spinView, drawClawd, BODY_TOP, BODY_BOT, CLAWD, useMascot });
-})(window.Clawd);
+})(globalThis.Clawd);

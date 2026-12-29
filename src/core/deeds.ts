@@ -11,7 +11,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { BODIES, bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
+import { bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
 import { keysOf, written } from "../shared/keys.ts";
 import { arranged, partOf, PARTS } from "../shared/parts.ts";
 import { OWLS } from "../shared/owl.ts";
@@ -61,8 +61,8 @@ const words = (most: number) => (v: unknown): string => { const s = String(v ?? 
 const line = (most: number) => (v: unknown): string => words(most)(String(v ?? "").replace(/\s+/g, " "));
 const name = (most: number) => (v: unknown): string => { const s = line(most)(v); if (!s) throw new Error("it can't be empty"); return s; };
 const yes = (v: unknown): boolean => { if (typeof v === "boolean") return v; if (v === "true" || v === "false") return v === "true"; throw new Error("it's true or false"); };
-/** One of those. "": none, where that means something. */
-const one = (from: Record<string, string> | string[], v: unknown): string => { const all = Array.isArray(from) ? from : Object.keys(from), s = String(v ?? ""), it = all.find((x) => x.toLowerCase() === s.toLowerCase()); if (it === undefined) throw new Error(`it's one of these: ${all.join(", ")}`); return it; };
+/** One of those, by its id, or by what the user calls it. "": none, where that means something. */
+const one = (from: Record<string, string> | string[], v: unknown): string => { const all = Array.isArray(from) ? from : Object.keys(from), s = String(v ?? ""), same = (x?: string): boolean => x?.toLowerCase() === s.toLowerCase(), it = all.find(same) ?? (Array.isArray(from) ? undefined : all.find((x) => same(from[x]))); if (it === undefined) throw new Error(`it's one of these: ${all.join(", ")}`); return it; };
 const folder = (v: unknown): string | null => {
     const s = String(v ?? "").trim();
     if (!s) return null;
@@ -75,15 +75,19 @@ const truth = (is: string, isnt: string) => (v: boolean): string => (v ? is : is
 /** Programs, and the models that one of them has. */
 const programs = (a: Agora): Record<string, string> => Object.fromEntries(a.harnesses.map((h) => [h.id, h.version === null ? `${h.program}, which isn't on this computer` : h.program]));
 const models = (a: Agora, harness: string): Record<string, string> => Object.fromEntries((a.harnesses.find((h) => h.id === harness)?.models ?? []).map((m) => [m.id, m.name]));
+const looks = (a: Agora, harness: string): Record<string, string> => Object.fromEntries(bodies(harness, a.bodies).map((b) => [b, a.bodies[b]!.name]));
 const HOW_MUCH = { auto: "Decides by itself: each action is checked, and what looks risky is blocked", edits: "Asks, except for files", ask: "Asks first", never: "Never asks, and nothing is checked" };
+
+/** Of a body that's said by its id, or by its name. Null: there's none like that, and that's said elsewhere. */
+const coatsOf = (a: Agora, species: unknown): string[] | null => { const all = a.bodies; try { return all[one(Object.fromEntries(Object.entries(all).map(([id, b]) => [id, b.name])), species)]?.coats ?? null; } catch { return null; } };
 
 const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> = {
     name: { about: "what it's called", own: true, as: name(18) },
     job: { about: "what it's for, in a few words, for the user and for the others", own: true, as: line(60) },
     role: { about: "what it does, and what it never does: its instructions", own: true, as: words(20_000) },
     personality: { about: "how it is", own: true, as: words(4000) },
-    species: { about: "its body", own: true, choices: ({ is }) => Object.fromEntries(bodies(is.harness).map((b) => [b, BODIES[b]!.name])), as: (v, { is }) => one(bodies(is.harness), v) },
-    coat: { about: "the colour of its body", own: true, choices: ({ is }) => BODIES[is.species]?.coats ?? [], as: (v, { is }) => one(BODIES[is.species]?.coats ?? [], v) },
+    species: { about: "its body", own: true, choices: ({ a, is }) => looks(a, is.harness), as: (v, { a, is }) => one(looks(a, is.harness), v), show: (v: string, a) => a.bodies[v]?.name ?? v },
+    coat: { about: "the colour of its body", own: true, choices: ({ a, is }) => a.bodies[is.species]?.coats ?? [], as: (v, { a, is }) => one(a.bodies[is.species]?.coats ?? [], v) },
     pinned: { about: "whether it's in the list while it's asleep too", free: true, as: yes, show: truth("always", "while it's awake") },
     resumes: { about: "whether it goes on where it was when Agorable is closed and opened again, or begins again from its memory", own: true, as: yes, show: truth("goes on where it was", "begins again") },
     always: { about: "whether it's awake all the time, from when Agorable starts. If not, it's awake when it's needed", as: yes, show: truth("all the time", "when needed") },
@@ -115,13 +119,13 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
 
 /** As a chat, as a place, and the way that extensions show them. */
 const views = (a: Agora): Record<string, string> => ({ chat: "A chat", place: "A place", ...Object.fromEntries(a.extensions.list().flatMap((x) => (x.on && x.view ? [[partOf(x.id), x.name]] : []))) });
-/** Those there are, and those that were drawn for that room. */
-const pictures = (r: RoomInfo): Record<string, string> => ({ ...PLACES, ...Object.fromEntries(r.drawn.map((d) => [d.id, d.name])) });
+/** Those there are, those that extensions bring, and those that were drawn for that room. */
+const pictures = (a: Agora, r: RoomInfo): Record<string, string> => ({ ...PLACES, ...Object.fromEntries([...a.extensions.places, ...r.drawn].map((d) => [d.id, d.name])) });
 const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members" | "drawn">, Field<RoomInfo>> = {
     // (those two are for whoever is in it)
     name: { about: "what it's called", as: name(30) },
     about: { about: "what it's about, in a few words", as: line(120) },
-    scene: { about: "the picture behind it", free: true, choices: ({ is }) => pictures(is), as: (v, { is }) => one(pictures(is), v), show: (v: string, a) => PLACES[v] ?? a.allRooms().flatMap((r) => r.drawn).find((d) => d.id === v)?.name ?? v },
+    scene: { about: "the picture behind it", free: true, choices: ({ a, is }) => pictures(a, is), as: (v, { a, is }) => one(pictures(a, is), v), show: (v: string, a) => PLACES[v] ?? [...a.extensions.places, ...a.allRooms().flatMap((r) => r.drawn)].find((d) => d.id === v)?.name ?? v },
     view: { about: "how the user sees it: as a chat, as a place where everybody stands and speaks in bubbles, or the way an extension shows it", free: true, choices: ({ a }) => views(a), as: (v, { a }) => one(views(a), v), show: (v: string, a) => views(a)[v] ?? "A chat" },
     color: { about: `its colour, as #RRGGBB. For instance ${COLORS.join(", ")}`, free: true, as: (v) => { if (!/^#[0-9a-f]{6}$/i.test(String(v))) throw new Error("it's written as #4E73D2"); return String(v).toUpperCase(); } },
 };
@@ -300,7 +304,8 @@ export class Deeds {
         if (m.kind === "assistant") {
             const p = a.get(m.id), { out, ...given } = { ...to as Args }, own = p.id === me, o = this.patch(PLACE, this.isOut(p.id), out === undefined ? {} : { out }, own, "");
             // (another body comes in a colour of its own, when nobody says which)
-            if ("species" in given && !("coat" in given) && BODIES[String(given.species)] && !BODIES[String(given.species)]!.coats.includes(p.coat)) given.coat = BODIES[String(given.species)]!.coats[0];
+            const coats = "species" in given ? coatsOf(a, given.species) : null;
+            if (coats && !("coat" in given) && !coats.includes(p.coat)) given.coat = coats[0];
             if ("harness" in given && !("model" in given) && given.harness !== p.harness) given.model = "default";
             const c = this.patch(CARD, p, given, own, "A card", ["out"]), keys = Object.keys(c.patch), later = keys.filter((k) => LATER.includes(k)), after = [c.after, o.after].filter(Boolean).join("\n");
             if (!after) return SAME;
@@ -376,9 +381,9 @@ export class Deeds {
 
     private hatch(me: string, args: Args): Deed {
         const { a } = this, { rooms, message, memory, ...rest } = args, notes = (Array.isArray(memory) ? memory : memory ? [memory] : []).map((n) => String(n).replace(/\s+/g, " ").replace(/^[-*]\s/, "").trim()).filter(Boolean), harness = String(rest.harness ?? (rest.ownMemory && rest.folder ? a.movesIn(String(rest.folder)).harness : a.usual)), first = String(message ?? "").trim();
-        const blank = { ...a.blank(), harness, ...freshBody(harness, a.people()) }, given: Args = { ...rest };
+        const blank = { ...a.blank(), harness, ...freshBody(harness, a.people(), a.bodies) }, given: Args = { ...rest };
         if (!String(given.name ?? "").trim()) throw new Error("It needs a name.");
-        if ("species" in given && !("coat" in given)) given.coat = BODIES[String(given.species)]?.coats[0];
+        if ("species" in given && !("coat" in given)) given.coat = coatsOf(a, given.species)?.[0];
         const c = this.patch(CARD, blank, given, false, "A card"), into = all(rooms).map((x) => { const r = a.roomNamed(x); if (!r) throw new Error(`There's no room called "${x}".`); return r; }), who = { ...blank, ...c.patch } as Assistant;
         a.check(who);
         if (notes.length && who.ownMemory) throw new Error("It remembers in a way of its own (ownMemory), so what it should know goes in there.");

@@ -10,7 +10,7 @@
 // user's typing with its eyes, and now and then fidgets (never while the user types).
 // What it feels and when it gestures is asked for from outside.
 
-window.Clawd = window.Clawd || {};
+globalThis.Clawd = globalThis.Clawd || {};
 (function (C) {
     "use strict";
     const { TAU, clamp, lerp, seg, frac, ease, easeIn, hash, jump, EXPR, settleOf, ACTIONS, act, spinView, drawEmote, drawBurst, drawDust } = C;
@@ -472,4 +472,4 @@ window.Clawd = window.Clawd || {};
     }
 
     Object.assign(C, { Director, LEAD, ENTER, EXIT });
-})(window.Clawd);
+})(globalThis.Clawd);

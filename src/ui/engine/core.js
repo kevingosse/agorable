@@ -11,7 +11,7 @@
 // principles of JohnHeibel/ClaudeAnimationBase (MIT): faces act instead of
 // snapping, anticipation before big moves, overshoot and settle after.
 
-window.Clawd = window.Clawd || {};
+globalThis.Clawd = globalThis.Clawd || {};
 (function (C) {
     "use strict";
 
@@ -276,4 +276,4 @@ window.Clawd = window.Clawd || {};
         TAU, clamp, lerp, seg, frac, ease, easeIn, easeOut, backOut, hash, sround, spring, wob, jump, take,
         PAL, TINT, mix, pack, hexToRgb, CLAWD_RAMP, makeRamp, bodyRamp, mixRamp, Layer, Frame,
     });
-})(window.Clawd);
+})(globalThis.Clawd);

@@ -164,7 +164,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         assert.equal(view(), "place");
         // and one that adds nothing says what it could
         extension(t.home, "board", { "extension.json": { name: "Board" } });
-        await until(() => /it adds nothing\. It has one of these: page, view, glance, panel, line, card, attach, clock, style, program\./.test(is(t, "board")?.wrong ?? ""));
+        await until(() => /it adds nothing\. It has one of these: page, view, glance, panel, line, card, attach, clock, style, program, mascots, places\./.test(is(t, "board")?.wrong ?? ""));
         extension(t.home, "board", { "extension.json": { name: "Board", line: "nowhere.html" } });
         await until(() => /"line" is "nowhere.html", and there's no such file/.test(is(t, "board")?.wrong ?? ""));
     });

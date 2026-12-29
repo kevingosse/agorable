@@ -8,12 +8,13 @@ import { ahead, fill, h, icon, list, menu, near, paint, redraws } from "./dom.ts
 import type { Items } from "./dom.ts";
 import * as easel from "./easel.ts";
 import * as extensions from "./extensions.ts";
+import { around } from "./frames.ts";
 import * as home from "./home.ts";
 import { TONES, WHAT, ideas as unused, ideaTile } from "./ideas.ts";
 import type { Idea } from "./ideas.ts";
-import { freshBody, freshColor } from "../shared/looks.ts";
+import { freshColor } from "../shared/looks.ts";
 import { OWLS } from "../shared/owl.ts";
-import { accentOf, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
+import { accentOf, anyBody, brought as places, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
 import { installed, installedNames, missingNames, modelChip, toGet, usual } from "./runs.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings } from "./state.ts";
 import type { Person } from "./state.ts";
@@ -136,7 +137,7 @@ export function toneField(is: () => string, set: (to: string) => void, enter: ()
 }
 export function agent(who: Person | null = null, idea: Idea | null = null, brought: Brought | null = null): void {
     const runs = usual() ?? { harness: harnesses[0]!.id, model: "default" }, program = brought?.harness ?? runs.harness;
-    const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : freshBody(program, [...people.values()]));
+    const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : anyBody(program));
     const d = { species: look.species, coat: look.coat, name: who?.name ?? (brought?.name || freshName()), harness: who?.harness ?? program, model: who?.model ?? "default", job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: brought?.folder ?? null as string | null, ownMemory: !!brought };
     const into = new Set<string>();
 
@@ -147,15 +148,19 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
     // its body
     const stage = h("div.dress-stage"), species = h("div.dress-row"), coats = h("div.dress-row.coats"), form = h("div.new-agent");
     const dress = (): void => {
-        const all = choices(d.harness), mine = all.find((s) => s.id === d.species) ?? all[0]!;
-        if (mine.id !== d.species) Object.assign(d, { species: mine.id, coat: mine.coats[0]!.id });
-        fill(species, all.map((s) => h("button.dress", { type: "button", class: d.species === s.id ? "on" : "", title: s.label, "aria-label": s.label, onclick: () => { d.species = s.id; d.coat = s.coats[0]!.id; dress(); } }, h("img.face", { src: still(s.id, d.species === s.id ? d.coat : s.coats[0]!.id).url, alt: "", width: "34", height: "34" }))));
-        fill(coats, mine.coats.map((c) => h("button.coat", { type: "button", class: d.coat === c.id ? "on" : "", title: c.id, "aria-label": c.id, style: { "--c": c.accent }, onclick: () => { d.coat = c.id; dress(); } })));
+        const all = choices(d.harness);
+        let mine = all.find((s) => s.id === d.species);
+        // (one that came with an extension that's off is still its own, unless another one is chosen)
+        if (!mine && !d.species.includes(":")) { mine = all[0]!; Object.assign(d, { species: mine.id, coat: mine.coats[0]!.id }); }
+        fill(species, all.map((s) => h("button.dress", { type: "button", class: d.species === s.id ? "on" : "", title: s.label, "aria-label": s.label, onclick: () => { d.species = s.id; d.coat = s.coats[0]!.id; dress(); } }, h("img.face", { src: still(s.id, d.species === s.id ? d.coat : s.coats[0]!.id).url, alt: "", width: "34", height: "34" }))),
+            // (whoever's asked draws it, and it's offered like all that's added)
+            h("button.dress.another", { type: "button", title: "Have another one drawn…", "aria-label": "Have another one drawn", onclick: () => (who ? around.draft(who.id, "I'd like you to look like ") : around.draft("new", "Draw me a mascot that looks like ")) }, icon("brush", 19)));
+        fill(coats, (mine?.coats ?? []).map((c) => h("button.coat", { type: "button", class: d.coat === c.id ? "on" : "", title: c.id, "aria-label": c.id, style: { "--c": c.accent }, onclick: () => { d.coat = c.id; dress(); } })));
         fill(stage, standing(d, "idle", 5));
         paint(form, accentOf(d.species, d.coat));
     };
     const name = text("name", { maxlength: "18", "aria-label": "Name", data: who ? { first: "" } : {} });
-    const surprise = h("button.icon-btn.surprise", { type: "button", title: "Surprise me", "aria-label": "Surprise me", onclick: () => { Object.assign(d, freshBody(d.harness, [...people.values()])); if (!who && !brought) { d.name = name.value = freshName(); label(); } dress(); } }, icon("dice", 17));
+    const surprise = h("button.icon-btn.surprise", { type: "button", title: "Surprise me", "aria-label": "Surprise me", onclick: () => { Object.assign(d, anyBody(d.harness)); if (!who && !brought) { d.name = name.value = freshName(); label(); } dress(); } }, icon("dice", 17));
 
     // its role first: everything else has a sensible answer already
     const job = text("job", { maxlength: "60", "aria-label": "Its role", placeholder: idea?.project ? "The tide tables" : "Taxes and papers", data: who ? {} : { first: "" } });
@@ -198,7 +203,7 @@ export function letGo(p: Assistant): void {
 export function room(r: RoomInfo | null = null): void {
     const d = { name: r?.name ?? "", about: r?.about ?? "", scene: r?.scene ?? any(Object.keys(scenes)), color: r?.color ?? freshColor([...rooms.values()]) }, inside = new Set(r?.members), room = r?.id ?? "";
     // (those it has, and those that were drawn since and that it may get)
-    const drawn = (): Drawing[] => (rooms.get(room) ?? r)?.drawn ?? [], pictures = (): Drawing[] => [...new Map([...drawn(), ...easel.tried(room, d.scene)].map((x) => [x.id, x])).values()];
+    const drawn = (): Drawing[] => (rooms.get(room) ?? r)?.drawn ?? [], pictures = (): Drawing[] => [...new Map([...places(), ...drawn(), ...easel.tried(room, d.scene)].map((x) => [x.id, x])).values()];
     const go = h("button.btn.main", { onclick: () => void done() }, r ? "Save" : "Create") as HTMLButtonElement;
     const text = (key: "name" | "about", props: Record<string, unknown>): HTMLElement => h("input", { type: "text", spellcheck: "false", value: d[key], oninput: (e: Event) => { d[key] = (e.target as HTMLInputElement).value.trim(); go.disabled = !d.name; }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && d.name) void done(); }, ...props });
     const row = h("div.pick-row"), views = h("div.views");

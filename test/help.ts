@@ -11,6 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Agora } from "../src/core/agora.ts";
 import { claude } from "../src/core/claude.ts";
+import { guide } from "../src/core/drawing.ts";
 import { Terminals } from "../src/core/terminals.ts";
 import type { FromHost, Port } from "../src/core/terminals.ts";
 import type { Harness } from "../src/core/harness.ts";
@@ -67,9 +68,9 @@ export async function remove(dir: string): Promise<void> {
     }
 }
 
-/** The examples of the guide, as an assistant would copy them. */
+/** The examples of the guides, as an assistant would copy them. */
 export function fromGuide(home: string, id: string): void {
-    const guide = fs.readFileSync(path.join(ROOT, "resources/extension/GUIDE.md"), "utf8"), all = [...guide.matchAll(/^`([a-z-]+)\/([\w.]+)`:\n\n```\w+\n([\s\S]*?)\n```$/gm)].filter((m) => m[1] === id);
+    const text = [...["GUIDE.md", "MASCOTS.md"].map((f) => fs.readFileSync(path.join(ROOT, "resources/extension", f), "utf8")), guide()].join("\n"), all = [...text.matchAll(/^`([a-z-]+)\/([\w.]+)`:\n\n```\w+\n([\s\S]*?)\n```$/gm)].filter((m) => m[1] === id);
     if (!all.length) throw new Error(`The guide has no example called ${id}`);
     extension(home, id, Object.fromEntries(all.map((m) => [m[2]!, m[3]!])));
 }

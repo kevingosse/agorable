@@ -38,7 +38,7 @@
 // a squash just before, the face swaps under the squint, then a take sized to the new mood,
 // overshoot, and colours that cross-fade: the approach of ClaudeAnimationBase's emotions().
 
-window.Clawd = window.Clawd || {};
+globalThis.Clawd = globalThis.Clawd || {};
 (function (C) {
     "use strict";
     const { TAU, clamp, lerp, seg, frac, ease, easeOut, backOut, spring, jump, take, bodyRamp, mixRamp } = C;
@@ -267,4 +267,4 @@ window.Clawd = window.Clawd || {};
     const ACTION_NAMES = Object.keys(ACTIONS).filter((n) => !n.startsWith("_"));
 
     Object.assign(C, { EXPR, EXPRESSION_NAMES, RELAX, settleOf, ACTIONS, ACTION_NAMES, feel, act, br, bob, pulse });
-})(window.Clawd);
+})(globalThis.Clawd);

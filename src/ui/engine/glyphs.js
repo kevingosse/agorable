@@ -9,7 +9,7 @@
 // Eyes are drawn as the LEFT eye; asymmetric ones are mirrored for the right eye
 // (sym: true keeps the light source — the glint — on the same side for both).
 
-window.Clawd = window.Clawd || {};
+globalThis.Clawd = globalThis.Clawd || {};
 (function (C) {
     "use strict";
     const P = C.PAL;
@@ -119,4 +119,4 @@ window.Clawd = window.Clawd || {};
     }
 
     Object.assign(C, { GLYPH_KEY: KEY, EYES, BLINK, SQUINT, SHADES, MOUTHS, BLUSH, BLUSH_HOT, EMOTE, drawGlyph });
-})(window.Clawd);
+})(globalThis.Clawd);

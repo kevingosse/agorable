@@ -158,6 +158,7 @@ export class Body {
     private image: ImageData;
     private pixels: Uint32Array;
     private who: Who = { species: "", coat: "" };
+    private brought = 0;
     private mascot!: Mascot;
     private accent = "";
     private scale = 3;
@@ -176,7 +177,9 @@ export class Body {
         this.dress(who);
     }
     dress({ species, coat }: Who): void {
-        if (this.who.species === species && this.who.coat === coat) return;
+        // (one that an extension brings can have changed since)
+        if (this.who.species === species && this.who.coat === coat && this.brought === kit.brought) return;
+        this.brought = kit.brought;
         const cut = kit.tailor(species, coat), draw = cut.mascot.draw, [dx, dy] = cut.S.desk;
         this.who = { species, coat };
         this.accent = kit.accentOf(species, coat);

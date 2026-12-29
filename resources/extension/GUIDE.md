@@ -74,6 +74,8 @@ than what they agreed to, it's off until they agree again.
 | `clock` | An icon next to the clock (in the menu bar of a Mac), there when Agorable's window is closed too. That's the page that opens over it when it's clicked: 320 px wide, and as high as what's in it. `agorable.clock` says what the icon shows |
 | `finds` | What it finds for what's typed in the search box: what's written above that, as in `"Recipes"`. Its program says what |
 | `rows` | Rows of its own in the list at the left: what's written above them, as in `"Services"`. A program or a page says which ones there are |
+| `mascots` | More bodies for assistants to have, a list of files: `["fox.json"]`. `MASCOTS.md`, next to this file, says how they're drawn |
+| `places` | More places for rooms: `["clearing.json"]`. `PLACES.md` says how they're drawn |
 | `style` | A style sheet for Agorable's own window. Its colours are variables (`--bg`, `--side`, `--t1`, `--a`...), on `[data-look="light"]` and `[data-look="dark"]` |
 | `program` | A program that runs as long as Agorable does: `["node", "program.js"]`, or anything else that's on this computer. Node is always there |
 | `tools` | What it lets assistants do: a list of `{ "name", "description", "inputSchema" }`, as in MCP. Its program answers them. Assistants find a new one the next time they wake up, as `<folder>_<name>` |
@@ -279,9 +281,9 @@ are in `AGORABLE_DATA`, and the folder it starts in.
 ## Before you offer it
 
 - **Look at it.** `agorable look <folder>` takes a picture of it, says where that is, and gives the end of its log. `--place
-  glance`, `--place line` and so on for the others, `--draws list.html --data '["Eggs"]'` for what a tool shows, `--dark`, and
-  `--width 700`. As long as it's off, all it asks for is refused:
-  have it show something sensible then. Once it's on, look again.
+  glance`, `--place line` and so on for the others, `--place fox.json` for a mascot or a place that it brings, `--draws list.html
+  --data '["Eggs"]'` for what a tool shows, `--dark`, and `--width 700`. As long as it's off, all it asks for is refused: have it
+  show something sensible then. Once it's on, look again.
 - Look at it in light and in dark, wide and narrow, with nothing to show and with a lot.
 - `agorable log <folder>` has what went wrong. `agorable extensions` says which ones there are, and what's wrong with them.
 - What isn't yours is only text: `textContent`, never `innerHTML`.

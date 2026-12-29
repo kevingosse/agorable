@@ -17,9 +17,13 @@ import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isSaid, SPOTS } from "../shared/types.ts";
-import type { ExtensionInfo, Found, Row, Shows, Spot } from "../shared/types.ts";
+import type { ExtensionInfo, Found, Looks, Row, Shows, Spot } from "../shared/types.ts";
+import type { Bodies } from "../shared/looks.ts";
+import type { Drawing } from "../shared/scene.ts";
 import type { Agora } from "./agora.ts";
+import { guide } from "./drawing.ts";
 import { readJson, writeJson } from "./files.ts";
+import { mascot, place } from "./mascots.ts";
 import type { Programs } from "./programs.ts";
 import type { Tool } from "./server.ts";
 
@@ -30,12 +34,17 @@ const TAKES: Record<string, string | null> = { ready: null, people: "people", ro
 const WAIT = 10 * 60_000, LOG = 512 * 1024, SHOWN = 200_000;
 /** Of what it finds: that many, and only if it's there by then. The user is still typing. */
 const FOUND = 8, SOON = 4000;
+/** Mascots, and places: that many files of each. */
+const MANY = 24;
 
-interface Manifest extends Partial<Record<Spot, string>> { name: string; icon: string; what: string; style?: string; rows?: string; finds?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[] }
+interface Manifest extends Partial<Record<Spot, string>> { name: string; icon: string; what: string; style?: string; rows?: string; finds?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[]; mascots: string[]; places: string[] }
 interface Kept { on: boolean; agreed: string[]; by: string | null; no?: boolean; apart?: boolean }
 interface One {
     id: string;
     is: Manifest | null;
+    looks: Pick<Looks, "mascots" | "places">;
+    /** When what was read of it was saved. */
+    saved: string;
     /** What it's called, also while its first file can't be read. */
     name: string;
     /** What's wrong with it, if anything is. */
@@ -62,12 +71,9 @@ export function manifest(dir: string): Manifest {
     let x: Record<string, unknown>;
     try { x = JSON.parse(fs.readFileSync(path.join(dir, "extension.json"), "utf8")) as Record<string, unknown>; } catch (err) { throw new Error(`extension.json can't be read: ${err instanceof Error ? err.message : String(err)}`); }
     const say = (what: string): never => { throw new Error(`extension.json: ${what}`); }, all = (key: string): string[] => { const v = x[key] ?? []; return Array.isArray(v) && v.every((s) => typeof s === "string") ? v as string[] : say(`"${key}" is a list of texts.`); };
-    const file = (key: string): Record<string, string> => {
-        const v = x[key];
-        if (v === undefined) return {};
-        if (typeof v !== "string" || path.isAbsolute(v) || v.split(/[\\/]/).includes("..")) return say(`"${key}" is the name of a file in its own folder.`);
-        return fs.existsSync(path.join(dir, v)) ? { [key]: v } : say(`"${key}" is "${v}", and there's no such file.`);
-    };
+    const its = (key: string, v: string): string => (path.isAbsolute(v) || v.split(/[\\/]/).includes("..") ? say(`"${key}" is the name of a file in its own folder.`) : fs.existsSync(path.join(dir, v)) ? v : say(`"${key}" is "${v}", and there's no such file.`));
+    const file = (key: string): Record<string, string> => { const v = x[key]; return v === undefined ? {} : { [key]: its(key, typeof v === "string" ? v : "..") }; };
+    const files = (key: string): string[] => { const v = [...new Set(all(key))]; return v.length > MANY ? say(`"${key}" has ${v.length} files, and there's room for ${MANY}.`) : v.map((f) => its(key, f)); };
     const name = typeof x.name === "string" ? x.name.trim() : "";
     if (!/^[\p{L}\p{N}][\p{L}\p{N} ._'-]{0,39}$/u.test(name)) say('"name" is letters, digits and spaces, 40 at most.');
     const needs = all("needs"), sites = all("sites"), program = all("program"), odd = needs.find((n) => !NEEDS.includes(n)), site = sites.find((s) => !/^(https?|wss?):\/\/[\w*.-]+(:\d+)?$/.test(s));
@@ -78,8 +84,14 @@ export function manifest(dir: string): Manifest {
     const title = (key: string): string => { const s = String(x[key] ?? "").replace(/\s+/g, " ").trim(); return s.length > 30 ? say(`"${key}" is what's written above them: 30 letters at most.`) : s; }, rows = title("rows"), finds = title("finds");
     if (rows && !program.length && x.page === undefined && x.glance === undefined) say('"rows" are said by its "program" or by a page, and it has none.');
     if (finds && !program.length) say('what it "finds" is said by its "program", and it has none.');
-    const adds = [...SPOTS, "style"], it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...Object.assign({}, ...adds.map(file)) as Partial<Record<Spot | "style", string>>, ...(rows ? { rows } : {}), ...(finds ? { finds } : {}), ...(program.length ? { program } : {}), tools, needs, sites };
-    return [...adds, "program"].some((k) => k in it) ? it : say(`it adds nothing. It has one of these: ${[...adds, "program"].join(", ")}.`);
+    const adds = [...SPOTS, "style"], mascots = files("mascots"), places = files("places"), it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...Object.assign({}, ...adds.map(file)) as Partial<Record<Spot | "style", string>>, ...(rows ? { rows } : {}), ...(finds ? { finds } : {}), ...(program.length ? { program } : {}), tools, needs, sites, mascots, places };
+    return [...adds, "program"].some((k) => k in it) || mascots.length || places.length ? it : say(`it adds nothing. It has one of these: ${[...adds, "program", "mascots", "places"].join(", ")}.`);
+}
+/** When the files that are read as soon as they're saved were saved. The others are only read when they're needed. */
+function saved(dir: string): string {
+    let its: unknown[] = [];
+    try { const x = JSON.parse(fs.readFileSync(path.join(dir, "extension.json"), "utf8")) as Record<string, unknown>; its = [x.mascots, x.places].flat().filter((f) => typeof f === "string"); } catch { /* there's none, or it can't be read: that's said when it's loaded */ }
+    return ["extension.json", ...its as string[]].map((f) => { try { return fs.statSync(path.join(dir, f)).mtimeMs; } catch { return 0; } }).join();
 }
 /** What it says next to the clock, or why there's no room for that. */
 function asShown({ text = "", level = null, tone = "", tip = "", image = "" }: Record<string, unknown>): Shows {
@@ -149,12 +161,13 @@ export class Extensions {
     dataOf(id: string): string { return path.join(this.a.home.root, "extension-data", id); }
 
     start(): void {
-        const guide = path.join(this.bin, "GUIDE.md");
-        if (fs.existsSync(guide)) fs.copyFileSync(guide, path.join(this.dir, "GUIDE.md"));
+        for (const f of ["GUIDE.md", "MASCOTS.md"]) if (fs.existsSync(path.join(this.bin, f))) fs.copyFileSync(path.join(this.bin, f), path.join(this.dir, f));
+        // (this one is made of what's told to whoever draws a room's picture: there's one text for both)
+        fs.writeFileSync(path.join(this.dir, "PLACES.md"), guide());
         for (const d of fs.readdirSync(this.dir, { withFileTypes: true })) if (d.isDirectory() && !d.name.startsWith(".")) this.load(d.name);
         this.watcher = fs.watch(this.dir, { recursive: true }, (_, name) => {
             const [id, ...rest] = (name ?? "").split(/[\\/]/);
-            if (!id || id.startsWith(".") || /^GUIDE\.md/.test(id) || rest.some((r) => r === "node_modules" || r.startsWith(".")) || /(~|\.tmp|\.swp|\.log)$/.test(rest.at(-1) ?? "")) return;
+            if (!id || id.startsWith(".") || /^(GUIDE|MASCOTS|PLACES)\.md/.test(id) || rest.some((r) => r === "node_modules" || r.startsWith(".")) || /(~|\.tmp|\.swp|\.log)$/.test(rest.at(-1) ?? "")) return;
             // (several files are often saved one after the other)
             clearTimeout(this.soon.get(id));
             this.soon.set(id, setTimeout(() => { this.soon.delete(id); if (!this.closing) this.load(id); }, 350));
@@ -183,6 +196,13 @@ export class Extensions {
 
     // ---------- from its folder to something that's on ----------
 
+    /** Until what was saved a moment ago is read. Whoever makes one often looks at it right after they've saved it. */
+    async settled(id: string): Promise<void> {
+        const dir = path.join(this.dir, id);
+        for (const end = Date.now() + 2000; Date.now() < end && isId(id) && fs.existsSync(path.join(dir, "extension.json")) && (this.soon.has(id) || this.all.get(id)?.saved !== saved(dir));) await new Promise((r) => setTimeout(r, 40));
+    }
+
+    async settle(): Promise<void> { await Promise.all(fs.readdirSync(this.dir).map((id) => this.settled(id))); }
     private load(id: string): void {
         const dir = path.join(this.dir, id), was = this.all.get(id);
         if (!fs.existsSync(path.join(dir, "extension.json"))) {
@@ -190,14 +210,17 @@ export class Extensions {
             if (was) { void this.end(was); this.all.delete(id); this.changed(); }
             return;
         }
-        const now = Date.now(), x: One = { id, is: null, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, count: 0, rows: [], found: [], shows: null, busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
+        const now = Date.now(), x: One = { id, is: null, looks: { mascots: [], places: [] }, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, saved: saved(dir), count: 0, rows: [], found: [], shows: null, busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
         try {
             if (!isId(id)) throw new Error(`Its folder is called "${id}". It has to be small letters, digits and dashes, 40 at most, and begin with a letter.`);
             x.is = manifest(dir);
             x.name = x.is.name;
             if (["you", "user", "the user", "app", "agorable"].includes(x.name.toLowerCase())) throw new Error(`extension.json: "${x.name}" is somebody else here.`);
             if (this.a.find(x.is.name)) throw new Error(`extension.json: an assistant is called "${x.is.name}" already.`);
-            if (x.loads.length > 12) throw new Error("It changes the files in its own folder all the time, and is loaded again each time. What it keeps goes in its data folder.");
+            if (x.is.program && x.loads.length > 12) throw new Error("It changes the files in its own folder all the time, and is loaded again each time. What it keeps goes in its data folder.");
+            const { mascots, places } = x.is, bodies = mascots.map((f) => mascot(dir, id, f)), twice = bodies.find((m, i) => bodies.findIndex((o) => o.id === m.id) !== i);
+            if (twice) throw new Error(`extension.json: two of "mascots" are called "${path.basename(twice.file)}".`);
+            x.looks = { mascots: bodies, places: places.map((f) => place(dir, f)) };
         } catch (err) { x.wrong = err instanceof Error ? err.message : String(err); this.log(id, x.wrong); }
         this.all.set(id, x);
         if (was) void this.end(was);
@@ -226,7 +249,17 @@ export class Extensions {
             },
         });
     }
-    private changed(): void { this.a.tell({ type: "extensions", extensions: this.list() }); }
+    private looked = "";
+    private changed(): void {
+        // (those are long, and rarely change. They're there before what's said about them)
+        const looks = this.looks, now = JSON.stringify(looks.map(({ of, on }) => [of, on, this.all.get(of)!.version]));
+        if (now !== this.looked) { this.looked = now; this.a.tell({ type: "looks", looks }); }
+        this.a.tell({ type: "extensions", extensions: this.list() });
+    }
+    /** What they bring for assistants and rooms to look like. */
+    get looks(): Looks[] { return [...this.all.values()].filter((x) => x.looks.mascots.length || x.looks.places.length).sort((a, b) => a.id.localeCompare(b.id)).map((x) => ({ of: x.id, on: this.isOn(x), ...x.looks })); }
+    get bodies(): Bodies { return Object.fromEntries(this.looks.flatMap((l) => (l.on ? l.mascots.map((m) => [m.id, { name: m.name, coats: Object.keys(m.coats) }]) : []))); }
+    get places(): Drawing[] { return this.looks.flatMap((l) => (l.on ? l.places.map((p) => p.drawing) : [])); }
     private isOn(x: One): boolean { const k = this.kept[x.id]; return !!k?.on && !!x.is && wants(x.is).every((w) => k.agreed.includes(w)); }
     private may(x: One, what: string): boolean { return this.isOn(x) && !!x.is?.needs.includes(what); }
 

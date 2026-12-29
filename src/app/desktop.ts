@@ -196,7 +196,7 @@ export class Desktop {
         if (n.type === "settings") { if (this.began) this.bind(); }
         const who = n.type === "assistant" ? n.assistant.id : n.type === "chat" ? chatKey(n.chat.id) : "where" in n && n.type !== "notify" && n.type !== "open" ? n.where : null;
         // (each of them only wants to know about itself, and not every word as it's written)
-        for (const s of this.softs()) if (!(s instanceof Own) || n.type === "settings" || n.type === "out" || (who === s.who && n.type !== "saying")) s.hears(n);
+        for (const s of this.softs()) if (!(s instanceof Own) || ["settings", "out", "looks"].includes(n.type) || (who === s.who && n.type !== "saying")) s.hears(n);
     }
 
     /** Whoever is out has a window, and the others don't. */

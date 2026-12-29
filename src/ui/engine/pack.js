@@ -7,7 +7,7 @@
 // expressions, gestures, reflexes, emotes — is the engine that moves Clawd. A pack is data,
 // never code: one a stranger shared can't run anything.
 
-window.Clawd = window.Clawd || {};
+globalThis.Clawd = globalThis.Clawd || {};
 (function (C) {
     "use strict";
     const { clamp, lerp, mix, sround, PAL, GLYPH_KEY, EYES, BLINK, SQUINT, MOUTHS, BLUSH, BLUSH_HOT, makeRamp } = C;
@@ -74,7 +74,7 @@ window.Clawd = window.Clawd || {};
             if (v.length > max) bad(`"${key}" is ${v.length} characters; at most ${max}.`);
             return v.slice(0, max);
         };
-        if (pack.format != null && pack.format !== 1) bad(`"format" is ${JSON.stringify(pack.format)}; this Euterpe reads format 1.`);
+        if (pack.format != null && pack.format !== 1) bad(`"format" is ${JSON.stringify(pack.format)}; only format 1 can be read here.`);
         const name = str("name", 40, true), description = str("description", 200, false), body = str("body", 280, false);
 
         // colours: the body's shades (B required) and the pack's own (digits)
@@ -468,4 +468,4 @@ window.Clawd = window.Clawd || {};
     }
 
     Object.assign(C, { compileMascot, PackError, MASCOT_LIMITS: { MAX_W, MAX_H, MAX_TALL } });
-})(window.Clawd);
+})(globalThis.Clawd);

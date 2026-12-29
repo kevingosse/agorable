@@ -6,7 +6,7 @@
 // overshoot (k: 0..1) and the looping ones run on their age (seconds since they appeared).
 //   ! ? !! !? zzz sweat spark heart hearts anger bulb dots music cloud stars
 
-window.Clawd = window.Clawd || {};
+globalThis.Clawd = globalThis.Clawd || {};
 (function (C) {
     "use strict";
     const { EMOTE: E, drawGlyph, backOut, frac, hash, clamp, PAL } = C;
@@ -147,4 +147,4 @@ window.Clawd = window.Clawd || {};
     }
 
     Object.assign(C, { drawEmote, drawBurst, drawDust, EMOTE_TOP: TOP });
-})(window.Clawd);
+})(globalThis.Clawd);

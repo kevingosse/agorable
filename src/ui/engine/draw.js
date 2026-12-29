@@ -96,9 +96,9 @@
         forest(p, disc, o, f, i) {
             const t = f.h ?? 40, n = o.W / clamp(t * 0.24, 5, 14), c = f.color ? haze(f.color) : [C.far, C.near, mix(C.near, C.cypress[2], 0.5)][(i + (o.near ? 1 : 0)) % 3];
             for (let j = 0; j < n; j++) { const x = ((j + noise(j, t + i)) / n) * o.W, tall = t * (0.68 + 0.32 * noise(j, t + 1)); for (let y = 0; y < tall; y++) { const half = 1 + y * 0.2 * (0.6 + 0.4 * ((y / 9) % 1)); p(x - half, o.base + 4 - tall + y, half * 2, 1, c); } }
-            p(0, o.base, o.W, 8, c);
+            p(0, o.base, o.W, 16, c);   // (the grass doesn't begin at the same height everywhere)
         },
-        bushes(p, disc, o, f, i) { const t = f.h ?? 16, c = f.color ? haze(f.color, 0.14) : C.leaf[i % 2 ? 1 : 2]; for (let j = 0; j < o.W / 7; j++) { const r = t * (0.4 + 0.24 * noise(j, 5 + i)); disc(noise(j, 3 + i) * o.W, o.base - noise(j, 6 + i) * (t - r), r * 1.2, c, r); } p(0, o.base - 1, o.W, 9, c); },
+        bushes(p, disc, o, f, i) { const t = f.h ?? 16, c = f.color ? haze(f.color, 0.14) : C.leaf[i % 2 ? 1 : 2]; for (let j = 0; j < o.W / 7; j++) { const r = t * (0.4 + 0.24 * noise(j, 5 + i)); disc(noise(j, 3 + i) * o.W, o.base - noise(j, 6 + i) * (t - r), r * 1.2, c, r); } p(0, o.base - 1, o.W, 17, c); },
         island(p, disc, o, f, i) { const w = f.w ?? 80, t = f.h ?? 14, x0 = o.at(f.x ?? 0.5) - w / 2; for (let x = 0; x < w; x++) { const u = x / w, y = Math.sin(u * Math.PI) ** 0.75 * t * (0.8 + 0.2 * Math.sin(u * 9 + o.seed + i)); p(x0 + x, o.base - y, 1, y + 1, f.color ? haze(f.color) : i % 2 ? C.near : C.far); } },
         mesa(p, disc, o, f) { const w = f.w ?? 50, t = f.h ?? 32, x = o.at(f.x ?? 0.6) - w / 2, m = tones(hue(f.color || "#C97E54")).map((c) => haze(c, 0.12)), y = o.base; p(x, y - t, w, t + 4, m[1]); p(x + w * 0.6, y - t, w * 0.4, t + 4, m[2]); p(x - 4, y - t * 0.45, w + 8, t * 0.45 + 4, m[1]); p(x + w * 0.66, y - t * 0.45, w * 0.34 + 4, t * 0.45 + 4, m[2]); p(x, y - t, w, 2, m[0]); p(x, y - t * 0.7, w, 1, m[2]); },
         pyramid(p, disc, o, f) { const t = f.h ?? 44, c = tones(hue(f.color || "#E0BC7E")).map((x) => haze(x, 0.1)); peak(p, o.at(f.x ?? 0.7), o.base + 3, t, (f.w ?? t * 2.4) / 2, [c[0], c[2]], null, 0.2); },

@@ -15,12 +15,25 @@ import "./engine/wardrobe.js";
 import "./engine/scenes.js";
 import "./engine/draw.js";
 import { h, shades } from "./dom.ts";
-import { rooms, settings } from "./state.ts";
+import { emit, looks, on, people, rooms, settings } from "./state.ts";
+import { BODIES, freshBody } from "../shared/looks.ts";
 import { OWL, owlInk } from "../shared/owl.ts";
 import { isDrawn } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
 
 export const choices = kit.choices, accentOf = kit.accentOf, scenes = kit.scenes.all;
+/** One that nobody has yet, if there's one left. */
+export const anyBody = (harness: string): { species: string; coat: string } => freshBody(harness, [...people.values()], { ...BODIES, ...Object.fromEntries(looks.flatMap((l) => (l.on ? l.mascots.map((m) => [m.id, { name: m.name, coats: Object.keys(m.coats) }]) : []))) });
+/** The places that extensions bring. */
+export const brought = (): Drawing[] => looks.flatMap((l) => (l.on ? l.places.map((p) => p.drawing) : []));
+// Whoever wears something that has just come, changed or gone is drawn again, wherever they are.
+on("looks", () => {
+    kit.bring(looks.flatMap((l) => l.mascots.map((m) => ({ ...m, off: !l.on }))));
+    stills.clear();
+    emit("cast", "");
+    emit("look", "");
+    for (const id of people.keys()) emit("person", id);
+});
 /** One that was drawn: it's in no list, and it's known by the room that has it. */
 const known = new Set<string>();
 export function know(d: Drawing): string { if (!known.has(d.id)) { known.add(d.id); kit.scenes.know(d); } return d.id; }
@@ -43,6 +56,8 @@ const W = 80, H = 64, GX = 40, GY = 57;   // the stage they're drawn on, and whe
 const FACES: Record<string, object> = {
     working: { lookY: 0.8 }, asleep: { eyes: "closed" }, starting: { eyes: "closed" }, thinking: { mouth: "flat", lookX: 0.7, lookY: -0.7 },
     asking: { eyes: "wide", mouth: "o" }, failed: { eyes: "sad", mouth: "wobble" },
+    // (for whoever draws one)
+    side: { view: "side" }, back: { view: "back" },
 };
 const stills = new Map<string, { url: string; w: number; h: number }>();
 let frame: InstanceType<ReturnType<typeof engine>["Frame"]> | null = null;

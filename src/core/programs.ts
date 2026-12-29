@@ -7,7 +7,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isSaid, roomKey } from "../shared/types.ts";
+import { isSaid, roomKey, SPOTS } from "../shared/types.ts";
 import type { Guest, Line, RoomInfo } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
@@ -157,12 +157,21 @@ export class Programs {
                 return { text: "It's in front." };
             }
             case "extensions": {
+                await a.extensions.settle();
                 const all = a.extensions.list();
                 return { text: all.map((x) => `${x.name} (${x.id}): ${x.wrong ? `broken. ${x.wrong}` : x.on ? `on${x.rows ? `, with ${x.rows.all.length} rows in the list` : ""}` : x.more.length ? "off, until the user agrees to what it wants now" : "off"}`).join("\n") || "None yet.", data: all };
             }
-            case "log": return { text: a.extensions.logged(this.extension(args.id)) || "Nothing went wrong." };
+            case "log": return { text: a.extensions.logged(await this.extension(args.id)) || "Nothing went wrong." };
             case "look": {
-                const id = this.extension(args.id), draws = args.draws === undefined ? undefined : String(args.draws);
+                const id = await this.extension(args.id), draws = args.draws === undefined ? undefined : String(args.draws), x = a.extensions.list().find((e) => e.id === id)!;
+                if (x.wrong) throw new Error(x.wrong);
+                // (one that only brings mascots or places is looked at by looking at those, one by one)
+                const look = a.extensions.looks.find((l) => l.of === id), files = [...(look?.mascots ?? []), ...(look?.places ?? [])].map((f) => f.file), its = args.place ? files.find((f) => f === String(args.place) || path.basename(f) === String(args.place)) : SPOTS.some((s) => x[s]) ? undefined : files[0];
+                if (!its && /\.json$/i.test(String(args.place ?? ""))) throw new Error(`It brings no mascot or place called "${args.place}".${files.length ? ` There's ${files.join(", ")}.` : ""}`);
+                if (its) {
+                    const file = await a.picture({ id, file: its, place: look!.mascots.some((m) => m.file === its) ? "mascot" : "scene", dark: !!args.dark, width: Number(args.width) || 0, height: Number(args.height) || 0 }), others = files.filter((f) => f !== its);
+                    return { text: `Here's a picture of ${its}: ${file}${others.length ? `\nFor the others: ${others.map((f) => `--place ${f}`).join(", ")}` : ""}`, data: { file } };
+                }
                 let data: unknown = null;
                 if (args.data !== undefined) try { data = JSON.parse(String(args.data)); } catch { throw new Error("--data takes JSON."); }
                 const file = await a.picture({ id, ...(draws ? { file: draws, data } : {}), place: draws ? "answer" : String(args.place ?? "page"), dark: !!args.dark, width: Number(args.width) || 0, height: Number(args.height) || 0 }), log = a.extensions.logged(id);
@@ -171,8 +180,9 @@ export class Programs {
             default: throw new Error(`There's no command called "${command}". "agorable help" has them all.`);
         }
     }
-    private extension(x: unknown): string {
+    private async extension(x: unknown): Promise<string> {
         const id = String(x ?? "");
+        await this.a.extensions.settled(id);
         if (!this.a.extensions.has(id)) throw new Error(`There's no extension "${id}" in ${this.a.extensions.dir}.`);
         return id;
     }

@@ -63,6 +63,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] Tools for the assistants. What one answers can be drawn, in the conversation where it was asked for
 - [x] A guide that comes with the app, so that any assistant can make one
 - [x] The places where something can be added, shown over the window: the user points at one, and says what
+- [x] Mascots, and places for rooms: files with nothing that runs. The user sees them alive before they say yes, and whoever draws one gets a picture of all it does. Without the extension, a room keeps its place, and an assistant has another body until it's back
 
 ### 6. Moving in
 
@@ -118,7 +119,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 ## Not there, for when somebody needs it
 
-- [ ] Mascots, or programs to run on, that come from an extension
+- [ ] Programs to run on that come from an extension
 
 ## What takes something that isn't here
 

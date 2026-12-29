@@ -10,7 +10,7 @@
 // Body space: continuous "art pixels" relative to the ground point, x right, y DOWN (a body
 // stands at y < 0). A pixel p covers [p, p+1), which keeps mirrored geometry mirrored.
 
-window.Clawd = window.Clawd || {};
+globalThis.Clawd = globalThis.Clawd || {};
 (function (C) {
     "use strict";
     const { sround, clamp, mix, PAL, drawGlyph } = C;
@@ -166,4 +166,4 @@ window.Clawd = window.Clawd || {};
     }
 
     Object.assign(C, { makeXf, Yrow, shear, Xcol, fillRect, glyphAt, ARM, drawArm, legMotion, drawShadow, eyeName, drawTears, drawSmear });
-})(window.Clawd);
+})(globalThis.Clawd);

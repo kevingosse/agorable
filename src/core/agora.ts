@@ -9,7 +9,8 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { bodies, freshBody } from "../shared/looks.ts";
+import { BODIES, freshBody } from "../shared/looks.ts";
+import type { Bodies } from "../shared/looks.ts";
 import { kept, reads } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { isTime, lastDue } from "../shared/times.ts";
@@ -281,7 +282,7 @@ export class Agora {
         const lines: Record<string, Line[]> = {};
         for (const id of this.all.keys()) lines[id] = this.log(id).lines.slice(-SHOWN);
         for (const where of [...[...this.rooms.keys()].map(roomKey), ...this.chats.recent()]) lines[where] = this.log(where).lines.slice(-SHOWN);
-        return { home: this.home.root, settings: this.kept, harnesses: this.found, assistants: this.people(), rooms: [...this.rooms.values()], chats: this.chats.list(), lines, saying: Object.fromEntries(this.chats.saying), unread: this.unread(), guests: this.programs.guests, extensions: this.extensions.list(), out: this.outside };
+        return { home: this.home.root, settings: this.kept, harnesses: this.found, assistants: this.people(), rooms: [...this.rooms.values()], chats: this.chats.list(), lines, saying: Object.fromEntries(this.chats.saying), unread: this.unread(), guests: this.programs.guests, extensions: this.extensions.list(), looks: this.extensions.looks, out: this.outside };
     }
 
     set(patch: Partial<Settings>): void {
@@ -379,7 +380,7 @@ export class Agora {
         if (a.harness !== before.harness) {
             a.model = patch.model ?? "default";
             // (some bodies come with one program only)
-            if (!bodies(a.harness).includes(a.species)) Object.assign(a, freshBody(a.harness, [...this.all.values()].filter((o) => o.id !== id)));
+            if (![undefined, a.harness].includes(this.bodies[a.species]?.only)) Object.assign(a, freshBody(a.harness, [...this.all.values()].filter((o) => o.id !== id), this.bodies));
         }
         this.check(a);
         this.all.set(id, a);
@@ -446,8 +447,12 @@ export class Agora {
         for (const m of this.room(id).members) this.introduce(id, m);
         return id;
     }
-    // (what's drawn is read again each time: whoever gave it, only what can be drawn gets into the room's file)
-    private keep(x: RoomInfo): void { const r = { ...x, drawn: kept(x.drawn.flatMap((d) => reads(d) ?? []), x.scene) }; this.rooms.set(r.id, r); this.home.saveRoom(r); this.tell({ type: "room", room: r }); }
+    /** All that an assistant can look like: with what extensions bring. */
+    get bodies(): Bodies { return { ...BODIES, ...this.extensions.bodies }; }
+
+    // (what's drawn is read again each time: whoever gave it, only what can be drawn gets into the room's file. And what an
+    // extension brings is the room's from then on: it's still there when that isn't)
+    private keep(x: RoomInfo): void { const r = { ...x, drawn: kept([...x.drawn, ...this.extensions.places.filter((d) => d.id === x.scene)].flatMap((d) => reads(d) ?? []), x.scene) }; this.rooms.set(r.id, r); this.home.saveRoom(r); this.tell({ type: "room", room: r }); }
     changeRoom(id: string, patch: Partial<Omit<RoomInfo, "id" | "members">>): void { const r = this.room(id); if (patch.scene && patch.scene !== r.scene) this.sketches.delete(id); this.keep({ ...r, ...patch, name: patch.name?.trim() || r.name, members: r.members, id }); }
     async closeRoom(id: string): Promise<void> {
         for (const m of this.room(id).members) this.note(m, `The room "${id}" is gone.`);
@@ -884,7 +889,8 @@ export class Agora {
         return { text: "The user now sees that as a question, word for word, with a button to agree. You'll be told what they say: don't wait for it in this turn, and don't ask them the same thing with say." };
     }
     /** An extension that the user is asked about: they see what it wants, and turn it on, or not. */
-    offers(who: string, id: string): string {
+    async offers(who: string, id: string): Promise<string> {
+        await this.extensions.settled(id);
         const x = this.extensions.offer(id, who);
         this.add(who, { at: Date.now(), from: "app", text: `${this.name(who)} offers you “${x.name}”`, offer: x.id });
         return x.on ? `${x.name} is on already, and what you changed is there. The user is told.` : `The user sees ${x.name} in your conversation with them, with what it wants, and decides.`;
@@ -906,7 +912,7 @@ export class Agora {
             }
             case "rooms": return { text: this.roomsOf(s.who.id).map((r) => `${r.name} (${r.id}): ${r.members.map(this.name).join(", ")}. Last message: ${this.log(roomKey(r.id)).last}`).join("\n") || "You aren't in any room." };
             case "extensions": case "log": case "look": return this.programs.do(command, args);
-            case "offer": return { text: this.offers(s.who.id, String(args.id ?? "")) };
+            case "offer": return this.offers(s.who.id, String(args.id ?? "")).then((text) => ({ text }));
             default: return no(`That's not for an assistant to do: "${command}". The user can.`);
         }
     }

@@ -415,6 +415,7 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .dress { width: 49px; height: 46px; display: grid; place-items: center; border-radius: 9px; }
 .dress:hover { background: var(--hover); }
 .dress.on { background: var(--a-soft); box-shadow: inset 0 0 0 1.5px var(--a-line); }
+.dress.another { color: var(--t3); } .dress.another:hover { color: var(--t1); }
 .dress.unknown { font: 600 23px/1 var(--pixel); color: var(--t2); }
 .coats { gap: 9px; align-items: center; padding: 2px 0 0 5px; min-height: 26px; }
 .coats .dim { font-size: 12.5px; margin-left: -1px; }
@@ -437,8 +438,6 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .view-pick.on { background: var(--a-soft); box-shadow: inset 0 0 0 1.5px var(--a-line); }
 .view-pick > span:last-child { max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view { position: relative; display: block; width: 111px; height: 70px; border-radius: 6px; overflow: hidden; }
-.scene { position: absolute; inset: 0; isolation: isolate; }
-.scene > canvas { position: absolute; left: 0; top: 0; display: block; image-rendering: pixelated; }
 .view .scene { inset: auto; left: 0; top: 0; width: 300px; height: 190px; transform: scale(.37); transform-origin: 0 0; }
 /* what falls there, or floats about: one square of it, again and again. (It only moves in a place that one is in: place.css) */
 .weather { position: absolute; z-index: 500; image-rendering: pixelated; pointer-events: none; }

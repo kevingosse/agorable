@@ -9,7 +9,7 @@
 
 (function (A) {
     "use strict";
-    const C = window.Clawd, PACKS = window.MASCOTS;
+    const C = globalThis.Clawd, PACKS = window.MASCOTS;
 
     // The little owl of Athens, from the coins that changed hands on its agora. (The app's icon is that coin.)
     PACKS.obol = {
@@ -185,14 +185,28 @@
         } },
     };
 
-    // (a card may name one that isn't here: from a later version, or written by hand)
-    const known = (species) => (Object.hasOwn(SPECIES, species) ? species : "mochi");
+    // Those that extensions bring, in place of the ones they brought before. off: only to be looked at, as long as the user
+    // hasn't said yes.
+    function bring(all) {
+        for (const id of Object.keys(SPECIES)) if (id.includes(":")) { delete SPECIES[id]; delete PACKS[id]; }
+        for (const m of all) { SPECIES[m.id] = { label: m.name, desk: m.desk, coats: m.coats, off: m.off }; PACKS[m.id] = m.is; }
+        A.brought++;
+    }
+
+    // Which body that is, and in which coat. A card may name one that isn't here: it came with an extension that's off, or gone.
+    // It has another one until then, always the same. ("?" before its name: as it would be, for one that's only offered)
+    function worn(any, coat) {
+        const tried = any.startsWith("?"), id = tried ? any.slice(1) : any, S = Object.hasOwn(SPECIES, id) ? SPECIES[id] : null;
+        if (S && (tried || !S.off)) return [id, Object.hasOwn(S.coats, coat) ? coat : Object.keys(S.coats)[0]];
+        const all = Object.entries(SPECIES).filter(([k, s]) => !s.only && !k.includes(":")).flatMap(([k, s]) => Object.entries(s.coats).filter(([, c]) => !c.only).map(([c]) => [k, c]));
+        return all[[...`${id}/${coat}`].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % all.length];
+    }
 
     // A body for one agent: its own copy, since its coat and what it wears are its own.
-    function tailor(any, coat) {
-        const species = known(any), S = SPECIES[species];
+    function tailor(any, its) {
+        const [species, coat] = worn(any, its), S = SPECIES[species];
         if (species === "clawd") return { mascot: { ...C.CLAWD }, eyes: [[-7.5, -18], [7.5, -18]], S };
-        const pack = PACKS[species], dye = (S.coats[coat] || {}).colors;
+        const pack = PACKS[species], dye = S.coats[coat].colors;
         const mascot = C.compileMascot(dye ? { ...pack, colors: { ...pack.colors, ...dye } } : pack, species);
         // where the eyes are, from the ground up (as engine/pack.js counts): a portrait is centred on them
         const f = pack.views.front, w = Math.max(...f.rows.map((r) => r.length)), [gx, gy] = (f.ground || [w / 2, f.rows.length + (pack.legs ? pack.legs.height : 0)]).map(Math.round);
@@ -200,9 +214,9 @@
     }
 
     // What an agent can be given: not what's kept for conversations, nor another harness's own mascot.
-    const choices = (harness) => Object.entries(SPECIES).filter(([, S]) => !S.only || S.only === harness).map(([id, S]) => ({ id, label: S.label, coats: Object.entries(S.coats).filter(([, c]) => !c.only).map(([coat, c]) => ({ id: coat, accent: c.accent })) }));
+    const choices = (harness) => Object.entries(SPECIES).filter(([, S]) => !S.off && (!S.only || S.only === harness)).map(([id, S]) => ({ id, label: S.label, coats: Object.entries(S.coats).filter(([, c]) => !c.only).map(([coat, c]) => ({ id: coat, accent: c.accent })) }));
 
-    const accentOf = (species, coat) => { const { coats } = SPECIES[known(species)]; return (coats[coat] || Object.values(coats)[0]).accent; };
+    const accentOf = (any, its) => { const [species, coat] = worn(any, its); return SPECIES[species].coats[coat].accent; };
 
-    Object.assign(A, { SPECIES, choices, tailor, accentOf });
+    Object.assign(A, { SPECIES, choices, tailor, accentOf, bring, brought: 0 });
 })(window.Kit);

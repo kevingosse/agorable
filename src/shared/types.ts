@@ -270,6 +270,7 @@ export interface Snapshot {
     unread: Record<string, number>;
     guests: Guest[];
     extensions: ExtensionInfo[];
+    looks: Looks[];
     out: Out;
 }
 /** A row that an extension has in the list, or in what's found. go: the conversation that's shown when it's clicked. */
@@ -318,6 +319,12 @@ export interface ExtensionInfo extends Partial<Record<Spot, string>> {
     /** Whether it has a program, and that's running. */
     runs: boolean;
 }
+
+/** A body for assistants. file: what it was read from, in its extension. desk: how far from its feet its laptop goes. is: what
+ *  draws it, as that file has it (src/ui/engine/pack.js). */
+export interface Mascot { id: string; file: string; name: string; desk: [number, number]; coats: Record<string, { accent: string; colors?: Record<string, string> }>; is: Record<string, unknown> }
+/** What an extension brings for assistants and for rooms to look like. It can be seen before that's on, and only worn since. */
+export interface Looks { of: string; on: boolean; mascots: Mascot[]; places: { file: string; drawing: Drawing }[] }
 
 /** Another program, that listens to what's said in some rooms, and can be written to. */
 export interface Guest { id: string; name: string; rooms: string[] | "all" }
@@ -374,6 +381,7 @@ export type News =
     | { type: "guests"; guests: Guest[] }
     | { type: "out"; out: Out }
     | { type: "extensions"; extensions: ExtensionInfo[] }
+    | { type: "looks"; looks: Looks[] }
     /** Its program tells its pages something, or it's something that they may hear. */
     | { type: "extension-says"; id: string; what: string; data: unknown }
     /** Another program has something to tell the user. */

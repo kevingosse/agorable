@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, HarnessInfo, Hit, Leaf, LeafText, Line, Live, Looks, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 
@@ -61,13 +61,13 @@ export const people = new Map<string, Person>(), rooms = new Map<string, RoomInf
 export let out: Out = {};
 /** The program that was started ahead, for the next thing that's asked. */
 export let ahead: { harness: string; live: Live } | null = null;
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
 /** Whether there's such a conversation: an assistant's, a room's, or a chat. */
 export const isThere = (where: string): boolean => people.has(where) || !!roomAt(where) || !!chatAt(where);
 /** For a window that shows nothing but one of them. */
-export const only = (x: ExtensionInfo[]): void => { extensions = x; };
+export const only = (s: Snapshot): void => { ({ extensions, looks } = s); emit("looks", ""); };
 /** What the programs of extensions tell their pages, and what those pages may hear. */
 export const says = new Set<(id: string, what: string, data: unknown) => void>();
 
@@ -136,11 +136,11 @@ export const ask = {
 };
 
 // ---------- what changes ----------
-// extensions: one was added, changed, or turned on or off.
+// extensions: one was added, changed, or turned on or off. looks: and that's something for assistants or rooms to look like.
 // line: something was said (where). saying: a chat goes on writing (where). person: somebody, or a chat, is up to something else
 // (where). cast: somebody, a room or a chat came, went or changed. look. ahead: what will answer the next question is up to
 // something else, or it ended (and why).
-type Kind = "line" | "saying" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "extensions" | "ahead";
+type Kind = "line" | "saying" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "extensions" | "looks" | "ahead";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -212,6 +212,7 @@ export async function begin(): Promise<void> {
             case "cleared": lines.set(n.where, [n.line]); unread.delete(n.where); emit("cleared", n.where); emit("unread", n.where); break;
             case "guests": guests = n.guests; emit("cast", "guests"); break;
             case "extensions": extensions = n.extensions; emit("extensions", ""); break;
+            case "looks": looks = n.looks; emit("looks", ""); break;
             case "out": { const were = out; out = n.out; for (const who of new Set([...Object.keys(were), ...Object.keys(out)])) if (who in were !== who in out) emit("cast", who); break; }
             case "extension-says": for (const fn of says) fn(n.id, n.what, n.data); break;
             case "read": if (unread.delete(n.where)) emit("unread", n.where); break;
@@ -226,8 +227,9 @@ export async function begin(): Promise<void> {
     for (const [k, v] of Object.entries(s.saying)) saying.set(k, v);
     for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
     for (const [k, v] of Object.entries(s.unread)) unread.set(k, v);
-    ({ harnesses, settings, home, guests, extensions, out } = s);
+    ({ harnesses, settings, home, guests, extensions, looks, out } = s);
     dress();
+    emit("looks", "");
     hears = hear;
     // (a line that the picture has already isn't said twice)
     for (const n of late.splice(0)) if (n.type !== "line" || !lines.get(n.where)?.some((l) => l.at === n.line.at && l.text === n.line.text && l.from === n.line.from)) hear(n);

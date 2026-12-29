@@ -6,7 +6,8 @@
 // src/ui/engine, and a test checks that both say the same.
 
 /** only: just for those who run on that. */
-export const BODIES: Record<string, { name: string; coats: string[]; only?: string }> = {
+export type Bodies = Record<string, { name: string; coats: string[]; only?: string }>;
+export const BODIES: Bodies = {
     mochi: { name: "Cat", coats: ["ginger", "smoke", "vanilla", "matcha"] },
     obol: { name: "Owl", coats: ["taupe", "night", "snow"] },
     boo: { name: "Ghost", coats: ["lavender", "mint", "peach"] },
@@ -15,7 +16,9 @@ export const BODIES: Record<string, { name: string; coats: string[]; only?: stri
     piper: { name: "Muse", coats: ["cream", "dusk"] },
     clawd: { name: "Clawd", coats: ["terracotta"], only: "claude" },
 };
-export const bodies = (harness: string): string[] => Object.keys(BODIES).filter((b) => !BODIES[b]!.only || BODIES[b]!.only === harness);
+/** What a body is called when an extension brings it. */
+export const bodyOf = (extension: string, name: string): string => `x:${extension}:${name}`;
+export const bodies = (harness: string, all: Bodies = BODIES): string[] => Object.keys(all).filter((b) => !all[b]!.only || all[b]!.only === harness);
 /** The eggs that chats are. */
 export const SHELLS = ["cream", "sky", "rose", "sage", "lilac"];
 /** For one more chat: two that are next to each other in the list are told apart by their eggs. */
@@ -28,9 +31,9 @@ export const PLACES: Record<string, string> = { quay: "The quay", olive: "The ol
 export const COLORS = ["#4E73D2", "#A889CE", "#E59572", "#6DB594", "#C99A3C", "#D4506A"];
 
 const any = <T>(from: T[]): T => from[Math.floor(Math.random() * from.length)]!;
-/** A body that nobody has yet, if there's one left. */
-export function freshBody(harness: string, taken: { species: string; coat: string }[]): { species: string; coat: string } {
-    const all = bodies(harness).flatMap((species) => BODIES[species]!.coats.map((coat) => ({ species, coat }))), left = all.filter((b) => !taken.some((t) => t.species === b.species && t.coat === b.coat));
+/** A body that nobody has yet, if there's one left. of: all there are, with those that extensions bring. */
+export function freshBody(harness: string, taken: { species: string; coat: string }[], of: Bodies = BODIES): { species: string; coat: string } {
+    const all = bodies(harness, of).flatMap((species) => of[species]!.coats.map((coat) => ({ species, coat }))), left = all.filter((b) => !taken.some((t) => t.species === b.species && t.coat === b.coat));
     return any(left.length ? left : all);
 }
 export const freshColor = (taken: { color: string }[]): string => COLORS.find((c) => !taken.some((t) => t.color === c)) ?? any(COLORS);

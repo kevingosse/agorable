@@ -69,6 +69,10 @@ body:has(> .x-clock) { background: var(--raised); overflow: hidden; }
 .x-preview[data-place="glance"] { height: 46px; align-items: center; padding: 0 8px; background: var(--side); } .x-preview[data-place="panel"] { width: 300px; }
 .x-preview:is([data-place="line"], [data-place="card"], [data-place="attach"], [data-place="clock"]) { height: auto; min-height: 36px; } .x-preview[data-place="card"] { width: 304px; padding: 12px 16px; } .x-preview[data-place="attach"] { width: 340px; } .x-preview[data-place="clock"] { width: 320px; } .x-preview[data-place="line"] .x-line { flex: 1; border-radius: 0; box-shadow: none; }
 
+/* who an extension brings, and which places */
+.x-parade { display: grid; gap: 8px; } .x-folk { display: flex; flex-wrap: wrap; justify-content: center; border-radius: 9px; background: linear-gradient(var(--bg) 0 84%, var(--side) 84%); box-shadow: 0 0 0 1px var(--line); overflow: hidden; } .x-one { position: relative; flex: 1 0 104px; max-width: 180px; height: 122px; }
+.x-places { display: flex; flex-wrap: wrap; gap: 10px; } .x-places figure { display: grid; gap: 4px; margin: 0; font-size: 12px; color: var(--t2); text-align: center; }
+
 /* the places where something can be added, over the window as it is */
 .map { position: fixed; inset: 0; z-index: 40; animation: map-in .16s ease-out; } @keyframes map-in { from { opacity: 0; } }
 body:has(> .map) [data-drag] { -webkit-app-region: no-drag; }

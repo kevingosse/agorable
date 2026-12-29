@@ -27,7 +27,8 @@ const HELP = `agorable: talk with the assistants in Agorable, from a script or a
   notify <text>                  tells the user something. --title <text>, --to <room or assistant>
   open [who or which room] [text]   brings the window up, with that in the box for the user to send, or not
   extensions                     what was added to Agorable, and whether it's on
-  look <extension>               takes a picture of it. --place page, view, glance, panel, line, card or attach, --dark, --width, --height
+  look <extension>               takes a picture of it. --place page, view, glance, panel, line, card or attach, or the file
+                                 of a mascot or a place that it brings, --dark, --width, --height
                                  --draws <its file> --data <JSON>: what an answer looks like, in a conversation
   log <extension>                what went wrong with it lately
   offer <extension>              only in an assistant's terminal: shows it to the user, who decides

@@ -5,6 +5,7 @@
 // What the drawings (engine/) find when they load: they're plain scripts, older than the rest, that share two objects.
 
 import type { Drawing } from "../shared/scene.ts";
+import type { Mascot as Brought } from "../shared/types.ts";
 import { dark, h } from "./dom.ts";
 
 export interface Species { id: string; label: string; coats: { id: string; accent: string }[] }
@@ -17,6 +18,9 @@ interface Kit {
     tailor(species: string, coat: string): { mascot: Mascot; eyes: [number, number][]; S: { desk: [number, number] } };
     choices(harness: string): Species[];
     accentOf(species: string, coat: string): string;
+    /** What extensions bring, all of it each time. off: only to be looked at. brought: how many times that was. */
+    bring(all: (Brought & { off: boolean })[]): void;
+    brought: number;
     SPECIES: Record<string, { coats: Record<string, { accent: string; colors?: Record<string, string> }> }>;
     scenes: { all: Record<string, { name: string; about?: string }>; stamp(id: string, color: string, size?: number): HTMLElement; build(id: string, o: { w: number; h: number; foot: number; color: string; scale?: number }): Scene; flat(s: Scene): HTMLCanvasElement;
         /** From then on, that one can be built too, by its id. */

@@ -99,3 +99,7 @@ kbd { font: 500 11px/1 var(--ui); color: var(--t3); white-space: nowrap; }
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--line2) transparent; } }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+
+/* a place that's drawn (engine/scenes.js) */
+.scene { position: absolute; inset: 0; isolation: isolate; }
+.scene > canvas { position: absolute; left: 0; top: 0; display: block; image-rendering: pixelated; }

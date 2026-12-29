@@ -10,13 +10,14 @@
 import { button, fill, h, hasIcon, icon, list, menu, near } from "./dom.ts";
 import type { Icon, Items } from "./dom.ts";
 import type { Box } from "./composer.ts";
+import { Body } from "./bodies.ts";
 import { around, Frame, picked } from "./frames.ts";
-import { owl } from "./look.ts";
+import { know, owl, view } from "./look.ts";
 import * as home from "./home.ts";
 import * as map from "./map.ts";
 import * as sheets from "./sheets.ts";
 import { ails, get, itsMenu, mark, Slot, tell, wants } from "./slot.ts";
-import { ask, bridge, extensions, isThere, mac, on, people, settings, unread } from "./state.ts";
+import { ask, bridge, extensions, isThere, looks, mac, on, people, settings, unread } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
 import { isPath } from "../shared/md.ts";
 import type { ExtensionInfo, Line, Row, Spot } from "../shared/types.ts";
@@ -173,32 +174,47 @@ on("extensions", () => { if (popped && (get(popped.frame.id)?.version !== popped
 
 /** What it can add, in words. The first of those that it has is what's shown of it. */
 const ADDS: [Spot, string][] = [["page", "a tab at the top"], ["view", "another way to see a room"], ["glance", "something at the end of the tabs"], ["panel", "a panel beside a conversation"], ["line", "a line above the box"], ["card", "a part on each card"], ["attach", "something more to send along"], ["clock", mac ? "an icon in the menu bar" : "an icon next to the clock"]];
+const several = (n: number, one: string, more: string): string => (n > 1 ? `${n} ${more}` : one);
+/** Who it brings, alive, and which places: some of them, when there are many. */
+class Parade {
+    readonly el: HTMLElement;
+    private bodies: Body[];
+    constructor(id: string) {
+        const l = looks.find((x) => x.of === id), all = l?.mascots ?? [], who = (all.length === 1 ? Object.keys(all[0]!.coats).map((coat) => ({ species: `?${all[0]!.id}`, coat, name: all[0]!.name })) : all.map((m) => ({ species: `?${m.id}`, coat: Object.keys(m.coats)[0]!, name: m.name }))).slice(0, 8);
+        this.bodies = who.map((w) => new Body(w));
+        this.el = h("div.x-parade", who.length ? h("div.x-folk", this.bodies.map((b, i) => { const at = h("div.x-one", { title: who[i]!.name }); b.is("attentive"); b.stand(at, "50%", "calc(100% - 7px)", b.fits(108, 3)); return at; })) : null, l?.places.length ? h("div.x-places", l.places.slice(0, 6).map(({ drawing: d }) => h("figure", view(know(d), "#4E73D2"), h("figcaption", d.name)))) : null);
+    }
+    dispose(): void { for (const b of this.bodies) b.leave(); this.el.remove(); }
+}
 export class Offer {
     readonly el = h("section.msg.x-offer");
     readonly id: string;
+    private parade: Parade | null = null;
     private frame: Frame | null = null;
     private is = "";
     constructor(id: string) { this.id = id; this.refresh(); }
-    dispose(): void { this.frame?.dispose(); }
+    dispose(): void { this.frame?.dispose(); this.parade?.dispose(); }
     refresh(): void {
         const x = get(this.id), is = JSON.stringify(x && { ...x, count: 0, runs: false });
         if (is === this.is) return;
         this.is = is;
-        this.frame?.dispose();
-        this.frame = null;
+        this.dispose();
+        this.frame = this.parade = null;
         const settled = !x || x.no || x.on;
         this.el.classList.toggle("settled", settled);
         if (!x) return fill(this.el, icon("close", 13), h("span", "It isn't there any more"));
         if (x.on) return fill(this.el, icon("check", 13), h("span", `${x.name} is on`), x.page ? h("button.inline", { onclick: () => home.tab(x.id) }, "Show it") : null, h("button.inline", { onclick: () => ask.turnExtension(x.id, false) }, "Turn it off"));
         if (x.no) return fill(this.el, icon("close", 13), h("span", `${x.name} is off`), h("button.inline", { onclick: () => ask.turnExtension(x.id, true) }, "Turn it on"));
-        const adds = ADDS.filter(([spot]) => x[spot]), shows = adds[0]?.[0] ?? null, where = [...adds.map(([, words]) => words), x.rows ? `“${x.rows.title}” in the list` : "", x.finds ? `“${x.finds}” in the search` : "", x.style ? "another look" : ""].filter(Boolean);
+        const look = looks.find((l) => l.of === x.id), { mascots = [], places = [] } = look ?? {};
+        const adds = ADDS.filter(([spot]) => x[spot]), shows = adds[0]?.[0] ?? null, where = [...adds.map(([, words]) => words), mascots.length ? several(mascots.length, "a mascot", "mascots") : "", places.length ? several(places.length, "a place for your rooms", "places for your rooms") : "", x.rows ? `“${x.rows.title}” in the list` : "", x.finds ? `“${x.finds}” in the search` : "", x.style ? "another look" : ""].filter(Boolean);
         if (shows && !x.wrong) {
             const f = this.frame = new Frame(x.id, shows), i = f.el.firstElementChild as HTMLElement;
             f.el.inert = true;
             if (shows === "glance") { i.style.width = `${WIDE}px`; f.onfit = (w) => { i.style.width = `${Math.min(WIDE, w)}px`; }; }
             if (["line", "card", "attach", "clock"].includes(shows)) f.onfit = (_, high) => { i.style.height = `${Math.max(24, Math.min(270, high))}px`; };
         }
-        fill(this.el, h("header", mark(x, 18), h("b", x.name), where.length ? h("span.dim", `Adds ${list(where)}`) : null), x.what ? h("p", x.what) : null, this.frame ? h("div.x-preview", { data: { place: shows! } }, this.frame.el) : null,
+        if (look && !x.wrong) this.parade = new Parade(x.id);
+        fill(this.el, h("header", mark(x, 18), h("b", x.name), where.length ? h("span.dim", `Adds ${list(where)}`) : null), x.what ? h("p", x.what) : null, this.frame ? h("div.x-preview", { data: { place: shows! } }, this.frame.el) : null, this.parade?.el ?? null,
             x.wrong ? h("p.wrong", x.wrong) : [h("h4", x.more.length ? "It wants more than before" : "What it wants"), wants(x.more.length ? x.more : x.wants)],
             h("div.offers", h("button.btn.small.main", { disabled: !!x.wrong, onclick: () => ask.turnExtension(x.id, true) }, "Add it"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No")));
     }
