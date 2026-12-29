@@ -1,0 +1,34 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+│ Get 30% off Copilot Fusion usage through December 31, 2026.                                              │ ┃
+│ Click here or enter /model fusion to switch                                                              │ ┃
+│ ctrl+x → m switch for this session                                                                       │ ┃
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────╯ ┃
+                                                                                                             ┃
+ ● MCP Servers reloaded: 2 servers connected                                                                 ┃
+                                                                                                             ┃
+ ● Disabled tools: store_memory, vote_memory                                                                 ┃
+                                                                                                             ┃
+ ● Assisted Permissions are enabled for this session. A probabilistic LLM review reduces confirmation        ┃
+   dialogs by automatically approving requests it judges safe; other requests follow the active execution    ┃
+   mode's approval behavior. It is not a security boundary and may approve dangerous or unintended actions.  ┃
+   Use managed restrictions, sandboxing, least-privilege credentials, and egress controls for enforceable    ┃
+   protection. Execution mode: Interactive. Permission policy: Assisted Permissions for this session.        ┃
+   Defaults for future sessions: unchanged.                                                                  ┃
+                                                                                                             ┃
+ ❯ Read the file notes.txt in D:\somewhere 00:11 ┃
+   y\cake\work and tell me what's in it, in one sentence.                                  ┃
+                                                                                                             ┃
+ ● Read ~/somewhere   ┃
+                                                                                                             ┃
+ ❯ And say plum at the end.                                                                            00:11 ┃
+                                                                                                             ┃
+ ❯ Thought for 1s                                                                                            ┃
+                                                                                                             ┃
+ The cake is for Friday; plum.                                                                               ┃
+                                                                                                             ┃
+ ~/somewhere              Session: 0.26 AIC used
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ← open sidebar · Interactive · Assisted Permissions · / commands · ? help · tab next tab          GPT-6 Luna

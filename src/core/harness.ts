@@ -85,7 +85,8 @@ type Told =
     | { is: "done"; last: string | null }
     /** out: because nobody's signed in. */
     | { is: "failed"; why: string; out?: boolean }
-    /** In what it writes down (see log): something was cancelled, and its turn is over once it's at rest. */
+    /** In what it writes down (see log): something was cancelled, and its turn is over once it's at rest. (The same goes for one
+     *  that failed, when that's only told there) */
     | { is: "stopped" }
     /** Somebody has signed in, or nobody's signed in any more (out). */
     | { is: "account"; out: boolean }
@@ -105,6 +106,9 @@ export interface Gate {
     at: number;
     /** About a tool: which of them is yes, which is no, and which is yes until it goes to sleep (-1: there's none). */
     means?: { yes: number; no: number; always: number };
+    /** What it's about is longer than its screen. moved: that isn't its beginning any more. more: the key that shows what comes
+     *  next, as long as there's something, for a program that takes no answer before all of it was shown. */
+    long?: { moved: boolean; more: string | null };
 }
 
 /** A program with a server of its own, that several can join: Agorable is one of them, and says and hears everything there. Nothing is
@@ -153,6 +157,8 @@ export interface Harness {
     out(screen: string): boolean;
     /** What's typed there to sign in. Null: it only asks for that when it starts. */
     signIn: string | null;
+    /** What's typed there while nobody's signed in is lost, and nothing tells so. So that waits until somebody is. */
+    drops?: boolean;
     /** Why one of those options can't be used, or null. Some would cut Agorable off from the program. */
     refuses(options: string[]): string | null;
     /** The files of a folder that this program reads by itself when it starts there. */
@@ -182,13 +188,14 @@ export interface Harness {
      *  they've started, that they were stopped, or that something went wrong. */
     rests?(screen: string): boolean;
     /** What has to be done in its terminal once it's there, before anybody writes to it. */
-    prepare?(terminal: { look(): Promise<string>; write(keys: string): void; wait(ms: number): Promise<void> }): Promise<void>;
+    prepare?(terminal: { look(): Promise<string>; write(keys: string): void; wait(ms: number): Promise<void> }, permissions: Permissions): Promise<void>;
     /** When it asks whether it can trust a folder, a yes isn't remembered as it should be. So Agorable remembers it. once: it only
      *  counts until the program ends, and it asks again the next time. told: it would go to the user's own settings, together
      *  with folders that are none of their business. So it isn't answered there: the program is started again, and told. */
     trusts?: "once" | "told";
-    /** The answers to its hooks can carry what others wrote while it works (see Report). When it does nothing, that's typed. */
-    gives?: boolean;
+    /** The answers to its hooks can carry what others wrote while it works (see Report). When it does nothing, that's typed. A
+     *  number: that's how many bytes one of them can carry, and what's longer is typed once its turn is over. */
+    gives?: true | number;
     /** What it writes down as it goes, for what its hooks don't tell: which file that is, if this hook says so, and what a line of
      *  it means. */
     log?: { at(body: Record<string, unknown>, env: Record<string, string>): string | null; means(line: Record<string, unknown>): Report[] };

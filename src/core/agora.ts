@@ -38,7 +38,7 @@ import { Session } from "./session.ts";
 import type { Doors } from "./session.ts";
 import type { Terminals } from "./terminals.ts";
 import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
-import { frame, frameRoom, instructions, notice, onTime, refused, REST, split, what, withFiles, written } from "./words.ts";
+import { frame, frameRoom, instructions, notice, onTime, refused, REST, split, toDo, what, withFiles, written } from "./words.ts";
 
 const ASLEEP: Live = { status: "asleep", line: "Asleep", ask: null, waiting: [], stuck: false, needs: null, terminal: false, permissions: null };
 const SHOWN = 200, PAGE = 20, MISSED = 10, LATE = 5 * 60_000;
@@ -739,7 +739,7 @@ export class Agora {
         for (const m of this.home.mail(id)) this.bring(s, m);
         for (const l of was?.left ?? []) s.deliver({ id: l.id, text: l.text, how: "type", proof: l.text, direct: true });
         if (was?.busy && !was.left?.length) this.note(id, "Agorable was restarted while you were in the middle of something. Go on with it if it still makes sense.");
-        if (first) s.deliver({ id: `first:${s.key}`, text: first, how: "type", proof: first });
+        if (first) s.deliver({ id: `first:${s.key}`, text: toDo(first), how: "type", proof: first });
         this.changed(id);
         return s;
     }

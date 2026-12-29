@@ -1,0 +1,33 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+                                                                                                             ┃
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Create long.txt with exactly 60 lines                                                                      │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ │ line 46 of the list                                                                                    │ │
+│ │ line 47 of the list                                                                                    │ │
+│ │ line 48 of the list                                                                                    │ │
+│ │ line 49 of the list                                                                                    │ │
+│ │ line 50 of the list                                                                                    │ │
+│ │ line 51 of the list                                                                                    │ │
+│ │ line 52 of the list                                                                                    │ │
+│ │ line 53 of the list                                                                                    │ │
+│ │ line 54 of the list                                                                                    │ │
+│ │ line 55 of the list                                                                                    │ │
+│ │ line 56 of the list                                                                                    │ │
+│ │ line 57 of the list                                                                                    │ │
+│ │ line 58 of the list                                                                                    │ │
+│ │ line 59 of the list                                                                                    │ │
+│ │ line 60 of the list                                                                                    │ │
+│ │ '@ | Set-Content long.txt                                                                              │ │
+│ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
+│ ↑ 47 lines above · pgup to scroll up                                                                       │
+│                                                                                                            │
+│ Do you want to run this command?                                                                           │
+│                                                                                                            │
+│ ❯ 1. Yes                                                                                                   │
+│   2. Yes, and don't ask again for `Set-Content` in this directory (~/somewhere         │
+│   \cpwork2)                                                                                                │
+│   3. No, and tell Copilot what to do differently (Esc to stop)                                             │
+│                                                                                                            │
+│ ↑/↓ to navigate · pgup/pgdn to scroll · enter to select · esc to cancel                                    │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

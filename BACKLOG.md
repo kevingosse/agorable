@@ -100,7 +100,8 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 - [ ] Codex, with a ChatGPT plan. It's there: assistants, chats, rooms, its questions, stopping it, going on where it was, its terminal, tasks. All of that was tried with the real program, but on a pretend model, as nobody was signed in to it. Still to be tried with a plan: signing in, what its own judge says in "Auto", its models, and what it says when a limit is reached
 - [x] Antigravity, with a Google AI plan. Tried with the real one: assistants, chats, a room, its questions, stopping it, going on where it was. Not tried: signing in, "Asks, except for files" and "Never asks"
-- [ ] GitHub Copilot, and Grok
+- [x] GitHub Copilot. Tried with the real one, on its smaller models: assistants, chats, a room, its questions at each of the four levels, stopping it, going on where it was, somebody who helps it, tasks, and what it shows while nobody's signed in. Not tried: signing in to the end, what it says when a limit is reached, and what its own judge asks in "Auto" when it isn't sure
+- [ ] Grok
 - [ ] Models that are paid for by the word, or that run on this computer
 - [x] The first time: "Which one do you already use?" It's only asked when there's more than one on the computer, or none
 

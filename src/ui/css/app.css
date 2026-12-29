@@ -152,7 +152,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 .begin { flex: 1; min-height: 0; overflow: hidden auto; display: grid; justify-items: center; align-content: safe center; padding: 0 28px 5%; }
 .begin-in { width: 100%; max-width: 640px; display: grid; justify-items: center; }
 .nest { position: relative; width: 170px; height: 122px; flex: none; }
-.begin h2 { margin: 14px 0 20px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+.begin h2 { margin: 14px 0 20px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; text-align: center; text-wrap: balance; }
 .begin .composer { width: 100%; padding: 15px 11px 10px 18px; border-radius: 16px; }
 .begin .composer textarea { min-height: 46px; font-size: 15px; }
 .begin p { margin-top: 14px; text-align: center; text-wrap: balance; }

@@ -31,6 +31,8 @@ export const args = process.argv.slice(2);
 export const option = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 export const options = (n) => args.flatMap((a, i) => (a === n ? [args[i + 1]] : []));
 const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? "");
+/** How many lines of what it asks about fit on its screen. */
+export const SHOWN = 16;
 export const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify(what)}\n`); };
 export async function input() { let text = ""; for await (const d of process.stdin.setEncoding("utf8")) text += d; return text; }
 
@@ -52,7 +54,9 @@ export async function call(hook, body) {
  * its.wrote(what)     writes that down: { text, more } what it wrote, { user } what it got, { halted } what it was writing when it was stopped (null: a tool),
  *                     { half } what it's writing, before it's stopped, { title }
  * its.draw(state)     its whole screen: { said, typed, list, busy, waiting, question, page }
- * its.questions       what it asks: { run(command), write(file, text) } → { title, options, at, yes, always }
+ * its.questions       what it asks: { run(command), write(file, text) } → { title, options, at, yes, always, lines }. lines: what it's
+ *                     about, for one that shows this in pieces and takes no answer before all of it was there
+ * its.joins           what was typed while it works is read as soon as there's a moment for it. "told": its hook about that says so
  * its.stopKey         what stops it, and its.refusing: whether its turn is over when it isn't allowed to do something
  * its.asks(question)  for one that has no screen and no keyboard: asks that somewhere else, and resolves to what was chosen
  *
@@ -73,7 +77,7 @@ export async function pretend(its) {
             const paste = /^\x1b\[200~([\s\S]*?)\x1b\[201~/.exec(keys);
             if (paste) { keys = keys.slice(paste[0].length); if (s.question || s.page) journal({ typedInDialog: paste[1] }); else s.typed += paste[1]; draw(); continue; }
             if (keys.startsWith("\x1b[200~")) return;
-            const k = /^(\x1b\[[A-D]|[\s\S])/.exec(keys)?.[0];
+            const k = /^(\x1b\[(?:[A-D]|\d~)|[\s\S])/.exec(keys)?.[0];
             if (!k) return;
             if (k === "\x1b" && keys[1] === "[") return;
             keys = keys.slice(k.length);
@@ -87,12 +91,14 @@ export async function pretend(its) {
         }
     });
     async function choose(q) {
-        s.question = { ...q };
+        s.question = { ...q, from: 0 };
         draw();
         const chose = await new Promise((done) => {
             key = (k) => {
                 if (k === "\x1b[A") s.question.at = Math.max(0, s.question.at - 1);
                 else if (k === "\x1b[B") s.question.at = Math.min(q.options.length - 1, s.question.at + 1);
+                else if (k === "\x1b[6~" && q.lines) s.question.from = Math.max(0, Math.min(s.question.from + SHOWN, q.lines.length - SHOWN));
+                else if (k === "\r" && q.lines && s.question.from + SHOWN < q.lines.length) journal({ tooEarly: true });
                 else if (k === "\r") { key = null; done(s.question.at); }
                 draw();
             };
@@ -161,6 +167,7 @@ export async function pretend(its) {
                 if (!s.waiting.length || !its.joins) break;
                 const text = s.waiting.shift();
                 its.wrote({ user: text });
+                if (its.joins === "told") await its.hook("message", { text });
                 journal({ got: text, joined: true });
                 turn.orders.push(...text.split("\n"));
                 continue;
