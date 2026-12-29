@@ -13,11 +13,13 @@
 //   !busy <ms>              a tool that takes that long, and that it doesn't ask about
 //   !text <text>            writes that (\n is a new line), and goes on
 //   !half <text>            writes that, and doesn't come to the end of it until it's stopped
+//   !calm <ms>              for that long, its screen looks as if it was done
 //   !fail <why>             the turn ends with an error
 //   !title <text>           what it calls this, in the title of its terminal
 //
 // At the end of its turn it writes what it was told, unless it has written something else. PRETEND_SIGNED is "out" when nobody's
-// signed in, and "fresh" when it was never started before. What it got goes to the file PRETEND_JOURNAL.
+// signed in, and "fresh" when it was never started before. In its terminal, a slash opens a list, and the key that stops it only
+// closes that then. What it got goes to the file PRETEND_JOURNAL.
 
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
@@ -45,13 +47,13 @@ export async function call(hook, body) {
  * its.server          { url, headers } of its tools
  * its.hook(event, x)  tells one of these, and resolves to what others wrote in the meantime (a list): "start" (only when its hooks say
  *                     so) "message" {text} "step" "tool" {id, name, input} "tool-over" {id, name, input} "done" {last} "failed" {why} "stopped"
- * its.wrote(what)     writes that down: { text, more } what it wrote, { user } what it got, { halted } what it was writing when it was stopped
- * its.draw(state)     its whole screen: { said, typed, busy, waiting, question, page }
+ * its.wrote(what)     writes that down: { text, more } what it wrote, { user } what it got, { halted } what it was writing when it was stopped (null: a tool)
+ * its.draw(state)     its whole screen: { said, typed, list, busy, waiting, question, page }
  * its.questions       what it asks: { run(command), write(file, text) } → { title, options, at, yes, always }
  * its.stopKey         what stops it, and its.refusing: whether its turn is over when it isn't allowed to do something
  */
 export async function pretend(its) {
-    const s = { said: [], typed: "", busy: false, waiting: [], question: null, page: null };
+    const s = { said: [], typed: "", list: false, busy: false, waiting: [], question: null, page: null };
     let drawn = "";
     const draw = () => { const now = its.draw(s); if (now !== drawn) { drawn = now; process.stdout.write(`\x1b[2J\x1b[H${now.replaceAll("\n", "\r\n")}`); } };
     const title = (t) => process.stdout.write(`\x1b]0;${t}\x07`);
@@ -72,10 +74,10 @@ export async function pretend(its) {
             keys = keys.slice(k.length);
             if (key) key(k);
             else if (its.shortcut?.(k, s)) { /* that was one of its own */ }
-            else if (k === "\r") { const text = s.typed.replaceAll("\r", "\n"); s.typed = ""; if (text.trim()) got(text); }
-            else if (k === its.stopKey) { if (turn) turn.stop = true; }
-            else if (k === "\x7f") s.typed = s.typed.slice(0, -1);
-            else if (k >= " ") s.typed += k;
+            else if (k === "\r") { const text = s.typed.replaceAll("\r", "\n"); s.typed = ""; s.list = false; if (text.trim()) got(text); }
+            else if (k === its.stopKey) { if (s.list) s.list = false; else if (turn) turn.stop = true; }
+            else if (k === "\x7f") { s.typed = s.typed.slice(0, -1); s.list &&= !!s.typed; }
+            else if (k >= " ") { s.list ||= k === "/" && !s.typed; s.typed += k; }
             draw();
         }
     });
@@ -118,7 +120,8 @@ export async function pretend(its) {
         const id = randomUUID();
         await its.hook("tool", { id, ...about });
         const went = await act(id);
-        // (nothing comes about one that it wasn't allowed to use)
+        // (nothing comes about one that was stopped, nor about one that it wasn't allowed to use)
+        if (turn.stop) { its.wrote({ halted: null }); return false; }
         if (went !== false) take(await its.hook("tool-over", { id, ...about }));
         return went;
     }
@@ -169,9 +172,10 @@ export async function pretend(its) {
             if (order === "busy") await tool({ run: "sleep" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });
             if (order === "text") { last = rest.replaceAll("\\n", "\n"); s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); }
             if (order === "half") { s.said.push(rest); draw(); while (!turn.stop) await wait(30); its.wrote({ halted: rest }); }
+            if (order === "calm") { s.busy = false; draw(); for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); s.busy = true; }
             if (order === "title") title(its.title(rest));
             if (order === "fail") failed = rest;
-            take(await its.hook("step"));
+            if (!over()) take(await its.hook("step"));
             draw();
         }
         const { stop, refused } = turn;

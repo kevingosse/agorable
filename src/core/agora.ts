@@ -632,7 +632,11 @@ export class Agora {
                     if (this.all.has(id) && !back) this.add(id, { at: Date.now(), from: "app", turn: "down", text: why ?? (this.closing ? "Agorable was closed" : late.length && !again ? "Went to sleep, and hasn't read your last message" : "Went to sleep") });
                     this.changed(id);
                     // (the user wrote to it while it was going to sleep: that's the same as waking it up)
-                    if ((late.length && again || back) && this.all.has(id) && !this.closing) { const next = this.rise(id, back ? { was: { talk: s.talk, busy: false }, back } : {}); for (const l of late) next?.deliver(l); }
+                    if (!(late.length && again || back) || !this.all.has(id) || this.closing) return;
+                    // (one that's only started again has heard nothing yet: all that was on its way is still for it, and it goes on with
+                    // what it was to go on with. Its mail is brought to it anyway)
+                    const mail = new Set(this.home.mail(id).map((m) => `mail:${m.id}`)), next = this.rise(id, back ? { was: { talk: s.talk ?? was?.talk ?? null, busy: false }, back } : {});
+                    for (const l of back ? left.filter((x) => !mail.has(x.id)) : late) next?.deliver(l);
                 },
             });
         } catch (err) {

@@ -131,7 +131,28 @@ test("it's stopped halfway, and stays there", async () => {
     await t.idle(chat);
     t.a.write(chat, "!text And then?");
     await until(() => t.lines(chat).some((l) => l.from === "it" && l.text === "And then?"));
-    assert.equal(t.lines(chat).filter((l) => l.text === "You stopped it there").length, 1);
+    const stops = (): number => t.lines(chat).filter((l) => l.text === "You stopped it there").length;
+    assert.equal(stops(), 1);
+    await t.idle(chat);
+    t.a.write(chat, "!busy 60000");
+    await until(() => t.a.live(chat).status === "working");
+    t.a.interrupt(chat);
+    await until(() => stops() === 2);
+    await t.idle(chat);
+});
+
+test("a key that only closed something in its terminal didn't stop it, and what's open there isn't a question", async () => {
+    await using t = await begin(on);
+    const chat = t.chat("!busy 1500\n!calm 1500\n!text One.");
+    await until(() => t.a.live(chat).status === "working");
+    t.a.input(chat, "/");
+    await pause(900);
+    assert.equal(t.a.live(chat).ask, null);
+    t.a.input(chat, on.keys.stop);
+    t.a.input(chat, "\x7f");
+    await until(() => t.lines(chat).some((l) => l.from === "it" && l.text === "One."));
+    await t.idle(chat);
+    assert.ok(!t.lines(chat).some((l) => l.text === "You stopped it there"));
 });
 
 test("a chat shows what it writes, on the way and at the end, and goes on after its program ended", async () => {
@@ -175,6 +196,44 @@ test("a folder of the user's is asked about once", async () => {
     await until(() => t.lines(boo).some((l) => l.text === "two" || l.asked === undefined && t.a.live(boo).ask));
     assert.ok(t.lines(boo).some((l) => l.text === "two"));
     assert.equal(t.lines(boo).filter((l) => l.asked).length, 1);
+});
+
+test("whatever it was woken up for waits until its folder can be trusted, and is read once", async () => {
+    const work = folder();
+    await using t = await begin(on);
+    const boo = t.hatch({ folder: work, first: "!say Good morning." }), pip = t.hatch({ name: "Pip" }), room = t.a.open({ name: "Kitchen", members: [boo] });
+    t.a.write(pip, `!tool send {"to":"${boo}","text":"The key is under the pot."}`);
+    await until(() => t.all().some((e) => e.tool === "send"));
+    t.a.wake(boo);
+    const q = await until(() => t.a.live(boo).ask);
+    assert.equal(q.kind, "trust");
+    t.a.speak(room, "!post kitchen 1 here");
+    t.a.note(boo, "The oven is on.");
+    t.a.write(boo, "!say And hello.");
+    t.a.answer(boo, q.id, "yes");
+    await until(() => t.lines(boo).some((l) => l.text === "And hello."));
+    await until(() => t.a.log("room:kitchen").lines.some((l) => l.from === boo && l.text === "here"));
+    await t.idle(boo);
+    const got = t.all().map((e) => String(e.got ?? e.given ?? ""));
+    for (const what of ["!say Good morning.", "!post kitchen 1 here", "The oven is on.", "!say And hello.", "under the pot."]) assert.equal(got.filter((g) => g.includes(what) && !g.startsWith("!tool")).length, 1, what);
+    assert.deepEqual(t.lines(boo).filter((l) => l.turn).map((l) => l.turn), ["up"], "that it was started again is nobody's business");
+});
+
+test("one that goes on where it was still does, when its new folder has to be trusted first", async () => {
+    const work = folder(), t = await begin(on), boo = t.hatch();
+    t.a.write(boo, "!say Here.");
+    await t.idle(boo);
+    t.a.write(boo, "!busy 60000");
+    await until(() => t.a.live(boo).status === "working");
+    t.a.change(boo, { folder: work });
+    await using u = await t.again();
+    const q = await until(() => u.a.live(boo).ask);
+    assert.deepEqual([q.kind, q.detail], ["trust", work]);
+    u.a.answer(boo, q.id, "yes");
+    await until(() => u.entries().some((e) => /Agorable was restarted while you were in the middle/.test(e.got ?? "")));
+    const starts = (u.entries() as unknown as Entry[]).filter((e) => e.started).map((e) => (e.args as string[]).join(" ")), it = /[0-9a-f]{8}-[0-9a-f-]{27}/.exec(starts.at(-1)!)?.[0];
+    assert.ok(it && fs.readFileSync(path.join(u.home, "journal.jsonl"), "utf8").includes(it), "it's started with the session it had");
+    assert.equal(u.entries().filter((e) => e.got?.includes("!busy 60000")).length, 1);
 });
 
 test("one task, and something to read and to answer", async () => {

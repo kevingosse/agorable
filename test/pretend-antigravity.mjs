@@ -51,13 +51,13 @@ await pretend({
         if (user !== undefined) write({ source: "USER_EXPLICIT", type: "USER_INPUT", content: `<USER_REQUEST>\n${user}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-29T20:41:42+01:00.\n</ADDITIONAL_METADATA>` });
         // (its last line may only be there once its hook has been answered)
         if (text !== undefined) setTimeout(() => write({ source: "MODEL", type: "PLANNER_RESPONSE", content: text }), 120);
-        if (halted !== undefined) write({ source: "MODEL", type: "PLANNER_RESPONSE", status: "CANCELED", content: halted });
+        if (halted !== undefined) write({ source: "MODEL", type: halted === null ? "GENERIC" : "PLANNER_RESPONSE", status: "CANCELED", content: halted ?? "Step was canceled" });
     },
-    draw({ said, typed, busy, waiting, question: q, page }) {
+    draw({ said, typed, list, busy, waiting, question: q, page }) {
         if (page !== null) return page;
         const above = `      Antigravity CLI 1.6.5\n\n${said.slice(-3).map((t) => `${rule}\n> ${t}\n`).join("\n")}`;
         if (q) return `${above}\n${q.title}\n${q.options.map((o, i) => `${i === q.at ? ">" : " "} ${o}`).join("\n")}\n\n  ↑/↓ Navigate · ${q.trust ? "enter Confirm" : "tab Amend"}${q.trust ? "" : "\nesc to cancel                    Gemini Hydrogen · low · ⚑ 1 needs you"}`;
-        return `${above}\n${busy ? "⣽ Working...\n" : ""}${waiting.length ? `▸ ${waiting[0]}\n  ⎿  Sending to agent...\n` : ""}${rule}\n> ${typed}\n${rule}\n${waiting.length ? "  Press up to edit queued messages" : busy ? "esc to cancel" : typed ? "" : "? for shortcuts"}                    Gemini Hydrogen · low`;
+        return `${above}\n${busy ? "⣽ Working...\n" : ""}${waiting.length ? `▸ ${waiting[0]}\n  ⎿  Sending to agent...\n` : ""}${rule}\n> ${typed}\n${rule}\n${list ? "> /add-dir             Add a directory to the workspace\n  /agents              Inspect subagents and list custom agents\n   ↓ 48 more\n\n  ↑/↓ Navigate · enter Select · tab Complete\n" : ""}${waiting.length ? "  Press up to edit queued messages" : busy ? "esc to cancel" : typed ? "" : "? for shortcuts"}                    Gemini Hydrogen · low`;
     },
     questions: {
         run: (c) => ({ title: `Command\n${rule}\n\nRequesting permission for:\n   ${c}\n\nRun this command?`, options: ["1. Yes, run command", `2. Yes, and always allow in this conversation for commands that start with '${c}'`, `3. Yes, and always allow for commands that start with '${c}'\n(Persist to settings.json)`, "4. No, cancel"], at: 0, yes: [0, 1, 2], always: 1 }),

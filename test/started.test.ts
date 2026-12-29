@@ -92,6 +92,17 @@ test("when nobody's signed in, the user does it in its terminal, and it answers 
     assert.deepEqual([t.a.live(boo).needs, t.lines(boo).filter((l) => l.from === "you").length], [null, 1]);
 });
 
+test("what it was woken up for is done once somebody has signed in", async () => {
+    await using t = await agora({ env: { PRETEND_SIGNED: "out" } });
+    const boo = t.a.hatch({ name: "Boo", first: "!say Good morning." });
+    t.a.wake(boo);
+    await until(() => t.a.live(boo).needs === "sign-in" && t.a.live(boo).status === "failed");
+    t.a.signIn(boo);
+    await until(() => t.a.live(boo).needs === "terminal");
+    for (const typed of ["", "1234", ""]) { t.a.input(boo, `${typed}\r`); await new Promise((r) => setTimeout(r, 700)); }
+    await until(() => t.lines(boo).some((l) => l.from === boo && l.text === "Good morning."));
+});
+
 test("one that had a folder before keeps its instructions and its own way to remember", async () => {
     await using t = await agora();
     const before = folder(), dir = path.join(before, "old-friend");

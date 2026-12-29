@@ -123,7 +123,8 @@ export class Session {
     /** What runs, and may ask something on its screen. */
     private may = new Map<string, Seen>();
     private watching = false;
-    /** It was told to stop, or that it can't do that, and not every program says that it has stopped then. */
+    /** It was told to stop, or that it can't do that, and not every program says that it has stopped then. (The key that stops it may
+     *  also have closed something in its terminal: whatever it does after that takes this back) */
     private halted = false;
     private refused = "";
     private ending: Promise<void> | null = null;
@@ -287,7 +288,7 @@ export class Session {
         if (said >= 0) await this.pick(g, [yes, no, always][said]!);
         // (nothing may come any more about what it wasn't allowed to do)
         if (said !== 1) return;
-        this.refused = `${seen.what}: ${seen.detail}`;
+        this.refused = `${seen.what}: ${seen.detail.length > 600 ? `${seen.detail.slice(0, 600)}…` : seen.detail}`;
         if (id) { this.may.delete(id); this.tools.delete(id); if (!this.tools.size) this.doing = ""; }
     }
     /** What it's asking about now. */
@@ -435,8 +436,13 @@ export class Session {
                 this.receives(r.text);
                 void this.watches();
                 break;
+            case "goes-on":
+                this.halted = false;
+                if (!this.busy) { this.busy = true; void this.watches(); }
+                break;
             case "tool":
                 while (this.typing) await this.typing;
+                this.halted = false;
                 this.tools.set(r.id, r.what);
                 if (r.asks) this.may.set(r.id, r.asks);
                 this.words = null;
@@ -444,6 +450,7 @@ export class Session {
                 if (r.what) { this.doing = r.what; this.did.push(r.what); }
                 break;
             case "tool-over":
+                this.halted = false;
                 if (this.about === r.id) this.gone();
                 this.tools.delete(r.id);
                 this.may.delete(r.id);
@@ -484,7 +491,7 @@ export class Session {
         const text = flat(got), here = this.sent.filter((l) => text.includes(flat(l.proof))), direct = here.filter((l) => l.direct);
         this.sent = this.sent.filter((l) => !here.includes(l));
         if (here.length) this.doors.got(here.map((l) => l.id));
-        this.turn.push(...direct);
+        this.turn.push(...here);
         if (direct.length) this.owed = true;
     }
     private writes(r: { id: string; text: string }): void {
@@ -584,7 +591,9 @@ export class Session {
         // (the beginning of a turn has a hook)
         if (!this.busy) return;
         if (r.is === "read") this.receives(r.text);
+        if (r.is === "stopped") this.halted = true;
         if (r.is !== "writes") return;
+        this.halted = false;
         this.words = r.text;
         // (an assistant is only heard when it means to be)
         if (this.doors.wrote && r.text.trim()) this.writes(r);

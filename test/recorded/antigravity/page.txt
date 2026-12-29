@@ -1,0 +1,34 @@
+     ▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.6.5
+  somebody@example.com (Google AI Pro)
+  Gemini Hydrogen (Low)
+  D:/agorable/scratch
+
+────────────────────────────────────────────────────────────
+> Say the word yes.
+
+  yes
+
+> /model
+  ⎿  Exited /model command
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Permission Config Editor
+
+Select a config scope to edit:
+
+> Project
+  Shared with Antigravity
+  Global
+
+  Rules that apply only to this project (highest priority)
+
+Keyboard: ↑/↓ Navigate  enter Save  esc Close
+
+                                                                                  auto · Gemini Hydrogen · low

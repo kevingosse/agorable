@@ -69,6 +69,8 @@ test("questions: answered in the conversation or in the room, and what was answe
         await t.idle("obol");
         await t.write("!run ls");
         await page.waitForSelector(".ask-card");
+        // (a second line isn't the end of a comment in the first one)
+        assert.equal(await page.locator(".ask-card .ask-cmd code").evaluate((e) => { e.textContent = "ls # that's all\nrm -rf /"; return Math.round(e.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(e).lineHeight)); }), 2);
         await page.click(".row.channel");
         await page.click(".ask-bar >> text=Go ahead");
         await t.idle("obol");

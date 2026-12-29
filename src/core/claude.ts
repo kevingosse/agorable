@@ -11,7 +11,7 @@ import * as path from "node:path";
 import type { Permissions } from "../shared/types.ts";
 import type { Harness, Report } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
-import { A_DAY, around, asking, base, cleanEnv, doing, folderIn, locate, menu, runWith, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, menu, runWith, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
@@ -36,15 +36,15 @@ const push = (address: string, token: string) => (text: string): Promise<void> =
 /** What it does with a tool, in Agorable's words. */
 function act(tool: string, input: Record<string, unknown>): Act {
     if (tool.startsWith("mcp__agorable")) return { does: "nothing" };
-    const file = str(input.file_path) || str(input.notebook_path) || str(input.path);
+    const file = str(input.file_path) || str(input.notebook_path), but = (...said: string[]) => ({ also: besides(input, said) });
     switch (tool) {
-        case "Bash": case "PowerShell": return { does: "run", command: str(input.command), about: str(input.description) };
-        case "Read": return { does: "read", file };
-        case "Write": case "Edit": case "NotebookEdit": return { does: "write", file, whole: tool === "Write", before: str(input.old_string), after: str(input.new_string) || str(input.content) || str(input.new_source) };
-        case "Grep": case "Glob": return { does: "find", what: str(input.pattern) };
-        case "WebSearch": return { does: "search", what: str(input.query) };
-        case "WebFetch": return { does: "page", url: str(input.url) };
-        case "Agent": case "Task": return { does: "help", about: str(input.description) };
+        case "Bash": case "PowerShell": return { does: "run", command: str(input.command), about: str(input.description), free: !!input.dangerouslyDisableSandbox, ...but("command", "description", "dangerouslyDisableSandbox", "timeout", "run_in_background") };
+        case "Read": return { does: "read", file, ...but("file_path", "offset", "limit", "pages", "allow_large") };
+        case "Write": case "Edit": case "NotebookEdit": return { does: "write", file, whole: tool === "Write", before: str(input.old_string), after: str(input.new_string) || str(input.content) || str(input.new_source), ...but("file_path", "notebook_path", "old_string", "new_string", "content", "new_source") };
+        case "Grep": case "Glob": return { does: "find", what: str(input.pattern), where: [str(input.path), str(input.glob)].filter(Boolean).join(", "), ...but("pattern", "path", "glob", "output_mode", "-A", "-B", "-C", "-i", "-n", "-o", "context", "head_limit", "offset", "multiline") };
+        case "WebSearch": return { does: "search", what: str(input.query), ...but("query", "mode") };
+        case "WebFetch": return { does: "page", url: str(input.url), ...but("url", "prompt") };
+        case "Agent": case "Task": return { does: "help", about: str(input.description), told: str(input.prompt), ...but("description", "prompt", "run_in_background") };
         case "ToolSearch": case "TodoWrite": return { does: "nothing" };
         default: return { does: "use", tool: tool.replace(/^mcp__/, "").replaceAll("__", ": ").replaceAll("_", " "), input };
     }
@@ -89,7 +89,7 @@ export const claude: Harness = {
             crossSessionInbound: "accept",
             // (what it remembers is in its own folder, whatever it runs on. One that came with a way of its own keeps it)
             ...(ownMemory ? {} : { autoMemoryEnabled: false }),
-            permissions: { allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: [...guarded.map((f) => `Edit(${place(f)})`), ...hidden.map((f) => `Read(${place(f)})`)] },
+            permissions: { allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: [...guarded.map((f) => `Edit(${place(f)})`), ...hidden.flatMap((f) => [`Read(${place(f)})`, `Read(${rule(f)})`])] },
         });
         // (a chat seldom needs those tools: it looks for them when it does)
         writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, ...(chat ? {} : { alwaysLoad: true }) } } });

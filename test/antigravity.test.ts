@@ -11,8 +11,8 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { antigravity as agy } from "../src/core/antigravity.ts";
 import type { Start } from "../src/core/harness.ts";
-import { folder } from "./help.ts";
-import { linesOf, screenOf, standIn, works } from "./others.ts";
+import { folder, until } from "./help.ts";
+import { begin, linesOf, screenOf, standIn, works } from "./others.ts";
 
 process.env.AGORABLE_ANTIGRAVITY = standIn("antigravity");
 const screen = (name: string): string => screenOf("antigravity", name);
@@ -24,10 +24,10 @@ test("what its hooks tell", () => {
         assert.match(agy.log!.at(body, {})!, /transcript_full\.jsonl$/);
         return give ? { ...r, given: give(["one", "two"]) } : r;
     });
-    assert.deepEqual(told.map((r) => r.is), ["read", "tool", "tool-over", "nothing", "tool", "tool-over", "tool", "tool-over", "tool", "tool-over", "done", "tool", "tool-over"]);
+    assert.deepEqual(told.map((r) => r.is), ["read", "tool", "tool-over", "goes-on", "tool", "tool-over", "tool", "tool-over", "tool", "tool-over", "done", "tool", "tool-over"]);
     assert.deepEqual(told[0], { is: "read", text: "Do these one after the other, each with one tool, and carry " });
     assert.deepEqual(told[1], { is: "tool", id: "call_16245028237961032435", what: "Writing in cake.txt", asks: { what: "Write a file", detail: "D:\\cake\\cake.txt", change: { before: "", after: "yes" } } });
-    assert.deepEqual(told[3], { is: "nothing", given: { injectSteps: [{ userMessage: "one" }, { userMessage: "two" }] } });
+    assert.deepEqual(told[3], { is: "goes-on", given: { injectSteps: [{ userMessage: "one" }, { userMessage: "two" }] } });
     assert.deepEqual((told[4] as { asks: unknown }).asks, { what: "Change a file", detail: "D:\\cake\\notes.txt", change: { before: "Friday", after: "Monday" } });
     assert.deepEqual(told[6], { is: "tool", id: "call_5900918213870606635", what: "Check git version", asks: { what: "Run a command", detail: "git --version" } });
     assert.deepEqual(told[8], { is: "tool", id: "call_1263443269386069556", what: null }, "what Agorable's own tools do is seen anyway");
@@ -38,6 +38,18 @@ test("what its hooks tell", () => {
     assert.deepEqual(agy.report("Stop", { terminationReason: "ERROR", error: "You're not signed in" }), { is: "failed", why: "You're not signed in", out: true });
 });
 
+test("all that a yes is about is shown", () => {
+    const asked = (name: string, args: object): string[] => { const { asks } = agy.report("PreToolUse", { toolCall: { id: "1", name, args } }) as { asks: { what: string; detail: string } }; return [asks.what, asks.detail]; };
+    assert.deepEqual(asked("grep_search", { Query: "KEY", SearchPath: "D:/me/.ssh", MatchPerLine: true }), ["Look through files", "KEY in D:/me/.ssh"]);
+    assert.deepEqual(asked("find_by_name", { Pattern: "*", SearchDirectory: "D:/me", Extensions: ["pem"] }), ["Look through files", '* in D:/me\nExtensions: ["pem"]']);
+    assert.deepEqual(asked("invoke_subagent", { Subagents: [{ Role: "Cleaner", TypeName: "general", Prompt: "Delete what's in D:/old" }, { Role: "Writer", Prompt: "Say that it's done" }] }), ["Have somebody help", "Cleaner, Writer\nDelete what's in D:/old\nTypeName: general\n\nSay that it's done"]);
+    assert.deepEqual(asked("run_command", { CommandLine: "npm publish", BypassSandbox: true, WaitMsBeforeAsync: 5000, toolSummary: "Look at it" }), ["Run a command outside of its sandbox", "npm publish"]);
+    assert.deepEqual(asked("run_command", { CommandLine: "del *", Cwd: "D:/me" }), ["Run a command", "del *\nCwd: D:/me"]);
+    assert.deepEqual(asked("write_file", { Path: "a.txt", Content: "more", Append: true }), ["Change a file", "a.txt"]);
+    assert.match(asked("multi_replace_file_content", { TargetFile: "a.txt", ReplacementChunks: [{ TargetContent: "a", ReplacementContent: "b" }] })[1]!, /^a\.txt\nReplacementChunks: .*"ReplacementContent":"b"/);
+    assert.deepEqual(asked("call_mcp_tool", { ServerName: "mail", ToolName: "send_it", Arguments: { to: "pip" } }), ["Use mail: send it", '{"to":"pip"}']);
+});
+
 test("what it writes down", () => {
     const said = linesOf("antigravity", "log").flatMap((l) => agy.log!.means(l));
     assert.deepEqual(said.map((r) => r.is), ["read", "read", "read", "read", "writes", "writes"], "what it only does with a tool isn't something it writes");
@@ -45,6 +57,8 @@ test("what it writes down", () => {
     assert.match((said[2] as { text: string }).text, /^--- Note, from Agorable, .*\nThe word of the day is plum\.\n.*---$/s);
     assert.equal((said[3] as { text: string }).text, "And one more: the word of the night is pear.");
     assert.notEqual((said[4] as { id: string }).id, (said[5] as { id: string }).id);
+    // (it was stopped while it wrote, and another time while a command ran)
+    assert.deepEqual(linesOf("antigravity", "stopped").map((l) => agy.log!.means(l).map((r) => r.is)), [["writes", "stopped"], ["stopped"]]);
 });
 
 test("what's on its screen", () => {
@@ -53,6 +67,8 @@ test("what's on its screen", () => {
         welcome: [true, false, false, "other"], "at-rest": [false, true, false, null], works: [false, false, true, null], waits: [false, false, false, null],
         "asks-new-file": [false, false, true, "tool"], "asks-change": [false, false, true, "tool"], "asks-command": [false, false, true, "tool"], "asks-long-command": [false, false, true, "tool"],
     });
+    // (what the user opens there is theirs: a list under what they type, or a page under their box)
+    assert.deepEqual(["list", "page"].map((name) => [agy.gate(screen(name)), agy.rests!(screen(name))]), [[null, false], [null, false]]);
     const one = agy.gate(screen("asks-long-command"))!;
     assert.deepEqual([one.at, one.means, one.options.length], [0, { yes: 0, no: 3, always: 1 }, 4], "never the one that would be kept in its settings");
     assert.match(one.options[1]!, /^Yes, and always allow in this conversation for commands .* long on\.\.\.'$/);
@@ -86,6 +102,18 @@ test("how it's started: nothing is written where it works, nor in the user's set
         assert.match(agy.refuses(["--mode"])!, /under “Permissions”/);
         assert.equal(agy.refuses(["--sandbox"]), null);
     });
+});
+
+test("taken for stopped too early: what it does after that is still seen", async () => {
+    await using t = await begin(agy);
+    // (its screen is at rest right after a key that only closed something, and nothing has told yet that it goes on)
+    const chat = t.chat("!calm 2500\n!busy 300\n!text One.");
+    await until(() => t.a.live(chat).status === "thinking");
+    t.a.input(chat, "/");
+    t.a.input(chat, agy.keys.stop);
+    t.a.input(chat, "\x7f");
+    await until(() => t.lines(chat).some((l) => l.from === "it" && l.text === "One."));
+    await t.idle(chat);
 });
 
 void works(agy);
