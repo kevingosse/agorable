@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import { suite, test } from "node:test";
+import { signIn } from "../help.ts";
 import { start } from "./help.ts";
 
 suite("app", { concurrency: 3 }, () => {
@@ -105,9 +106,11 @@ test("another account, and what somebody is started with", async () => {
         await page.click(".sheet .set-row:has-text('Another account') >> text=Add");
         await page.fill(".sheet input", "Work");
         await page.click("text=Go on to sign in");
-        await page.waitForFunction(() => document.querySelector(".sheet .xterm-rows")?.textContent?.includes("Paste code"));
-        await page.keyboard.type("1234");
-        await page.keyboard.press("Enter");
+        await page.locator(".sheet .to-type", { hasText: "CLAUDE_CONFIG_DIR" }).waitFor();
+        await page.click(".sheet >> text=I've done that");
+        await page.waitForSelector(".sheet >> text=Nobody's signed in there yet");
+        signIn(path.join(t.home, "accounts", "work"));
+        await page.click(".sheet >> text=I've done that");
         await page.waitForSelector(".account-row:has-text('Work') >> text=work@example.com, Max");
         await page.click(".sheet >> text=Done");
         await page.click('.head [aria-label="More"], .head >> text=About');

@@ -2,8 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// A terminal: the one behind an assistant, with the program it runs on as it is, for those who want to know; or a plain one,
-// to sign in.
+// The terminal behind an assistant, with the program it runs on as it is, for those who want to know.
 
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";

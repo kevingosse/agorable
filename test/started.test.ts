@@ -9,8 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { split } from "../src/core/words.ts";
-import { SIGN_IN } from "../src/shared/types.ts";
-import { agora, folder, until } from "./help.ts";
+import { agora, folder, signIn, until } from "./help.ts";
 
 suite("started", { concurrency: 4 }, () => {
 
@@ -49,13 +48,13 @@ test("several accounts: signing in, running on one, and one that goes away", asy
     const pip = t.a.hatch({ name: "Pip", account: work, env: { ANTHROPIC_API_KEY: "x" } });
     t.a.wake(pip);
     await t.idle(pip);
-    let screen = "";
-    t.a.signIn(work);
-    t.a.watch(SIGN_IN, (d, whole) => { screen = whole ? d : screen + d; });
-    await until(() => screen.includes("Paste code"));
-    t.a.input(SIGN_IN, "1234\r");
-    await until(() => t.news.some((n) => n.type === "terminal-over" && n.id === SIGN_IN));
-    await until(() => t.a.snapshot().signed[work]);
+    // the user does that in a terminal of their own, and is told what to type there
+    const how = t.a.howToSignIn(work), at = t.a.home.accountOf(work);
+    assert.equal(how, process.platform === "win32" ? `$env:CLAUDE_CONFIG_DIR = '${at}'; claude` : `CLAUDE_CONFIG_DIR='${at}' claude`);
+    assert.match(t.a.howToSignIn("claude"), /^claude( auth login)?$/);
+    assert.throws(() => t.a.howToSignIn("nobody"), /no such account/);
+    signIn(at);
+    await t.a.whoIs();
     assert.equal(t.a.snapshot().signed[work], "work@example.com, Max");
     t.a.write(boo, "!say Here.");
     t.a.write(obol, "!say Here.");

@@ -88,8 +88,8 @@ export interface Harness {
         who(folder: string | null): Promise<string | null | undefined>;
         /** Whether it needs nobody to be signed in, with that in its environment. */
         without(env: Record<string, string>): boolean;
-        /** What the user goes through to sign in, in a terminal. */
-        signIn(folder: string | null, cwd: string): Launch;
+        /** What the user types in a terminal of their own to sign in there. */
+        signIn(folder: string | null): string;
     };
     /** Why one of those options can't be used, or null. Some would cut Agorable off from the program. */
     refuses(options: string[]): string | null;

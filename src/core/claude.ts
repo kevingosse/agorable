@@ -182,10 +182,10 @@ export const claude: Harness = {
         without: (env) => Object.keys(env).some((k) => /^(ANTHROPIC_|CLAUDE_)/i.test(k)),
         // An account that was never used first asks how it should look, and then lets one sign in: that's the program as it
         // starts without anything. Later on there's a command for it.
-        signIn(folder, cwd) {
-            if (!program) throw new Error("Claude Code isn't on this computer.");
-            const env = on(folder), known = readJson<{ hasCompletedOnboarding?: boolean }>(folder ? path.join(folder, ".claude.json") : env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, ".claude.json") : path.join(os.homedir(), ".claude.json"))?.hasCompletedOnboarding;
-            return { ...runWith(program, known ? ["auth", "login"] : []), cwd, env };
+        signIn(folder) {
+            const at = folder ?? process.env.CLAUDE_CONFIG_DIR, known = readJson<{ hasCompletedOnboarding?: boolean }>(path.join(at || os.homedir(), ".claude.json"))?.hasCompletedOnboarding, what = known ? "claude auth login" : "claude";
+            // (PowerShell is what a terminal has on Windows, unless somebody wanted something else)
+            return !folder ? what : WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${folder.replaceAll("'", "''")}'; ${what}` : `CLAUDE_CONFIG_DIR='${folder.replaceAll("'", "'\\''")}' ${what}`;
         },
     },
     refuses(options) {

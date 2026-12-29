@@ -16,8 +16,7 @@ import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, se
 import type { Person } from "./state.ts";
 import type { Assistant, Brought, ExtensionInfo, Permissions, RoomInfo, Settings, Time } from "../shared/types.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
-import { roomKey, SIGN_IN } from "../shared/types.ts";
-import { Shell } from "./term.ts";
+import { roomKey } from "../shared/types.ts";
 
 // ---------- a dialog ----------
 
@@ -287,14 +286,16 @@ function account(harness: string, was: Settings["accounts"][number] | null = nul
     draw();
     open(was ? "Another name" : "Another account", h("div", field("Name", name), was ? null : field("Account", where)), [h("button.btn", { onclick: settingsSheet }, "Back"), go]);
 }
-/** A terminal with the program's own way to sign in. What's typed there is between the user and the program. */
+/** Signing in is between the user and the program, in a terminal of theirs. Here is what to type there. */
 function signIn(id: string, name: string): void {
-    ask.signIn(id);
-    const shell = new Shell(SIGN_IN), done = (): void => settingsSheet();
-    open(`Sign in: ${name}`, h("div", h("p.dim.lead", "This is the program itself, in a terminal. Answer what it asks, and come back here once it says that you're signed in."), h("div.sheet-shell", shell.el)), [h("button.btn.main", { onclick: done }, "Done")], { width: 860 });
-    const off = on("terminal-over", (which) => { if (which === SIGN_IN) done(); });
-    sheet!.off = () => { off(); shell.dispose(); ask.signedIn(); home.terminalAgain(); };
-    shell.begin();
+    const line = h("code.to-type"), said = h("p.dim.lead", { role: "status" }), again = !!signed[id], look = (): void => { said.textContent = ""; ask.whoIs(); };
+    const copy = h("button.btn.small", { onclick: () => { void navigator.clipboard.writeText(line.textContent!); copy.textContent = "Copied"; } }, "Copy") as HTMLButtonElement;
+    void ask.howToSignIn(id).then((what) => { line.textContent = what; });
+    open(`Sign in: ${name}`, h("div", h("p.lead", "Open a terminal, and type this:"), h("div.type-this", line, copy), h("p.dim.lead", "Answer what it asks. Once it says that you're signed in, come back here."), said), [h("button.btn", { onclick: settingsSheet }, "Back"), h("button.btn.main", { onclick: look, data: { first: "" } }, "I've done that")]);
+    const off = on("signed", () => { if (signed[id] === null) said.textContent = "Nobody's signed in there yet."; else if (!again) settingsSheet(); else said.textContent = `Signed in: ${signed[id] ?? "it doesn't say who"}.`; });
+    // (coming back from the terminal is enough)
+    window.addEventListener("focus", look);
+    sheet!.off = () => { off(); window.removeEventListener("focus", look); };
 }
 
 /** Another one next to this one; or another name and owl for this one. */

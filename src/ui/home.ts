@@ -130,8 +130,6 @@ export function show(id: string): void {
     closeMenus();
     if (id !== at) open(id); else page?.focus?.();
 }
-/** Another terminal was shown for a while: only one can be at a time. */
-export function terminalAgain(): void { if (kind === "terminal") open(at, "terminal"); }
 /** Its terminal instead of its conversation, or the other way round. */
 export const terminal = (id: string, shown = true): void => open(id, shown ? "terminal" : "talk");
 

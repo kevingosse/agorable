@@ -259,12 +259,8 @@ export type News =
     /** Another program has something to tell the user. */
     | { type: "notify"; title: string; body: string; where: string | null }
     /** Another program brings the window up, with something for the user to send, or not. */
-    | { type: "open"; where: string | null; text: string; files: string[] }
-    /** A plain terminal ended by itself. */
-    | { type: "terminal-over"; id: string };
+    | { type: "open"; where: string | null; text: string; files: string[] };
 
-/** The terminal to sign in. (No assistant can be called that.) */
-export const SIGN_IN = "terminal:sign-in";
 export const roomKey = (id: string): string => `room:${id}`;
 
 /** Whether somebody said that, or it's only a note. */

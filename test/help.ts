@@ -5,6 +5,7 @@
 // What the tests share: Agorable without its window, in a folder of its own, with a stand-in for Claude Code.
 
 import { fork } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -43,6 +44,12 @@ export async function until<T>(what: () => T, ms = 12_000): Promise<Truthy<T>> {
 }
 
 export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; cwd?: string; instructions?: string; account?: string; env?: Record<string, string> }
+
+/** What the user does in a terminal of their own, with the line that Agorable gives them. */
+export function signIn(account: string): void {
+    const r = spawnSync(process.execPath, [path.join(ROOT, "test/pretend-claude.mjs")], { env: { ...process.env, CLAUDE_CONFIG_DIR: account }, input: "1234\n", encoding: "utf8" });
+    if (!r.stdout.includes("Login successful")) throw new Error(r.stdout + r.stderr);
+}
 
 export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string> } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl");

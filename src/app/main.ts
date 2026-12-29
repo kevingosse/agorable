@@ -256,8 +256,8 @@ function count(a: Agora): void {
 
 // ---------- what the window may ask for ----------
 
-const DOES = ["set", "change", "letGo", "changeRoom", "closeRoom", "join", "leave", "write", "speak", "callIn", "wake", "rest", "stop", "interrupt", "clear", "read", "again", "answer", "size", "input", "removeAccount", "signIn", "signedIn", "whoIs", "turnExtension", "againExtension", "removeExtension"] as const;
-const TELLS = ["snapshot", "look", "hatch", "open", "earlier", "memory", "keepFile", "addAccount", "movesIn", "extensionDoes", "extensionAsk"] as const;
+const DOES = ["set", "change", "letGo", "changeRoom", "closeRoom", "join", "leave", "write", "speak", "callIn", "wake", "rest", "stop", "interrupt", "clear", "read", "again", "answer", "size", "input", "removeAccount", "whoIs", "turnExtension", "againExtension", "removeExtension"] as const;
+const TELLS = ["snapshot", "look", "hatch", "open", "earlier", "memory", "keepFile", "addAccount", "howToSignIn", "movesIn", "extensionDoes", "extensionAsk"] as const;
 
 function listen(a: Agora): void {
     const mine = (e: IpcMainInvokeEvent): void => { if (!e.senderFrame?.url.startsWith(`${ORIGIN}/`)) throw new Error("Not from the window."); };

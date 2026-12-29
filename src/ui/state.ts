@@ -83,8 +83,7 @@ export const ask = {
     againExtension: call("againExtension") as (id: string) => void,
     removeExtension: call("removeExtension") as (id: string) => void,
     whoIs: call("whoIs") as () => void,
-    signIn: call("signIn") as (account: string) => void,
-    signedIn: call("signedIn") as () => void,
+    howToSignIn: (account: string) => bridge.call("howToSignIn", account) as Promise<string>,
     addAccount: (x: { harness: string; name: string; folder: string | null }) => bridge.call("addAccount", x) as Promise<string>,
     removeAccount: call("removeAccount") as (id: string) => void,
     movesIn: (folder: string) => bridge.call("movesIn", folder) as Promise<Brought>,
@@ -94,9 +93,9 @@ export const ask = {
 };
 
 // ---------- what changes ----------
-// extensions: one was added, changed, or turned on or off. signed: who's signed in to the accounts. terminal-over: a plain one ended.
+// extensions: one was added, changed, or turned on or off. signed: who's signed in to the accounts.
 // line: something was said (where). person: somebody changed (id). cast: somebody or a room came, went or changed. look.
-type Kind = "line" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "signed" | "terminal-over" | "extensions";
+type Kind = "line" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "signed" | "extensions";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -149,7 +148,6 @@ export async function begin(): Promise<void> {
             case "guests": guests = n.guests; emit("cast", "guests"); break;
             case "extensions": extensions = n.extensions; emit("extensions", ""); break;
             case "extension-says": for (const fn of says) fn(n.id, n.what, n.data); break;
-            case "terminal-over": emit("terminal-over", n.id); break;
             case "read": if (unread.delete(n.where)) emit("unread", n.where); break;
         }
     };

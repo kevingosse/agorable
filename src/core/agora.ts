@@ -10,7 +10,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isTime, lastDue } from "../shared/times.ts";
-import { isNews, roomKey, SIGN_IN } from "../shared/types.ts";
+import { isNews, roomKey } from "../shared/types.ts";
 import type { Answer, Assistant, Brought, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot, Time } from "../shared/types.ts";
 import { endAll, Extensions } from "./extensions.ts";
 import { slug } from "./files.ts";
@@ -311,24 +311,11 @@ export class Agora {
         if (path.resolve(it.folder) === path.resolve(this.home.accountOf(id))) await this.discard(it.folder);
     }
 
-    /** A terminal with nobody in it: to sign in. */
-    private plain: { id: string; terminal: Terminal } | null = null;
-    signIn(id: string): void {
-        this.signedIn();
-        const account = this.kept.accounts.find((x) => x.id === id), h = this.o.harnesses.find((x) => x.info.id === (account?.harness ?? id)), run = path.join(this.home.run, "sign-in");
+    /** What the user types in a terminal of their own to sign in to that one, or to the usual one of a program. */
+    howToSignIn(id: string): string {
+        const account = this.kept.accounts.find((x) => x.id === id), h = this.o.harnesses.find((x) => x.info.id === (account?.harness ?? id));
         if (!h?.accounts) throw new Error("There's no such account.");
-        fs.mkdirSync(run, { recursive: true });
-        const key = `sign-in:${randomUUID()}`, terminal = this.o.terminals.start(key, h.accounts.signIn(account?.folder ?? null, run), {
-            data: (d, whole) => { if (this.watched?.id === SIGN_IN && this.plain?.terminal === terminal) this.watched.data(d, whole); },
-            exit: () => { if (this.plain?.terminal !== terminal) return; this.plain = null; this.tell({ type: "terminal-over", id: SIGN_IN }); void this.whoIs(); },
-        });
-        this.plain = { id, terminal };
-    }
-    /** That's done, or given up. */
-    signedIn(): void {
-        const was = this.plain;
-        this.plain = null;
-        if (was) { was.terminal.kill(); void this.whoIs(); }
+        return h.accounts.signIn(account?.folder ?? null);
     }
 
     /** It leaves, and its folder goes where it can still be found. */
@@ -590,9 +577,9 @@ export class Agora {
         this.watched = id ? { id, data } : null;
         if (id) this.terminal(id)?.watch(true);
     }
-    private terminal(id: string): { watch(on: boolean): void; size(cols: number, rows: number): void } | undefined { return id === SIGN_IN ? this.plain?.terminal : this.awake.get(id); }
+    private terminal(id: string): { watch(on: boolean): void; size(cols: number, rows: number): void } | undefined { return this.awake.get(id); }
     size(id: string, cols: number, rows: number): void { this.terminal(id)?.size(cols, rows); }
-    input(id: string, data: string): void { if (id === SIGN_IN) this.plain?.terminal.write(data); else this.awake.get(id)?.input(data); }
+    input(id: string, data: string): void { this.awake.get(id)?.input(data); }
 
     // ---------- what assistants do ----------
 
