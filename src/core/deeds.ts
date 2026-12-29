@@ -122,7 +122,7 @@ const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members">, Field<RoomInfo>> =
     color: { about: `its colour, as #RRGGBB. For instance ${COLORS.join(", ")}`, free: true, as: (v) => { if (!/^#[0-9a-f]{6}$/i.test(String(v))) throw new Error("it's written as #4E73D2"); return String(v).toUpperCase(); } },
 };
 
-const CHAT: Record<Exclude<keyof Chat, "id" | "named" | "shell" | "began" | "at">, Field<Chat>> = {
+const CHAT: Record<Exclude<keyof Chat, "id" | "named" | "shell" | "began" | "at" | "offer">, Field<Chat>> = {
     title: { about: "what it's called in the list", own: true, as: name(60) },
     pinned: { about: "whether it stays in the list. If not, it's there for the day, and can be looked for after that", free: true, as: yes, show: truth("always", "for the day") },
     harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v) },
@@ -140,6 +140,7 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     stays: { about: "whether everybody stays at work when the window is closed. If not, that quits", as: yes, show: truth("everybody stays at work", "quit") },
     chatsOn: { about: "the program that new chats run on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v), show: (v: string, a) => programs(a)[v] ?? "the first one that's there" },
     chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || first(a)), as: (v, { a, is }) => one(models(a, is.chatsOn || first(a)), v) },
+    offers: { about: "whether a chat may offer, once, to go on as an assistant that remembers", free: true, as: yes, show: truth("yes", "no") },
 };
 const SYSTEM: Record<keyof System, Field> = {
     starts: { about: "whether Agorable starts with the computer", as: yes, show: truth("yes", "no") },
@@ -148,7 +149,7 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "When it starts by itself", folder: "Works on", harness: "Runs on", wakes: "Can wake up", ownMemory: "Memory", config: "Config folder", env: "Environment",
-    about: "What it's about", scene: "Picture", color: "Colour", side: "List", sound: "With a sound", tell: "Tell me", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "What it's about", scene: "Picture", color: "Colour", side: "List", sound: "With a sound", tell: "Tell me", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", offers: "Offer to become an assistant", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
@@ -331,17 +332,18 @@ export class Deeds {
     }
 
     private hatch(me: string, args: Args): Deed {
-        const { a } = this, { rooms, message, ...rest } = args, harness = String(rest.harness ?? a.harnesses.find((h) => h.version !== null)?.id ?? a.harnesses[0]!.id), first = String(message ?? "").trim();
+        const { a } = this, { rooms, message, memory, ...rest } = args, notes = (Array.isArray(memory) ? memory : memory ? [memory] : []).map((n) => String(n).replace(/\s+/g, " ").replace(/^[-*]\s/, "").trim()).filter(Boolean), harness = String(rest.harness ?? a.harnesses.find((h) => h.version !== null)?.id ?? a.harnesses[0]!.id), first = String(message ?? "").trim();
         const blank = { ...a.blank(), harness, ...freshBody(harness, a.people()) }, given: Args = { ...rest };
         if (!String(given.name ?? "").trim()) throw new Error("It needs a name.");
         if ("species" in given && !("coat" in given)) given.coat = BODIES[String(given.species)]?.coats[0];
         const c = this.patch(CARD, blank, given, false, "A card"), into = all(rooms).map((x) => { const r = a.roomNamed(x); if (!r) throw new Error(`There's no room called "${x}".`); return r; }), who = { ...blank, ...c.patch } as Assistant;
         a.check(who);
+        if (notes.length && who.ownMemory) throw new Error("It remembers in a way of its own (ownMemory), so what it should know goes in there.");
         const seen = c.after.split("\n").filter((l) => !/^(Name|Body|Colour): /.test(l));
         return {
-            what: `Hatch ${who.name}, a new assistant`, detail: [...seen, into.length ? `Rooms: ${into.map((r) => r.name).join(", ")}` : "", first ? `Wakes up at once, with this to read: ${first}` : ""].filter(Boolean).join("\n"), free: false,
+            what: `Hatch ${who.name}, a new assistant`, detail: [...seen, ...(notes.length ? ["What it knows from the start:", ...notes.map((n) => `- ${n}`)] : []), into.length ? `Rooms: ${into.map((r) => r.name).join(", ")}` : "", first ? `Wakes up at once, with this to read: ${first}` : ""].filter(Boolean).join("\n"), free: false,
             act: () => {
-                const id = a.hatch(who);
+                const id = a.hatch(who, { notes, chat: me.startsWith("chat:") ? me.slice(5) : null });
                 for (const r of into) a.join(r.id, id);
                 if (first) a.post(id, { from: me, name: a.name(me), text: first, wake: true });
                 if (first) a.rise(id); else if (who.always) a.wake(id);

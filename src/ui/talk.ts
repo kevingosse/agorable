@@ -11,6 +11,7 @@ import type { Box } from "./composer.ts";
 import { Offer } from "./extensions.ts";
 import { attached } from "./files.ts";
 import { accentOf, face, tile } from "./look.ts";
+import { End } from "./hatch.ts";
 import * as home from "./home.ts";
 import { modelChip } from "./sheets.ts";
 import { ask, awake, chatAt, harnesses, lines, members, nameOf, on, people, roomAt, saying, unread } from "./state.ts";
@@ -68,8 +69,10 @@ export class Talk {
         this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.box.el)));
         drops(this.el, this.box.tray);
         if (this.room) this.address(null);
+        if (this.chat) this.end = new End(this.chat.id, (change) => { const { near } = this; change(); if (near) this.bottom(); });
         this.redraw();
         this.offs = [
+            on("person", (x) => { if (x === this.id) this.end?.refresh(); }),
             on("line", (where, l) => { if (where === this.id && l) this.add(l, true); }),
             on("saying", (where) => { if (where === this.id) this.writes(saying.get(where)); }),
             on("cleared", (where) => { if (where === this.id) { this.missed = 0; this.redraw(); } }),
@@ -93,7 +96,9 @@ export class Talk {
         return p ? { id, name: p.name, live: p.live, harness: p.harness, rests: !p.always } : c ? { id, name: "it", live: c.live, harness: c.harness, rests: false } : null;
     }
     private offers: Offer[] = [];
-    dispose(): void { CSS.highlights.delete("found"); this.offs.forEach((f) => f()); this.offers.forEach((o) => o.dispose()); this.el.remove(); }
+    /** Of a chat: what it could become. */
+    private end: End | null = null;
+    dispose(): void { this.end?.dispose(); CSS.highlights.delete("found"); this.offs.forEach((f) => f()); this.offers.forEach((o) => o.dispose()); this.el.remove(); }
 
     // (a picture has no size before it's there, and pushes the end away once it has)
     private follow = true;
@@ -105,7 +110,7 @@ export class Talk {
     private redraw(): void {
         const color = this.room?.color ?? (this.person ? accentOf(this.person.species, this.person.coat) : null), all = this.past?.lines ?? lines.get(this.id) ?? [];
         if (color) paint(this.el, color);
-        fill(this.lines, this.tail);
+        fill(this.lines, this.tail, this.past ? null : this.end?.el);
         this.now = this.nobody = null;
         this.offers.forEach((o) => o.dispose());
         this.offers = [];
@@ -237,6 +242,7 @@ export class Talk {
         if (l.letter) return h("div.msg.note.letter", icon("letter", 14), h("details", h("summary", h("b", l.letter), " wrote to it", h("span.preview", ": ", plain(l.text).slice(0, 110))), h("div.msg-text", { html: md(l.text) }), l.files ? attached(l.files, () => {}) : null));
         if (l.offer && lines.get(this.id)?.findLast((x) => x.offer === l.offer) === l) { const o = new Offer(l.offer); this.offers.push(o); return o.el; }
         if (l.offer) return null;
+        if (l.hatched) return h("div.msg.note", icon("hatch", 14), h("span", l.text), people.has(l.hatched) ? h("button.inline.wake", { onclick: () => home.show(l.hatched!) }, "Open") : null);
         if (l.time) return h("div.msg.note.on-time", icon("clock", 14), h("span", h("b", hour(l.time)), " ", l.text));
         if (l.turn) return h("div.msg.note", icon(l.turn === "up" ? "sun" : "moon", 14), h("span", l.text));
         // (they can be woken up for it, once)

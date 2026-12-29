@@ -118,7 +118,14 @@ const bringTile = (): HTMLElement => h("button.idea.own-idea.brings", { type: "b
 
 const NAMES = ["Juniper", "Biscuit", "Olive", "Pip", "Saffron", "Noodle", "Pebble", "Sorrel", "Tofu", "Waffle", "Clementine", "Pixel", "Fig", "Marlow", "Bean", "Clover"];
 const any = <T>(from: T[]): T => from[Math.floor(Math.random() * from.length)]!;
-const freshName = (): string => { const left = NAMES.filter((n) => ![...people.values()].some((p) => p.name === n)); return left.length ? any(left) : `${any(NAMES)} ${people.size + 1}`; };
+export const freshName = (): string => { const left = NAMES.filter((n) => ![...people.values()].some((p) => p.name === n)); return left.length ? any(left) : `${any(NAMES)} ${people.size + 1}`; };
+/** How it talks: one of a few ways, or the user's own words. */
+export function toneField(is: () => string, set: (to: string) => void, enter: () => void = () => {}): HTMLElement[] {
+    const own = h("input", { type: "text", spellcheck: "false", value: is(), maxlength: "160", "aria-label": "Its personality", placeholder: "Or in your own words", oninput: () => { set(own.value.trim()); mark(); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); enter(); } } }) as HTMLInputElement, tones = h("div.chips");
+    const mark = (): void => fill(tones, Object.values(TONES).map((x) => h("button.chip", { type: "button", class: x.text === is() ? "on" : "", "aria-pressed": String(x.text === is()), onclick: () => { set(own.value = x.text); mark(); } }, x.name)));
+    mark();
+    return [tones, own];
+}
 export function agent(who: Person | null = null, idea: Idea | null = null, brought: Brought | null = null): void {
     const runs = harnesses.find((x) => x.version !== null) ?? harnesses[0]!;
     const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : freshBody(runs.id, [...people.values()]));
@@ -144,20 +151,18 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
 
     // its role first: everything else has a sensible answer already
     const job = text("job", { maxlength: "60", "aria-label": "Its role", placeholder: idea?.project ? "The tide tables" : "Taxes and papers", data: who ? {} : { first: "" } });
-    const own = text("personality", { maxlength: "160", "aria-label": "Its personality", placeholder: "Or in your own words" }), tones = h("div.chips");
-    const mark = (): void => fill(tones, Object.values(TONES).map((x) => h("button.chip", { type: "button", class: x.text === d.personality ? "on" : "", "aria-pressed": String(x.text === d.personality), onclick: () => { d.personality = own.value = x.text; mark(); } }, x.name)));
-    own.addEventListener("input", mark);
+    const tones = toneField(() => d.personality, (x) => { d.personality = x; }, () => go.click());
     const folder = h("div"), model = h("div.chips"), where = h("div.chips");
     const drawFolder = (): void => fill(folder, folderChip(d.folder, (f) => { d.folder = f; if (f && !d.job) { d.job = job.value = f.split(/[\\/]/).filter(Boolean).pop() ?? ""; label(); } drawFolder(); }));
     const drawModel = (): void => fill(model, modelChip(d, (x) => { Object.assign(d, x); dress(); drawModel(); }));
     const drawRooms = (): void => fill(where, [...rooms.values()].map((r) => h("button.chip", { type: "button", class: into.has(r.id) ? "on" : "", "aria-pressed": String(into.has(r.id)), onclick: () => { if (!into.delete(r.id)) into.add(r.id); drawRooms(); } }, r.name)));
-    dress(); mark(); drawFolder(); drawModel(); drawRooms(); label();
+    dress(); drawFolder(); drawModel(); drawRooms(); label();
 
     const works = field("Works on", folder);
     fill(form, h("div.dress-side", h("div.dress-frame", stage, surprise), species, coats),
         h("div.dress-main", field("Name", name), who ? h("p.dim", "Its role, its personality and its memory stay as they are.") : [
             brought ? field("Its folder", h("p.its-folder", d.folder), h("p.dim", brought.says.length ? `It reads ${list(brought.says)} there each time it wakes up, as it did before. Nothing in there is changed.` : "There's nothing there that it would read by itself when it wakes up. Is it the right one?", brought.there.length ? ` ${list(brought.there)} ${brought.there.length > 1 ? "work" : "works"} there already.` : "")) : null,
-            idea?.project ? works : null, field(brought ? "In a few words, for the others" : "Role", job), brought ? field("Memory", choice<boolean>([[true, "Its own way, as before"], [false, "Agorable keeps it"]], d.ownMemory, (v) => { d.ownMemory = v; })) : field("Personality", tones, own),
+            idea?.project ? works : null, field(brought ? "In a few words, for the others" : "Role", job), brought ? field("Memory", choice<boolean>([[true, "Its own way, as before"], [false, "Agorable keeps it"]], d.ownMemory, (v) => { d.ownMemory = v; })) : field("Personality", ...tones),
             field("Awake", choice<boolean>([[false, "When needed"], [true, "All the time"]], d.always, (v) => { d.always = v; })),
             idea?.project || brought ? null : works, rooms.size ? field("Rooms", where) : null, field("Runs on", model)]));
     open(who ? `Another ${who.name}` : brought ? "One that moves in" : people.size ? "New assistant" : "Your first assistant", form, [who || !people.size ? null : h("button.btn.to-ideas", { onclick: ideas }, icon("reply", 14), "Ideas"), h("span.grow"), cancel(), go], { width: 660, cls: "wide" });
@@ -278,6 +283,7 @@ export function settingsSheet(): void {
         row("Look", null, choice<Settings["look"]>([["system", "As the system"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
         harnesses.map((x) => row(x.program, x.version === null ? "What assistants run on. It isn't on this computer" : `What assistants run on, with your own plan. Version ${x.version}`, x.version === null ? h("button.btn.small", { onclick: () => void ask.look() }, "Look again") : h("span.ok", icon("check", 14), "Ready"))),
         row("Before they do something", "For the assistants that have nothing else on their card", permissionsChip(settings.permissions, (p) => ask.set({ permissions: p ?? "auto" }))),
+        row("A chat can offer to become an assistant", "Once, when you've told it things that you'd have to say again", choice<boolean>([[true, "Yes"], [false, "No"]], settings.offers, (offers) => ask.set({ offers }))),
         row("Tell me", "When the window isn't in front", choice<Settings["tell"]>([["mine", "What's for me"], ["all", "Everything"], ["nothing", "Nothing"]], settings.tell, (tell) => ask.set({ tell }))),
         settings.tell === "nothing" ? null : row("With a sound", null, choice<boolean>([[true, "Yes"], [false, "No"]], settings.sound, (sound) => ask.set({ sound }))),
         row("When I close the window", mac ? null : "Agorable stays next to the clock, or not", choice<boolean>([[true, "Everybody stays at work"], [false, "Quit"]], settings.stays, (stays) => ask.set({ stays }))),

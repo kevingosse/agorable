@@ -54,6 +54,7 @@ export const TOOLS: Tool[] = [
         role: { ...text, description: "What it does, and what it never does: its instructions, written to it." },
         personality: text,
         folder: { ...text, description: "The folder it works on, as a full path. One where an assistant worked before Agorable goes here too, with its CLAUDE.md, and then ownMemory is true." },
+        memory: { type: "array", items: text, description: "What it knows from the start: facts about the user, what they like, what was decided. Each in a sentence that makes sense on its own." },
         rooms: { type: "array", items: text, description: "The ids of the rooms it's in." },
         message: { ...text, description: "Wakes it up at once, with that from you to read." },
         more: { type: "object", description: "Anything else that's on a card. look_up with your own id has it all.", additionalProperties: true },
@@ -68,6 +69,11 @@ export const TOOLS: Tool[] = [
 ];
 
 const FOR_CHATS = ["send", "search", "people", "wake", "look_up", "change", "set_time", "hatch", "make_room", "remove"];
+/** Said by a chat, about itself. */
+export const OFFER = tool("offer_to_stay", "Offers the user to go on with an assistant: it has a role and a personality, and it remembers what you were told here. It's shown under your answer, with a button, and it can only be said once in a chat.", {
+    told: { ...text, description: "What they've told you that they'd have to say again. In English, to go after \"You've told me\": who's allergic to what, and how long you have in the evening." },
+    next: { ...text, description: "When they'd need it again. In English, to go after \"the next time\": you wonder what's for dinner. Both are short: 20 words at most." },
+});
 export const CHAT_TOOLS: Tool[] = TOOLS.filter((t) => FOR_CHATS.includes(t.name)).map((t) => {
     if (t.name === "set_time") return { ...t, description: "Have an assistant do something at a set time, every day or on some of them: a reminder, a round in the morning. That wakes it up if it's asleep. With no assistant for it yet, hatch one first.", inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, who: { ...text, description: "The assistant that does it: its id." } }, required: ["who"] } };
     if (t.name === "search") return { ...t, description: "Look for something that the user or somebody else said, by its words. All the words have to be in the same message, in any order; put them between quotes if they come one after the other.", inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, everywhere: { type: "boolean", description: "Not only in this chat: with the assistants, in the rooms and in the other chats too. The user is asked first." } } } };

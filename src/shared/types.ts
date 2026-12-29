@@ -94,7 +94,14 @@ export interface Chat {
     at: number;
     /** It stays in the list. */
     pinned: boolean;
+    /** It says that it could go on as an assistant. It does so once at most: null once the user has said no, or once somebody has
+     *  hatched from there. */
+    offer?: Offered | null;
 }
+/** What the user has told a chat, and when that would be of use again: the two blanks of a sentence. Either can be empty. */
+export interface Offered { told: string; next: string }
+/** What a chat would be as an assistant, as it's read back in it. left: what isn't kept, on purpose. */
+export interface Draft { job: string; role: string; personality: string; notes: string[]; left: string }
 
 /** Something that waits for the user's yes or no. */
 export interface Ask {
@@ -146,6 +153,8 @@ export interface Line {
     time?: string;
     /** Those who were asleep when they were named, so that they can be woken up for it. */
     wake?: string[];
+    /** In a chat: who hatched from there. */
+    hatched?: string;
     /** In an assistant's own conversation: an extension that it made, or changed, for the user to look at. */
     offer?: string;
     /** A question that has been answered; or something that the program blocked by itself, and the text says why; or
@@ -204,6 +213,8 @@ export interface Settings {
     /** What new chats run on. Empty: the first program that's there. */
     chatsOn: string;
     chatsModel: string;
+    /** A chat that has learned something about the user can offer to go on as an assistant. */
+    offers: boolean;
 }
 
 export interface Snapshot {
@@ -309,4 +320,4 @@ export const isRecent = (c: Chat, now = Date.now()): boolean => c.pinned || now 
 /** Whether somebody said that, or it's only a note. */
 export const isSaid = (l: Line): boolean => l.from !== "app" || !!l.letter;
 /** Whether that's something the user may have missed, and not only a note about what happens. */
-export const isNews = (where: string, l: Line): boolean => l.from !== "you" && !l.onTheWay && (l.from !== "app" || (!l.turn && !l.asked && !l.time && !l.letter && !l.cleared && !where.startsWith("room:")));
+export const isNews = (where: string, l: Line): boolean => l.from !== "you" && !l.onTheWay && (l.from !== "app" || (!l.turn && !l.asked && !l.time && !l.letter && !l.cleared && !l.hatched && !where.startsWith("room:")));

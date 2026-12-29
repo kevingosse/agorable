@@ -14,6 +14,7 @@ import { Card } from "./card.ts";
 import { Bar, get, Slot, tabs } from "./extensions.ts";
 import { find, isOpen } from "./find.ts";
 import { around, moved } from "./frames.ts";
+import * as hatch from "./hatch.ts";
 import * as sheets from "./sheets.ts";
 import * as side from "./side.ts";
 import { ask, awake, bridge, chatAt, cmd, extensions, guests, harnesses, isThere, lines, mac, members, on, people, read, roomAt, unread, whatIsRead } from "./state.ts";
@@ -234,6 +235,7 @@ export function chatMenu(c: Asked): Items {
     const id = chatKey(c.id), here = at === id;
     return [
         here ? null : { label: "Open", icon: "chat", act: () => show(id) },
+        { label: "Hatch an assistant…", note: "It'd know what you've told this chat", icon: "hatch", act: () => hatch.start(c.id) },
         { label: "Another title…", icon: "pencil", act: () => { show(id); rename(c); } },
         { label: c.pinned ? "Unpin" : "Pin", note: c.pinned ? "It's in the list for the day only" : "It stays in the list, and not only for the day", icon: "pin", act: () => ask.changeChat(c.id, { pinned: !c.pinned }) },
         { label: "Find what was said…", icon: "search", hint: here ? cmd("F") : undefined, act: () => find(id) },

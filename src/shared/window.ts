@@ -32,6 +32,7 @@ export const WINDOW: Record<string, Way> = {
     getReady: { only: "The window says that so that a chat answers sooner." },
     changeChat: { by: "change" },
     dropChat: { by: "remove" },
+    draft: { by: "hatch", tells: true },
     // what's said
     write: { only: "Those are the user's words. An assistant has its own: say, send." },
     speak: { only: "Those are the user's words. An assistant has its own: post." },

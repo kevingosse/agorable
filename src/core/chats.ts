@@ -11,9 +11,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { SHELLS } from "../shared/looks.ts";
 import { chatKey, isRecent } from "../shared/types.ts";
-import type { Chat, Line, Live, Permissions, Saying } from "../shared/types.ts";
+import type { Chat, Draft, Line, Live, Offered, Permissions, Saying } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
+import { reading, transcript, understood } from "./hatching.ts";
 import type { KeptChat, Up } from "./home.ts";
 import type { Session } from "./session.ts";
 import { chatting, withFiles } from "./words.ts";
@@ -111,7 +112,8 @@ export class Chats {
         this.rise(id, mine)?.deliver({ id: mine!, text: whole, how: "type", proof: whole, direct: true });
     }
 
-    change(id: string, patch: Partial<Pick<Chat, "title" | "pinned" | "harness" | "model">>): void {
+    /** offer: null, for a no. */
+    change(id: string, patch: Partial<Pick<Chat, "title" | "pinned" | "harness" | "model" | "offer">>): void {
         const before = this.get(id), c = { ...before, ...patch, title: patch.title?.trim() || before.title };
         if (patch.title?.trim()) c.named = true;
         if (patch.harness !== undefined && patch.harness !== before.harness) { c.talk = null; c.model = patch.model ?? "default"; }
@@ -119,6 +121,29 @@ export class Chats {
         // (another model counts from what's written next. What it's answering now, it ends first)
         const s = this.a.awake.get(chatKey(id));
         if (s && (c.harness !== before.harness || c.model !== before.model)) { if (s.working) s.sleepy = true; else s.stop(true); }
+    }
+    /** Whether it can still say that it could go on as an assistant. */
+    mayOffer(id: string): boolean { return this.a.settings.offers && this.all.get(id)?.offer === undefined; }
+    /** It says so. (Not to somebody who has just asked their first question) */
+    offers(id: string, offer: Offered): void {
+        const c = this.get(id);
+        if (!this.a.settings.offers) throw new Error("The user doesn't want chats to say that. Go on without it.");
+        if (c.offer !== undefined) throw new Error("That was said already, and it can only be said once. Don't bring it up again.");
+        if (this.a.log(chatKey(id)).lines.filter((l) => l.from === "you").length < 2) throw new Error("It's too early for that: the user has only asked one thing. Go on without it.");
+        this.keep({ ...c, offer });
+    }
+    /** Somebody hatched from there. */
+    hatched(id: string, who: string, name: string): void {
+        this.add(id, { from: "app", text: `${name} hatched from this chat`, hatched: who });
+        this.keep({ ...this.get(id), offer: null });
+    }
+    /** What it would be as an assistant, as it's read back by a program that can do nothing else. */
+    async draft(id: string): Promise<Draft> {
+        const c = this.get(id), log = this.a.log(chatKey(id)), said = transcript(log.page(log.size, 2000, true).lines), { harness, model } = this.a.harnesses.find((h) => h.id === c.harness && h.version !== null) ? c : this.usual({});
+        if (!said) throw new Error("Nothing was said in there yet.");
+        const d = understood(await this.a.think(reading(said), { harness, model, cwd: this.a.home.scratch }));
+        if (!d) throw new Error("What it made of it can't be read.");
+        return d;
     }
     /** What was said in it goes where it can still be found. */
     async drop(id: string): Promise<void> {
@@ -168,7 +193,7 @@ export class Chats {
         fs.mkdirSync(home.scratch, { recursive: true });
         const s: Session = a.begin(where(), {
             called: "This chat", folder: null, config: null, harness, permissions: a.settings.permissions,
-            start: { name: null, model, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before) },
+            start: { name: null, model, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before, this.mayOffer(whose.id)) },
         }, {
             changed: () => this.changed(whose.id),
             data: (d, whole) => a.shows(where(), d, whole),

@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Assistant, Answer, Brought, Chat, ExtensionInfo, Guest, HarnessInfo, Hit, Line, Live, News, Part, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Guest, HarnessInfo, Hit, Line, Live, News, Part, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -46,7 +46,7 @@ export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), chats = new Map<string, Asked>(), saying = new Map<string, Saying>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, chatsOn: "", chatsModel: "default", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, chatsOn: "", chatsModel: "default", offers: true, title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
 /** Whether there's such a conversation: an assistant's, a room's, or a chat. */
@@ -89,7 +89,10 @@ export const ask = {
     getReady: call("getReady") as (on: { harness?: string; model?: string }) => void,
     changeChat: call("changeChat") as (id: string, patch: Partial<Chat>) => void,
     dropChat: call("dropChat") as (id: string) => void,
-    hatch: (who: Partial<Assistant>) => bridge.call("hatch", who) as Promise<string>,
+    /** notes: what it knows from the start. chat: where those come from. */
+    hatch: (who: Partial<Assistant>, from: { notes?: string[]; chat?: string } = {}) => bridge.call("hatch", who, from) as Promise<string>,
+    /** What a chat would be as an assistant. */
+    draft: (chat: string) => bridge.call("draft", chat) as Promise<Draft>,
     open: (room: Partial<RoomInfo>) => bridge.call("open", room) as Promise<string>,
     earlier: (where: string, have: number) => bridge.call("earlier", where, have) as Promise<Line[]>,
     look: async () => { harnesses = await bridge.call("look") as HarnessInfo[]; emit("cast", ""); },

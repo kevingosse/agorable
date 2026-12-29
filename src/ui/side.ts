@@ -7,11 +7,13 @@
 
 import { button, fill, h, icon, menu, near, paint } from "./dom.ts";
 import type { Icon } from "./dom.ts";
-import { accentOf, owl, stamp, tile } from "./look.ts";
+import { accentOf, owl, stamp, standing, tile } from "./look.ts";
+import { lifts, takes } from "./drag.ts";
 import { find } from "./find.ts";
+import { start } from "./hatch.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, chatAt, chats, cmd, on, people, read, rooms, settings, unread } from "./state.ts";
+import { ask, awake, chatAt, chats, cmd, on, people, read, roomAt, rooms, settings, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import type { RoomInfo } from "../shared/types.ts";
 import { chatKey, isRecent, roomKey } from "../shared/types.ts";
@@ -66,6 +68,12 @@ function row(id: string, cls: string, act: () => void, more: (e: MouseEvent) => 
     el.addEventListener("keydown", (e) => { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act(); } });
     return el;
 }
+// A chat that's dropped on the assistants becomes one; and an assistant is in a room once it's dropped there.
+takes((what, at) => { const c = chatAt(what), el = at?.closest('.side [data-sec="agents"]'); return c && el ? { el, says: "Hatch an assistant", act: () => start(c.id) } : null; });
+takes((what, at) => {
+    const p = people.get(what), el = at?.closest<HTMLElement>('.row.channel, .talk[data-kind="channel"]'), r = p && el ? roomAt(el.dataset.id ?? home.view()) : null;
+    return p && el && r ? r.members.includes(p.id) ? { el: null, says: `Already in ${r.name}`, act: () => {} } : { el, says: `Joins ${r.name}`, act: () => ask.join(r.id, p.id) } : null;
+});
 const count = (id: string): HTMLElement => h("i.unread", unread.has(id) ? String(unread.get(id)) : "");
 
 function personRow(p: Person): HTMLElement {
@@ -76,6 +84,7 @@ function personRow(p: Person): HTMLElement {
     el.dataset.is = p.live.status;
     el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? p.live.line : p.job}` : p.job;
     paint(el, accentOf(p.species, p.coat));
+    lifts(el, p.id, () => standing(p, "idle", 2));
     return el;
 }
 function chatRow(c: Asked): HTMLElement {
@@ -84,6 +93,7 @@ function chatRow(c: Asked): HTMLElement {
         h("b.row-name", c.title), status === "asking" ? h("span.row-line", line) : busy ? h("i.dots3", { title: line }) : null, h("span.row-end", c.pinned ? icon("pin", 12) : null, count(id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = status;
     el.title = c.title;
+    lifts(el, id, () => standing({ species: "egg", coat: c.shell }, "idle", 2));
     return el;
 }
 function roomRow(r: RoomInfo): HTMLElement {

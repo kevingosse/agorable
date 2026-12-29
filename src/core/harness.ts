@@ -99,8 +99,8 @@ export interface Harness {
     /** The files of a folder that this program reads by itself when it starts there. */
     reads: string[];
     /** For one task and nothing else: it's given on its standard input, and the program ends once it's done. read: what it
-     *  answered, out of all that it printed. Null when that didn't work. */
-    once(o: { cwd: string; model: string; permissions: Permissions; options: string[]; env: Record<string, string> }): Launch & { read(out: string): { text: string } | { wrong: string } };
+     *  answered, out of all that it printed. plain: it only has that to read and to answer, and nothing that it could do. */
+    once(o: { cwd: string; model: string; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }): Launch & { read(out: string): { text: string } | { wrong: string } };
     /** What one of its hooks means. */
     report(event: string, body: Record<string, unknown>): Report;
     gate(screen: string): Gate | null;

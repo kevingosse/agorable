@@ -48,8 +48,8 @@ if (args.includes("--print")) {
     for await (const d of process.stdin.setEncoding("utf8")) text += d;
     if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: "task", args, cwd: process.cwd(), config, got: text })}\n`);
     await new Promise((r) => setTimeout(r, Number(/^!wait (\d+)/.exec(text)?.[1] ?? 0)));
-    const broken = text.startsWith("!broken");
-    console.log(JSON.stringify({ type: "result", subtype: broken ? "error_during_execution" : "success", is_error: broken, result: broken ? "It broke" : `Done: ${text.split("\n").at(-1)}` }));
+    const broken = text.startsWith("!broken"), made = /^!draft (.*)$/m.exec(text)?.[1];
+    console.log(JSON.stringify({ type: "result", subtype: broken ? "error_during_execution" : "success", is_error: broken, result: broken ? "It broke" : made ? `Here it is:\n\`\`\`json\n${made}\n\`\`\`` : `Done: ${text.split("\n").at(-1)}` }));
     process.exit(broken ? 1 : 0);
 }
 

@@ -16,6 +16,7 @@ interface Kit {
     tailor(species: string, coat: string): { mascot: Mascot; eyes: [number, number][]; S: { desk: [number, number] } };
     choices(harness: string): Species[];
     accentOf(species: string, coat: string): string;
+    SPECIES: Record<string, { coats: Record<string, { accent: string; colors?: Record<string, string> }> }>;
     scenes: { all: Record<string, { name: string; about?: string }>; stamp(id: string, color: string, size?: number): HTMLElement; build(id: string, o: { w: number; h: number; foot: number; color: string; scale?: number }): { el: HTMLElement } };
 }
 export interface Frame { data: Uint32Array; w: number; h: number; clear(): void; bbox(): { x: number; y: number; w: number; h: number } | null; part(draw: (layer: Layer) => void, outline?: string | null): void }

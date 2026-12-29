@@ -186,10 +186,10 @@ export const claude: Harness = {
     },
 
     reads: ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
-    once({ cwd, model, permissions, options, env }) {
+    once({ cwd, model, permissions, options, env, plain }) {
         if (!program) throw new Error("Claude Code isn't on this computer.");
         // (with nothing but what it's asked: no server, no memory)
-        const args = ["--print", "--output-format", "json", "--permission-mode", MODES[permissions] ?? MODES.auto, "--strict-mcp-config", "--settings", JSON.stringify({ autoMemoryEnabled: false }), ...(model === "default" ? [] : ["--model", model]), ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? [])];
+        const args = ["--print", "--output-format", "json", "--permission-mode", MODES[permissions] ?? MODES.auto, "--strict-mcp-config", "--settings", JSON.stringify({ autoMemoryEnabled: false }), ...(plain ? ["--tools", ""] : []), ...(model === "default" ? [] : ["--model", model]), ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? [])];
         return {
             ...runWith(program, args), cwd, env: withEnv(cleanEnv(), env),
             read(out) {

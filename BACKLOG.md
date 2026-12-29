@@ -84,9 +84,9 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 ### 9. From a chat to an assistant
 
-- [ ] A chat in which you've said a lot offers it by itself, once, and never again after a no
-- [ ] Its role, its personality and what its memory starts with are shown, and can be corrected, before it hatches
-- [ ] From the chat's menu too, or by dropping it on the assistants
+- [x] A chat that you've told things you'd have to say again offers it by itself: once, and never again after a no
+- [x] Its role, its personality and what its memory starts with are shown, and can be corrected, before it hatches
+- [x] From the chat's menu too, or by dropping it on the assistants
 
 ### 10. Other programs to run on
 
@@ -98,7 +98,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 ### 11. Rooms as places
 
-- [ ] Assistants that move: they look at who's speaking, work, ask, and fall asleep
+- [x] Assistants that move: they look at who's speaking, work, ask, and fall asleep
 - [ ] A room can be seen as a chat, or as a place where they stand and speak in bubbles
 - [ ] Its background is drawn from a few words
 

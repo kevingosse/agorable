@@ -57,6 +57,8 @@ export interface Doors {
 
 /** How long it takes to worry, in milliseconds. (Shorter in some tests.) */
 export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000 };
+/** How it says that it has nothing to say. */
+export const isDot = (text: string): boolean => /^[.\s]*$/.test(text);
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
 
@@ -99,6 +101,8 @@ export class Session {
     /** What it's writing now, and the last thing it wrote before that. */
     private writing: Saying | null = null;
     private wrote: Saying | null = null;
+    /** One that begins, and that's nothing but a dot so far. */
+    private dot: { id: string; text: string } | null = null;
     private halfTyped = false;
     private typing: Promise<void> | null = null;
     private pumping = false;
@@ -340,9 +344,13 @@ export class Session {
             case "writes":
                 // (the end of a message may come after the end of the turn, which had all of it already)
                 if (r.id === this.wrote?.id) break;
-                if (this.writing && this.writing.id !== r.id) this.settle(true);
-                this.writing ??= { id: r.id, text: "", did: this.did.splice(0) };
-                this.writing.text += r.text;
+                if (this.writing?.id !== r.id) {
+                    // (with nothing but a dot, it says that it has nothing to add: what came before is its answer then)
+                    this.dot = { id: r.id, text: (this.dot?.id === r.id ? this.dot.text : "") + r.text };
+                    if (isDot(this.dot.text)) break;
+                    if (this.writing) this.settle(true);
+                    this.writing = { id: r.id, text: this.dot.text, did: this.did.splice(0) };
+                } else this.writing.text += r.text;
                 this.doors.writing?.(this.writing);
                 break;
             case "blocked": {
@@ -368,7 +376,7 @@ export class Session {
             }
             case "done": case "failed": case "stopped": {
                 // (not every program tells what it writes as it comes, and what it wrote last is the end of it for all of them)
-                if (r.is === "done" && !this.writing && r.last.trim() && r.last.trim() !== this.wrote?.text) this.writing = { id: randomUUID(), text: r.last, did: this.doors.wrote ? this.did.splice(0) : [] };
+                if (r.is === "done" && !this.writing && !isDot(r.last) && r.last.trim() !== this.wrote?.text) this.writing = { id: randomUUID(), text: r.last, did: this.doors.wrote ? this.did.splice(0) : [] };
                 this.settle(false, r.is === "done" ? r.last : "");
                 const { did, owed } = this;
                 this.busy = false;

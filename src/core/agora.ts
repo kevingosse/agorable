@@ -12,15 +12,16 @@ import * as path from "node:path";
 import { isTime, lastDue } from "../shared/times.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
-import type { Answer, Assistant, Brought, HarnessInfo, Hit, Line, Live, News, Part, Permissions, RoomInfo, Settings, Snapshot, Time } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Draft, HarnessInfo, Hit, Line, Live, News, Part, Permissions, RoomInfo, Settings, Snapshot, Time } from "../shared/types.ts";
 import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
 import { endAll, Extensions } from "./extensions.ts";
-import { slug } from "./files.ts";
+import { slug, write } from "./files.ts";
 import { find, suits } from "./find.ts";
 import type { Known, Place } from "./find.ts";
 import type { Harness, Start } from "./harness.ts";
+import { firstNotes } from "./hatching.ts";
 import { Home, NOTHING } from "./home.ts";
 import type { Mail, Up } from "./home.ts";
 import { Log } from "./log.ts";
@@ -30,7 +31,7 @@ import type { Result } from "./server.ts";
 import { Session } from "./session.ts";
 import type { Doors } from "./session.ts";
 import type { Terminals } from "./terminals.ts";
-import { CHAT_TOOLS, TOOLS } from "./tools.ts";
+import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
 import { frame, frameRoom, instructions, notice, onTime, REST, split, what, withFiles, written } from "./words.ts";
 
 const ASLEEP: Live = { status: "asleep", line: "Asleep", ask: null, waiting: [], stuck: false, needs: null, terminal: false, permissions: null };
@@ -97,7 +98,7 @@ export class Agora {
         this.server = new Server((key) => {
             if (key === this.key) return { tools: [], call: () => no("Programs have the agorable command."), do: (c, args) => this.programs.do(c, args), follow: (args, hear, gone) => this.programs.follow(args, hear, gone) };
             const s = [...this.awake.values()].find((x) => x.key === key);
-            return s ? { tools: [...(isChat(s.who.id) ? CHAT_TOOLS : TOOLS), ...this.extensions.tools], call: (t, args) => this.call(s, t, args), do: (c, args) => this.does(s, c, args), hook: (e, body, gone) => s.hook(e, body, gone) } : null;
+            return s ? { tools: [...(!isChat(s.who.id) ? TOOLS : this.chats.mayOffer(s.who.id.slice(5)) ? [...CHAT_TOOLS, OFFER] : CHAT_TOOLS), ...this.extensions.tools], call: (t, args) => this.call(s, t, args), do: (c, args) => this.does(s, c, args), hook: (e, body, gone) => s.hook(e, body, gone) } : null;
         });
         this.programs = new Programs(this);
         this.deeds = new Deeds(this, o.system ?? null);
@@ -199,12 +200,22 @@ export class Agora {
         const options = Array.isArray(args.options) ? args.options.map(String) : [], wrong = harness.refuses(options);
         if (wrong) throw new Error(wrong);
         if (!args.folder) fs.mkdirSync(cwd, { recursive: true }); else if (!fs.existsSync(cwd)) throw new Error(`There's no folder ${cwd}.`);
-        const { file, args: how, env, read } = harness.once({ cwd, model: String(args.model ?? "default"), permissions: this.kept.permissions, options, env: { ...this.o.env, ...elsewhere(harness, args.config ? String(args.config) : null) } });
+        return this.once(by.name, words, minutes, harness, { cwd, model: String(args.model ?? "default"), permissions: this.kept.permissions, options, env: elsewhere(harness, args.config ? String(args.config) : null) });
+    }
+    /** Something to read, and to answer: by a program that can do nothing else. */
+    async think(words: string, { harness, model, cwd }: { harness: string; model: string; cwd: string }): Promise<string> {
+        const on = this.o.harnesses.find((h) => h.info.id === harness);
+        if (!on) throw new Error(`There's no "${harness}" to run on.`);
+        fs.mkdirSync(cwd, { recursive: true });
+        return (await this.once("Agorable", words, 5, on, { cwd, model, permissions: "ask", options: [], env: {}, plain: true })).text;
+    }
+    private once(by: string, words: string, minutes: number, harness: Harness, o: Parameters<Harness["once"]>[0]): Promise<{ text: string }> {
+        const { file, args: how, env, cwd, read } = harness.once({ ...o, env: { ...this.o.env, ...o.env } });
         return new Promise((done, fail) => {
             const p = spawn(file, how, { cwd, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
             let out = "", err = "", late = false;
             const timer = setTimeout(() => { late = true; endAll(p.pid!); }, minutes * 60_000), over = (then: () => void): void => { clearTimeout(timer); this.tasks.delete(p.pid ?? 0); then(); };
-            if (p.pid) this.tasks.set(p.pid, by.name);
+            if (p.pid) this.tasks.set(p.pid, by);
             p.stdout.setEncoding("utf8").on("data", (d: string) => { out += d; });
             p.stderr.setEncoding("utf8").on("data", (d: string) => { err = (err + d).slice(-2000); });
             p.on("error", (e) => over(() => fail(e)));
@@ -281,14 +292,18 @@ export class Agora {
 
     /** One that nobody has said anything about. */
     blank(): Assistant { return { id: "", name: "", job: "", role: "", personality: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, ownMemory: false, always: false, resumes: true, pinned: true, ...NOTHING }; }
-    hatch(who: Partial<Omit<Assistant, "id">> & { name: string }): string {
+    /** notes: what it knows from the start. chat: where those come from. */
+    hatch(who: Partial<Omit<Assistant, "id">> & { name: string }, { notes = [], chat = null }: { notes?: string[]; chat?: string | null } = {}): string {
         const id = slug(who.name, (x) => this.all.has(x) || fs.existsSync(this.home.folderOf(x)));
         const a: Assistant = { ...this.blank(), ...who, name: who.name.trim() || "Nameless", id };
         this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);
+        const from = chat !== null && this.chats.has(chat) ? this.chats.get(chat) : null;
+        if (notes.length && !a.ownMemory) write(path.join(this.home.memoryOf(id), from ? "from-the-chat.md" : "from-the-start.md"), firstNotes(notes, from?.title ?? null));
         this.setTimes(a, []);
         this.changed(id);
+        if (from) this.chats.hatched(from.id, id, a.name);
         return id;
     }
     /** What's in a folder where an assistant worked before. It stays as it is: Agorable only gives it a name and a face. */
@@ -465,6 +480,8 @@ export class Agora {
     /** They're about to. */
     getReady(on: { harness?: string; model?: string } = {}): void { this.chats.ready(on); }
     changeChat(id: string, patch: Parameters<Chats["change"]>[1]): void { this.chats.change(id, patch); }
+    /** What that chat would be as an assistant. */
+    draft(id: string): Promise<Draft> { return this.chats.draft(id); }
     dropChat(id: string): Promise<void> { return this.chats.drop(id); }
 
     /** The user writes to an assistant, or in a chat. If it's asleep, that wakes it up. */
@@ -673,6 +690,12 @@ export class Agora {
                 const lines = log.from(from).slice(0, PAGE), to = lines.at(-1)?.n ?? last;
                 s.forget(lines.map((l) => `${r.id}:${l.n}`));
                 return { text: `${this.give(r, lines)}\n\n${to < last ? `There are more, up to message ${last}: read on from ${to + 1}.` : `That's all: message ${last} is the last one.`}` };
+            }
+            case "offer_to_stay": {
+                if (!chat) return no("That's for a chat. You're here to stay already.");
+                const blank = (x: unknown): string => { const s = String(x ?? "").replace(/\s+/g, " ").trim(); return (s.length > 240 ? `${s.slice(0, 240).replace(/[\s,;:]+\S*$/, "")}…` : s).replace(/(?<!…)[.\s]+$/, ""); };
+                this.chats.offers(me.slice(5), { told: blank(args.told), next: blank(args.next) });
+                return { text: "It's there, under your answer, with a button. Don't say anything about it: end your turn with a single dot." };
             }
             case "search": {
                 const words = typeof args.words === "string" ? args.words.trim() : "";

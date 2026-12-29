@@ -149,7 +149,7 @@ const BEFORE = 24_000;   // characters of what was said in a chat, for a program
 
 /** What a chat is told, on top of what its program knows anyway. Short, because every chat pays for it. before: what was said in
  *  it, when that was to another program, or to a session that's gone. */
-export function chatting(before: Line[]): string {
+export function chatting(before: Line[], offers = false): string {
     const said: string[] = [];
     let left = BEFORE;
     for (const l of before.filter((x) => x.from === "you" || x.from === "it").reverse()) {
@@ -160,6 +160,7 @@ export function chatting(before: Line[]): string {
     return [
         `You're in a chat in Agorable, a desktop app where AI assistants live. The user reads what you write in its window, not in this terminal: simple Markdown is fine, and any full path you write can be opened there. To show a picture that's on this computer, write it as an image with its full path. If you need to ask something, ask it at the end of your answer.`,
         `What the user can do in Agorable's window, they can ask you to do for them, with the tools of the "agorable" server: have something done every morning at eight, an assistant of their own (it has a role, a personality and a memory that lasts, and this chat has none), a room where several of those talk, another setting, another title for this chat. look_up says what there is. So do it, and don't tell them where to click. What matters is shown to them first, as a question with a button. A note from Agorable, between two lines with the same code, tells you what they said.`,
+        offers ? `Nothing that's said here is known on another day. When the user has told you things that they'd have to tell all over again the next time (who's allergic to what, how their project works, how they like it), call offer_to_stay once you've answered: it offers them an assistant that remembers. Not in your first answer, and never when it's over once it's answered.` : "",
         said.length ? `# What was said before\n\nThis conversation has been going on for a while, and you weren't there. This is how it went. Go on from there as if you had been.\n\n${said.join("\n\n")}` : "",
     ].filter(Boolean).join("\n\n") + "\n";
 }
