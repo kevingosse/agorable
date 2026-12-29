@@ -288,11 +288,17 @@ function account(harness: string, was: Settings["accounts"][number] | null = nul
 }
 /** Signing in is between the user and the program, in a terminal of theirs. Here is what to type there. */
 function signIn(id: string, name: string): void {
-    const line = h("code.to-type"), said = h("p.dim.lead", { role: "status" }), again = !!signed[id], look = (): void => { said.textContent = ""; ask.whoIs(); };
+    const line = h("code.to-type"), said = h("p.dim.lead", { role: "status" }), again = !!signed[id];
+    let looked = false;
+    const look = (): void => { looked = true; said.textContent = ""; ask.whoIs(); };
     const copy = h("button.btn.small", { onclick: () => { void navigator.clipboard.writeText(line.textContent!); copy.textContent = "Copied"; } }, "Copy") as HTMLButtonElement;
     void ask.howToSignIn(id).then((what) => { line.textContent = what; });
     open(`Sign in: ${name}`, h("div", h("p.lead", "Open a terminal, and type this:"), h("div.type-this", line, copy), h("p.dim.lead", "Answer what it asks. Once it says that you're signed in, come back here."), said), [h("button.btn", { onclick: settingsSheet }, "Back"), h("button.btn.main", { onclick: look, data: { first: "" } }, "I've done that")]);
-    const off = on("signed", () => { if (signed[id] === null) said.textContent = "Nobody's signed in there yet."; else if (!again) settingsSheet(); else said.textContent = `Signed in: ${signed[id] ?? "it doesn't say who"}.`; });
+    const off = on("signed", () => {
+        // (what isn't there isn't known: that's no yes)
+        const who = signed[id];
+        if (who && !again) settingsSheet(); else if (looked) said.textContent = who ? `Signed in: ${who}.` : who === null ? "Nobody's signed in there yet." : "The program doesn't say whether that worked.";
+    });
     // (coming back from the terminal is enough)
     window.addEventListener("focus", look);
     sheet!.off = () => { off(); window.removeEventListener("focus", look); };

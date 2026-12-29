@@ -286,10 +286,14 @@ export class Agora {
     // ---------- accounts ----------
 
     private signed: Signed = {};
+    private looks = 0;
     /** Looks again who's signed in, everywhere. */
     async whoIs(): Promise<Signed> {
+        const mine = ++this.looks;
         const all = this.o.harnesses.filter((h) => this.found.find((f) => f.id === h.info.id)?.version != null).flatMap((h) => [[h.info.id, h, null] as const, ...this.kept.accounts.filter((x) => x.harness === h.info.id).map((x) => [x.id, h, x.folder] as const)]);
         const is = await Promise.all(all.map(async ([id, h, folder]) => [id, await h.accounts?.who(folder)] as const));
+        // (one that began later knows more, whichever ends first)
+        if (mine !== this.looks) return this.signed;
         this.signed = Object.fromEntries(is.filter((x): x is [string, string | null] => x[1] !== undefined));
         this.tell({ type: "signed", signed: this.signed });
         return this.signed;

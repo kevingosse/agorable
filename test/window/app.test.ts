@@ -107,6 +107,10 @@ test("another account, and what somebody is started with", async () => {
         await page.fill(".sheet input", "Work");
         await page.click("text=Go on to sign in");
         await page.locator(".sheet .to-type", { hasText: "CLAUDE_CONFIG_DIR" }).waitFor();
+        // (an answer from before that account was there says nothing about it, and changes nothing here)
+        await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("news", { type: "signed", signed: { claude: "me@example.com" } }));
+        await page.waitForTimeout(200);
+        assert.ok(await page.isVisible(".sheet .to-type"));
         await page.click(".sheet >> text=I've done that");
         await page.waitForSelector(".sheet >> text=Nobody's signed in there yet");
         signIn(path.join(t.home, "accounts", "work"));
