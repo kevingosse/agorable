@@ -103,6 +103,8 @@ export class Session {
     private typing: Promise<void> | null = null;
     private pumping = false;
     private began = Date.now();
+    /** How long it took to be there: on a computer that has a lot to do, everything else takes longer too. */
+    private took = 0;
     private clock: NodeJS.Timeout;
 
     /** trusted: whether its folder is Agorable's own, so that nobody has to be asked about it. */
@@ -242,7 +244,7 @@ export class Session {
     // and nothing comes of it. Its receipt is quick, so when there's none and it does nothing, that's sent again: once, and
     // after that the user is told.
     private async lost(): Promise<void> {
-        const quiet = (): boolean => this.ready && !this.ended && !this.busy && !this.pumping && this.mayType && this.sent.some((l) => !l.twice && Date.now() - l.sent > pace.lost);
+        const long = Math.min(pace.late, Math.max(pace.lost, 2 * this.took)), quiet = (): boolean => this.ready && !this.ended && !this.busy && !this.pumping && this.mayType && this.sent.some((l) => !l.twice && Date.now() - l.sent > long);
         if (!quiet() || this.harness.busy(await this.terminal.look()) || !quiet()) return;
         this.sent = this.sent.map((l) => ({ ...l, twice: true }));
         this.again();
@@ -310,6 +312,7 @@ export class Session {
             case "ready":
                 this.push = r.push;
                 // (its box needs a moment before it takes anything)
+                this.took ||= Date.now() - this.began;
                 if (!this.ready) setTimeout(() => { this.ready = true; this.setting = false; this.halfTyped = false; this.asks = this.asks.filter((a) => a.ask.kind !== "tool"); this.doors.changed(); void this.pump(); }, 400);
                 break;
             case "read": {

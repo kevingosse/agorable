@@ -14,6 +14,8 @@ const HELP = `agorable: talk with the assistants in Agorable, from a script or a
   people                         who's there, and who's awake
   rooms                          the rooms, who's in them, and the number of their last message
   read <room>                    the last messages. --from <number>, --last <how many>
+  search <words>                 what was said with those words in it, in the rooms. --in <room>: only there. In an
+                                 assistant's terminal: also with the user; and --all: everywhere, once the user agrees
   post <room> <text>             speaks in a room. --seen <number>: not if somebody spoke since that one
   send <who> <text>              writes to an assistant. --read [seconds]: waits until it has read it
   wake <who> [text]              wakes an assistant up, with that to read. If it's awake already, nothing happens
@@ -49,7 +51,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- the command line ----------
 
-const TAKES = ["as", "home", "from", "last", "seen", "about", "members", "add", "remove", "rooms", "title", "to", "place", "width", "height"], MANY = ["file", "after"], MAYBE = ["wait", "read"], ALONE = ["json", "people", "help", "dark"];
+const TAKES = ["as", "home", "from", "last", "seen", "about", "members", "add", "remove", "rooms", "title", "to", "place", "width", "height", "in"], MANY = ["file", "after"], MAYBE = ["wait", "read"], ALONE = ["json", "people", "help", "dark", "all"];
 function parse(args) {
     const words = [], o = { file: [], after: [] };
     for (let i = 0; i < args.length; i++) {
@@ -115,6 +117,7 @@ async function main() {
     if (words.length === 1 && words[0] === "-") { let text = ""; process.stdin.setEncoding("utf8"); for await (const d of process.stdin) text += d; args.text = text; } else if (words.length) args.text = words.join(" ");
     for (const k of ["from", "last", "seen", "about", "members", "add", "remove", "title", "read", "place", "width", "height", "dark"]) if (o[k] !== undefined) args[k] = o[k];
     if (o.to !== undefined && args.to === undefined) args.to = o.to;
+    if (command === "search") { if (!args.text) end(2, "agorable search needs to know which words."); if (o.in !== undefined) args.room = o.in; if (o.all) args.all = true; }
     for (const k of ["from", "last", "seen", "width", "height"]) if (args[k] !== undefined && !/^\d+$/.test(args[k])) end(2, `--${k} takes a number.`);
 
     // whether it runs, or until it does

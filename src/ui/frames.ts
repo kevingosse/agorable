@@ -18,6 +18,8 @@ export const around = {
     go(_where: string): void {},
     draft(_to: string, _text: string): void {},
     popover(_from: Frame, _file: string, _width: number): void {},
+    /** One of the window's own keys, with Ctrl or ⌘, that was pressed in there. */
+    key(_key: string): void {},
 };
 
 const all = new Set<Frame>(), EVERY = 4000, LOADS = 20_000;
@@ -95,6 +97,7 @@ export class Frame {
             case "open": await this.clicked(); if (!/^https?:\/\//i.test(String(args.url))) throw new Error("Only an address that begins with http:// or https:// can be opened."); window.open(String(args.url), "_blank"); return null;
             case "go": await this.clicked(); around.go(String(args.where)); return null;
             case "draft": await this.clicked(); around.draft(String(args.to), String(args.text ?? "")); return null;
+            case "key": await this.clicked(); around.key(String(args.key)); return null;
             case "popover": await this.clicked(); around.popover(this, String(args.file), Number(args.width) || 0); return null;
             default: return bridge.call("extensionDoes", this.id, what, args);
         }

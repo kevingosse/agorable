@@ -519,3 +519,27 @@ textarea.code { width: 100%; padding: 8px 11px; border: 0; border-radius: 8px; b
 .msg-text blockquote { margin-left: 0; margin-right: 0; padding: 1px 0 1px 12px; border-left: 3px solid var(--line2); color: var(--t2); }
 .msg-text .table { overflow-x: auto; } .msg-text table { border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; } .msg-text th, .msg-text td { padding: 5px 16px 6px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; } .msg-text th { font-weight: 600; border-bottom-color: var(--line2); } .msg-text th:last-child, .msg-text td:last-child { padding-right: 0; } .msg-text .right { text-align: right; } .msg-text .center { text-align: center; }
 .msg-text a.picture { display: inline-block; max-width: 100%; vertical-align: top; } .msg-text a.picture img { max-width: min(520px, 100%); max-height: 420px; }
+
+.hint { min-height: 45px; width: 100%; padding-top: 7px; }
+.hint button { display: flex; align-items: center; gap: 9px; width: 100%; height: 38px; padding: 0 14px 0 10px; border-radius: 11px; background: var(--hover); color: var(--t2); text-align: left; animation: msg .16s ease-out; } .hint button:hover { background: var(--press); }
+.hint span { flex: 1; min-width: 0; } .hint b { color: var(--t1); }
+
+/* ---------- the box that finds or asks ---------- */
+.find-wrap { position: fixed; inset: 0; z-index: 30; display: grid; justify-items: center; align-items: start; padding: 0 20px 20px; background: color-mix(in srgb, var(--side) 45%, transparent); -webkit-app-region: no-drag; }
+body:has(.find-wrap) [data-drag] { -webkit-app-region: no-drag; }
+.find { width: min(600px, 100%); margin-top: 72px; max-height: calc(100% - 72px); display: flex; flex-direction: column; border-radius: 14px; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), 0 22px 60px rgba(14, 8, 26, .32); animation: sheet .12s ease-out; }
+.find-line { display: flex; align-items: center; gap: 11px; height: 50px; flex: none; padding: 0 17px; color: var(--t3); }
+.find-line input { flex: 1; min-width: 0; border: 0; padding: 0; background: none; color: var(--t1); font-size: 15.5px; } .find-line input:focus-visible { outline: none; }
+.find-in { display: flex; align-items: center; gap: 2px; max-width: 45%; height: 26px; padding: 0 2px 0 10px; border-radius: 13px; background: var(--press); color: var(--t2); font-size: 12.5px; } .find-in:empty { display: none; } .find-in > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .find-in .icon-btn { width: 22px; height: 22px; flex: none; }
+.find-list { min-height: 0; overflow: hidden auto; padding: 6px; border-top: 1px solid var(--line); } .find-list:empty { display: none; }
+.find-list h4 { margin: 9px 0 3px 10px; font-size: 12px; font-weight: 600; color: var(--t3); }
+.found { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; padding: 0 12px 0 9px; border-radius: 9px; text-align: left; white-space: nowrap; }
+.found.on { background: var(--hover); } .found-pic { display: grid; place-items: center; width: 28px; flex: none; color: var(--t3); }
+.found b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; } .found > .dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; } .found small { color: var(--t3); }
+.found[data-kind="more"] { min-height: 34px; color: var(--t2); } .find-none { padding: 9px 12px 10px; }
+.found[data-kind="said"] { align-items: flex-start; padding-top: 7px; padding-bottom: 8px; } .found-said { flex: 1; min-width: 0; display: grid; gap: 1px; } .said-in { display: flex; gap: 5px; align-items: baseline; font-size: 12.5px; min-width: 0; } .said-in .dim { overflow: hidden; text-overflow: ellipsis; } .said-in small { margin-left: auto; padding-left: 12px; }
+.said-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; color: var(--t2); line-height: 1.42; } .said-words mark { background: none; color: var(--t1); font-weight: 600; }
+::highlight(found) { background: #FFD66B; color: #2B2233; }
+.msg.reached { animation: reached 1.8s ease-out; border-radius: 9px; } @keyframes reached { from, 40% { background: var(--a-soft); box-shadow: 0 0 0 7px var(--a-soft); } }
+.back-to-now { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); background: var(--btn); color: var(--on-btn); box-shadow: 0 4px 16px rgba(14, 8, 26, .25); } .back-to-now[hidden] { display: none; } .talk-foot { position: relative; }
+.side-list { padding-top: 2px; }

@@ -172,6 +172,7 @@ export class Deeds {
             case "make_room": return this.makeRoom(me, args);
             case "remove": return this.remove(me, args);
             case "sleep": return this.sleep(me, args);
+            case "search": { const words = String(args.words).trim(); return { what: `Look for “${words}” in everything that was said`, detail: "With every assistant, in every room, and in your chats. It then reads what's around those words.", free: false, act: () => this.a.findFor(me, words) }; }
             default: return null;
         }
     }

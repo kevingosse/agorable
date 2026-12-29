@@ -57,6 +57,13 @@ export class Home {
     get files(): string { return path.join(this.root, "files"); }
     folderOf(id: string): string { return path.join(this.root, "assistants", id); }
     memoryOf(id: string): string { return path.join(this.folderOf(id), "memory"); }
+    /** What its memory is about, going by what its files are called and by the one that lists them, if there's one. */
+    notes(id: string): string {
+        try {
+            const dir = this.memoryOf(id), all = fs.readdirSync(dir).slice(0, 200), list = all.find((f) => /^(memory|readme|index)\.md$/i.test(f));
+            return `${all.map((f) => f.replace(/\.\w+$/, "").replace(/[-_]/g, " ")).join("\n")}\n${list ? fs.readFileSync(path.join(dir, list), "utf8").slice(0, 4000) : ""}`;
+        } catch { return ""; }
+    }
     talkOf(id: string): string { return path.join(this.folderOf(id), "talk.jsonl"); }
     roomOf(id: string): string { return path.join(this.root, "rooms", id); }
     chatOf(id: string): string { return path.join(this.root, "chats", id); }

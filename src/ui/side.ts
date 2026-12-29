@@ -8,6 +8,7 @@
 import { button, fill, h, icon, menu, near, paint } from "./dom.ts";
 import type { Icon } from "./dom.ts";
 import { accentOf, owl, stamp, tile } from "./look.ts";
+import { find } from "./find.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
 import { ask, awake, chatAt, chats, cmd, on, people, read, rooms, settings, unread } from "./state.ts";
@@ -33,7 +34,7 @@ export function dress(): void {
     side.classList.toggle("rail", rail);
     fill(side,
         h("header.side-top", { data: { drag: "" } }, h("div.app-mark", owl(), h("b", settings.title || "Agorable")), rail ? null : arrow),
-        rail ? h("div.starters", arrow) : null,
+        h("div.starters", rail ? [arrow, button(`Search or ask (${cmd("K")})`, "search", () => find())] : h("button.box", { title: "An assistant, a room, a chat, something that was said, or a question", onclick: () => find() }, icon("search", 15), h("span", "Search or ask"), h("kbd", cmd("K")))),
         list = h("div.side-list", sections()),
         h("footer.side-foot", rail ? button("Settings", "gear", () => sheets.settingsSheet()) : h("button.side-link", { onclick: () => sheets.settingsSheet() }, icon("gear"), "Settings")));
     list.scrollTop = at;
@@ -86,7 +87,7 @@ function chatRow(c: Asked): HTMLElement {
     return el;
 }
 function roomRow(r: RoomInfo): HTMLElement {
-    const id = roomKey(r.id), el = row(id, "channel", () => home.show(id), (e) => menu([{ label: "Settings…", icon: "gear", act: () => sheets.room(r) }, unread.has(id) ? { label: "Mark as read", icon: "check", act: () => read(id) } : null, { label: "Clear what was said…", icon: "close", act: () => sheets.clear(id, r.name) }], { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(r.scene, r.color)), h("b.row-name", r.name), h("span.grow"), count(id));
+    const id = roomKey(r.id), el = row(id, "channel", () => home.show(id), (e) => menu([{ label: "Settings…", icon: "gear", act: () => sheets.room(r) }, unread.has(id) ? { label: "Mark as read", icon: "check", act: () => read(id) } : null, { label: "Find what was said…", icon: "search", act: () => find(id) }, { label: "Clear what was said…", icon: "close", act: () => sheets.clear(id, r.name) }], { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(r.scene, r.color)), h("b.row-name", r.name), h("span.grow"), count(id));
     el.title = settings.side === "rail" ? r.name : r.about;
     paint(el, r.color);
     return el;

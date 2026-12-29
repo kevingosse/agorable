@@ -37,6 +37,9 @@ export const WINDOW: Record<string, Way> = {
     speak: { only: "Those are the user's words. An assistant has its own: post." },
     clear: { by: "remove" },
     earlier: { by: "read_messages", tells: true },
+    search: { by: "search", tells: true },
+    part: { by: "search", tells: true },
+    suits: { only: "It's for a line under the box, that says who has that job. An assistant knows who does what.", tells: true },
     read: { only: "Only the user knows what they've read." },
     keepFile: { only: "An assistant has files already.", tells: true },
     // awake and asleep

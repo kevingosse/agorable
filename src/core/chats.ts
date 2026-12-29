@@ -64,6 +64,7 @@ export class Chats {
     }
     private shown(c: KeptChat): Chat & { live: Live } { const { talk: _, left: __, ...chat } = c; return { ...chat, live: this.a.live(chatKey(c.id)) }; }
     list(): (Chat & { live: Live })[] { return [...this.all.values()].map((c) => this.shown(c)); }
+    keys(): string[] { return [...this.all.keys()].map(chatKey); }
     /** The conversations that are still in the list. */
     recent(): string[] { return [...this.all.values()].filter((c) => isRecent(c)).map((c) => chatKey(c.id)); }
 

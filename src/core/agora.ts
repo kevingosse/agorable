@@ -11,12 +11,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isTime, lastDue } from "../shared/times.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
-import type { Answer, Assistant, Brought, HarnessInfo, Line, Live, News, Permissions, RoomInfo, Settings, Snapshot, Time } from "../shared/types.ts";
+import { query } from "../shared/find.ts";
+import type { Answer, Assistant, Brought, HarnessInfo, Hit, Line, Live, News, Part, Permissions, RoomInfo, Settings, Snapshot, Time } from "../shared/types.ts";
 import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
 import { endAll, Extensions } from "./extensions.ts";
 import { slug } from "./files.ts";
+import { find, suits } from "./find.ts";
+import type { Known, Place } from "./find.ts";
 import type { Harness, Start } from "./harness.ts";
 import { Home, NOTHING } from "./home.ts";
 import type { Mail, Up } from "./home.ts";
@@ -379,7 +382,7 @@ export class Agora {
 
     log(where: string): Log {
         let l = this.logs.get(where);
-        if (!l) this.logs.set(where, l = new Log(where.startsWith("room:") ? path.join(this.home.roomOf(where.slice(5)), "log.jsonl") : isChat(where) ? path.join(this.home.chatOf(where.slice(5)), "talk.jsonl") : this.home.talkOf(where)));
+        if (!l) this.logs.set(where, l = new Log(this.fileOf(where)));
         return l;
     }
     add(where: string, line: Line): Line {
@@ -394,6 +397,41 @@ export class Agora {
         const to = Math.max(0, l.lines.length - have);
         return l.lines.slice(Math.max(0, to - SHOWN), to);
     }
+    private fileOf(where: string): string { return where.startsWith("room:") ? path.join(this.home.roomOf(where.slice(5)), "log.jsonl") : isChat(where) ? path.join(this.home.chatOf(where.slice(5)), "talk.jsonl") : this.home.talkOf(where); }
+
+    // ---------- finding it again ----------
+
+    private looked = 0;
+    /** What was said with those words in it, what was said last first: everywhere, or in one conversation. */
+    search(text: string, { where, before }: { where?: string; before?: number } = {}): Promise<Hit[]> {
+        // (for what's in the box now: whatever was looked for before that is dropped)
+        const mine = ++this.looked;
+        return find(this.places(where ? [where] : null), text, { many: 30, ...(before ? { before } : {}), over: () => this.looked !== mine });
+    }
+    places(only: string[] | null = null): Place[] {
+        return (only ?? [...this.all.keys(), ...[...this.rooms.keys()].map(roomKey), ...this.chats.keys()]).map((where) => ({ where, file: this.fileOf(where) }));
+    }
+    /** What was said around a place in there: some of what comes before, and what follows. Or only one of both, to go on. */
+    part(where: string, at: number, way: "around" | "before" | "after" = "around"): Part {
+        const log = this.log(where), before = way === "after" ? null : log.page(at, way === "before" ? SHOWN : 60, true), after = way === "before" ? null : log.page(at, way === "after" ? SHOWN : 140, false), from = (before ?? after)!.from, to = (after ?? before)!.to;
+        return { lines: [...(before?.lines ?? []), ...(after?.lines ?? [])], from, to, first: from === 0, last: to >= log.size };
+    }
+    private knows: { at: number; all: Known[] } | null = null;
+    /** Whose job that sounds like, if it's clearly somebody's. */
+    suits(text: string): string | null {
+        if (!this.knows || Date.now() - this.knows.at > 60_000) this.knows = { at: Date.now(), all: [...this.all.values()].map((a) => ({ a, told: this.log(a.id).lines.filter((l) => l.from === "you").slice(-150).map((l) => l.text), notes: this.home.notes(a.id) })) };
+        return suits(text, this.knows.all.flatMap(({ a, ...x }) => { const now = this.all.get(a.id); return now ? [{ a: now, ...x }] : []; }));
+    }
+    /** What was found, as an assistant is told: others wrote that, so it comes between two lines with a code. */
+    private tells(me: string, words: string, hits: Hit[], many: number): string {
+        if (!hits.length) return `Nothing was said there with “${words}” in it. Words are looked for from their beginning, and all of them have to be in the same message: try with fewer, or others.`;
+        const where = (h: Hit): string => (h.where === me ? (isChat(me) ? "here" : "in your conversation with the user") : h.where.startsWith("room:") ? `in the room "${h.where.slice(5)}", message ${h.n}` : isChat(h.where) ? `in the user's chat ${this.name(h.where)}` : `between the user and ${this.name(h.where)}`);
+        const who = (h: Hit): string => (h.from === "you" ? "The user" : h.from === me ? "You" : h.from === "it" ? "The AI" : h.name ?? this.name(h.from));
+        return `${frame(`What was said with “${words}” in it, the last first`, "those who said it", hits.map((h) => `- ${who(h)}, ${where(h)}${written(h.at) || ", just now"}: ${h.text}`).join("\n")).text}${hits.length === many ? "\nThere's more, said before that: another word would narrow it down." : ""}`;
+    }
+    /** For an assistant that looks everywhere, once the user has said yes. */
+    async findFor(me: string, words: string, only: string[] | null = null): Promise<string> { return this.tells(me, words, await find(this.places(only), words, { many: 20 }), 20); }
+
     /** The user has read what's there. */
     read(where: string): void {
         const at = this.log(where).lines.at(-1)?.at ?? 0;
@@ -636,6 +674,11 @@ export class Agora {
                 s.forget(lines.map((l) => `${r.id}:${l.n}`));
                 return { text: `${this.give(r, lines)}\n\n${to < last ? `There are more, up to message ${last}: read on from ${to + 1}.` : `That's all: message ${last} is the last one.`}` };
             }
+            case "search": {
+                const words = typeof args.words === "string" ? args.words.trim() : "";
+                if (!query(words)) return no("Say which words to look for.");
+                return args.everywhere === true ? this.deed(s, tool, args) : this.findFor(me, words, [me, ...this.roomsOf(me).map((r) => roomKey(r.id))]).then((t) => ({ text: t }));
+            }
             case "send": {
                 const a = this.find(args.to), guest = a || (!text && !files.length) ? null : this.programs.write(String(args.to ?? ""), { id: me, name: this.name(me) }, text, files);
                 if (guest) { s.did.push(`Wrote to ${guest.name}: “${text}”`); return { text: `Sent. ${guest.name} is a program, and it's listening.` }; }
@@ -706,6 +749,7 @@ export class Agora {
             case "post": return args.seen === undefined ? no("Not posted. Say which message you've read last in that room: --seen 12") : this.call(s, "post", { ...args, last_seen: Number(args.seen) });
             case "read": return this.call(s, "read_messages", { room: args.room, ...(args.from === undefined ? {} : { from: Number(args.from) }) });
             case "send": return this.call(s, "send", args);
+            case "search": return this.call(s, "search", { words: args.text, everywhere: args.all === true });
             case "wake": return this.call(s, "wake", { who: args.to, message: args.text });
             case "sleep": case "stop": return this.call(s, "sleep", { who: args.to, now: command === "stop" });
             case "room": {

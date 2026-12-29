@@ -262,6 +262,22 @@ export interface Guest { id: string; name: string; rooms: string[] | "all" }
 export interface Saying { id: string; text: string; did: string[] }
 
 /** What the window is told as it happens. */
+/** Something that was said, as it's found. */
+export interface Hit {
+    where: string;
+    /** Where it is in what was said there. */
+    pos: number;
+    at: number;
+    from: string;
+    name?: string;
+    /** Its number, in a room. */
+    n?: number;
+    /** What's around the words that were looked for, on one line. */
+    text: string;
+}
+/** A part of what was said, from anywhere in it. from, to: where that part is. first, last: whether it's the beginning, or the end. */
+export interface Part { lines: Line[]; from: number; to: number; first: boolean; last: boolean }
+
 export type News =
     | { type: "assistant"; assistant: Assistant & { live: Live } }
     | { type: "assistant-gone"; id: string }

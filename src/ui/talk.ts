@@ -15,7 +15,8 @@ import * as home from "./home.ts";
 import { modelChip } from "./sheets.ts";
 import { ask, awake, chatAt, harnesses, lines, members, nameOf, on, people, roomAt, saying, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
-import type { Line, Live, RoomInfo, Saying } from "../shared/types.ts";
+import { query } from "../shared/find.ts";
+import type { Hit, Line, Live, Part, RoomInfo, Saying } from "../shared/types.ts";
 
 const MINUTE = 60_000;
 
@@ -48,6 +49,11 @@ export class Talk {
     private prev: Line | null = null;
     private missed: number;
     private more = true;
+    /** Where it says that nobody's awake to read what you say. */
+    private nobody: HTMLElement | null = null;
+    /** Not the end of it, but something from long ago with what's around it. */
+    private past: Part | null = null;
+    private back = h("button.chip.back-to-now", { onclick: () => this.toNow() }, icon("down", 13), "Back to now");
     private offs: (() => void)[];
 
     constructor(id: string) {
@@ -58,8 +64,8 @@ export class Talk {
         this.words = h("div.talk-now");
         if (this.room) this.chip = h("button.chip.to", { type: "button", title: "Who it's for", onclick: (e: MouseEvent) => this.aim(e) });
         if (this.chat) this.runs = h("span.runs-on");
-        this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone here", chips: [this.chip, this.runs].filter((x) => x !== null), send: (text, files) => { if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
-        this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.words, this.box.el)));
+        this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone here", chips: [this.chip, this.runs].filter((x) => x !== null), send: (text, files) => { if (this.past) this.toNow(); if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
+        this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.box.el)));
         drops(this.el, this.box.tray);
         if (this.room) this.address(null);
         this.redraw();
@@ -73,11 +79,11 @@ export class Talk {
             on("extensions", () => { const { near } = this; for (const o of this.offers) o.refresh(); if (near) this.bottom(); }),
         ];
         // (when somebody goes back up to what was said long ago)
-        this.log.addEventListener("scroll", () => { if (this.log.scrollTop < 60) void this.earlier(); });
+        this.log.addEventListener("scroll", () => { if (this.log.scrollTop < 60) void this.earlier(); else if (this.past && this.near) void this.later(); });
         this.log.addEventListener("wheel", () => { this.follow = false; }, { passive: true });
-        requestAnimationFrame(() => this.bottom());
+        requestAnimationFrame(() => { if (this.follow) this.bottom(); });
         // (what was said in a chat of another day isn't here yet)
-        if (!lines.has(id)) void ask.earlier(id, 0).then((all) => { if (!lines.has(id)) lines.set(id, all); this.redraw(); });
+        if (!lines.has(id)) void ask.earlier(id, 0).then((all) => { if (!lines.has(id)) lines.set(id, all); if (!this.past) this.redraw(); });
     }
     get person(): Person | null { return people.get(this.id) ?? null; }
     get room(): RoomInfo | null { return roomAt(this.id); }
@@ -87,7 +93,7 @@ export class Talk {
         return p ? { id, name: p.name, live: p.live, harness: p.harness, rests: !p.always } : c ? { id, name: "it", live: c.live, harness: c.harness, rests: false } : null;
     }
     private offers: Offer[] = [];
-    dispose(): void { this.offs.forEach((f) => f()); this.offers.forEach((o) => o.dispose()); this.el.remove(); }
+    dispose(): void { CSS.highlights.delete("found"); this.offs.forEach((f) => f()); this.offers.forEach((o) => o.dispose()); this.el.remove(); }
 
     // (a picture has no size before it's there, and pushes the end away once it has)
     private follow = true;
@@ -97,20 +103,72 @@ export class Talk {
     private draft(text: string): void { this.box.text.value = text; this.box.text.dispatchEvent(new Event("input")); this.box.focus(); }
     private get near(): boolean { return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 80; }
     private redraw(): void {
-        const color = this.room?.color ?? (this.person ? accentOf(this.person.species, this.person.coat) : null), all = lines.get(this.id) ?? [];
+        const color = this.room?.color ?? (this.person ? accentOf(this.person.species, this.person.coat) : null), all = this.past?.lines ?? lines.get(this.id) ?? [];
         if (color) paint(this.el, color);
         fill(this.lines, this.tail);
-        this.now = null;
+        this.now = this.nobody = null;
         this.offers.forEach((o) => o.dispose());
         this.offers = [];
         this.prev = null;
-        const first = this.missed && this.missed < all.length ? all.length - this.missed : -1;
+        this.back.hidden = !this.past;
+        const first = !this.past && this.missed && this.missed < all.length ? all.length - this.missed : -1;
         all.forEach((l, i) => { if (i === first) { this.tail.before(h("div.msg.new-mark", h("span", "New"))); this.prev = null; } this.add(l); });
-        this.writes(saying.get(this.id));
+        if (!this.past) this.writes(saying.get(this.id));
         this.update();
         this.bottom();
     }
+
+    // ---------- long ago ----------
+    /** Goes to something that was said, wherever that is. */
+    async reach(hit: Hit, words: string): Promise<void> {
+        this.follow = false;
+        if (this.past || !lines.get(this.id)?.some((l) => l.at === hit.at)) {
+            const past = lines.get(this.id)?.some((l) => l.at === hit.at) ? null : await ask.part(this.id, hit.pos, "around").catch(() => null);
+            this.past = past;
+            this.redraw();
+            this.follow = false;
+        }
+        const q = query(words), there = [...this.lines.querySelectorAll<HTMLElement>(`[data-at="${hit.at}"]`)], el = there.find((x) => q?.all.every((r) => r.test(x.textContent ?? ""))) ?? there[0];
+        if (!el) return;
+        el.closest("details")?.setAttribute("open", "");
+        el.querySelector("details.letter, .letter details")?.setAttribute("open", "");
+        el.scrollIntoView({ block: "center" });
+        el.classList.add("reached");
+        const ranges: Range[] = [];
+        for (const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); q && walk.nextNode();) for (const r of q.all) for (const m of (walk.currentNode.nodeValue ?? "").matchAll(new RegExp(r.source, "giu"))) { const x = new Range(); x.setStart(walk.currentNode, m.index); x.setEnd(walk.currentNode, m.index + m[0].length); ranges.push(x); }
+        CSS.highlights.set("found", new Highlight(...ranges));
+    }
+    private toNow(): void { this.past = null; CSS.highlights.delete("found"); this.redraw(); }
+    private async later(): Promise<void> {
+        const p = this.past;
+        if (!this.more || !p) return;
+        // (that was the end of it: what's shown now is the same, and goes on)
+        if (p.last) return this.toNow();
+        this.more = false;
+        const next = await ask.part(this.id, p.to, "after");
+        this.more = true;
+        if (this.past !== p) return;
+        const down = this.log.scrollTop;
+        this.past = { ...p, lines: [...p.lines, ...next.lines], to: next.to, last: next.last };
+        this.redraw();
+        this.follow = false;
+        this.log.scrollTop = down;
+    }
     private async earlier(): Promise<void> {
+        const p = this.past;
+        if (p) {
+            if (!this.more || p.first) return;
+            this.more = false;
+            const older = await ask.part(this.id, p.from, "before");
+            this.more = true;
+            if (this.past !== p) return;
+            const down = this.log.scrollHeight - this.log.scrollTop;
+            this.past = { ...p, lines: [...older.lines, ...p.lines], from: older.from, first: older.first };
+            this.redraw();
+            this.follow = false;
+            this.log.scrollTop = this.log.scrollHeight - down;
+            return;
+        }
         const all = lines.get(this.id);
         if (!this.more || !all?.length) return;
         this.more = false;
@@ -129,7 +187,7 @@ export class Talk {
     /** Some more of what a chat is writing. */
     private writes(s?: Saying): void {
         const { near } = this, text = this.now?.dataset.line === s?.id ? this.now?.querySelector(".msg-text") : null;
-        if (!s) return;
+        if (!s || this.past) return;
         if (text) more(text as HTMLElement, md(s.text));
         else {
             this.now?.remove();
@@ -143,6 +201,7 @@ export class Talk {
 
     // ---------- a line ----------
     private add(l: Line, fresh = false): void {
+        if (fresh && this.past) return;
         // (where the end is has to be measured, which takes long with hundreds of lines: only for those that come one by one)
         const { prev } = this, near = fresh && this.near, written = !!this.now && this.now.dataset.line === l.id;
         // (what it was writing is all there now)
@@ -155,6 +214,10 @@ export class Talk {
         const el = l.from === "app" ? this.aside(l) : this.said(l);
         this.prev = l;
         if (!el) return;
+        // (said once is enough, whatever else you go on to say to nobody)
+        if (l.wake) this.nobody?.remove();
+        if (l.wake || l.from !== "you") this.nobody = l.wake ? el : null;
+        el.dataset.at = String(l.at);
         if (fresh && !written) el.classList.add("new");
         (this.now ?? this.tail).before(el);
         if (fresh && (near || l.from === "you")) this.bottom();

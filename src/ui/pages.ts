@@ -9,7 +9,7 @@ import { composer, draft, drops } from "./composer.ts";
 import * as home from "./home.ts";
 import type { Page } from "./home.ts";
 import { WHAT, ideas, ideaTile } from "./ideas.ts";
-import { accentOf, standing, tile } from "./look.ts";
+import { accentOf, face, standing, tile } from "./look.ts";
 import * as sheets from "./sheets.ts";
 import { modelChip } from "./sheets.ts";
 import { ask, awake, bridge, chats, failed, harnesses, lines, on, people, settings } from "./state.ts";
@@ -27,23 +27,44 @@ function nothing(): Page {
     paint(el, accentOf(EGG.species, EGG.coat));
     return { el };
 }
+/** What a chat runs on when nobody says. Null: nothing's there to run on. */
+function usual(): { harness: string; model: string } | null {
+    const there = harnesses.filter((x) => x.version !== null), mine = there.find((x) => x.id === settings.chatsOn);
+    return there.length ? { harness: (mine ?? there[0]!).id, model: mine || !settings.chatsOn ? settings.chatsModel : "default" } : null;
+}
+/** Asks something, in a chat of its own. */
+export function askNew(text: string, files: string[] = [], run = usual(), done: (id: string) => void = (id) => home.show(chatKey(id))): void {
+    // (what can't be asked is still there, to be sent another way)
+    const back = (): void => { draft("new", text, files); if (home.view() === "new") home.again(); else home.show("new"); };
+    if (run) ask.begins(text, files, run).then(done, (err: unknown) => { failed(err); back(); }); else back();
+}
 /** A box, for something new: what's sent from there makes a chat. And with nobody around yet, what an assistant is, and what one
  *  could be for. */
 export function beginning(): Page {
-    const there = harnesses.filter((x) => x.version !== null), usual = there.find((x) => x.id === settings.chatsOn);
-    if (!there.length) return nothing();
-    const run = { harness: (usual ?? there[0]!).id, model: usual || !settings.chatsOn ? settings.chatsModel : "default" }, runs = h("span.runs-on"), under = h("div.under");
+    const run = usual(), runs = h("span.runs-on"), hint = h("div.hint"), under = h("div.under");
+    if (!run) return nothing();
     const chip = (): void => fill(runs, modelChip(run, (x) => { Object.assign(run, x); ask.set({ chatsOn: x.harness, chatsModel: x.model }); chip(); ready(true); }));
     // (what will answer is started with the first letter: it's there by the time the question is)
     let told = 0, all = false;
     const ready = (anew = false): void => { if (box.text.value.trim() && (anew || Date.now() - told > 60_000)) { told = Date.now(); ask.getReady(run); } };
     const send = (text: string, files: string[]): void => {
         const from = box.el.getBoundingClientRect();
-        ask.begins(text, files, run).then((id) => { if (home.view() === "new") { home.show(chatKey(id)); comeDown(from); } }, (err: unknown) => { failed(err); draft("new", text, files); if (home.view() === "new") home.again(); });
+        askNew(text, files, run, (id) => { if (home.view() === "new") { home.show(chatKey(id)); comeDown(from); } });
+    };
+    // Somebody may be there for that already.
+    let known: string | null = null, wait: ReturnType<typeof setTimeout> | undefined;
+    const suggest = (): void => {
+        clearTimeout(wait);
+        wait = setTimeout(() => void ask.suits(box.text.value).then((id) => {
+            const p = id ? people.get(id) : null;
+            if ((p?.id ?? null) === known) return;
+            known = p?.id ?? null;
+            fill(hint, p ? h("button", { type: "button", onclick: () => { const text = box.text.value.trim(), files = box.tray.take(); box.text.value = ""; box.text.dispatchEvent(new Event("input")); ask.write(p.id, text, files); home.show(p.id); } }, face(p, 22, p.live.status), h("span", `That sounds like one for ${p.name}`), h("b", `Ask ${p.name}`)) : null);
+        }).catch(() => {}), 150);
     };
     const box = composer({ id: "new", placeholder: "Ask anything", chips: [runs], send });
-    box.text.addEventListener("input", () => ready());
-    const el = h("div.begin", h("div.begin-in", h("div.nest", standing(EGG, "idle", 4)), h("h2", "What do you need?"), box.el, under));
+    box.text.addEventListener("input", () => { ready(); suggest(); });
+    const el = h("div.begin", h("div.begin-in", h("div.nest", standing(EGG, "idle", 4)), h("h2", "What do you need?"), box.el, hint, under));
     const refresh = (): void => {
         const before = [...chats.values()].sort((a, b) => b.at - a.at);
         if (before.length) return fill(under, h("div.lately", h("h3", "Lately"), before.slice(0, all ? undefined : 5).map((c) => h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", c.title), h("time", when(c.at)))),

@@ -43,6 +43,7 @@ export class Log {
     }
 
     get whole(): boolean { return this.start === 0; }
+    get size(): number { return this.end; }
 
     /** Reads what comes before, and says whether there was any. */
     earlier(): boolean {
@@ -77,6 +78,22 @@ export class Log {
     from(n: number): Line[] {
         while (!this.lines.some((l) => l.n && l.n <= n) && this.earlier()) { /* further back */ }
         return this.lines.filter((l) => l.n && l.n >= n);
+    }
+
+    /** Some of it from anywhere, for whoever wants to read what's around something: the lines before that place in the file, or
+     *  from there on. from and to: where those are, to go on from. */
+    page(at: number, many: number, back: boolean): { lines: Line[]; from: number; to: number } {
+        let from = Math.max(0, Math.min(at, this.end)), to = from, piece = Buffer.alloc(0);
+        const count = (): number => { let n = 0; for (let i = piece.indexOf(10); i >= 0; i = piece.indexOf(10, i + 1)) n++; return n; };
+        // (one more than that: the first of them may only be the end of a line)
+        do {
+            if (back) { const a = Math.max(0, from - PIECE); piece = Buffer.concat([this.bytes(a, from), piece]); from = a; } else { const b = Math.min(this.end, to + PIECE); piece = Buffer.concat([piece, this.bytes(to, b)]); to = b; }
+        } while ((back ? from > 0 : to < this.end) && count() <= many);
+        const starts = [...(back && from > 0 ? [] : [0])];
+        for (let i = piece.indexOf(10); i >= 0 && i < piece.length - 1; i = piece.indexOf(10, i + 1)) starts.push(i + 1);
+        const mine = back ? starts.slice(-many) : starts.slice(0, many), first = mine[0] ?? piece.length, last = back || starts.length <= many ? piece.length : starts[many]!, lines: Line[] = [];
+        for (const [i, s] of mine.entries()) try { lines.push(JSON.parse(piece.toString("utf8", s, mine[i + 1] ?? last)) as Line); } catch { /* passed over */ }
+        return { lines, from: from + first, to: from + last };
     }
 
     private bytes(from: number, to: number): Buffer {

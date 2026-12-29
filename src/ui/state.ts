@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Assistant, Answer, Brought, Chat, ExtensionInfo, Guest, HarnessInfo, Line, Live, News, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
+import type { Assistant, Answer, Brought, Chat, ExtensionInfo, Guest, HarnessInfo, Hit, Line, Live, News, Part, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -80,6 +80,10 @@ export const ask = {
     set: call("set") as (patch: Partial<Settings>) => void,
     size: call("size") as (id: string, cols: number, rows: number) => void,
     input: call("input") as (id: string, data: string) => void,
+    search: (text: string, o: { where?: string; before?: number }) => bridge.call("search", text, o) as Promise<Hit[]>,
+    part: (where: string, at: number, way: "around" | "before" | "after") => bridge.call("part", where, at, way) as Promise<Part>,
+    /** Whose job that sounds like, or null. */
+    suits: (text: string) => bridge.call("suits", text) as Promise<string | null>,
     /** To nobody in particular: that begins a chat, and says which. */
     begins: (text: string, files: string[], on: { harness?: string; model?: string }) => bridge.call("begins", text, files, on) as Promise<string>,
     getReady: call("getReady") as (on: { harness?: string; model?: string }) => void,

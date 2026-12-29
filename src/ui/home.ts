@@ -12,12 +12,14 @@ import { draft } from "./composer.ts";
 import { asleep, beginning, everybody } from "./pages.ts";
 import { Card } from "./card.ts";
 import { Bar, get, Slot, tabs } from "./extensions.ts";
+import { find, isOpen } from "./find.ts";
 import { around, moved } from "./frames.ts";
 import * as sheets from "./sheets.ts";
 import * as side from "./side.ts";
-import { ask, awake, bridge, chatAt, extensions, guests, harnesses, isThere, lines, mac, members, on, people, read, roomAt, unread, whatIsRead } from "./state.ts";
+import { ask, awake, bridge, chatAt, cmd, extensions, guests, harnesses, isThere, lines, mac, members, on, people, read, roomAt, unread, whatIsRead } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { chatKey } from "../shared/types.ts";
+import type { Hit } from "../shared/types.ts";
 import { Talk } from "./talk.ts";
 import { Shell } from "./term.ts";
 
@@ -74,7 +76,8 @@ export function build(root: HTMLElement): void {
         const to = where !== null && (where === "new" || isThere(where)) ? where : at;
         if (begun && (begun.text || begun.files.length) && (to === "new" || isThere(to))) { tab(null); draft(to, begun.text, begun.files); open(to); } else if (to === where) show(to);
     });
-    const keys: Record<string, () => void> = { b: side.fold, n: () => show("new") };
+    const keys: Record<string, () => void> = { b: side.fold, n: () => show("new"), k: () => find(), f: () => { if (!isOpen()) find(front ? null : at); } };
+    around.key = (key) => keys[key]?.();
     window.addEventListener("keydown", (e) => { const act = keys[e.key.toLowerCase()]; if (act && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal" && !document.querySelector(".sheet-wrap")) { e.preventDefault(); act(); } });
     const last = localStorage.getItem("at") ?? "";
     open(isThere(last) || last === "new" ? last : first());
@@ -136,6 +139,12 @@ export function show(id: string): void {
     if (front) tab(null);
     closeMenus();
     if (id !== at) open(id); else page?.focus?.();
+}
+/** Goes to something that was said, however long ago. */
+export function reach(hit: Hit, words: string): void {
+    if (front) tab(null);
+    if (hit.where !== at || kind !== "talk") open(hit.where, "talk");
+    if (page instanceof Talk) void page.reach(hit, words);
 }
 /** What's shown, from the beginning. */
 export const again = (): void => open(at);
@@ -215,6 +224,7 @@ export function personMenu(p: Person): Items {
         up ? { label: "That's all for now", note: "It writes down what it'll need, and goes to sleep", icon: "moon", act: () => ask.rest(p.id) } : { label: "Wake it up", icon: "sun", act: () => ask.wake(p.id) },
         up ? { label: "Stop it now", note: "Whatever it's doing", icon: "stop", act: () => ask.stop(p.id) } : null,
         { label: p.pinned ? "Unpin" : "Pin", note: p.pinned ? "It's only in the list while it's awake" : "It stays in the list, awake or not", icon: "pin", act: () => ask.change(p.id, { pinned: !p.pinned }) },
+        lines.get(p.id)?.some((l) => !l.cleared) ? { label: "Find what was said…", icon: "search", hint: here ? cmd("F") : undefined, act: () => find(p.id) } : null,
         lines.get(p.id)?.some((l) => !l.cleared) ? { label: "Clear what was said…", icon: "close", act: () => sheets.clear(p.id, p.name) } : null,
         "-",
         { label: "Let it go…", icon: "trash", danger: true, act: () => sheets.letGo(p) },
@@ -226,6 +236,7 @@ export function chatMenu(c: Asked): Items {
         here ? null : { label: "Open", icon: "chat", act: () => show(id) },
         { label: "Another title…", icon: "pencil", act: () => { show(id); rename(c); } },
         { label: c.pinned ? "Unpin" : "Pin", note: c.pinned ? "It's in the list for the day only" : "It stays in the list, and not only for the day", icon: "pin", act: () => ask.changeChat(c.id, { pinned: !c.pinned }) },
+        { label: "Find what was said…", icon: "search", hint: here ? cmd("F") : undefined, act: () => find(id) },
         c.live.terminal && !(here && kind === "terminal") ? { label: "Its terminal", note: "What it runs on, as it is", icon: "prompt", act: () => terminal(id) } : null,
         here && kind === "terminal" ? { label: "Back to the conversation", icon: "chat", act: () => terminal(id, false) } : null,
         "-",

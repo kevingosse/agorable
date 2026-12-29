@@ -185,9 +185,12 @@
         } },
     };
 
+    // (a card may name one that isn't here: from a later version, or written by hand)
+    const known = (species) => (Object.hasOwn(SPECIES, species) ? species : "mochi");
+
     // A body for one agent: its own copy, since its coat and what it wears are its own.
-    function tailor(species, coat) {
-        const S = SPECIES[species] || SPECIES.mochi;
+    function tailor(any, coat) {
+        const species = known(any), S = SPECIES[species];
         if (species === "clawd") return { mascot: { ...C.CLAWD }, eyes: [[-7.5, -18], [7.5, -18]], S };
         const pack = PACKS[species], dye = (S.coats[coat] || {}).colors;
         const mascot = C.compileMascot(dye ? { ...pack, colors: { ...pack.colors, ...dye } } : pack, species);
@@ -199,7 +202,7 @@
     // What an agent can be given: not what's kept for conversations, nor another harness's own mascot.
     const choices = (harness) => Object.entries(SPECIES).filter(([, S]) => !S.only || S.only === harness).map(([id, S]) => ({ id, label: S.label, coats: Object.entries(S.coats).filter(([, c]) => !c.only).map(([coat, c]) => ({ id: coat, accent: c.accent })) }));
 
-    const accentOf = (species, coat) => ((SPECIES[species] || SPECIES.mochi).coats[coat] || Object.values(SPECIES[species].coats)[0]).accent;
+    const accentOf = (species, coat) => { const { coats } = SPECIES[known(species)]; return (coats[coat] || Object.values(coats)[0]).accent; };
 
     Object.assign(A, { SPECIES, choices, tailor, accentOf });
 })(window.Kit);

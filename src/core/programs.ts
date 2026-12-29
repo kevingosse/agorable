@@ -11,6 +11,7 @@ import { isSaid, roomKey } from "../shared/types.ts";
 import type { Guest, Line, RoomInfo } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
+import { find } from "./find.ts";
 import type { Result } from "./server.ts";
 
 type Args = Record<string, unknown>;
@@ -92,6 +93,11 @@ export class Programs {
                 const r = this.room(args.room), log = a.log(roomKey(r.id)), last = log.last, many = Math.min(5000, Math.max(1, Number(args.last) || (args.from ? 5000 : 20))), from = Number(args.from) || Math.max(1, last - many + 1);
                 const messages = log.from(from).slice(0, many).map((l) => this.message(r.id, l));
                 return { text: messages.map((m) => `#${m.n} ${m.name}, ${stamp(Date.parse(String(m.at)))}: ${m.text}${m.files ? ` [${(m.files as string[]).join(", ")}]` : ""}`).join("\n") || "Nothing.", data: { room: r.id, last, messages } };
+            }
+            case "search": {
+                const words = text(args.text), only = args.room === undefined ? a.allRooms() : [this.room(args.room)], hits = await find(a.places(only.map((r) => roomKey(r.id))), words, { many: Math.min(500, Math.max(1, Number(args.last) || 30)) });
+                if (!words) throw new Error("Which words?");
+                return { text: hits.map((h) => `${h.where.slice(5)} #${h.n} ${h.from === "you" ? "The user" : h.name ?? a.name(h.from)}, ${stamp(h.at)}: ${h.text}`).join("\n") || "Nothing.", data: hits.map((h) => ({ room: h.where.slice(5), n: h.n, at: new Date(h.at).toISOString(), from: h.from, name: h.from === "you" ? "The user" : h.name ?? a.name(h.from), text: h.text })) };
             }
             // (only for an extension that the user has said yes to: other programs have the rooms)
             case "talk": {

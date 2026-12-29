@@ -77,10 +77,10 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 ### 8. The box that finds or asks
 
-- [ ] Assistants, rooms, pages and chats, by what they're called and what they're about, with Ctrl+K
-- [ ] All that was ever said, and the place where it was
-- [ ] What isn't found is asked, in a new chat; or of whoever has that job
-- [ ] An assistant can look there too: in what was said to others, it asks first
+- [x] Assistants, rooms, pages and chats, by what they're called and what they're about, with Ctrl+K
+- [x] All that was ever said, and the place where it was
+- [x] What isn't found is asked, in a new chat; or of whoever has that job
+- [x] An assistant can look there too: in what was said to others, it asks first
 
 ### 9. From a chat to an assistant
 

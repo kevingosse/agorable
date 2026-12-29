@@ -23,6 +23,10 @@ export const TOOLS: Tool[] = [
         room: { ...text, description: "The id of the room." },
         from: { type: "integer", description: "The number of the first message you want. Without it, you get the last ones." },
     }, ["room"]),
+    tool("search", "Look for something that was said, by its words: in your conversation with the user and in your rooms. All the words have to be in the same message, in any order; put them between quotes if they come one after the other.", {
+        words: { ...text, description: 'For instance: dentist, or "blue door".' },
+        everywhere: { type: "boolean", description: "Also where you aren't: with the other assistants, in every room and in the user's chats. Only for the user, when they want that: they're asked first." },
+    }, ["words"]),
     tool("send", "Write to one other assistant, in private. If it's asleep, it reads that when it wakes up.", { to: { ...text, description: "Its id or its name." }, text, files }, ["to", "text"]),
     tool("people", "Who's there: every assistant, whether it's awake, and which rooms you share."),
     tool("wake", "Wake another assistant up, with a first message that says what you need. If you aren't allowed to, the user is asked, and you're told what they said.", { who: { ...text, description: "Its id or its name." }, message: text }),
@@ -63,9 +67,10 @@ export const TOOLS: Tool[] = [
     }, ["what"]),
 ];
 
-const FOR_CHATS = ["send", "people", "wake", "look_up", "change", "set_time", "hatch", "make_room", "remove"];
+const FOR_CHATS = ["send", "search", "people", "wake", "look_up", "change", "set_time", "hatch", "make_room", "remove"];
 export const CHAT_TOOLS: Tool[] = TOOLS.filter((t) => FOR_CHATS.includes(t.name)).map((t) => {
     if (t.name === "set_time") return { ...t, description: "Have an assistant do something at a set time, every day or on some of them: a reminder, a round in the morning. That wakes it up if it's asleep. With no assistant for it yet, hatch one first.", inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, who: { ...text, description: "The assistant that does it: its id." } }, required: ["who"] } };
+    if (t.name === "search") return { ...t, description: "Look for something that the user or somebody else said, by its words. All the words have to be in the same message, in any order; put them between quotes if they come one after the other.", inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, everywhere: { type: "boolean", description: "Not only in this chat: with the assistants, in the rooms and in the other chats too. The user is asked first." } } } };
     if (t.name === "wake") return { ...t, description: "Wake an assistant up, with a first message that says what you need. The user is asked, and you're told what they said." };
     if (t.name === "look_up") return { ...t, description: "What can be changed in Agorable, and how it is now: an assistant's card, a room, an extension, this chat (\"you\"), the other chats (\"chats\"), or the settings. Without anything: what there is." };
     return t;
