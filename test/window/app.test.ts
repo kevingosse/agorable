@@ -79,6 +79,14 @@ test("closing the window leaves everybody at work, and quitting asks first", asy
         await back.click("text=Settings");
         await back.click(".sheet .set-row:has-text('When I close') >> text=Quit");
         await back.click(".sheet >> text=Done");
+        // Somebody is at work, and the user would rather stay: they're asked once, and the window is still there.
+        await back.fill(".composer textarea", "!busy 900");
+        await back.press(".composer textarea", "Enter");
+        await back.waitForSelector(".now-line .btn");
+        await app.evaluate(({ BrowserWindow }) => { (globalThis as any).asked = []; BrowserWindow.getAllWindows()[0]!.close(); });
+        await back.waitForTimeout(200);
+        assert.deepEqual(await app.evaluate(({ BrowserWindow }) => [(globalThis as any).asked, BrowserWindow.getAllWindows().map((w) => w.isVisible())]), [[["Boo"]], [true]]);
+        await back.waitForSelector(".now-line .btn", { state: "detached" });
         await back.close();
         await gone;
         assert.deepEqual(t.errors, []);

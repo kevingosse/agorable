@@ -340,14 +340,17 @@ export class Desktop {
 
     // ---------- in the hand ----------
 
+    /** Its window, whether it's out already or about to be. (One that's leaving goes on with that: another one takes its place) */
+    private ready(who: string): Own { const s = this.own.get(who); return s && !s.leaves && !s.gone ? s : this.appears(who); }
     private lift(who: string, from: "window" | "desktop", at: Point): void {
-        const s = this.own.get(who) ?? this.appears(who);
+        const s = this.ready(who);
         if (s.flight) { clearInterval(s.flight); s.flight = null; }
         if (this.where === who) void this.shut();
         this.hand = { who, at, t: performance.now(), over: false, grip: from === "desktop" ? { x: at.x - s.at.x, y: at.y - s.at.y } : { x: 0, y: -Math.round(s.tall * 0.55) } };
         s.tell("hand", { up: true, pops: from === "window" });
         this.put(s, { x: at.x - this.hand.grip.x, y: at.y - this.hand.grip.y });
-        if (!s.win.isVisible()) void s.asks("dress").then(() => { if (this.hand?.who === who && !s.gone) s.win.showInactive(); });
+        // (it may have been put down already by the time it's dressed)
+        if (!s.win.isVisible()) void s.asks("dress").then(() => { if (!s.gone && !s.leaves && (this.hand?.who === who || who in this.a.out)) s.win.showInactive(); });
     }
     private moves(at: Point): void {
         const h = this.hand, s = h && this.own.get(h.who), t = performance.now();
@@ -388,7 +391,9 @@ export class Desktop {
         // (what comes right after it's shown can be a part of that)
         const left = (): void => { if (!this.away && !this.o.aside && !s.gone && !s.win.isFocused()) void this.shut(); };
         s.win.on("blur", () => { if (Date.now() - this.shownAt > 200) left(); else setTimeout(left, 250); });
-        s.win.on("closed", () => { if (this.small === s) { this.small = null; this.mode = this.where = null; } });
+        // (closed with the keyboard, as any window can be: it's shut like with Escape, and there for the next time)
+        s.win.on("close", (e) => { if (this.began) { e.preventDefault(); void this.shut(); } });
+        s.win.on("closed", () => { if (this.small !== s) return; if (this.where) this.own.get(this.where)?.tell("talks", false); this.small = this.mode = this.where = null; });
         return s;
     }
     private async opens(mode: "ask" | "talk", bounds: Area, data: object): Promise<void> {
@@ -471,7 +476,7 @@ export class Desktop {
             const who = String(d.who);
             switch (what) {
                 // Somebody is picked up there: by the time it's at the edge, its window has to be ready.
-                case "lift": if (!this.own.has(who)) this.appears(who); return;
+                case "lift": this.ready(who); return;
                 case "carry": return this.lift(who, "window", at());
                 case "moved": return this.moves(at());
                 case "spot": if (this.hand?.over) this.own.get(this.hand.who)?.tell("says", String(d.says)); return;

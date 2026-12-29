@@ -16,7 +16,7 @@ import type { FromHost, ToHost } from "../core/terminals.ts";
 const HISTORY = 5000;   // lines
 
 export function host(send: (m: FromHost) => void): (m: ToHost) => void {
-    const all = new Map<string, { p: pty.IPty; term: InstanceType<typeof headless.Terminal>; all: InstanceType<typeof addon.SerializeAddon>; watched: boolean }>();
+    const all = new Map<string, { p: pty.IPty; term: InstanceType<typeof headless.Terminal>; all: InstanceType<typeof addon.SerializeAddon>; watched: boolean; over: boolean }>();
 
     function open({ id, launch, cols, rows }: Extract<ToHost, { t: "open" }>): void {
         const term = new headless.Terminal({ cols, rows, scrollback: HISTORY, allowProposedApi: true }), serial = new addon.SerializeAddon();
@@ -27,7 +27,7 @@ export function host(send: (m: FromHost) => void): (m: ToHost) => void {
             send({ t: "exit", id, code: -1, why: err instanceof Error ? err.message : String(err) });
             return;
         }
-        const one = { p, term, all: serial, watched: false };
+        const one = { p, term, all: serial, watched: false, over: false };
         all.set(id, one);
         // (sent on once it's drawn here, so that nothing falls between the screen as it was and what follows)
         p.onData((data) => term.write(data, () => { if (one.watched) send({ t: "data", id, data }); }));
@@ -50,13 +50,23 @@ export function host(send: (m: FromHost) => void): (m: ToHost) => void {
         if (!one) { if (m.t === "look") send({ t: "seen", id: m.id, q: m.q, text: "" }); return; }
         switch (m.t) {
             case "write": one.p.write(m.data); break;
-            case "size": if (m.cols > 1 && m.rows > 1 && (m.cols !== one.term.cols || m.rows !== one.term.rows)) { one.p.resize(m.cols, m.rows); one.term.resize(m.cols, m.rows); } break;
+            // (from when it's told to end until it has, its console is left alone. On Windows, closing it twice breaks the memory of
+            // this process, and that would be the end of all the others)
+            case "size":
+                if (one.over || m.cols < 2 || m.rows < 2 || (m.cols === one.term.cols && m.rows === one.term.rows)) break;
+                // (it may have ended by itself just now)
+                try { one.p.resize(m.cols, m.rows); one.term.resize(m.cols, m.rows); } catch { one.over = true; }
+                break;
             case "look": one.term.write("", () => send({ t: "seen", id: m.id, q: m.q, text: screen(one.term) })); break;
             case "watch": if (m.on) one.term.write("", () => { one.watched = true; send({ t: "data", id: m.id, data: one.all.serialize(), whole: true }); }); else one.watched = false; break;
-            case "kill": one.p.kill(); break;
+            case "kill": if (!one.over) { one.over = true; one.p.kill(); } break;
         }
     };
 }
+
+// (what goes wrong with one terminal is no reason to lose them all: some of what's asked of one is only done later, and by then
+// it may be gone)
+process.on("uncaughtException", (err) => console.error("Something went wrong with a terminal:", err));
 
 // Started by Electron, or by Node in the tests.
 const parent = (process as unknown as { parentPort?: { on(e: "message", fn: (e: { data: ToHost }) => void): void; postMessage(m: FromHost): void } }).parentPort;

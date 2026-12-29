@@ -32,7 +32,10 @@ export function roomFor(area: Area, me: { half: number; tall: number }, others: 
     const on = (x: number, y: number): boolean => !!window && x + half > window.x && x - half < window.x + window.width && y > window.y && y - tall < window.y + window.height;
     const crowd = (x: number, y: number): number => others.reduce((n, p) => n + (Math.abs(p.y - y) < 240 ? Math.max(0, 210 - Math.abs(p.x - x)) : 0), 0);
     let best = from, least = Infinity;
-    for (let y = from.y; y > area.y + tall + 60; y -= 24) for (let x = area.x + half + 12; x < right - half - 12; x += 12) {
+    const ys = [from.y];
+    for (let y = from.y - 24; y > area.y + tall + 60; y -= 24) ys.push(y);
+    for (let y = from.y + 24; y <= bottom - 12; y += 24) ys.push(y);
+    for (const y of ys) for (let x = area.x + half + 12; x < right - half - 12; x += 12) {
         const costs = Math.abs(x - from.x) * 0.7 + Math.abs(y - from.y) * 2 + crowd(x, y) * 1.1 + (on(x, y) ? 1500 : 0)
             + (others.some((p) => Math.abs(p.x - x) < half + p.half && y > p.y - p.tall - 26 && y - tall - 12 < p.y) ? 9000 : 0);
         if (costs < least) { least = costs; best = { x, y }; }
