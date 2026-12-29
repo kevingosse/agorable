@@ -40,7 +40,7 @@ export function still(species: string, coat: string, mood = "idle"): { url: stri
     engine().useMascot(mascot);
     frame.clear();
     mascot.draw(frame, GX, GY, { eyes: "normal", aL: 0.15, aR: 0.15, noShadow: true, ...FACES[mood] }, 0);
-    const r = frame.bbox();
+    const r = frame.bbox()!;
     const small = h("canvas", { width: r.w, height: r.h }) as HTMLCanvasElement, ctx = small.getContext("2d")!, img = ctx.createImageData(r.w, r.h), px = new Uint32Array(img.data.buffer);
     for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const sx = r.x + x, sy = r.y + y; px[y * r.w + x] = sx < 0 || sy < 0 || sx >= W || sy >= H ? 0 : frame.data[sy * W + sx]!; }
     ctx.putImageData(img, 0, 0);

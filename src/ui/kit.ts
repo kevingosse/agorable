@@ -7,16 +7,59 @@
 import { dark, h } from "./dom.ts";
 
 export interface Species { id: string; label: string; coats: { id: string; accent: string }[] }
+/** top, eyeY and halfWidth are from its feet, in its own pixels. float: how far above the ground it stays. */
+export interface Mascot { draw(frame: Frame, x: number, y: number, pose: Pose, t: number): Drawn; top: number; eyeY: number; halfWidth: number; float?: number }
 interface Kit {
     h: typeof h;
     dark: boolean;
-    tailor(species: string, coat: string): { mascot: { draw(frame: Frame, x: number, y: number, pose: object, t: number): void }; eyes: [number, number][] };
+    /** S.desk: how far from its feet its laptop goes. */
+    tailor(species: string, coat: string): { mascot: Mascot; eyes: [number, number][]; S: { desk: [number, number] } };
     choices(harness: string): Species[];
     accentOf(species: string, coat: string): string;
     scenes: { all: Record<string, { name: string; about?: string }>; stamp(id: string, color: string, size?: number): HTMLElement; build(id: string, o: { w: number; h: number; foot: number; color: string; scale?: number }): { el: HTMLElement } };
 }
-interface Frame { data: Uint32Array; clear(): void; bbox(): { x: number; y: number; w: number; h: number } }
-interface Engine { Frame: new (w: number, h: number) => Frame; useMascot(m: unknown): void }
+export interface Frame { data: Uint32Array; w: number; h: number; clear(): void; bbox(): { x: number; y: number; w: number; h: number } | null; part(draw: (layer: Layer) => void, outline?: string | null): void }
+export interface Layer { px(x: number, y: number, color: string, alpha?: number): void }
+/** Rows of pixels, one letter for each colour. */
+export interface Glyph { rows: string[]; w: number; h: number; colors?: Record<string, string> }
+/** How it stands at an instant (engine/body.js has the whole list). */
+export interface Pose { dx?: number; dy?: number; sq?: number; lean?: number; aL?: number; aR?: number; lookX?: number; lookY?: number; view?: string; hidden?: boolean; [more: string]: unknown }
+/** Where things are on what was just drawn, in the pixels of the frame. */
+export interface Drawn { head: { x: number; y: number }; corner: { x: number; y: number }; xf: { ox: number; oy: number } }
+/** What turns what happens to somebody into how it stands. t is always the time that Body.now gives. */
+export interface Director {
+    setExpression(name: string, t: number, o?: { fresh?: boolean; hold?: boolean }): void;
+    expressionAt(t: number): string;
+    play(gesture: string, t: number): void;
+    talk(t: number, seconds: number): void;
+    boop(t: number): void;
+    lookAt(x: number, y: number, t: number): void;
+    lookClear(): void;
+    dragStart(t: number): void;
+    dragMove(t: number, vx: number, vy: number): void;
+    dragEnd(t: number): void;
+    dragAt(t: number): object | null;
+    squeeze(edge: { x: number; y: number; edge: number } | null, t: number): void;
+    popOut(t: number): void;
+    pose(t: number): Pose;
+    render(frame: Frame, x: number, y: number, t: number): Drawn | null;
+}
+interface Engine {
+    Frame: new (w: number, h: number) => Frame;
+    Director: new () => Director;
+    useMascot(m: Mascot): void;
+    EXPR: Record<string, object>;
+    feel(expression: string, t: number): Pose & { emote: string | null };
+    spinView(turn: number): Pose;
+    drawGlyph(layer: Layer, g: Glyph, x: number, y: number, mirror?: boolean): void;
+    glyphAt(frame: Frame, xf: Drawn["xf"], g: Glyph, x: number, y: number, mirror: boolean): void;
+    ticker(fps: number, fn: (t: number) => void, o?: { hidden?: boolean }): { stop(): void };
+    TAU: number;
+    seg(t: number, from: number, to: number): number;
+    ease(k: number): number;
+    backOut(k: number): number;
+    lerp(a: number, b: number, k: number): number;
+}
 
 const w = window as unknown as { Kit: Kit; Clawd: Engine };
 w.Kit = Object.defineProperty({ h } as Kit, "dark", { get: dark });

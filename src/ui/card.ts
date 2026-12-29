@@ -5,8 +5,9 @@
 // Somebody's card: what makes it who it is, to read and to change. Its memory is its own business: the card only says where
 // it is.
 
+import { Body } from "./bodies.ts";
 import { button, capital, fill, h, hour, icon, menu, near, paint, when } from "./dom.ts";
-import { accentOf, face, standing } from "./look.ts";
+import { accentOf, face } from "./look.ts";
 import * as sheets from "./sheets.ts";
 import { ask, awake, bridge, on, people, rooms, settings } from "./state.ts";
 import type { Person } from "./state.ts";
@@ -19,10 +20,12 @@ export class Card {
     private shown = "";
     private off: () => void;
     private memory = { files: 0, at: 0 };
+    private body: Body;
 
     constructor(id: string, close: () => void) {
         this.id = id;
         this.close = close;
+        this.body = new Body(people.get(id)!);
         this.off = on("person cast look", () => this.refresh());
         this.draw();
         void this.remember();
@@ -34,6 +37,7 @@ export class Card {
     private refresh(): void {
         const p = people.get(this.id);
         if (!p) return;
+        this.body.is(p.live.status);
         const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.permissions] }, settings.permissions, this.memory, [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
         if (is === this.shown || (at instanceof HTMLTextAreaElement && this.el.contains(at))) return;
         if (JSON.stringify(p.live.status) !== this.status) { this.status = JSON.stringify(p.live.status); void this.remember(); }
@@ -61,8 +65,12 @@ export class Card {
         const seg = h("div.seg", { role: "radiogroup", "aria-label": "Awake" }, ([[false, "When needed"], [true, "All the time"]] as const).map(([v, name]) => h("button", { role: "radio", "aria-checked": String(p.always === v), class: p.always === v ? "on" : "", onclick: () => { set({ always: v }); if (v && !awake(p)) ask.wake(p.id); } }, name)));
         paint(this.el, accentOf(p.species, p.coat));
         this.el.ariaLabel = p.name;
+        const pic = h("div.card-pic");
+        this.body.dress(p);
+        this.body.is(p.live.status);
+        this.body.stand(pic, "50%", "calc(100% - 13px)", this.body.fits(126, 3));
         fill(this.el,
-            h("header", h("div.card-pic", standing(p, p.live.status, 3)), button("Close", "close", () => this.close())),
+            h("header", pic, button("Close", "close", () => this.close())),
             h("div.card-body",
                 h("div.card-name", h("b", p.name), button("Another name, or another body", "pencil", () => sheets.agent(p))),
                 this.area(p, "job", "Its job, in a few words", { maxlength: "60", class: "card-job", placeholder: "Its job, in a few words" }),

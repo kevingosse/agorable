@@ -48,3 +48,17 @@ export async function start(o: { home?: string; claude?: string; trust?: "known"
         async close(keep = false) { if (is.exitCode === null) await app.close(); if (!keep) fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); },
     };
 }
+
+/** For page.evaluate: what of those who move can't be seen, because it's past the edge of what it's drawn on, of something around it, or of the window. */
+export const cut = (): string[] => [...document.querySelectorAll<HTMLCanvasElement>(".body canvas")].flatMap((c) => {
+    const { width: w, height: h } = c, px = c.getContext("2d")!.getImageData(0, 0, w, h).data, r = c.getBoundingClientRect(), k = r.width / w, xs: number[] = [], ys: number[] = [], out: string[] = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3]! > 100) { xs.push(x); ys.push(y); }
+    const [x0, x1, y0, y1] = [xs, ys].flatMap((all) => [all.reduce((a, b) => Math.min(a, b), 999), all.reduce((a, b) => Math.max(a, b), -1) + 1]) as [number, number, number, number];
+    if (!xs.length) return r.width ? ["there's nothing there"] : [];
+    if (!x0 || !y0 || x1 === w || y1 === h) out.push("what it's drawn on");
+    for (let p = c.parentElement; p; p = p.parentElement) {
+        const b = p === document.documentElement ? { left: 0, top: 0, right: innerWidth, bottom: innerHeight } : p.getBoundingClientRect();
+        if ((p === document.documentElement || getComputedStyle(p).overflowX !== "visible") && (r.left + x0 * k < b.left - 1 || r.top + y0 * k < b.top - 1 || r.left + x1 * k > b.right + 1 || r.top + y1 * k > b.bottom + 1)) out.push(`${p.tagName}.${p.className}`);
+    }
+    return out;
+});

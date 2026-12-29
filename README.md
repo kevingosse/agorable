@@ -78,4 +78,5 @@ npm run test:window    the whole app, with the same stand-in
 
 ## License
 
-[Mozilla Public License 2.0](LICENSE). The fonts in `src/ui/fonts` are under the SIL Open Font License.
+[Mozilla Public License 2.0](LICENSE). The fonts in `src/ui/fonts` are under the SIL Open Font License. The way the mascots
+move follows [ClaudeAnimationBase](https://github.com/JohnHeibel/ClaudeAnimationBase) by John Heibel (MIT).

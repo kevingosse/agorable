@@ -163,6 +163,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 .lately time, .times time { color: var(--t3); font-size: 12px; white-space: nowrap; }
 .lately .more-of { color: var(--t3); }
 .begin.asleep h2 { margin: 10px 0 0; }
+.begin.asleep .nest { margin-top: 52px; }   /* (for what it says in its sleep) */
 .begin .job { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin: 3px 0 18px; color: var(--t2); }
 .times { width: 100%; margin-top: 22px; }
 .where em { font-style: normal; }
@@ -223,8 +224,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 @container app (max-width: 1000px) { [data-os="windows"] .has-card .head { padding-right: 146px; } [data-os="windows"] .card::before { content: none; } }
 .card > header { position: relative; }
 .card > header .icon-btn { position: absolute; right: 9px; top: 9px; }
-.card-pic { display: grid; place-items: end center; height: 124px; padding-bottom: 13px; background: linear-gradient(var(--a-softer) 0 78%, var(--a-soft) 78%); }
-.card-pic img { image-rendering: pixelated; }
+.card-pic { position: relative; height: 139px; background: linear-gradient(var(--a-softer) 0 78%, var(--a-soft) 78%); }
 .card-body { display: grid; gap: 17px; padding: 13px 16px 24px; }
 .card-name { display: flex; align-items: center; gap: 4px; margin-bottom: -15px; }
 .card-name b { font: 600 21px/1.2 var(--pixel); }
@@ -441,7 +441,6 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .shell .xterm { height: 100%; } .shell .xterm-viewport { background: transparent !important; }
 
 .standing { image-rendering: pixelated; }
-.nest { display: grid; place-items: end center; padding-bottom: 6px; background: radial-gradient(ellipse 52px 7px at 50% calc(100% - 7px), rgba(43, 34, 51, .16) 96%, transparent); }
 .msg a { color: var(--a-text); text-underline-offset: 2px; }
 .msg ol { margin: 0; padding-left: 22px; } .msg ol + * { margin-top: 9px; }
 /* not read yet */
