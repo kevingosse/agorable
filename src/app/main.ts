@@ -18,7 +18,8 @@ import { readJson, writeJson } from "../core/files.ts";
 import { harnesses } from "../core/harnesses.ts";
 import { Terminals } from "../core/terminals.ts";
 import type { FromHost, Port } from "../core/terminals.ts";
-import type { Line } from "../shared/types.ts";
+import { SPOTS } from "../shared/types.ts";
+import type { Line, Spot } from "../shared/types.ts";
 import { badge, SIZE } from "./badge.ts";
 import { Desktop } from "./desktop.ts";
 import { owl } from "./icon.ts";
@@ -128,10 +129,10 @@ app.on("web-contents-created", (_, c) => {
 
 /** A picture of an extension, for whoever made it: in a window that nobody sees. */
 async function picture(a: Agora, { id, place, dark, width, height, file, data }: Picture): Promise<string> {
-    const x = a.extensions.list().find((e) => e.id === id)!, usual: Record<string, [number, number]> = { page: [1180, 760], glance: [420, 46], panel: [300, 640], answer: [700, 640] }, size = usual[place], sized = (n: number, or: number, least: number): number => Math.max(least, Math.min(3000, n || or));
+    const x = a.extensions.list().find((e) => e.id === id)!, usual: Record<string, [number, number]> = { page: [1180, 760], view: [620, 640], glance: [420, 46], panel: [300, 640], line: [700, 180], card: [304, 400], attach: [340, 420], answer: [700, 640] }, size = usual[place], sized = (n: number, or: number, least: number): number => Math.max(least, Math.min(3000, n || or));
     if (x.wrong) throw new Error(x.wrong);
-    if (!size) throw new Error(`There's no place called "${place}". There are: page, glance and panel.`);
-    if (place === "answer" ? !file || !inside(a.extensions.folder(id)!.dir, file) : !x[place as "page"]) throw new Error(place === "answer" ? `It has no file "${file ?? ""}".` : `It has no ${place}.`);
+    if (!size) throw new Error(`There's no place called "${place}". There are: ${SPOTS.join(", ")}.`);
+    if (place === "answer" ? !file || !inside(a.extensions.folder(id)!.dir, file) : !x[place as Spot]) throw new Error(place === "answer" ? `It has no file "${file ?? ""}".` : `It has no ${place}.`);
     const v = new BrowserWindow({ show: false, frame: false, useContentSize: true, width: sized(width, size[0], 120), height: sized(height, size[1], 30), webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: true } });
     try {
         await v.loadURL(`${ORIGIN}/picture.html?${new URLSearchParams({ id, place, look: dark ? "dark" : "light", ...(file ? { file } : {}) })}`);

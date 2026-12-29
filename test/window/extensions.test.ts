@@ -102,6 +102,105 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         } finally { await t.close(); }
     });
 
+    test("a room the way it shows it, a line above the box, a part of a card, and something to send along", async () => {
+        const t = await start(), { page: p } = t, js = (code: string): string => `${HEAD}<div id="is"></div><script type="module">const is = document.getElementById("is"); await agorable.ready; ${code}</script>`;
+        try {
+            await t.call("hatch", { name: "Boo" });
+            await t.call("hatch", { name: "Pip" });
+            const garden = await t.call<string>("open", { name: "Garden", members: ["boo"] });
+            extension(t.home, "board", { "extension.json": { name: "Board", icon: "chart", what: "Who does what", view: "view.html", line: "line.html", card: "card.html", attach: "attach.html" },
+                "view.html": js('is.textContent = "Shown in " + agorable.me.where;'), "line.html": js('if (agorable.me.where !== "pip") { is.textContent = "Tests: 3 of 12"; is.style.height = "18px"; } agorable.on("grow", () => { is.style.height = "54px"; });'),
+                "card.html": js('if (agorable.me.who === "boo") is.textContent = "Boo was here on Monday";'),
+                "attach.html": `${HEAD}<button id="go" class="btn">The list</button><script>document.getElementById("go").onclick = () => agorable.attach({ text: "Look at this:", files: [{ name: "shopping list.md", text: "- eggs" }] });</script>` });
+            const near = (el: string): FrameLocator => p.frameLocator(`${el} iframe`), clip = ".talk .add-file";
+            // nothing of it anywhere before it's on
+            await there(t, "board");
+            await p.click('.row[data-id="boo"]');
+            assert.equal(await p.locator(".x-frame").count(), 0);
+            await t.write("!say Hello");
+            await t.idle("boo");
+            await t.call("turnExtension", "board", true);
+            await near(".x-line").locator("#is", { hasText: "Tests: 3 of 12" }).waitFor();
+            const box = async (el: string) => (await p.locator(el).boundingBox())!, line = await box(".x-line"), below = await box(".talk .composer");
+            assert.ok(line.height >= 28 && line.height < 40 && line.y + line.height <= below.y, JSON.stringify([line, below]));
+            // on the card of the one that it has something about, and not on the other's
+            await p.click(".head .btn[aria-pressed]");
+            await near(".x-parts .x-card").locator("#is", { hasText: "Boo was here on Monday" }).waitFor();
+            assert.equal(await p.locator(".x-parts h3").innerText(), "Board");
+            await p.fill(".card textarea.card-job", "Gardener");
+            await p.locator(".card textarea.card-job").blur();
+            await p.waitForSelector(".head >> text=Gardener", { state: "attached" });
+            assert.equal(await near(".x-parts .x-card").locator("#is").innerText(), "Boo was here on Monday", "it's still there when the rest is drawn again");
+            await t.call("write", "pip", "!say Hello");
+            await t.idle("pip");
+            await p.click('.row[data-id="pip"]');
+            await p.waitForFunction(() => document.querySelector(".card")?.getAttribute("aria-label") === "Pip");
+            await p.waitForTimeout(500);
+            assert.deepEqual(await p.locator(".x-parts > section, .x-line").evaluateAll((all) => all.map((el) => getComputedStyle(el).opacity)), ["0", "0"]);
+            assert.deepEqual([(await p.locator(".x-parts").boundingBox())!.height, (await p.locator(".x-lines").boundingBox())!.height], [0, 0], "nothing to say is no room taken");
+            // to send along
+            await p.click(".head .btn[aria-pressed]");
+            await p.click('.row[data-id="boo"]');
+            await p.click(clip);
+            assert.deepEqual(await p.locator(".menus button").allInnerTexts().then((all) => all.map((x) => x.split("\n")[0])), ["A picture or a file…", "Board…"]);
+            await p.click(".menus >> text=Board…");
+            await near(".x-bubble").locator("#go").click();
+            await p.waitForSelector(".talk .tray >> text=shopping list.md");
+            assert.equal(await p.inputValue(".talk textarea"), "Look at this:");
+            assert.equal(await p.locator(".x-bubble").count(), 0);
+            await p.keyboard.press("Enter");
+            await p.waitForSelector(".msg.you >> text=shopping list.md");
+            const file = await p.locator(".msg.you .chip.file").getAttribute("title");
+            assert.equal(fs.readFileSync(file!, "utf8"), "- eggs");
+            // a room, with what's said beside it
+            await p.click(".row.channel");
+            await p.click(".head .shown-as >> text=Board");
+            await near(".talk-shown").locator("#is", { hasText: `Shown in room:${garden}` }).waitFor();
+            await p.fill(".talk textarea", "Good morning");
+            await p.keyboard.press("Enter");
+            await p.waitForSelector(".talk-log >> text=Good morning");
+            const shown = await box(".talk-shown"), log = await box(".talk-log"), foot = await box(".talk-foot");
+            assert.ok(shown.x + shown.width <= log.x + 1 && log.y + log.height <= foot.y + 1 && shown.height > log.height, JSON.stringify([shown, log, foot]));
+            assert.equal(await p.locator('.shown-as [aria-checked="true"]').innerText(), "Board");
+            // gone with it, and there again
+            await t.call("turnExtension", "board", false);
+            await p.waitForSelector('.talk[data-mode="chat"]');
+            assert.equal(await p.locator('.shown-as [aria-checked="true"]').innerText(), "Chat");
+            assert.ok(await p.locator(".talk-log >> text=Good morning").isVisible());
+            await t.call("turnExtension", "board", true);
+            await near(".talk-shown").locator("#is", { hasText: "Shown in" }).waitFor();
+            await p.click(".head .shown-as >> text=Place");
+            await p.waitForSelector('.talk[data-mode="place"]');
+            assert.equal(await p.locator(".talk-shown").count(), 0);
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
+    test("what it finds is in the search box, and leads to its page", async () => {
+        const t = await start(), { page: p } = t;
+        try {
+            await t.call("hatch", { name: "Soupy" });
+            extension(t.home, "recipes", { "extension.json": { name: "Recipes", icon: "book", what: "What there's to cook", finds: "To cook", page: "page.html", program: ["node", "program.js"] },
+                "program.js": 'const a = require(process.env.AGORABLE_LIB); a.finds((w) => ["Leek soup", "Onion soup"].filter((x) => x.toLowerCase().includes(w.toLowerCase())).map((x) => ({ id: x, text: x, note: "20 minutes", icon: "list" })));',
+                "page.html": `${HEAD}<h1 id="is"></h1><script type="module">await agorable.ready; document.getElementById("is").textContent = agorable.me.row;</script>` });
+            await on(t, "recipes");
+            await t.call("write", "soupy", "!say The soup is hot");
+            await p.waitForFunction(() => document.querySelector(".top-tab"));
+            await t.idle("soupy");
+            await p.keyboard.press("Control+k");
+            await p.fill(".find input", "soup");
+            await p.waitForSelector('.found[data-kind="theirs"] >> nth=1');
+            await p.waitForSelector('.found[data-kind="said"]');
+            assert.deepEqual(await p.locator(".find-list h4").allInnerTexts(), ["To cook", "Said"]);
+            assert.deepEqual(await p.locator('.found[data-kind="theirs"] b').allInnerTexts(), ["Leek soup", "Onion soup"]);
+            await p.fill(".find input", "onion");
+            await p.waitForFunction(() => document.querySelectorAll('.found[data-kind="theirs"]').length === 1);
+            await p.click('.found[data-kind="theirs"]');
+            await page(t, "recipes").locator("#is", { hasText: "Onion soup" }).waitFor();
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
     test("the parts of the list are where the user puts them", async () => {
         const t = await start(), { page: p } = t;
         try {

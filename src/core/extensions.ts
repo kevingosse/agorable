@@ -16,8 +16,8 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isSaid } from "../shared/types.ts";
-import type { ExtensionInfo, Row } from "../shared/types.ts";
+import { isSaid, SPOTS } from "../shared/types.ts";
+import type { ExtensionInfo, Found, Row, Spot } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { readJson, writeJson } from "./files.ts";
 import type { Programs } from "./programs.ts";
@@ -28,8 +28,10 @@ const NEEDS = ["people", "read", "talks", "post", "rooms", "write", "wake", "tas
 /** What each of its calls takes. */
 const TAKES: Record<string, string | null> = { ready: null, people: "people", rooms: "read", read: "read", talk: "talks", post: "post", room: "rooms", send: "write", wake: "wake", sleep: "wake", stop: "wake", notify: "notify" };
 const WAIT = 10 * 60_000, LOG = 512 * 1024, SHOWN = 200_000;
+/** Of what it finds: that many, and only if it's there by then. The user is still typing. */
+const FOUND = 8, SOON = 4000;
 
-interface Manifest { name: string; icon: string; what: string; page?: string; glance?: string; panel?: string; style?: string; rows?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[] }
+interface Manifest extends Partial<Record<Spot, string>> { name: string; icon: string; what: string; style?: string; rows?: string; finds?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[] }
 interface Kept { on: boolean; agreed: string[]; by: string | null; no?: boolean }
 interface One {
     id: string;
@@ -42,6 +44,8 @@ interface One {
     version: number;
     count: number;
     rows: Row[];
+    /** What it has found lately, that the user may click: which rows those were. */
+    found: string[];
     busy: string | null;
     program: Program | null;
     /** When it was loaded, and when its program fell over: some do that all the time. */
@@ -70,11 +74,11 @@ export function manifest(dir: string): Manifest {
     if (site) say(`"sites" has "${site}". One looks like "https://api.example.com".`);
     const tools = (Array.isArray(x.tools) ? x.tools : []).map((t: Partial<Tool>) => (/^[a-z][a-z0-9_]{0,39}$/.test(t.name ?? "") && t.description ? { name: t.name!, description: t.description, inputSchema: t.inputSchema ?? { type: "object" as const, properties: {} } } : say(`each of "tools" has a name (small letters, digits and _) and a description.`)));
     if (tools.length && !program.length) say('"tools" are answered by its "program", and it has none.');
-    const rows = String(x.rows ?? "").replace(/\s+/g, " ").trim();
-    if (rows.length > 30) say('"rows" is what\'s written above them in the list: 30 letters at most.');
+    const title = (key: string): string => { const s = String(x[key] ?? "").replace(/\s+/g, " ").trim(); return s.length > 30 ? say(`"${key}" is what's written above them: 30 letters at most.`) : s; }, rows = title("rows"), finds = title("finds");
     if (rows && !program.length && x.page === undefined && x.glance === undefined) say('"rows" are said by its "program" or by a page, and it has none.');
-    const it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...file("page"), ...file("glance"), ...file("panel"), ...file("style"), ...(rows ? { rows } : {}), ...(program.length ? { program } : {}), tools, needs, sites };
-    return Object.keys(it).some((k) => ["page", "glance", "panel", "style", "program"].includes(k)) ? it : say('it adds nothing. It has a "page", a "glance", a "panel", a "style" or a "program".');
+    if (finds && !program.length) say('what it "finds" is said by its "program", and it has none.');
+    const adds = [...SPOTS, "style"], it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...Object.assign({}, ...adds.map(file)) as Partial<Record<Spot | "style", string>>, ...(rows ? { rows } : {}), ...(finds ? { finds } : {}), ...(program.length ? { program } : {}), tools, needs, sites };
+    return [...adds, "program"].some((k) => k in it) ? it : say(`it adds nothing. It has one of these: ${[...adds, "program"].join(", ")}.`);
 }
 const ROWS = 40;
 /** The rows it wants in the list, as they can be shown, or what's wrong with them. */
@@ -91,7 +95,9 @@ function asRows(all: unknown): Row[] {
     });
 }
 /** Everything the user has to agree to. */
-const wants = (m: Manifest): string[] => [...m.needs, ...m.sites.map((s) => `site:${s}`), ...m.tools.map((t) => `tool:${t.name}`), ...(m.program ? ["program"] : []), ...(m.style ? ["style"] : [])];
+const wants = (m: Manifest): string[] => [...m.needs, ...m.sites.map((s) => `site:${s}`), ...m.tools.map((t) => `tool:${t.name}`), ...(m.finds ? ["finds"] : []), ...(m.program ? ["program"] : []), ...(m.style ? ["style"] : [])];
+/** It has a page somewhere, that can be told something. */
+const hasPages = (m: Manifest): boolean => SPOTS.some((s) => m[s] !== undefined);
 
 export class Extensions {
     readonly dir: string;
@@ -126,7 +132,7 @@ export class Extensions {
         const data = what();
         for (const x of all) {
             x.program?.send({ event, data });
-            if (x.is!.page || x.is!.glance || x.is!.panel) this.a.tell({ type: "extension-says", id: x.id, what: event, data });
+            if (hasPages(x.is!)) this.a.tell({ type: "extension-says", id: x.id, what: event, data });
         }
     }
     private get file(): string { return path.join(this.a.home.root, "extensions.json"); }
@@ -174,7 +180,7 @@ export class Extensions {
             if (was) { void this.end(was); this.all.delete(id); this.changed(); }
             return;
         }
-        const now = Date.now(), x: One = { id, is: null, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, count: 0, rows: [], busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
+        const now = Date.now(), x: One = { id, is: null, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, count: 0, rows: [], found: [], busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
         try {
             if (!isId(id)) throw new Error(`Its folder is called "${id}". It has to be small letters, digits and dashes, 40 at most, and begin with a letter.`);
             x.is = manifest(dir);
@@ -216,9 +222,9 @@ export class Extensions {
 
     list(): ExtensionInfo[] {
         return [...this.all.values()].sort((a, b) => a.id.localeCompare(b.id)).map((x) => {
-            const k = this.kept[x.id], { icon = "puzzle", what = "", page, glance, panel, style, rows, needs = [] } = x.is ?? {}, more = k?.on && x.is ? wants(x.is).filter((w) => !k.agreed.includes(w)) : [];
+            const k = this.kept[x.id], { icon = "puzzle", what = "", rows, needs = [] } = x.is ?? {}, files = Object.fromEntries(([...SPOTS, "style", "finds"] as const).flatMap((s) => (x.is?.[s] ? [[s, x.is[s]]] : []))), more = k?.on && x.is ? wants(x.is).filter((w) => !k.agreed.includes(w)) : [];
             // (one that's on and can't be read any more is still there, to say so)
-            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...(page ? { page } : {}), ...(glance ? { glance } : {}), ...(panel ? { panel } : {}), ...(style ? { style } : {}), ...(rows ? { rows: { title: rows, all: x.rows } } : {}), wrong: x.wrong, version: x.version, count: x.count, runs: !!x.program };
+            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...files, ...(rows ? { rows: { title: rows, all: x.rows } } : {}), wrong: x.wrong, version: x.version, count: x.count, runs: !!x.program };
         });
     }
     has(id: string): boolean { return this.all.has(id); }
@@ -305,10 +311,23 @@ export class Extensions {
         if (!x.program) throw new Error(x.wrong ?? `The program of "${x.name}" isn't running.`);
         return x.program;
     }
-    /** The user clicked one of its rows. */
+    /** What each of them has for what the user looks for. */
+    async finds(words: string): Promise<Found[]> {
+        const q = words.trim();
+        const all = await Promise.all([...this.all.values()].map(async (x): Promise<Found[]> => {
+            if (!q || !this.isOn(x) || !x.is?.finds || !x.program) return [];
+            try {
+                const said = await x.program.ask({ find: q }, SOON), rows = asRows(Array.isArray(said) ? said.slice(0, FOUND) : said);
+                x.found = [...x.found, ...rows.map((r) => r.id)].slice(-200);
+                return rows.length ? [{ id: x.id, title: x.is.finds, all: rows }] : [];
+            } catch (err) { this.log(x.id, `What it finds: ${err instanceof Error ? err.message : String(err)}`); return []; }
+        }));
+        return all.flat();
+    }
+    /** The user clicked one of its rows, or something it has found. */
     row(id: string, row: string): void {
         const x = this.all.get(id);
-        if (!x || !this.isOn(x) || !x.rows.some((r) => r.id === row)) return;
+        if (!x || !this.isOn(x) || !(x.rows.some((r) => r.id === row) || x.found.includes(row))) return;
         x.program?.send({ event: "row", data: row });
         this.a.tell({ type: "extension-says", id, what: "row", data: row });
     }
@@ -403,10 +422,10 @@ class Program {
         });
     }
     send(m: unknown): void { if (this.child.stdin!.writable) this.child.stdin!.write(`${JSON.stringify(m)}\n`); }
-    ask(m: Record<string, unknown>): Promise<unknown> {
+    ask(m: Record<string, unknown>, wait = WAIT): Promise<unknown> {
         const id = `a${++this.n}`;
         return new Promise((done, fail) => {
-            const late = setTimeout(() => { this.waiting.delete(id); fail(new Error("Its program didn't answer.")); }, WAIT);
+            const late = setTimeout(() => { this.waiting.delete(id); fail(new Error("Its program didn't answer.")); }, wait);
             this.waiting.set(id, { done, fail, late });
             this.send({ id, ...m });
         });

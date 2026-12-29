@@ -2,18 +2,22 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What was added to Agorable, where it's shown: tabs over the window, with what's to be seen at a glance at their end; an
-// offer in a conversation, that says what it is and what it wants; its row in the settings. There's no bar as long as
-// there's nothing to put in it: one tab isn't a choice.
+// What was added to Agorable, where it's shown: tabs over the window, with what's to be seen at a glance at their end; a room
+// seen another way, a line above the box, a part of a card, something to send along; an offer in a conversation, that says
+// what it is and what it wants; its row in the settings. There's no bar as long as there's nothing to put in it: one tab isn't
+// a choice.
 
 import { button, fill, h, hasIcon, icon, list, menu, near } from "./dom.ts";
 import type { Icon, Items } from "./dom.ts";
-import { around, Frame } from "./frames.ts";
+import type { Box } from "./composer.ts";
+import { around, Frame, picked } from "./frames.ts";
 import { owl } from "./look.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
-import { ask, bridge, extensions, on, people, settings, unread } from "./state.ts";
-import type { ExtensionInfo, Line } from "../shared/types.ts";
+import { ask, bridge, extensions, isThere, on, people, settings, unread } from "./state.ts";
+import { partOf } from "../shared/parts.ts";
+import { isPath } from "../shared/md.ts";
+import type { ExtensionInfo, Line, Row, Spot } from "../shared/types.ts";
 
 const WIDE = 320;
 export const get = (id: string | null): ExtensionInfo | null => extensions.find((x) => x.id === id) ?? null;
@@ -28,7 +32,7 @@ export const tabs = (): ExtensionInfo[] => extensions.filter((x) => (x.on && x.p
 const NEEDS: Record<string, string> = {
     people: "See who's there, and what they're doing", read: "Read what's said in the rooms", talks: "Read what's said in private, between you and your assistants", post: "Speak in the rooms, under its own name", rooms: "Make rooms, and change who's in them",
     write: "Write to your assistants", wake: "Wake them up, and put them to sleep", tasks: "Have tasks done by assistants of its own, on your plan", notify: "Tell you something when you're looking elsewhere",
-    program: "Run a program on this computer, that can do all that you can", style: "Change how Agorable looks",
+    finds: "See what you look for in the search box, and add what it finds", program: "Run a program on this computer, that can do all that you can", style: "Change how Agorable looks",
 };
 /** What it wants, the way the user reads it. */
 function wants(all: string[]): HTMLElement {
@@ -66,11 +70,11 @@ export function itsMenu(x: ExtensionInfo): Items {
 export class Slot {
     readonly el = h("div.x-slot");
     readonly id: string;
-    private place: "page" | "panel";
+    private place: "page" | "panel" | "view";
     private frame: Frame | null = null;
     private is = "";
     private stuck = 0;
-    constructor(id: string, place: "page" | "panel") { this.id = id; this.place = place; this.refresh(); }
+    constructor(id: string, place: "page" | "panel" | "view") { this.id = id; this.place = place; this.refresh(); }
     refresh(): void {
         const x = get(this.id);
         if (!x) return;
@@ -97,29 +101,82 @@ export class Slot {
     }
 }
 
+/** How a room can be seen, besides the ways there always are. */
+export const ways = (): ExtensionInfo[] => extensions.filter((x) => x.view && (x.on || x.more.length));
+export const shown = (as: string): (() => Slot) | null => { const x = ways().find((w) => partOf(w.id) === as); return x ? () => new Slot(x.id, "view") : null; };
+
+// ---------- small ones, one after the other ----------
+
+/** What all of them have for one place. Each stays as it is until its own files change: a frame that's moved begins again. */
+class Each {
+    readonly el: HTMLElement;
+    private spot: Spot;
+    private who: string | undefined;
+    private around: (x: ExtensionInfo, f: Frame) => HTMLElement;
+    private there = new Map<string, { version: number; frame: Frame; el: HTMLElement }>();
+    /** around: what its frame goes in. who: whose card it's on. */
+    constructor(el: HTMLElement, spot: Spot, around: (x: ExtensionInfo, f: Frame) => HTMLElement, who?: string) { this.el = el; this.spot = spot; this.around = around; this.who = who; this.refresh(); }
+    refresh(): void {
+        const now = extensions.filter((x) => x.on && x[this.spot] && !x.wrong);
+        for (const [id, g] of this.there) if (!now.some((x) => x.id === id && x.version === g.version)) { g.frame.dispose(); g.el.remove(); this.there.delete(id); }
+        for (const x of now) {
+            if (this.there.has(x.id)) continue;
+            const frame = new Frame(x.id, this.spot, this.who ? { who: this.who } : {}), el = this.around(x, frame);
+            frame.onstuck = () => fill(frame.el, h("button.icon-btn", { type: "button", title: `${x.name} doesn't answer any more. Click to load it again`, onclick: () => ask.againExtension(x.id) }, icon("warn", 15)));
+            frame.el.addEventListener("contextmenu", (e) => { e.preventDefault(); menu(itsMenu(x), { x: e.clientX, y: e.clientY }); });
+            this.there.set(x.id, { version: x.version, frame, el });
+            this.el.append(el);
+        }
+    }
+    dispose(): void { for (const g of this.there.values()) g.frame.dispose(); this.there.clear(); this.el.remove(); }
+}
+/** As high as what's in it, and gone when that's nothing. */
+function asHigh(f: Frame, el: HTMLElement, most: number, grows = (change: () => void): void => change()): HTMLElement {
+    const i = f.el.firstElementChild as HTMLElement;
+    const is = (high: number): void => { i.style.height = `${Math.min(most, high)}px`; el.classList.toggle("x-none", !high); el.inert = !high; };
+    is(0);
+    f.onfit = (_, high) => grows(() => is(high));
+    return el;
+}
+/** What they say above the box, about what goes on in that conversation. */
+export const above = (grows: (change: () => void) => void): Each => new Each(h("div.x-lines"), "line", (_, f) => asHigh(f, f.el, 160, grows));
+/** Their parts of somebody's card. */
+export const onCard = (who: string): Each => new Each(h("div.card-body.x-parts"), "card", (x, f) => asHigh(f, h("section", h("h3", x.name), f.el), 640), who);
+
+/** One of its rows was clicked, in the list or in what was found: that leads to a conversation, or to its page. */
+export function follow(ext: string, r: Row): void {
+    picked.set(ext, r.id);
+    ask.extensionRow(ext, r.id);
+    if (r.go && isThere(r.go)) home.show(r.go); else if (get(ext)?.page) home.tab(ext);
+}
+
 // ---------- the tabs ----------
 
 export class Bar {
     readonly el = h("header.topbar", { data: { drag: "" }, hidden: true });
     private tabs = h("div.top-tabs", { role: "tablist" });
-    private end = h("div.top-end");
-    private glances = new Map<string, { frame: Frame; version: number }>();
+    private glances = new Each(h("div.top-end"), "glance", (_, f) => {
+        const i = f.el.firstElementChild as HTMLElement;
+        i.style.width = `${WIDE}px`;
+        f.onfit = (w) => { i.style.width = `${Math.max(16, Math.min(WIDE, w))}px`; f.el.classList.add("fits"); };
+        return f.el;
+    });
     private was = "";
     private at: () => string | null;
 
     /** at: which tab is shown. */
     constructor(at: () => string | null) {
         this.at = at;
-        this.el.append(this.tabs, this.end);
+        this.el.append(this.tabs, this.glances.el);
         on("extensions unread cast look", () => this.dress());
         this.dress();
     }
     dress(): void {
-        const small = extensions.filter((x) => x.on && x.glance && !x.wrong), all = tabs(), shown = all.length + small.length > 0;
+        const all = tabs(), shown = all.length > 0 || extensions.some((x) => x.on && x.glance && !x.wrong);
         if (this.el.hidden === shown) this.el.hidden = !shown;
         document.documentElement.toggleAttribute("data-tabs", shown);
         if (!shown) this.was = "";
-        this.glance(small);
+        this.glances.refresh();
         if (!shown) return;
         const n = [...unread.values()].reduce((a, b) => a + b, 0), at = this.at(), is = JSON.stringify([at, n, settings.title, settings.owl, all.map((x) => [x.id, x.name, x.icon, x.count, ails(x)])]);
         // (drawn again only if it isn't the same: a click that began on a tab still ends on it)
@@ -129,25 +186,11 @@ export class Bar {
         fill(this.tabs, tab(null, owl(), settings.title || "Agorable", n, null), all.map((x) => tab(x.id, ails(x) ? icon("warn", 15) : mark(x), x.name, x.wrong ? 0 : x.count, itsMenu(x))),
             button("Something more", "plus", create));
     }
-    private glance(all: ExtensionInfo[]): void {
-        for (const [id, g] of this.glances) if (get(id)?.version !== g.version || !all.some((x) => x.id === id)) { g.frame.dispose(); this.glances.delete(id); }
-        for (const x of all) {
-            if (this.glances.has(x.id)) continue;
-            const f = new Frame(x.id, "glance"), i = f.el.firstElementChild as HTMLElement;
-            i.style.width = `${WIDE}px`;
-            f.onfit = (w) => { i.style.width = `${Math.max(16, Math.min(WIDE, w))}px`; f.el.classList.add("fits"); };
-            f.onstuck = () => fill(f.el, h("button.icon-btn", { title: `${x.name} doesn't answer any more. Click to load it again`, onclick: () => ask.againExtension(x.id) }, icon("warn", 15)));
-            f.el.addEventListener("contextmenu", (e) => { e.preventDefault(); menu(itsMenu(x), { x: e.clientX, y: e.clientY }); });
-            this.glances.set(x.id, { frame: f, version: x.version });
-            // (put next to the others, not in their place: a frame that's moved begins again)
-            this.end.append(f.el);
-        }
-    }
 }
 
-// ---------- more of a glance, under it ----------
+// ---------- more of a glance, under it; and what they have for the box, over it ----------
 
-let popped: { el: HTMLElement; frame: Frame; from: Frame; file: string; at: number } | null = null, last = { from: null as Frame | null, at: 0 };
+let popped: { el: HTMLElement; frame: Frame; from: Frame | HTMLElement; file: string; at: number } | null = null, last = { from: null as Frame | HTMLElement | null, at: 0 };
 export function unpop(): void { if (!popped) return; last = { from: popped.from, at: Date.now() }; popped.frame.dispose(); popped.el.remove(); popped = null; }
 around.popover = (from, file, width) => {
     // (asked for again, it goes away. And the click that asks for it may have closed it already)
@@ -157,23 +200,50 @@ around.popover = (from, file, width) => {
     if (again) return;
     const x = get(from.id);
     if (!x || from.place !== "glance") throw new Error("A popover is only for a glance.");
-    const f = new Frame(from.id, "popover", file), r = from.el.getBoundingClientRect(), wide = Math.max(160, Math.min(innerWidth - 20, width || 320)), i = f.el.firstElementChild as HTMLElement;
-    const el = h("div.x-bubble", { style: { width: `${wide}px`, top: `${r.bottom + 7}px`, left: `${Math.max(8, Math.min(r.right - wide, innerWidth - wide - 8))}px` } }, f.el);
-    f.onfit = (_, high) => { i.style.height = `${Math.min(high, innerHeight - r.bottom - 24)}px`; el.classList.add("fits"); };
+    pop(new Frame(from.id, "popover", { file }), from, file, width || 320);
+};
+/** Next to what it was asked for from: under it, or over it when that's far down. */
+function pop(f: Frame, from: Frame | HTMLElement, file: string, width: number): void {
+    const r = (from instanceof Frame ? from.el : from).getBoundingClientRect(), up = r.top > innerHeight / 2, wide = Math.max(160, Math.min(innerWidth - 20, width)), i = f.el.firstElementChild as HTMLElement;
+    const el = h("div.x-bubble", { style: { width: `${wide}px`, ...(up ? { bottom: `${innerHeight - r.top + 7}px` } : { top: `${r.bottom + 7}px` }), left: `${Math.max(8, Math.min(up ? r.left : r.right - wide, innerWidth - wide - 8))}px` } }, f.el);
+    f.onfit = (_, high) => { i.style.height = `${Math.min(high, (up ? r.top : innerHeight - r.bottom) - 24)}px`; el.classList.add("fits"); };
     f.onclose = f.onstuck = unpop;
     popped = { el, frame: f, from, file, at: Date.now() };
     document.body.append(el);
     i.focus();
-};
+}
+/** What they have to send along: each opens a page over the box, where the user picks that. at: the button it was asked for with. */
+export const brings = (at: HTMLElement, box: Box): Items => extensions.filter((x) => x.on && x.attach && !x.wrong).map((x) => ({
+    label: `${x.name}…`, note: x.what, icon: (hasIcon(x.icon) ? x.icon : "puzzle") as Icon, act: () => {
+        unpop();
+        const f = new Frame(x.id, "attach");
+        f.onattach = async ({ text, files }) => {
+            // (what it has made has no place on the disk yet)
+            const all = await Promise.all((Array.isArray(files) ? files : files ? [files] : []).map((it: unknown) => {
+                const { name, text: words, data } = (it && typeof it === "object" ? it : {}) as Record<string, unknown>;
+                if (typeof it === "string") { if (!isPath(it)) throw new Error(`"${it}" isn't a full path.`); return it; }
+                if (typeof words !== "string" && typeof data !== "string") throw new Error('Each of "files" is a full path, or { name, text }, or { name, data } with data in base 64.');
+                return ask.keepFile(String(name || "file.txt"), typeof data === "string" ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0)) : new TextEncoder().encode(words as string));
+            }));
+            box.tray.add(all);
+            if (typeof text === "string" && text) { box.text.value = [box.text.value, text].filter(Boolean).join("\n"); box.text.dispatchEvent(new Event("input")); }
+            unpop();
+            box.focus();
+        };
+        pop(f, at, "", 340);
+    },
+}));
 document.addEventListener("pointerdown", (e) => { if (popped && !popped.el.contains(e.target as Node)) unpop(); }, true);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") unpop(); });
 // (a click in another frame never gets here: the window only sees that something else has the keyboard. And it can see that of the
 // click that has just opened it once it's open: then the keyboard is for what was opened)
 window.addEventListener("blur", () => setTimeout(() => { if (popped && !popped.el.contains(document.activeElement)) if (Date.now() - popped.at < 300) popped.el.querySelector("iframe")!.focus(); else unpop(); }));
-on("extensions", () => { if (popped && (get(popped.from.id)?.version !== popped.from.version || !get(popped.from.id)?.on)) unpop(); });
+on("extensions", () => { if (popped && (get(popped.frame.id)?.version !== popped.frame.version || !get(popped.frame.id)?.on)) unpop(); });
 
 // ---------- an offer, in the conversation with whoever made it ----------
 
+/** What it can add, in words. The first of those that it has is what's shown of it. */
+const ADDS: [Spot, string][] = [["page", "a tab at the top"], ["view", "another way to see a room"], ["glance", "something at the end of the tabs"], ["panel", "a panel beside a conversation"], ["line", "a line above the box"], ["card", "a part on each card"], ["attach", "something more to send along"]];
 export class Offer {
     readonly el = h("section.msg.x-offer");
     readonly id: string;
@@ -192,11 +262,12 @@ export class Offer {
         if (!x) return fill(this.el, icon("close", 13), h("span", "It isn't there any more"));
         if (x.on) return fill(this.el, icon("check", 13), h("span", `${x.name} is on`), x.page ? h("button.inline", { onclick: () => home.tab(x.id) }, "Show it") : null, h("button.inline", { onclick: () => ask.turnExtension(x.id, false) }, "Turn it off"));
         if (x.no) return fill(this.el, icon("close", 13), h("span", `${x.name} is off`), h("button.inline", { onclick: () => ask.turnExtension(x.id, true) }, "Turn it on"));
-        const shows = x.page ? "page" : x.glance ? "glance" : x.panel ? "panel" : null, where = [x.page ? "a tab at the top" : "", x.glance ? "something at the end of the tabs" : "", x.panel ? "a panel beside a conversation" : "", x.rows ? `“${x.rows.title}” in the list` : "", x.style ? "another look" : ""].filter(Boolean);
+        const adds = ADDS.filter(([spot]) => x[spot]), shows = adds[0]?.[0] ?? null, where = [...adds.map(([, words]) => words), x.rows ? `“${x.rows.title}” in the list` : "", x.finds ? `“${x.finds}” in the search` : "", x.style ? "another look" : ""].filter(Boolean);
         if (shows && !x.wrong) {
             const f = this.frame = new Frame(x.id, shows), i = f.el.firstElementChild as HTMLElement;
             f.el.inert = true;
             if (shows === "glance") { i.style.width = `${WIDE}px`; f.onfit = (w) => { i.style.width = `${Math.min(WIDE, w)}px`; }; }
+            if (["line", "card", "attach"].includes(shows)) f.onfit = (_, high) => { i.style.height = `${Math.max(24, Math.min(270, high))}px`; };
         }
         fill(this.el, h("header", mark(x, 18), h("b", x.name), where.length ? h("span.dim", `Adds ${list(where)}`) : null), x.what ? h("p", x.what) : null, this.frame ? h("div.x-preview", { data: { place: shows! } }, this.frame.el) : null,
             x.wrong ? h("p.wrong", x.wrong) : [h("h4", x.more.length ? "It wants more than before" : "What it wants"), wants(x.more.length ? x.more : x.wants)],
@@ -256,7 +327,7 @@ export class Drawn {
         this.frame = null;
         if (!there) return this.grows(() => fill(this.el, h("p.x-gone", icon("puzzle", 14), h("b", this.text), h("span.dim", `${this.what.name} drew that, and it isn't on.`))));
         if (this.near) {
-            const f = this.frame = new Frame(this.what.ext, "answer", this.what.file, this.what.data);
+            const f = this.frame = new Frame(this.what.ext, "answer", { file: this.what.file, data: this.what.data });
             this.begun = 0;
             this.time = heights.has(this.key) ? 4000 : 700;
             f.onfit = (_, high) => this.fits(Math.max(24, Math.min(HIGH, high)));

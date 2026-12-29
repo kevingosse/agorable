@@ -113,7 +113,8 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
     },
 };
 
-const VIEWS = { chat: "A chat", place: "A place" };
+/** As a chat, as a place, and the way that extensions show them. */
+const views = (a: Agora): Record<string, string> => ({ chat: "A chat", place: "A place", ...Object.fromEntries(a.extensions.list().flatMap((x) => (x.on && x.view ? [[partOf(x.id), x.name]] : []))) });
 /** Those there are, and those that were drawn for that room. */
 const pictures = (r: RoomInfo): Record<string, string> => ({ ...PLACES, ...Object.fromEntries(r.drawn.map((d) => [d.id, d.name])) });
 const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members" | "drawn">, Field<RoomInfo>> = {
@@ -121,7 +122,7 @@ const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members" | "drawn">, Field<Ro
     name: { about: "what it's called", as: name(30) },
     about: { about: "what it's about, in a few words", as: line(120) },
     scene: { about: "the picture behind it", free: true, choices: ({ is }) => pictures(is), as: (v, { is }) => one(pictures(is), v), show: (v: string, a) => PLACES[v] ?? a.allRooms().flatMap((r) => r.drawn).find((d) => d.id === v)?.name ?? v },
-    view: { about: "how the user sees it: as a chat, or as a place where everybody stands and speaks in bubbles", free: true, choices: () => VIEWS, as: (v) => one(VIEWS, v), show: (v: keyof typeof VIEWS) => VIEWS[v] },
+    view: { about: "how the user sees it: as a chat, as a place where everybody stands and speaks in bubbles, or the way an extension shows it", free: true, choices: ({ a }) => views(a), as: (v, { a }) => one(views(a), v), show: (v: string, a) => views(a)[v] ?? "A chat" },
     color: { about: `its colour, as #RRGGBB. For instance ${COLORS.join(", ")}`, free: true, as: (v) => { if (!/^#[0-9a-f]{6}$/i.test(String(v))) throw new Error("it's written as #4E73D2"); return String(v).toUpperCase(); } },
 };
 

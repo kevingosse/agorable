@@ -19,7 +19,7 @@ its own, and a face.
 - Something to do at a set time, every morning or on Fridays: an assistant wakes up for it. If the computer was off by then, it's done once it's on again.
 - Agorable stays next to the clock when its window is closed, and those who were awake go on where they were after a restart.
 - The `agorable` command, for your own scripts.
-- Extensions: a page of your own in a tab, something to see at a glance, a panel beside a conversation, rows in the list, another look, new things that assistants can do, answers that are drawn instead of told. You ask an assistant for it, it makes it, and nothing is on before you've seen what it wants and said yes.
+- Extensions: a page of your own in a tab, something to see at a glance, a panel beside a conversation, another way to see a room, a line above the box, rows in the list, more that the search finds, another look, new things that assistants can do, answers that are drawn instead of told. You ask an assistant for it, it makes it, and nothing is on before you've seen what it wants and said yes.
 - One that you had before, in a folder with instructions (a `CLAUDE.md`, an `AGENTS.md`) and a memory of its own, moves in as it is. A new one that begins to work in a folder starts with what Claude Code has learned about it.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.

@@ -9,13 +9,12 @@ import { button, fill, h, hasIcon, icon, menu, near, paint, redraws } from "./do
 import type { Icon } from "./dom.ts";
 import { accentOf, owl, stamp, tile } from "./look.ts";
 import { lifts, takes } from "./drag.ts";
-import { get, itsMenu } from "./extensions.ts";
+import { follow, get, itsMenu } from "./extensions.ts";
 import { find } from "./find.ts";
-import { picked } from "./frames.ts";
 import { start } from "./hatch.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, chatAt, chats, cmd, extensions, isThere, on, out, people, read, roomAt, rooms, settings, unread } from "./state.ts";
+import { ask, awake, chatAt, chats, cmd, extensions, on, out, people, read, roomAt, rooms, settings, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { arranged, partOf } from "../shared/parts.ts";
 import type { ExtensionInfo, RoomInfo, Row } from "../shared/types.ts";
@@ -136,7 +135,7 @@ function chatRow(c: Asked): HTMLElement {
 }
 /** One that an extension has there. It leads to a conversation, or to its own page. */
 function addedRow(ext: string, r: Row): HTMLElement {
-    const x = get(ext)!, act = (): void => { picked.set(ext, r.id); ask.extensionRow(ext, r.id); if (r.go && isThere(r.go)) home.show(r.go); else if (x.page) home.tab(ext); };
+    const x = get(ext)!, act = (): void => follow(ext, r);
     const el = row(`${partOf(ext)}/${r.id}`, "added", act, (e) => menu(itsMenu(x), { x: e.clientX, y: e.clientY }),
         h("span.row-mark", icon((hasIcon(r.icon) ? r.icon : hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)), h("span.row-words", h("b.row-name", r.text), h("span.row-line", r.note)), h("span.row-end", r.busy ? h("i.dots3") : null, h("i.unread", r.count ? String(r.count) : "")));
     el.title = settings.side === "rail" && r.note ? `${r.text}: ${r.note}` : r.note || r.text;

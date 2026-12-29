@@ -67,6 +67,11 @@ than what they agreed to, it's off until they agree again.
 | `page` | A page of its own, in a tab at the top of the window, with all the room there is |
 | `glance` | Something small that's always there, at the right end of the tabs. It's 30 px high, and as wide as what's in it, 320 px at most |
 | `panel` | Something beside a conversation, 300 px wide. The user opens it with a button above that conversation |
+| `view` | Another way to see a room, next to Chat and Place. What's said there stays beside it. `agorable.me.where` says which room |
+| `line` | A line above the box of a conversation, for what's going on there. It's as high as what's in it, 160 px at most, and it isn't there while nothing is |
+| `card` | A part of each assistant's card. `agorable.me.who` says whose. As high as what's in it, and not there when nothing is |
+| `attach` | Something more to send along, behind the paperclip of the box: a page where the user picks it, 340 px wide |
+| `finds` | What it finds for what's typed in the search box: what's written above that, as in `"Recipes"`. Its program says what |
 | `rows` | Rows of its own in the list at the left: what's written above them, as in `"Services"`. A program or a page says which ones there are |
 | `style` | A style sheet for Agorable's own window. Its colours are variables (`--bg`, `--side`, `--t1`, `--a`...), on `[data-look="light"]` and `[data-look="dark"]` |
 | `program` | A program that runs as long as Agorable does: `["node", "program.js"]`, or anything else that's on this computer. Node is always there |
@@ -96,8 +101,9 @@ missing.
 
 ```js
 await agorable.ready;                          // before anything's shown: it has its look, and `me`
-agorable.me                                    // { id, name, place, look, where }
-                                               // place: page, glance, panel, popover or answer. look: light or dark
+agorable.me                                    // { id, name, place, look, where, who }
+                                               // place: page, view, glance, panel, line, card, attach, popover or answer
+                                               // look: light or dark. who: whose card it's on
                                                // where: the conversation that's shown, "obol" or "room:garden"
 agorable.on("look", (look) => {});             // the user went from light to dark. The style follows by itself
 agorable.on("where", (where) => {});           // they opened another conversation
@@ -114,6 +120,9 @@ await agorable.copy("some text");
 agorable.go("room:garden");                    // shows a conversation
 agorable.draft("obol", "Look at this");        // puts that in the box of a conversation, for the user to send
 agorable.popover("more.html", { width: 420 }); // from a glance: another page of its own, under it
+await agorable.attach({ text: "Look at this:", files: ["D:\\notes\\may.md", { name: "list.md", text: "- eggs" }] });
+                                               // from attach: into the box, and it closes. What it has made itself is { name, text },
+                                               // or { name, data } with data in base 64
 agorable.log("something odd");                 // in its log
 
 // with what it needs in "needs"
@@ -153,6 +162,7 @@ It starts with Agorable, and ends with it.
     "icon": "list",
     "what": "What there is to buy, and assistants can add to it",
     "page": "page.html",
+    "finds": "On the shopping list",
     "program": ["node", "program.js"],
     "tools": [
         {
@@ -187,6 +197,10 @@ agorable.tools({
         const list = await agorable.store.get("list", []);
         return { text: list.join(", ") || "Nothing.", show: "list.html", title: "What there is to buy", data: list };
     },
+});
+agorable.finds(async (words) => {
+    const list = await agorable.store.get("list", []);
+    return list.filter((x) => x.toLowerCase().includes(words.toLowerCase())).map((x) => ({ id: x, text: x }));
 });
 agorable.store.get("list", []).then((list) => agorable.count(list.length));
 ```
@@ -235,6 +249,9 @@ What `require(process.env.AGORABLE_LIB)` gives has everything a page has from `s
   When there's more to see than to read, it's `{ text, show, title, data }`: `show` is one of its pages, that's drawn in their
   conversation with the user, and finds `data` in `agorable.me.data`. It's as high as what's in it, 640 px at most, and it's
   still there tomorrow: `data` has all it needs. `title` says what it is, in a few words, wherever it can't be drawn.
+- `finds((words) => [...])`: what it has for what's typed in the search box: rows, as in the list, 8 at most. The user is still
+  typing: after 4 seconds, that's too late. When one is clicked, it's the same as for a row: `on("row", ...)`, then the
+  conversation it leads to (`go`), or its page. Without either, it only does what its program does then.
 - `tell(name, data)`: to its pages. When there's a lot that rarely changes, tell only what changed.
 - `on("message" | "said" | "assistant" | "row", fn)`: as in a page. `on("stop", fn)`: Agorable closes, or loads it again. It has 4 seconds.
 - `busy("Reading 12 papers")`: Agorable says so before it quits. `busy(null)` when that's over.
@@ -244,15 +261,15 @@ End what you started when it stops. What it prints, and its errors, go to its lo
 once, and after that the user is told that it has stopped working.
 
 In another language, it's lines of JSON. On its input: `{"id":"a1","ask":"list","data":...}`,
-`{"id":"a2","tool":"add","args":{...},"who":{...}}`, `{"event":"message","data":{...}}`, `{"stop":true}`. On its output:
-`{"id":"a1","answer":...}` or `{"id":"a1","error":"..."}`, `{"tell":"changed","data":...}`, `{"count":3}`, `{"rows":[...]}`, `{"busy":"..."}`,
-and `{"id":"c1","call":"post","args":{"room":"garden","text":"..."}}`, that's answered with `{"id":"c1","answer":...}`. Its
-folders are in `AGORABLE_DATA`, and the folder it starts in.
+`{"id":"a2","tool":"add","args":{...},"who":{...}}`, `{"id":"a3","find":"eggs"}`, `{"event":"message","data":{...}}`,
+`{"stop":true}`. On its output: `{"id":"a1","answer":...}` or `{"id":"a1","error":"..."}`, `{"tell":"changed","data":...}`,
+`{"count":3}`, `{"rows":[...]}`, `{"busy":"..."}`, and `{"id":"c1","call":"post","args":{"room":"garden","text":"..."}}`, that's
+answered with `{"id":"c1","answer":...}`. Its folders are in `AGORABLE_DATA`, and the folder it starts in.
 
 ## Before you offer it
 
 - **Look at it.** `agorable look <folder>` takes a picture of it, says where that is, and gives the end of its log. `--place
-  glance` or `--place panel` for the others, `--draws list.html --data '["Eggs"]'` for what a tool shows, `--dark`, and
+  glance`, `--place line` and so on for the others, `--draws list.html --data '["Eggs"]'` for what a tool shows, `--dark`, and
   `--width 700`. As long as it's off, all it asks for is refused:
   have it show something sensible then. Once it's on, look again.
 - Look at it in light and in dark, wide and narrow, with nothing to show and with a lot.

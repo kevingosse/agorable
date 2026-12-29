@@ -16,7 +16,7 @@ import { isTime, lastDue } from "../shared/times.ts";
 import { copyNotes, filesIn, Memory } from "./memory.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
-import type { Answer, Assistant, Brought, Draft, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Time } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Draft, Found, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Time } from "../shared/types.ts";
 import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
@@ -207,6 +207,8 @@ export class Agora {
     }
     extensionAsk(id: string, what: string, data: unknown): Promise<unknown> { return this.extensions.ask(id, what, data); }
     extensionRow(id: string, row: string): void { this.extensions.row(id, row); }
+    /** For the search box: what extensions have for those words. */
+    finds(words: string): Promise<Found[]> { return this.extensions.finds(words); }
 
     // ---------- one task, and nothing else ----------
 

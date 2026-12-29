@@ -3,19 +3,21 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The box that finds or asks (Ctrl+K). Assistants, rooms, pages and chats are found by what they're called and by what goes with
-// it, then all that was ever said; and what isn't found is asked. With a conversation, it only looks in there (Ctrl+F).
+// it, then what extensions have for those words, and all that was ever said; and what isn't found is asked. With a conversation,
+// it only looks in there (Ctrl+F).
 
-import { capital, fill, h, icon, when } from "./dom.ts";
-import { tabs } from "./extensions.ts";
+import { capital, fill, h, hasIcon, icon, when } from "./dom.ts";
+import type { Icon } from "./dom.ts";
+import { follow, tabs } from "./extensions.ts";
 import * as home from "./home.ts";
 import { stamp, tile } from "./look.ts";
 import { askNew } from "./pages.ts";
-import { ask, awake, chatAt, chats, cmd, failed, isThere, nameOf, people, roomAt, rooms } from "./state.ts";
+import { ask, awake, chatAt, chats, cmd, extensions, failed, isThere, nameOf, people, roomAt, rooms } from "./state.ts";
 import { pieces, query, rank } from "../shared/find.ts";
 import { chatKey, roomKey } from "../shared/types.ts";
 import type { Hit } from "../shared/types.ts";
 
-interface Row { kind: "agent" | "channel" | "chat" | "page" | "ask" | "said" | "more"; pic: Node | null; name: string | HTMLElement; what?: string | HTMLElement; end?: string; where?: string; act: () => void }
+interface Row { kind: "agent" | "channel" | "chat" | "page" | "ask" | "theirs" | "said" | "more"; pic: Node | null; name: string | HTMLElement; what?: string | HTMLElement; end?: string; where?: string; /** What's written above those that go together. */ under?: string; act: () => void }
 
 let wrap: HTMLElement | null = null, before: Element | null = null;
 export const isOpen = (): boolean => !!wrap;
@@ -31,7 +33,7 @@ const placed = (where: string): string => { const r = roomAt(where), c = chatAt(
 
 export function find(where: string | null = null, text = ""): void {
     close();
-    let only = where && isThere(where) ? where : null, i = 0, rows: Row[] = [], named: Row[] = [], hits: Hit[] = [], more = false, asked = 0, who: string | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+    let only = where && isThere(where) ? where : null, i = 0, rows: Row[] = [], named: Row[] = [], theirs: Row[] = [], hits: Hit[] = [], more = false, asked = 0, looked = 0, who: string | null = null, timer: ReturnType<typeof setTimeout> | undefined;
     const input = h("input", { type: "text", "aria-label": "Search, or ask anything", spellcheck: "false", value: text }) as HTMLInputElement, scope = h("span.find-in"), list = h("div.find-list", { role: "listbox" });
     const mine = wrap = h("div.find-wrap", { onpointerdown: (e: PointerEvent) => { if (e.target === mine) close(); } }, h("div.find", { role: "dialog", "aria-label": "Search" }, h("label.find-line", icon("search", 16), scope, input), list));
     const typed = (): string => input.value.trim(), everywhere = (): void => { only = null; look(); input.focus(); }, go = (id: string) => () => { close(); home.show(id); };
@@ -85,19 +87,29 @@ export function find(where: string | null = null, text = ""): void {
         draw(i);
     };
 
+    /** What extensions have. The slowest of them is waited for, but nothing else waits for that. */
+    const others = async (): Promise<void> => {
+        const turn = ++looked, all = await ask.finds(typed()).catch(() => []);
+        if (turn !== looked || wrap !== mine || only) return;
+        theirs = all.flatMap((x) => x.all.map((r): Row => ({ kind: "theirs", under: x.title, pic: icon((hasIcon(r.icon) ? r.icon : "puzzle") as Icon, 15), name: r.text, what: r.note, end: r.count ? String(r.count) : "", act: () => { close(); follow(x.id, r); } })));
+        // (what was chosen further down stays chosen)
+        const before = rows.findIndex((r) => r.kind === "said" || r.kind === "more");
+        if (theirs.length) draw(before >= 0 && i >= before ? i + theirs.length : i);
+    };
+
     // ---------- the list ----------
     const draw = (at = 0): void => {
         const q = typed(), some = !!query(q);
         // (a chat is called by its first words: one that's there by its name isn't there a second time for those)
-        const others = hits.filter((x) => !(x.from === "you" && !only && named.some((n) => n.kind === "chat" && n.where === x.where && x.text.startsWith(String(n.name).replace(/…$/, "")))));
+        const words = hits.filter((x) => !(x.from === "you" && !only && named.some((n) => n.kind === "chat" && n.where === x.where && x.text.startsWith(String(n.name).replace(/…$/, "")))));
         rows = [
-            ...(only ? [] : q ? [...named, ...asks(q)] : hidden()), ...others.map(said),
+            ...(only ? [] : q ? [...named, ...asks(q), ...theirs] : hidden()), ...words.map((x) => ({ ...said(x), ...(only ? {} : { under: "Said" }) })),
             ...(more ? [{ kind: "more" as const, pic: null, name: "Further back", act: () => { more = false; void search(); } }] : []),
             ...(only && some ? [{ kind: "ask" as const, pic: icon("search", 15), name: "Look everywhere", act: everywhere }] : []),
         ];
-        const els = rows.map((x, k) => h("button.found", { role: "option", type: "button", tabindex: "-1", data: { kind: x.kind }, onclick: x.act, onpointermove: () => { if (i !== k) move(k, false); } }, h("span.found-pic", x.pic), x.kind === "said" ? h("span.found-said", x.name, x.what) : [typeof x.name === "string" ? h("b", x.name) : x.name, h("span.dim", x.what ?? ""), x.end ? h("small", x.end) : null])), first = rows.findIndex((x) => x.kind === "said");
+        const els = rows.map((x, k) => h("button.found", { role: "option", type: "button", tabindex: "-1", data: { kind: x.kind }, onclick: x.act, onpointermove: () => { if (i !== k) move(k, false); } }, h("span.found-pic", x.pic), x.kind === "said" ? h("span.found-said", x.name, x.what) : [typeof x.name === "string" ? h("b", x.name) : x.name, h("span.dim", x.what ?? ""), x.end ? h("small", x.end) : null]));
         const down = list.scrollTop;
-        fill(list, first < 0 ? els : [...els.slice(0, first), only ? null : h("h4", "Said"), ...els.slice(first)], only && some && !hits.length && !timer ? h("p.dim.find-none", "Nobody said that here.") : null);
+        fill(list, els.map((el, k) => [rows[k]!.under && rows[k]!.under !== rows[k - 1]?.under ? h("h4", rows[k]!.under) : null, el]), only && some && !hits.length && !timer ? h("p.dim.find-none", "Nobody said that here.") : null);
         list.scrollTop = at ? down : 0;
         move(at, false);
     };
@@ -112,11 +124,13 @@ export function find(where: string | null = null, text = ""): void {
         input.placeholder = only ? "What was said" : "Search, or ask anything";
         named = q && !only ? byName(q) : [];
         hits = [];
+        theirs = [];
         more = false;
         asked++;
+        looked++;
         if (!q) who = null;
         clearTimeout(timer);
-        timer = query(q) ? setTimeout(() => { timer = undefined; void search().then(() => { if (wrap === mine && only) draw(i); }); }, 110) : undefined;
+        timer = q ? setTimeout(() => { timer = undefined; if (!only && extensions.some((x) => x.on && x.finds)) void others(); void search().then(() => { if (wrap === mine && only) draw(i); }); }, 110) : undefined;
         draw();
     };
     input.addEventListener("input", look);

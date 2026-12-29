@@ -136,8 +136,8 @@ test("what was said long ago is read a page at a time, without a line lost or tw
 
 test("a room that was made before it could be a place is a chat, and so is one that says something else", () => {
     const root = folder(), home = new Home(root);
-    for (const [id, view] of [["old", undefined], ["odd", "cinema"], ["new", "place"]] as const) { fs.mkdirSync(home.roomOf(id), { recursive: true }); fs.writeFileSync(path.join(home.roomOf(id), "room.json"), JSON.stringify({ name: id, members: [], ...(view ? { view } : {}) })); }
-    assert.deepEqual(home.rooms().map((r) => [r.id, r.view]).sort(), [["new", "place"], ["odd", "chat"], ["old", "chat"]]);
+    for (const [id, view] of [["old", undefined], ["odd", "cinema"], ["new", "place"], ["other", "x:board"]] as const) { fs.mkdirSync(home.roomOf(id), { recursive: true }); fs.writeFileSync(path.join(home.roomOf(id), "room.json"), JSON.stringify({ name: id, members: [], ...(view ? { view } : {}) })); }
+    assert.deepEqual(home.rooms().map((r) => [r.id, r.view]).sort(), [["new", "place"], ["odd", "chat"], ["old", "chat"], ["other", "x:board"]]);
     fs.rmSync(root, { recursive: true });
 });
 

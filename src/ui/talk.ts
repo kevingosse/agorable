@@ -72,7 +72,8 @@ export class Talk {
         if (this.room) this.chip = h("button.chip.to", { type: "button", title: "Who it's for", onclick: (e: MouseEvent) => this.aim(e) });
         if (this.chat && home.modelChip) this.runs = h("span.runs-on");
         this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone here", chips: [this.chip, this.runs].filter((x) => x !== null), send: (text, files) => { if (this.past) this.toNow(); if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
-        this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.box.el)));
+        this.above = home.above?.((change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
+        this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.above?.el, this.box.el)));
         drops(this.el, this.box.tray);
         if (this.room) this.address(null);
         if (this.chat) this.end = home.end?.(this.chat.id, (change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
@@ -86,7 +87,7 @@ export class Talk {
             on("person", (who) => { if (who === this.id || this.room?.members.includes(who)) this.update(); }),
             on("cast", () => { if (this.shape()) this.redraw(); else if (this.room || this.person || this.chat) this.update(); }),
             on("look", () => this.redraw()),
-            on("extensions", () => { const { near } = this; for (const o of [...this.offers, ...this.drawn]) o.refresh(); if (near) this.bottom(); }),
+            on("extensions", () => { const { near } = this; if (this.shape()) this.redraw(); this.shown?.refresh(); this.above?.refresh(); for (const o of [...this.offers, ...this.drawn]) o.refresh(); if (near) this.bottom(); }),
         ];
         // (when somebody goes back up to what was said long ago)
         this.log.addEventListener("scroll", () => { const { top } = this; this.top = this.log.scrollTop; if (this.top < top && !this.near) this.follow = false; if (this.log.scrollTop < 60) void this.earlier(); else if (this.past && this.near) void this.later(); });
@@ -105,22 +106,32 @@ export class Talk {
     private drawn: Piece[] = [];
     /** Of a chat: what it could become. */
     private end: Piece | null = null;
-    dispose(): void { this.end?.dispose(); this.place?.dispose(); CSS.highlights.delete("found"); this.offs.forEach((f) => f()); [...this.offers, ...this.drawn].forEach((o) => o.dispose()); this.el.remove(); }
+    /** What extensions say above the box. */
+    private above: Piece | null;
+    /** How the room is shown; and what shows it, when that's an extension. */
+    private as = "chat";
+    private shown: Piece | null = null;
+    dispose(): void { this.end?.dispose(); this.above?.dispose(); this.shown?.dispose(); this.place?.dispose(); CSS.highlights.delete("found"); this.offs.forEach((f) => f()); [...this.offers, ...this.drawn].forEach((o) => o.dispose()); this.el.remove(); }
 
-    // ---------- as a chat, or as a place ----------
+    // ---------- as a chat, as a place, or the way an extension shows it ----------
     /** True: it wasn't shown that way before. */
     private shape(): boolean {
-        const is = this.room?.view === "place";
-        if (is === !!this.place) return false;
-        this.el.dataset.mode = is ? "place" : "chat";
-        if (is) {
+        const as = this.room?.view ?? "chat", make = home.shown?.(as) ?? null, now = as === "place" || make ? as : "chat";
+        if (now === this.as) return false;
+        this.as = now;
+        this.el.dataset.mode = make ? "beside" : now;
+        this.shown?.el.parentElement?.remove();
+        this.shown?.dispose();
+        this.shown = make?.() ?? null;
+        if (this.shown) this.el.prepend(h("div.talk-shown", this.shown.el));
+        if (now === "place") {
             this.place = new Place(this.id, {
                 el: this.el, log: this.log, foot: this.words.closest<HTMLElement>(".talk-foot")!, text: this.box.text, bottom: () => this.bottom(), reach: (l) => this.shows(l), light: (night) => this.light(night), asked: () => this.update(),
                 to: (who) => { this.address(this.to === who ? null : who); this.box.focus(); },
             });
             this.el.prepend(this.place.el);
             this.log.after(this.place.edge, this.back);
-        } else { this.place?.dispose(); this.place = null; this.light(undefined); this.words.before(this.back); }
+        } else if (this.place) { this.place.dispose(); this.place = null; this.light(undefined); this.words.before(this.back); }
         return true;
     }
     /** What's said is in the light of the place: it's dark at night, whatever the rest of the window looks like. */

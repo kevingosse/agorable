@@ -40,6 +40,20 @@
 [data-os="windows"]:not([data-tabs]) .card.x-panel > header { padding-right: 146px; }
 .x-panel .x-wreck { padding: 14px; }
 
+/* above the box: one line, or a few, that aren't there when there's nothing to say. (A frame
+   that's hidden, or cut away, isn't told any more when something in it grows. One that has no height is, wherever it is.) */
+.x-lines, .x-parts { position: relative; } .x-lines > .x-none.x-none, .x-parts > .x-none { position: absolute; top: 0; left: 0; right: 0; height: 0; padding: 0; overflow: hidden; opacity: 0; } .x-parts > .x-none { left: 16px; right: 16px; }
+.x-frame:is(.x-line, .x-card) { flex: none; } .x-frame:is(.x-line, .x-card) iframe { height: 0; }
+.x-lines { display: grid; gap: 6px; } .x-lines:has(> :not(.x-none)) { margin-bottom: 8px; }
+.x-frame.x-line { padding: 6px 12px; border-radius: 9px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); }
+/* on a card, after what makes them who they are */
+.card-part > .card-body { padding-bottom: 0; } .card-body.x-parts { padding: 17px 16px 0; } .card-body.x-parts:not(:has(> :not(.x-none))) { padding-top: 0; } .x-parts + .card-body { padding-top: 17px; }
+/* a room, the way an extension shows it: what's said stays beside it, or under it when there's no room for both */
+.talk[data-mode="beside"] { display: grid; grid-template: "shown log" minmax(0, 1fr) "shown foot" auto / minmax(0, 1fr) minmax(300px, 38%); }
+.talk-shown { grid-area: shown; display: flex; min-width: 0; min-height: 0; border-right: 1px solid var(--line); } .talk-shown > .x-slot { flex: 1; min-width: 0; }
+.talk[data-mode="beside"] > .talk-log { grid-area: log; padding: 14px 16px 18px; } .talk[data-mode="beside"] > .talk-foot { grid-area: foot; padding: 0 14px 14px; }
+@container pane (max-width: 720px) { .talk[data-mode="beside"] { grid-template: "shown" minmax(0, 55%) "log" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); } .talk-shown { border-right: 0; border-bottom: 1px solid var(--line); } }
+
 .x-bubble { position: fixed; z-index: 30; display: flex; max-height: calc(100% - 70px); border-radius: 10px; overflow: hidden; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), var(--shadow); visibility: hidden; } .x-bubble.fits { visibility: visible; } .x-bubble iframe { height: 40px; flex: 1; }
 
 .x-offer { display: grid; gap: 8px; padding: 13px 15px 14px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); }
@@ -50,11 +64,12 @@
 .x-gone { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 9px; background: var(--hover); color: var(--t2); } .x-gone b { font-weight: 500; } .x-gone .icon { color: var(--t3); }
 .x-preview { display: flex; height: 270px; border-radius: 9px; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px var(--line); } .x-preview .x-frame { pointer-events: none; }
 .x-preview[data-place="glance"] { height: 46px; align-items: center; padding: 0 8px; background: var(--side); } .x-preview[data-place="panel"] { width: 300px; }
+.x-preview:is([data-place="line"], [data-place="card"], [data-place="attach"]) { height: auto; min-height: 36px; } .x-preview[data-place="card"] { width: 304px; padding: 12px 16px; } .x-preview[data-place="attach"] { width: 340px; } .x-preview[data-place="line"] .x-line { flex: 1; border-radius: 0; box-shadow: none; }
 
 .set-title { margin: 18px 0 4px; font-size: 12px; font-weight: 600; color: var(--t3); }
 .set-row .x-mark { color: var(--t2); } .set-row.ext small.bad { color: #C5394F; } [data-look="dark"] .set-row.ext small.bad { color: #F08A98; }
 
 /* a picture of one place, for whoever makes it */
-.picture-of { display: flex; height: 100vh; background: var(--bg); } .picture-of[data-place="answer"] { align-items: start; } .picture-of > .x-answer { border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); background: var(--raised); } .picture-of[data-place="glance"] { align-items: center; padding: 0 8px; background: var(--side); }
+.picture-of { display: flex; height: 100vh; background: var(--bg); } .picture-of:is([data-place="answer"], [data-place="line"], [data-place="card"], [data-place="attach"]) { align-items: start; } .picture-of > :is(.x-answer, .x-attach) { flex: 1; border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); background: var(--raised); } .picture-of > :is(.x-line, .x-card) { flex: 1; } .picture-of[data-place="card"] { padding: 12px 16px; } .picture-of[data-place="glance"] { align-items: center; padding: 0 8px; background: var(--side); }
 .head .icon-btn.on { background: var(--press); color: var(--t1); }
 [data-tabs] .side:not(.rail) .app-mark, [data-tabs] .rail .app-mark { display: none; } [data-tabs] .rail .side-top { display: none; } [data-tabs] .rail .starters { padding-top: 8px; }

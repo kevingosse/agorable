@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Guest, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 
@@ -115,7 +115,9 @@ export const ask = {
     turnExtension: call("turnExtension") as (id: string, on: boolean) => void,
     againExtension: call("againExtension") as (id: string) => void,
     removeExtension: call("removeExtension") as (id: string) => void,
-    /** One of its rows in the list was clicked. */
+    /** What extensions have for what's typed in the search box. */
+    finds: (words: string) => bridge.call("finds", words) as Promise<Found[]>,
+    /** One of its rows was clicked, in the list or in what's found. */
     extensionRow: call("extensionRow") as (id: string, row: string) => void,
     /** To the program it runs on, in its terminal. */
     signIn: call("signIn") as (id: string) => void,

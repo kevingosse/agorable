@@ -6,6 +6,7 @@
 // somebody who's out on the desktop (small.ts). What can't be done in that one is left out here, and isn't offered.
 
 import type { Who } from "./bodies.ts";
+import type { Box } from "./composer.ts";
 import type { Items } from "./dom.ts";
 import type { Run } from "./runs.ts";
 import type { Person } from "./state.ts";
@@ -30,6 +31,12 @@ export interface There {
     offer?(id: string): Part & { id: string };
     /** Something that an extension has drawn. grows: as above. */
     drawn?(l: Line, grows: (change: () => void) => void): Part;
+    /** What extensions say above the box. */
+    above?(grows: (change: () => void) => void): Part;
+    /** What they have to send along, for a menu. at: where that's asked for. */
+    brings?(at: HTMLElement, box: Box): Items;
+    /** A room, the way an extension shows it: what makes that. Null: there's no such way. */
+    shown?(as: string): (() => Part) | null;
     /** What a chat could become. grows: does what makes it longer, and keeps the end in sight. */
     end?(chat: string, grows: (change: () => void) => void): Part;
 }

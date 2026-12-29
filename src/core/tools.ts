@@ -61,7 +61,7 @@ export const TOOLS: Tool[] = [
     }, ["name", "job", "role"]),
     tool("make_room", "Make a room for the user, with some of the assistants in it.", {
         name: text, about: { ...text, description: "What it's about, in a few words." }, members: { type: "array", items: text, description: "Their ids, yours too if you're in it." },
-        more: { type: "object", description: "Its picture (scene, or draw to have one drawn from a few words), its colour, and how the user sees it (view): as a chat, or as a place. look_up with a room's id has them all.", additionalProperties: true },
+        more: { type: "object", description: "Its picture (scene, or draw to have one drawn from a few words), its colour, and how the user sees it (view): as a chat, as a place, or the way an extension shows it. look_up with a room's id has them all.", additionalProperties: true },
     }, ["name"]),
     tool("remove", "Let an assistant go, delete a room, remove an extension, or clear what was said. The user can still find it in the recycle bin.", {
         what: { ...text, description: "Its id." }, only_messages: { type: "boolean", description: "Only what was said there, and nothing else." },

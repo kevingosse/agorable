@@ -8,9 +8,13 @@
 
 import { dark, h } from "./dom.ts";
 import { bridge, extensions, on, says } from "./state.ts";
-import type { ExtensionInfo } from "../shared/types.ts";
+import type { ExtensionInfo, Row, Spot } from "../shared/types.ts";
 
-export type Place = "page" | "glance" | "panel" | "popover" | "answer";
+export type Place = Spot | "popover" | "answer";
+/** file: another one than the one its manifest has for that place. data: what it draws. who: whose card it's on. */
+interface Of { file?: string; data?: unknown; who?: string }
+/** What a page brings for the box: words, and files. Those are somewhere already, or that's what is in them (data: in base 64). */
+export interface Brings { text?: unknown; files?: unknown }
 
 /** What the pages can ask of the window around them. home.ts says how. */
 export const around = {
@@ -41,8 +45,11 @@ export class Frame {
     /** It doesn't answer any more. */
     onstuck: (() => void) | null = null;
     onclose: (() => void) | null = null;
+    /** It was opened from a box, and this is for there. */
+    onattach: ((what: Brings) => Promise<void>) | null = null;
     private frame: HTMLIFrameElement;
     private data: unknown;
+    private who: string | null;
     private isReady = (): void => {};
     private hello = false;
     private loaded = false;
@@ -50,10 +57,10 @@ export class Frame {
     private begun = Date.now();
     private timer: ReturnType<typeof setInterval>;
 
-    /** file: another one than the one its manifest has for that place. data: what it draws. */
-    constructor(id: string, place: Place, file?: string, data: unknown = null) {
+    constructor(id: string, place: Place, { file, data = null, who }: Of = {}) {
         const x = this.of(id)!;
         this.data = data;
+        this.who = who ?? null;
         this.id = id;
         this.place = place;
         this.version = x.version;
@@ -94,7 +101,7 @@ export class Frame {
     }
     private async does(what: string, args: Record<string, unknown>): Promise<unknown> {
         switch (what) {
-            case "hello": this.hello = true; setTimeout(this.isReady); return { id: this.id, name: this.of()?.name ?? this.id, place: this.place, look: dark() ? "dark" : "light", where: around.where(), row: picked.get(this.id) ?? null, data: this.data };
+            case "hello": this.hello = true; setTimeout(this.isReady); return { id: this.id, name: this.of()?.name ?? this.id, place: this.place, look: dark() ? "dark" : "light", where: around.where(), who: this.who, row: picked.get(this.id) ?? null, data: this.data };
             case "fit": this.onfit?.(Number(args.width) || 0, Number(args.height) || 0); return null;
             case "close": this.onclose?.(); return null;
             case "ask": return bridge.call("extensionAsk", this.id, String(args.what), args.data);
@@ -103,6 +110,7 @@ export class Frame {
             case "go": await this.clicked(); around.go(String(args.where)); return null;
             case "draft": await this.clicked(); around.draft(String(args.to), String(args.text ?? "")); return null;
             case "key": await this.clicked(); around.key(String(args.key)); return null;
+            case "attach": if (!this.onattach) throw new Error("That's for the page that was opened from the box."); await this.onattach(args); return null;
             case "popover": await this.clicked(); around.popover(this, String(args.file), Number(args.width) || 0); return null;
             default: return bridge.call("extensionDoes", this.id, what, args);
         }

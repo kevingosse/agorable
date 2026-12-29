@@ -226,8 +226,8 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 /* (the window's buttons are over it: what scrolls goes under them) */
 [data-os="windows"] .card::before { content: ""; position: sticky; top: 0; z-index: 2; display: block; height: 34px; background: var(--bg); }
 @container app (max-width: 1000px) { [data-os="windows"] .has-card .head { padding-right: 146px; } [data-os="windows"] .card::before { content: none; } }
-.card > header { position: relative; }
-.card > header .icon-btn { position: absolute; right: 9px; top: 9px; }
+.card-part > header { position: relative; }
+.card-part > header .icon-btn { position: absolute; right: 9px; top: 9px; }
 .card-pic { position: relative; height: 139px; background: linear-gradient(var(--a-softer) 0 78%, var(--a-soft) 78%); }
 .card-body { display: grid; gap: 17px; padding: 13px 16px 24px; }
 .card-name { display: flex; align-items: center; gap: 4px; margin-bottom: -15px; }

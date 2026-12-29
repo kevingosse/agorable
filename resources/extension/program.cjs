@@ -14,7 +14,7 @@ const out = process.stdout.write.bind(process.stdout), send = (m) => { out(`${JS
 console.log = console.info = (...all) => console.error(...all);
 
 const answers = new Map(), tools = new Map(), ears = new Map(), waiting = new Map();
-let n = 0, stopping = false;
+let n = 0, stopping = false, finds = null;
 const call = (what, args = {}) => new Promise((done, fail) => { const id = `c${++n}`; waiting.set(id, { done, fail }); send({ call: what, args, id }); });
 const say = (err) => (err && err.message) || String(err);
 
@@ -27,10 +27,10 @@ async function stop() {
 function got(m) {
     if (m.stop) return void stop();
     if (m.event) { for (const fn of ears.get(m.event) ?? []) try { fn(m.data); } catch (err) { console.error(err); } return; }
-    if (m.ask !== undefined || m.tool !== undefined) {
-        const what = m.ask ?? m.tool, fn = (m.ask !== undefined ? answers : tools).get(what);
+    if (m.ask !== undefined || m.tool !== undefined || m.find !== undefined) {
+        const what = m.ask ?? m.tool ?? "find", [fn, ...args] = m.ask !== undefined ? [answers.get(what), m.data] : m.tool !== undefined ? [tools.get(what), m.args, m.who] : [finds, m.find];
         // (each on its own: one that takes a minute doesn't keep the others waiting)
-        return void Promise.resolve().then(() => { if (!fn) throw new Error(`Nothing answers "${what}".`); return m.ask !== undefined ? fn(m.data) : fn(m.args, m.who); })
+        return void Promise.resolve().then(() => { if (!fn) throw new Error(`Nothing answers "${what}".`); return fn(...args); })
             .then((answer) => send({ id: m.id, answer: answer ?? null }), (err) => { console.error(err); send({ id: m.id, error: say(err) }); });
     }
     const w = waiting.get(m.id);
@@ -48,6 +48,7 @@ module.exports = {
     data: process.env.AGORABLE_DATA,
     answers: (all) => { for (const [what, fn] of Object.entries(all)) answers.set(what, fn); },
     tools: (all) => { for (const [what, fn] of Object.entries(all)) tools.set(what, fn); },
+    finds: (fn) => { finds = fn; },
     on: (event, fn) => { ears.set(event, [...(ears.get(event) ?? []), fn]); },
     tell: (what, data) => send({ tell: what, data }),
     count: (many) => send({ count: many }),

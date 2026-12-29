@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { reason } from "../src/core/extensions.ts";
-import { chatKey, inOrder } from "../src/shared/types.ts";
+import { chatKey, inOrder, SPOTS } from "../src/shared/types.ts";
 import { agora, extension, fromGuide, remove, until } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof agora>>;
@@ -39,7 +39,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         await using t = await agora();
         fromGuide(t.home, "errands");
         const x = await until(() => is(t, "errands"));
-        assert.deepEqual([x.name, x.on, x.wrong, x.wants], ["Errands", false, null, ["tool:add", "tool:show", "program"]]);
+        assert.deepEqual([x.name, x.on, x.wrong, x.wants], ["Errands", false, null, ["tool:add", "tool:show", "finds", "program"]]);
         await assert.rejects(t.a.extensionAsk("errands", "list", null), /isn't running/);
         t.a.turnExtension("errands", true);
         await ready(t, "errands");
@@ -49,6 +49,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         await t.a.write(boo, '!tool errands_add {"what":"Milk"}');
         await until(() => t.entries("Boo").some((e) => e.tool === "errands_add" && e.text === "It's on the list."));
         assert.deepEqual(await t.a.extensionAsk("errands", "list", null), ["Eggs", "Milk (Boo)"]);
+        assert.deepEqual((await t.a.finds("milk")).map((f) => [f.title, f.all.map((r) => r.text)]), [["On the shopping list", ["Milk (Boo)"]]]);
         assert.ok(t.news.some((n) => n.type === "extension-says" && n.what === "changed" && (n.data as string[]).length === 2));
         // and what there's to see is in the conversation of whoever asked for it
         await t.a.write(boo, "!tool errands_show {}");
@@ -115,6 +116,56 @@ suite("Extensions", { concurrency: 4 }, () => {
         await until(() => is(t, "other"));
         t.a.turnExtension("other", true);
         await until(() => /takes "rows" in extension.json/.test(t.a.extensions.logged("other")));
+    });
+
+    test("what it finds for what's typed in the search box, and what's clicked there", async () => {
+        await using t = await agora();
+        extension(t.home, "recipes", { "extension.json": { name: "Recipes", finds: "  Recipes ", program: ["node", "program.js"] }, "program.js": `const a = require(process.env.AGORABLE_LIB), fs = require("node:fs"), path = require("node:path");
+            a.on("row", (id) => fs.appendFileSync(path.join(a.data, "heard.txt"), JSON.stringify({ row: id }) + "\\n"));
+            a.finds(async (words) => { if (words === "wrong") throw new Error("no such drawer"); if (words === "odd") return [{ id: "x" }]; if (words === "many") return Array.from({ length: 60 }, (_, i) => ({ id: String(i), text: "Soup " + i }));
+                return ["Leek soup", "Onion soup"].filter((x) => x.toLowerCase().includes(words)).map((x) => ({ id: x, text: x, note: "20 minutes", icon: "book" })); });` });
+        const x = await until(() => is(t, "recipes"));
+        assert.deepEqual([x.finds, x.wants], ["Recipes", ["finds", "program"]]);
+        assert.deepEqual(await t.a.finds("leek"), [], "nothing as long as it's off");
+        t.a.turnExtension("recipes", true);
+        await ready(t, "recipes");
+        const row = { note: "20 minutes", icon: "book", count: 0, busy: false, go: null };
+        assert.deepEqual(await t.a.finds(" leek "), [{ id: "recipes", title: "Recipes", all: [{ id: "Leek soup", text: "Leek soup", ...row }] }]);
+        assert.equal((await t.a.finds("many"))[0]!.all.length, 8);
+        for (const none of ["", "  ", "bread", "wrong", "odd"]) assert.deepEqual(await t.a.finds(none), [], none);
+        await until(() => /What it finds: no such drawer[^]*What it finds: Each row has an "id" and a "text"/.test(t.a.extensions.logged("recipes")));
+        t.a.extensionRow("recipes", "Leek soup");
+        t.a.extensionRow("recipes", "Something else");
+        await until(() => heard(t, "recipes").some((h) => h.row === "Leek soup"));
+        assert.equal(heard(t, "recipes").length, 1);
+        assert.ok(t.news.some((n) => n.type === "extension-says" && n.what === "row" && n.data === "Leek soup"));
+        // there has to be somebody to look
+        extension(t.home, "recipes", { "extension.json": { name: "Recipes", finds: "Recipes", page: "page.html" }, "page.html": "" });
+        await until(() => /what it "finds" is said by its "program"/.test(is(t, "recipes")?.wrong ?? ""));
+    });
+
+    test("all the places it can be in, and a room the way it shows it", async () => {
+        await using t = await agora();
+        const spots = Object.fromEntries(SPOTS.map((s) => [s, `${s}.html`])), garden = t.a.open({ name: "Garden" }), boo = t.a.hatch({ name: "Boo" }), view = () => t.a.allRooms()[0]!.view;
+        extension(t.home, "board", { "extension.json": { name: "Board", ...spots }, ...Object.fromEntries(Object.values(spots).map((f) => [f, "<p>Hello</p>"])) });
+        const x = await until(() => is(t, "board"));
+        assert.equal(x.wrong, null);
+        assert.deepEqual(Object.fromEntries(SPOTS.map((s) => [s, x[s]])), spots);
+        assert.deepEqual(x.wants, [], "being somewhere isn't seeing anything");
+        t.a.write(boo, '!tool change {"what":"Garden","to":{"view":"x:board"}}');
+        await until(() => t.entries("Boo").some((e) => e.failed && /view: it's one of these: chat, place\./.test(e.text ?? "")));
+        t.a.turnExtension("board", true);
+        t.a.write(boo, '!tool change {"what":"Garden","to":{"view":"x:board"}}');
+        await until(() => view() === "x:board");
+        t.a.write(boo, '!tool look_up {"what":"Garden"}');
+        await until(() => t.entries("Boo").some((e) => e.tool === "look_up" && /- view \(.*place \(A place\), x:board \(Board\)\): "x:board"/.test(e.text ?? "")));
+        t.a.changeRoom(garden, { view: "place" });
+        assert.equal(view(), "place");
+        // and one that adds nothing says what it could
+        extension(t.home, "board", { "extension.json": { name: "Board" } });
+        await until(() => /it adds nothing\. It has one of these: page, view, glance, panel, line, card, attach, style, program\./.test(is(t, "board")?.wrong ?? ""));
+        extension(t.home, "board", { "extension.json": { name: "Board", line: "nowhere.html" } });
+        await until(() => /"line" is "nowhere.html", and there's no such file/.test(is(t, "board")?.wrong ?? ""));
     });
 
     test("it does what it's allowed to, and nothing else", async () => {

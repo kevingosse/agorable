@@ -84,8 +84,9 @@ export interface RoomInfo {
     scene: string;
     /** Those that were drawn for it and that it had, the last one at the end. */
     drawn: Drawing[];
-    /** How the user sees it: as a chat, or as a place where everybody stands and speaks in bubbles. */
-    view: "chat" | "place";
+    /** How the user sees it: as a "chat", as a "place" where everybody stands and speaks in bubbles, or the way an extension shows
+     *  it (parts.ts, partOf). When that one isn't there, it's a chat. */
+    view: string;
     members: string[];
 }
 
@@ -271,11 +272,17 @@ export interface Snapshot {
     extensions: ExtensionInfo[];
     out: Out;
 }
-/** Something that was added to Agorable: a folder with pages, a program, or both. */
-/** A row that an extension has in the list. go: the conversation that's shown when it's clicked. */
+/** A row that an extension has in the list, or in what's found. go: the conversation that's shown when it's clicked. */
 export interface Row { id: string; text: string; note: string; icon: string; count: number; busy: boolean; go: string | null }
+/** What an extension has found, and what's written above it. */
+export interface Found { id: string; title: string; all: Row[] }
 
-export interface ExtensionInfo {
+/** Where an extension can have a page. (resources/extension/GUIDE.md says what each of those is for.) */
+export const SPOTS = ["page", "view", "glance", "panel", "line", "card", "attach"] as const;
+export type Spot = (typeof SPOTS)[number];
+
+/** Something that was added to Agorable: a folder with pages, a program, or both. With its file for each of the places it's in. */
+export interface ExtensionInfo extends Partial<Record<Spot, string>> {
     id: string;
     name: string;
     icon: string;
@@ -288,14 +295,12 @@ export interface ExtensionInfo {
     more: string[];
     /** The user was asked, and doesn't want it. */
     no: boolean;
-    /** What the user agrees to by turning it on: its needs, then "site:…", "tool:…", "program" and "style". */
+    /** What the user agrees to by turning it on: its needs, then "site:…", "tool:…", "finds", "program" and "style". */
     wants: string[];
     needs: string[];
-    /** Its files, for the places it has something in. */
-    page?: string;
-    glance?: string;
-    panel?: string;
     style?: string;
+    /** What's written above what it finds. */
+    finds?: string;
     /** Its part of the list: what's written above it, and its rows. */
     rows?: { title: string; all: Row[] };
     /** What's wrong with it, if anything is. */

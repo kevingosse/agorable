@@ -47,6 +47,7 @@ export const WINDOW: Record<string, Way> = {
     search: { by: "search", tells: true },
     part: { by: "search", tells: true },
     suits: { only: "It's for a line under the box, that says who has that job. An assistant knows who does what.", tells: true },
+    finds: { only: "It's what extensions add to the search box. For an assistant they have tools.", tells: true },
     read: { only: "Only the user knows what they've read." },
     keepFile: { only: "An assistant has files already.", tells: true },
     // awake and asleep
