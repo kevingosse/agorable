@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Guest, HarnessInfo, Hit, Line, Live, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Guest, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 
@@ -121,6 +121,9 @@ export const ask = {
     /** The same as change, for those who want to know why it wasn't. */
     changing: (id: string, patch: Partial<Assistant>) => bridge.call("change", id, patch) as Promise<void>,
     memory: (id: string) => bridge.call("memory", id) as Promise<{ files: number; at: number }>,
+    /** Its files, and one of them. */
+    leaves: (id: string) => bridge.call("leaves", id) as Promise<Leaf[]>,
+    leaf: (id: string, path: string) => bridge.call("leaf", id, path) as Promise<LeafText>,
 };
 
 // ---------- what changes ----------

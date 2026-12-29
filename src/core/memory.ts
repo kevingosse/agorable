@@ -1,0 +1,95 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Looking inside of a memory. It's plain files, organized however whoever writes them likes, and they're shown as they are.
+// What the user has looked at is remembered, line by line, so that what was written since can be told from the rest: a few
+// letters for each line are enough for that, and nothing of what it says is kept twice.
+
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { Leaf, LeafText } from "../shared/types.ts";
+import { readJson, writeJson } from "./files.ts";
+
+const MANY = 1000, LONG = 400_000, DEEP = 12, AT_ONCE = 4_000_000;
+const PICTURE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
+
+/** What was seen of a file: when it was written, and its lines. Null: too long for that. */
+interface Seen { at: number; lines: string | null }
+type Looked = Record<string, Record<string, Seen>>;
+
+const mark = (l: string): string => createHash("sha1").update(l.trim()).digest("base64").slice(0, 5);
+const marks = (text: string): string => text.split("\n").filter((l) => l.trim()).map(mark).join("");
+
+export class Memory {
+    private readonly file: string;
+    private readonly dirOf: (id: string) => string;
+    private looked: Looked | null = null;
+    /** file: where it's kept, what was looked at. */
+    constructor(file: string, dirOf: (id: string) => string) { this.file = file; this.dirOf = dirOf; }
+
+    private get seen(): Looked { return (this.looked ??= readJson<Looked>(this.file) ?? {}); }
+
+    /** All that's in there, by name. A link isn't followed: it could lead anywhere. */
+    private files(id: string): { path: string; at: number; size: number }[] {
+        const all: { path: string; at: number; size: number }[] = [], root = this.dirOf(id);
+        const into = (dir: string, deep: number): void => {
+            let inside: fs.Dirent[];
+            try { inside = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { return; }
+            for (const d of inside) {
+                if (all.length >= MANY || d.name.startsWith(".")) continue;
+                const at = dir ? `${dir}/${d.name}` : d.name;
+                if (d.isDirectory()) { if (deep < DEEP) into(at, deep + 1); continue; }
+                if (!d.isFile()) continue;
+                try { const s = fs.statSync(path.join(root, at)); all.push({ path: at, at: Math.round(s.mtimeMs), size: s.size }); } catch { /* it's gone already */ }
+            }
+        };
+        into("", 0);
+        return all.sort((a, b) => a.path.localeCompare(b.path));
+    }
+    private text(id: string, at: string, size: number): { text: string; more: boolean } | null {
+        const file = path.join(this.dirOf(id), at), f = fs.openSync(file, "r");
+        try {
+            const buffer = Buffer.alloc(Math.min(size, LONG)), n = fs.readSync(f, buffer, 0, buffer.length, 0), is = buffer.subarray(0, n);
+            if (is.subarray(0, 8000).includes(0)) return null;
+            // (cut at the end of a line, and not in the middle of a letter)
+            const more = size > n, end = more ? Math.max(is.lastIndexOf(10), 0) || n : n;
+            return { text: is.subarray(0, end).toString("utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), more };
+        } finally { fs.closeSync(f); }
+    }
+    private saw(id: string, f: { path: string; at: number; size: number }): Seen {
+        const t = PICTURE.test(f.path) || f.size > LONG ? null : this.text(id, f.path, f.size);
+        return { at: f.at, lines: t && marks(t.text) };
+    }
+
+    sum(id: string): { files: number; at: number } {
+        const all = this.files(id);
+        return { files: all.length, at: all.reduce((at, f) => Math.max(at, f.at), 0) };
+    }
+    /** What's in there. The first time, the user has seen none of it, and saying that all of it is new would tell them nothing. */
+    leaves(id: string): Leaf[] {
+        const all = this.files(id), was = this.seen[id];
+        let left = AT_ONCE;
+        if (!was && all.length) this.keep(id, Object.fromEntries(all.map((f) => [f.path, (left -= f.size) > 0 ? this.saw(id, f) : { at: f.at, lines: null }])));
+        return all.map((f) => ({ ...f, fresh: !!was && was[f.path]?.at !== f.at }));
+    }
+    /** One of its files, that the user looks at now. */
+    leaf(id: string, at: string): LeafText {
+        // (one of those that are listed, and so nothing outside of it)
+        const f = this.files(id).find((x) => x.path === at);
+        if (!f) throw new Error(`${at} isn't there any more.`);
+        const file = path.join(this.dirOf(id), at), t = PICTURE.test(at) ? null : this.text(id, at, f.size), was = this.seen[id]?.[at];
+        const known = was?.lines ? new Set(was.lines.match(/.{5}/g)) : null;
+        const fresh = known && t && was!.at !== f.at ? t.text.split("\n").flatMap((l, i) => (l.trim() && !known.has(mark(l)) ? [i] : [])) : [];
+        if (was?.at !== f.at) this.keep(id, { ...this.seen[id], [at]: { at: f.at, lines: t && !t.more ? marks(t.text) : null } });
+        return { file, at: f.at, text: t?.text ?? null, more: !!t?.more, picture: PICTURE.test(at), fresh };
+    }
+    /** For one that's gone: another one could get its name some day. */
+    forget(id: string): void { if (this.seen[id]) { const { [id]: _, ...rest } = this.seen; writeJson(this.file, (this.looked = rest)); } }
+    private keep(id: string, what: Record<string, Seen>): void {
+        const there = new Set(this.files(id).map((f) => f.path));
+        this.looked = { ...this.seen, [id]: Object.fromEntries(Object.entries(what).filter(([p]) => there.has(p))) };
+        writeJson(this.file, this.looked);
+    }
+}

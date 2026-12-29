@@ -21,6 +21,8 @@ export const WINDOW: Record<string, Way> = {
     change: { by: "change" },
     letGo: { by: "remove" },
     memory: { only: "It reads and writes its memory by itself.", tells: true },
+    leaves: { only: "It reads and writes its memory by itself, and can be asked what's in there.", tells: true },
+    leaf: { only: "It reads and writes its memory by itself, and can be asked what's in there.", tells: true },
     // rooms
     open: { by: "make_room", tells: true },
     changeRoom: { by: "change" },

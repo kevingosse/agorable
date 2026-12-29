@@ -313,6 +313,11 @@ export interface Hit {
 /** A part of what was said, from anywhere in it. from, to: where that part is. first, last: whether it's the beginning, or the end. */
 export interface Part { lines: Line[]; from: number; to: number; first: boolean; last: boolean }
 
+/** One of the files of a memory. fresh: written since the user last looked at it. */
+export interface Leaf { path: string; at: number; size: number; fresh: boolean }
+/** What's in it. text: null when that isn't text. more: it goes on after that. fresh: which lines weren't there the last time. */
+export interface LeafText { file: string; at: number; text: string | null; more: boolean; picture: boolean; fresh: number[] }
+
 export type News =
     | { type: "assistant"; assistant: Assistant & { live: Live } }
     | { type: "assistant-gone"; id: string }

@@ -26,7 +26,7 @@ import { roomKey } from "../shared/types.ts";
 // ---------- a dialog ----------
 
 let sheet: { wrap: HTMLElement; from: Element | null; off?: () => void } | null = null;
-function open(title: string, body: HTMLElement, buttons: (HTMLElement | null)[], { width = 560, cls = "" } = {}): HTMLElement {
+export function open(title: string, body: HTMLElement, buttons: (HTMLElement | null)[], { width = 560, cls = "" } = {}): HTMLElement {
     close();
     const el = h("div.sheet", { class: cls, role: "dialog", "aria-modal": "true", "aria-label": title, style: { width: `${width}px` } }, h("h2", title), body, h("footer.sheet-foot", buttons));
     const wrap = h("div.sheet-wrap", { onpointerdown: (e: Event) => { if (e.target === wrap) close(); } }, el);
@@ -39,6 +39,8 @@ function open(title: string, body: HTMLElement, buttons: (HTMLElement | null)[],
     if (first instanceof HTMLInputElement) first.select();
     return el;
 }
+/** Does that once the one that's open is closed. */
+export const whenClosed = (fn: () => void): void => { sheet!.off = fn; };
 export function close(): void {
     if (!sheet) return;
     const { wrap, from, off } = sheet;

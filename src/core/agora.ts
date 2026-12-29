@@ -13,9 +13,10 @@ import { bodies, freshBody } from "../shared/looks.ts";
 import { kept, reads } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { isTime, lastDue } from "../shared/times.ts";
+import { Memory } from "./memory.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
-import type { Answer, Assistant, Brought, Draft, HarnessInfo, Hit, Line, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Snapshot, Time } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Draft, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Snapshot, Time } from "../shared/types.ts";
 import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
@@ -77,6 +78,7 @@ export class Agora {
     private server: Server;
     private programs: Programs;
     private deeds: Deeds;
+    private written: Memory;
     private key = randomBytes(24).toString("hex");
     private all = new Map<string, Assistant>();
     private rooms = new Map<string, RoomInfo>();
@@ -93,6 +95,7 @@ export class Agora {
     constructor(o: Options) {
         this.o = o;
         this.home = new Home(o.home);
+        this.written = new Memory(path.join(this.home.root, "looked.json"), (id) => this.home.memoryOf(id));
         this.kept = this.home.settings();
         this.done = this.home.done();
         for (const a of this.home.assistants()) this.all.set(a.id, a);
@@ -366,6 +369,7 @@ export class Agora {
         for (const o of this.all.values()) if (Array.isArray(o.wakes) && o.wakes.includes(id)) this.change(o.id, { wakes: o.wakes.filter((w) => w !== id) });
         await this.discard(folder);
         this.home.forget(id);
+        this.written.forget(id);
         this.setTimes({ ...this.get(id), times: [] }, this.get(id).times);
         this.all.delete(id);
         this.forget(id);
@@ -712,12 +716,10 @@ export class Agora {
     }
 
     /** How much it wrote down, and when it last did. */
-    memory(id: string): { files: number; at: number } {
-        this.get(id);
-        let files = 0, at = 0;
-        try { for (const d of fs.readdirSync(this.home.memoryOf(id), { withFileTypes: true, recursive: true })) if (d.isFile()) { files++; at = Math.max(at, fs.statSync(path.join(d.parentPath, d.name)).mtimeMs); } } catch { /* nothing yet */ }
-        return { files, at };
-    }
+    memory(id: string): { files: number; at: number } { return this.written.sum(this.get(id).id); }
+    /** What's in there, and one of its files, for the user to look at. */
+    leaves(id: string): Leaf[] { return this.written.leaves(this.get(id).id); }
+    leaf(id: string, at: string): LeafText { return this.written.leaf(this.get(id).id, at); }
 
     // ---------- its terminal ----------
 

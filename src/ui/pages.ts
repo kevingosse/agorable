@@ -14,9 +14,10 @@ import * as home from "./home.ts";
 import type { Page } from "./home.ts";
 import { WHAT, ideas, ideaTile } from "./ideas.ts";
 import { accentOf, face, tile } from "./look.ts";
+import * as memory from "./memory.ts";
 import * as sheets from "./sheets.ts";
 import { modelChip, usual } from "./runs.ts";
-import { ask, awake, bridge, chats, failed, lines, on, out, people } from "./state.ts";
+import { ask, awake, chats, failed, lines, on, out, people } from "./state.ts";
 import type { Person } from "./state.ts";
 import { asksFirst, justAnswered, needs, welcome } from "./welcome.ts";
 import { nextDue } from "../shared/times.ts";
@@ -122,7 +123,7 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
     drops(el, box.tray);
     refresh();
     letters();
-    void ask.memory(id).then((m) => { if (m.files) fill(own, "It starts from ", h("button.inline", { onclick: () => bridge.openFolder("memory", id) }, "its memory"), "."); });
+    void ask.memory(id).then((m) => { if (m.files) fill(own, "It starts from ", h("button.inline", { onclick: () => { const p = people.get(id); if (p) void memory.inside(p); } }, "its memory"), "."); });
     return { el, refresh, focus: box.focus, dispose: on("line", (where) => { if (where === id) letters(); }) };
 }
 

@@ -31,7 +31,7 @@ export const linesOf = <T = Record<string, unknown>>(id: string, name: string): 
 
 export const standIn = (id: string): string => path.join(import.meta.dirname, `pretend-${id}.mjs`);
 
-export const works = (on: Harness): Promise<void> => suite(on.info.program, { concurrency: 4 }, () => {
+export const works = (on: Harness): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
 
 test("an assistant gets the user's words as they are, and says something back in its first turn", async () => {
     await using t = await begin(on);

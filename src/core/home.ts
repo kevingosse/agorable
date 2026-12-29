@@ -19,6 +19,7 @@
 //   files/                           pictures and files that were pasted in the window
 //   awake.json                       who was awake, and in which session, to go on after a restart
 //   seen.json                        how far the user has read, everywhere
+//   looked.json                      what they've seen of each memory, to tell what's new in there
 //   extensions/<id>/                 what was added to Agorable, and extension-data/<id>/ what each of those keeps
 //   extensions.json                  which ones are on, and what the user agreed to
 //   trusted.json                     the folders where the user has agreed that programs work, for those that don't remember it
@@ -81,7 +82,7 @@ export class Home {
         if (door) fs.writeFileSync(file, JSON.stringify(door), { mode: 0o600 }); else fs.rmSync(file, { force: true });
     }
     /** The files that no assistant may write in, wherever it works. */
-    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json", "awake.json", "door.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
+    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json", "looked.json", "awake.json", "door.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
     private allowed(): Record<string, Allowed> { return readJson<Record<string, Allowed>>(path.join(this.root, "allowed.json")) ?? {}; }
     private allow(id: string, what: Allowed | null): void {
         const { [id]: was, ...others } = this.allowed();

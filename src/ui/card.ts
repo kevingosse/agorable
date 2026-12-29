@@ -9,8 +9,9 @@ import { Body } from "./bodies.ts";
 import { button, capital, fill, h, hour, icon, menu, near, paint, when } from "./dom.ts";
 import { lifts } from "./drag.ts";
 import { accentOf, face } from "./look.ts";
+import * as memory from "./memory.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, bridge, on, people, rooms, settings } from "./state.ts";
+import { ask, awake, on, people, rooms, settings } from "./state.ts";
 import type { Person } from "./state.ts";
 import { which } from "../shared/times.ts";
 
@@ -79,7 +80,7 @@ export class Card {
                 h("section", h("h3", "Role"), this.area(p, "role", "Role", { placeholder: "What it does, and what it never does" })),
                 h("section", h("h3", "Personality"), this.area(p, "personality", "Personality", { placeholder: "However it likes" })),
                 p.ownMemory ? h("section", h("h3", "Memory"), h("p.dim", "It remembers in its own way, as it did before it came here."), this.keeper(p)) :
-                h("section", h("h3", "Memory"), h("button.its-memory", { title: "Look inside", onclick: () => bridge.openFolder("memory", p.id) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Nothing yet"), files ? h("small", `Last written ${when(at)}`) : null), icon("right", 12)), p.folder ? this.keeper(p) : null),
+                h("section", h("h3", "Memory"), h("button.its-memory", { title: "Look inside", onclick: () => void memory.inside(p) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Nothing yet"), files ? h("small", `Last written ${when(at)}`) : null), icon("right", 12)), p.folder ? this.keeper(p) : null),
                 h("section", h("h3", "Awake"), seg, h("p.dim", p.always ? "It starts with Agorable, and follows what goes on." : "It costs nothing the rest of the time, and hears nothing. When it's done, it goes back to sleep by itself."),
                     p.always || p.first ? [h("h4", "When it starts by itself"), this.area(p, "first", "What it has to do when it starts by itself", { placeholder: "Nothing: it waits until somebody writes to it" })] : null),
                 h("section.times-set", h("h3", "At set times"), p.times.length ? h("div.time-rows", [...p.times].sort((a, b) => a.at.localeCompare(b.at)).map((t) => h("button.time-row", { title: "Change it", onclick: () => sheets.atTime(p, t) }, h("b", hour(t.at)), h("span", h("span.time-what", t.what), h("small", capital(which(t))))))) : null,
