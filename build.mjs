@@ -10,16 +10,28 @@ import { build } from "esbuild";
 import { OWL, owlInk } from "./src/shared/owl.ts";
 
 fs.rmSync("dist", { recursive: true, force: true });
+const { version, homepage } = JSON.parse(fs.readFileSync("package.json", "utf8"));
 const all = { bundle: true, logLevel: "warning", sourcemap: "linked", target: "es2024" };
 // (import.meta.dirname isn't there in CommonJS, which Electron wants for a preload script and starts faster with)
 const node = { ...all, platform: "node", format: "cjs", outExtension: { ".js": ".cjs" }, external: ["electron", "node-pty"], define: { "import.meta.dirname": "__dirname" } };
 await Promise.all([
     build({ ...node, entryPoints: ["src/app/main.ts", "src/app/preload.ts"], outdir: "dist/app" }),
     build({ ...node, entryPoints: ["src/host/pty.ts"], outdir: "dist/host" }),
-    build({ ...all, format: "esm", entryPoints: ["src/ui/main.ts", "src/ui/out.ts", "src/ui/small.ts", "src/ui/picture.ts"], splitting: true, outdir: "dist/ui", loader: { ".woff2": "file" }, assetNames: "[name]" }),
+    build({ ...all, format: "esm", entryPoints: ["src/ui/main.ts", "src/ui/out.ts", "src/ui/small.ts", "src/ui/picture.ts"], splitting: true, outdir: "dist/ui", loader: { ".woff2": "file" }, assetNames: "[name]", define: { VERSION: JSON.stringify(version), HOMEPAGE: JSON.stringify(homepage) } }),
 ]);
 for (const page of ["index.html", "out.html", "small.html", "picture.html"]) fs.copyFileSync(`src/ui/${page}`, `dist/ui/${page}`);
 fs.writeFileSync("dist/icon.png", icon(1024));
+fs.writeFileSync("dist/licenses.txt", licenses());
+
+/** What has to come with the app, about those whose work is in it. (Electron brings its own) */
+function licenses() {
+    const read = (file) => fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n").trim(), acting = /\/\*!([^]*?)\*\//.exec(read("src/ui/engine/acting.js"))[1].replace(/^ {4}/gm, "").trim();
+    const parts = {
+        "Agorable": `Agorable is under the Mozilla Public License 2.0, which is below. Its source code: ${homepage}\n\n${read("LICENSE")}`,
+        "xterm.js": read("node_modules/@xterm/xterm/LICENSE"), "node-pty": read("node_modules/node-pty/LICENSE"), "Inter and Pixelify Sans, the fonts": read("src/ui/fonts/OFL.txt"), "ClaudeAnimationBase": acting,
+    };
+    return Object.entries(parts).map(([name, text]) => `${"=".repeat(78)}\n${name}\n${"=".repeat(78)}\n\n${text}\n`).join("\n\n");
+}
 
 /** The owl as a picture, for what the packages are made with: they want a file. */
 function icon(size) {

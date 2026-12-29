@@ -334,6 +334,7 @@ function keysField(): HTMLElement {
     return el;
 }
 
+declare const VERSION: string, HOMEPAGE: string;   // (see build.mjs)
 let next: { home: string; title: string; owl: string }[] = [];
 let starts: boolean | null = null, within: boolean | null = null;
 export function settingsSheet(): void {
@@ -355,7 +356,8 @@ export function settingsSheet(): void {
         row("Where everything is", root, h("button.btn.small", { onclick: () => bridge.openFolder("home") }, icon("folder", 14), "Open")),
         row("Another Agorable", next.length ? null : "For work, or to try things in. With a folder and assistants of its own", h("div.chips", next.map((o) => h("button.btn.small.other", { title: o.home, onclick: () => void bridge.openOther(o.home) }, owl(o.owl), o.title || "Agorable")), h("button.btn.small", { onclick: () => agorable(false) }, icon("plus", 13), "New"))),
         settings.title || next.length ? row("This one", "Its name, and the colour of its owl", h("button.btn.small", { onclick: () => agorable(true) }, owl(), settings.title || "Agorable")) : null,
-        ...extensions.rows());
+        ...extensions.rows(),
+        h("p.version", `Agorable ${VERSION}. It's free, and so is its `, h("a", { href: HOMEPAGE, target: "_blank" }, "source code"), "."));
     draw();
     void bridge.starts().then((is) => { starts = is; draw(); });
     void bridge.others().then((all) => { next = all; draw(); });

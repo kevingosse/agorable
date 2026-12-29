@@ -17,7 +17,7 @@ files:
   - resources/**
   # (the first is in dist/ already, and the second is only there to compile)
   - "!node_modules/{@xterm,node-addon-api}/**"
-  - "!dist/icon.png"
+  - "!dist/{icon.png,licenses.txt}"
   - "!**/*.map"
   - "!node_modules/node-pty/{deps,scripts,src,third_party,typings,binding.gyp}"
   - "!node_modules/node-pty/**/*.pdb"
@@ -28,6 +28,8 @@ files:
   - "!node_modules/node-pty/**/conpty/{conpty.dll,OpenConsole.exe}"
 # (programs outside of the app read those: Node for the command, and the system for the terminals)
 asarUnpack: [resources/**, node_modules/node-pty/**]
+# (next to those that Electron brings)
+extraFiles: [{ from: dist/licenses.txt, to: LICENSES.txt }]
 npmRebuild: false
 # (never by itself: only somebody who means to publishes anything)
 publish: null
