@@ -21,7 +21,8 @@ const ROOT = path.join(import.meta.dirname, "..");
 /** electron: that process as it is in the app, run by Electron. Its memory isn't managed in the same way as Node's, so what breaks there isn't the same. */
 export function port(electron?: string): Port & { pid: number } {
     const child = electron ? fork(path.join(ROOT, "dist/host/pty.cjs"), { stdio: ["ignore", "ignore", "ignore", "ipc"], execPath: electron, execArgv: [], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }) : fork(path.join(ROOT, "src/host/pty.ts"), { stdio: ["ignore", "ignore", "inherit", "ipc"] });
-    return { pid: child.pid!, post: (m) => { if (child.connected) child.send(m, () => { /* it may have ended just before */ }); }, listen: (fn) => { child.on("message", (m) => fn(m as FromHost)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
+    // (in the app it's Electron that carries these over, and it refuses what can't be copied)
+    return { pid: child.pid!, post: (m) => { if (child.connected) child.send(structuredClone(m), () => { /* it may have ended just before */ }); }, listen: (fn) => { child.on("message", (m) => fn(m as FromHost)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
 }
 
 /** A small program in a terminal. */

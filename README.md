@@ -5,7 +5,7 @@ its own, and a face.
 
 **This is a first version, for trying things out.** So far:
 
-- It runs on what you already have: [Claude Code](https://claude.com/claude-code) with a Claude plan, or [Antigravity CLI](https://antigravity.google/docs/install?tab=cli) with a Google AI plan. That's your own program, unmodified, and signed in by you. Each assistant and each chat can have another one, or another model.
+- It runs on what you already have: [Claude Code](https://claude.com/claude-code) with a Claude plan, [Codex](https://learn.chatgpt.com/docs/codex/cli) with a ChatGPT plan, or [Antigravity CLI](https://antigravity.google/docs/install?tab=cli) with a Google AI plan. That's your own program, unmodified, and signed in by you. Each assistant and each chat can have another one, or another model.
 - Chats, for what you ask in passing: a box, and what's answered is read while it's written (on Antigravity, a message at a time). They're in the list for the day, and found again after that.
 - A chat that you've told things you'd have to say again the next time offers to go on as an assistant. You see what it would be and what it would remember, correct that, and it hatches.
 - Assistants. Each one is awake or asleep, and starts from its memory when it wakes up.
@@ -24,7 +24,7 @@ its own, and a face.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
 
-Not there yet: other programs to run on (Codex, GitHub Copilot, Grok), and models on your own computer. [The backlog](BACKLOG.md) has the details.
+Not there yet: other programs to run on (GitHub Copilot, Grok), and models on your own computer. Codex is there, but it still has to be tried with a real plan. [The backlog](BACKLOG.md) has the details.
 
 ## Try it
 

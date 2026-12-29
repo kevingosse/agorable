@@ -16,6 +16,7 @@
 //   !calm <ms>              for that long, its screen looks as if it was done
 //   !fail <why>             the turn ends with an error
 //   !title <text>           what it calls this, in the title of its terminal
+//   !die                    it ends by itself
 //
 // At the end of its turn it writes what it was told, unless it has written something else. PRETEND_SIGNED is "out" when nobody's
 // signed in, and "fresh" when it was never started before. In its terminal, a slash opens a list, and the key that stops it only
@@ -46,23 +47,27 @@ export async function call(hook, body) {
 /**
  * its.server          { url, headers } of its tools
  * its.hook(event, x)  tells one of these, and resolves to what others wrote in the meantime (a list): "start" (only when its hooks say
- *                     so) "message" {text} "step" "tool" {id, name, input} "tool-over" {id, name, input} "done" {last} "failed" {why} "stopped"
- * its.wrote(what)     writes that down: { text, more } what it wrote, { user } what it got, { halted } what it was writing when it was stopped (null: a tool)
+ *                     so) "message" {text} "step" "tool" {id, name, input} "tool-over" {id, name, input} "tool-refused" the same
+ *                     "done" {last} "failed" {why} "stopped"
+ * its.wrote(what)     writes that down: { text, more } what it wrote, { user } what it got, { halted } what it was writing when it was stopped (null: a tool),
+ *                     { half } what it's writing, before it's stopped, { title }
  * its.draw(state)     its whole screen: { said, typed, list, busy, waiting, question, page }
  * its.questions       what it asks: { run(command), write(file, text) } → { title, options, at, yes, always }
  * its.stopKey         what stops it, and its.refusing: whether its turn is over when it isn't allowed to do something
+ * its.asks(question)  for one that has no screen and no keyboard: asks that somewhere else, and resolves to what was chosen
+ *
+ * What comes back is for that one: got(text) gives it a message, and stop() stops it.
  */
 export async function pretend(its) {
     const s = { said: [], typed: "", list: false, busy: false, waiting: [], question: null, page: null };
     let drawn = "";
-    const draw = () => { const now = its.draw(s); if (now !== drawn) { drawn = now; process.stdout.write(`\x1b[2J\x1b[H${now.replaceAll("\n", "\r\n")}`); } };
+    const draw = () => { if (its.asks) return; const now = its.draw(s); if (now !== drawn) { drawn = now; process.stdout.write(`\x1b[2J\x1b[H${now.replaceAll("\n", "\r\n")}`); } };
     const title = (t) => process.stdout.write(`\x1b]0;${t}\x07`);
 
     // ---------- the keyboard ----------
     let keys = "", key = null;
-    process.stdin.setRawMode?.(true);
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (d) => {
+    if (!its.asks) process.stdin.setRawMode?.(true);
+    if (!its.asks) process.stdin.setEncoding("utf8").on("data", (d) => {
         keys += d;
         for (;;) {
             const paste = /^\x1b\[200~([\s\S]*?)\x1b\[201~/.exec(keys);
@@ -122,10 +127,10 @@ export async function pretend(its) {
         const id = randomUUID();
         await its.hook("tool", { id, ...about });
         const went = await act(id);
-        // (nothing comes about one that was stopped, nor about one that it wasn't allowed to use)
+        // (nothing comes about one that was stopped, nor with most of them about one that it wasn't allowed to use)
         if (turn.stop) { its.wrote({ halted: null }); return false; }
         ran = Date.now();
-        if (went !== false) take(await its.hook("tool-over", { id, ...about }));
+        take(await its.hook(went === false ? "tool-refused" : "tool-over", { id, ...about }));
         return went;
     }
     /** What others wrote, as it comes with the answer to a hook. */
@@ -133,7 +138,7 @@ export async function pretend(its) {
     async function asks(q, what) {
         if (allowed.has(what)) return true;
         journal({ asks: what });
-        const chose = await choose(q), yes = q.yes.includes(chose);
+        const chose = await (its.asks ?? choose)(q), yes = q.yes.includes(chose);
         if (chose === q.always) allowed.add(what);
         journal({ ran: what, yes });
         if (!yes && its.refusing) turn.refused = true;
@@ -165,19 +170,21 @@ export async function pretend(its) {
             if (order === "say") await tool({ name: "say", input: { text: rest }, ours: true }, () => mcp("say", { text: rest }));
             if (order === "post") await tool({ name: "post", input: {}, ours: true }, () => mcp("post", { room: a, last_seen: Number(b), text: more.join(" ") }));
             if (order === "tool") await tool({ name: a, input: {}, ours: true }, () => mcp(a, JSON.parse([b, ...more].join(" ") || "{}")));
-            if (order === "run") await tool({ run: rest }, () => asks(its.questions.run(rest), rest));
+            if (order === "run") await tool({ run: rest }, (id) => asks(its.questions.run(rest, id), rest));
             if (order === "both") {
                 const two = rest.split(" && ").map((c) => ({ c, id: randomUUID() }));
                 for (const { c, id } of two) await its.hook("tool", { id, run: c });
-                for (const { c, id } of two) if (!over() && await asks(its.questions.run(c), c)) take(await its.hook("tool-over", { id, run: c }));
+                const one = async ({ c, id }) => { if (!over() && await asks(its.questions.run(c, id), c)) take(await its.hook("tool-over", { id, run: c })); };
+                if (its.together) await Promise.all(two.map(one)); else for (const x of two) await one(x);
             }
-            if (order === "write") await tool({ write: a, text: [b, ...more].join(" ") }, () => asks(its.questions.write(a, [b, ...more].join(" ")), a));
+            if (order === "write") await tool({ write: a, text: [b, ...more].join(" ") }, (id) => asks(its.questions.write(a, [b, ...more].join(" "), id), a));
             if (order === "busy") await tool({ run: "sleep" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });
             if (order === "text") { await wait(ran + 350 - Date.now()); last = rest.replaceAll("\\n", "\n"); s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); }
-            if (order === "half") { s.said.push(rest); draw(); while (!turn.stop) await wait(30); its.wrote({ halted: rest }); }
+            if (order === "half") { s.said.push(rest); its.wrote({ half: rest }); draw(); while (!turn.stop) await wait(30); its.wrote({ halted: rest }); }
             if (order === "calm") { s.busy = false; draw(); for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); s.busy = true; }
-            if (order === "title") title(its.title(rest));
+            if (order === "title") { if (its.asks) its.wrote({ title: rest }); else title(its.title(rest)); }
             if (order === "fail") failed = rest;
+            if (order === "die") process.exit(3);
             if (!over()) take(await its.hook("step"));
             draw();
         }
@@ -192,6 +199,7 @@ export async function pretend(its) {
     }
 
     // ---------- the beginning ----------
+    if (its.asks) return { got, stop() { if (turn) turn.stop = true; } };
     await its.begin?.({ page, choose, journal });
     title(its.title(""));
     journal({ args, cwd: process.cwd(), started: true, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|COPILOT_|GROK_|CODEX_)/.test(k))) });

@@ -6,7 +6,8 @@
 // antigravity.ts…); the rest of Agorable doesn't know which one it's talking to.
 //
 // They're not alike. Some tell all they do with hooks, for others a part of it is only on their screen, or in what they write
-// down as they go. Some take a message at any time, some along with the answer to a hook, and some only when it's typed.
+// down as they go. Some take a message at any time, some along with the answer to a hook, and some only when it's typed. And
+// some have a server that Agorable joins, where everything is said and told (see Served).
 
 import type { Ask, HarnessInfo, Permissions } from "../shared/types.ts";
 
@@ -86,6 +87,10 @@ type Told =
     | { is: "failed"; why: string; out?: boolean }
     /** In what it writes down (see log): something was cancelled, and its turn is over once it's at rest. */
     | { is: "stopped" }
+    /** Somebody has signed in, or nobody's signed in any more (out). */
+    | { is: "account"; out: boolean }
+    /** It found words for what this is about. */
+    | { is: "titled"; title: string }
     | { is: "nothing" };
 
 /** A question that the program asks on its screen, and that no hook tells about. Most come before it starts. */
@@ -102,10 +107,36 @@ export interface Gate {
     means?: { yes: number; no: number; always: number };
 }
 
+/** A program with a server of its own, that several can join: Agorable is one of them, and says and hears everything there. Nothing is
+ *  typed, and nothing is read from a screen. What `launch` gives starts that server. Its terminal is another one who joins, and
+ *  it's only started once somebody wants to look. */
+export interface Served {
+    /** Where it listens, once that's on its screen. */
+    at(screen: string): string | null;
+    /** tell: for all that it tells and all that it asks, and resolves to the answer. gone: that was answered in its terminal. lost: the
+     *  connection is broken. What's in the way is thrown. */
+    join(at: string, ears: { tell(r: Report, gone?: AbortSignal): Promise<unknown>; lost(): void }): Promise<Link>;
+}
+export interface Link {
+    /** Its own name for this session. */
+    talk: string;
+    /** What starts its terminal. */
+    view(): Promise<Launch>;
+    /** What the user says, and what the others do. It takes both at any time, and tells that it has read them (see Report). False:
+     *  that was a command of its own, and it won't tell anything. */
+    say(text: string): Promise<boolean>;
+    push(text: string): Promise<void>;
+    /** Stops what it's doing. */
+    stop(): void;
+    close(): void;
+}
+
 /** How one task is given to a program, and what it made of it. */
 export type Once = Launch & {
     /** What it answered, out of all that it printed. */
     read(out: string): { text: string } | { wrong: string };
+    /** Whether that's all of it already, for one that takes its time to end after that. */
+    whole?(out: string): boolean;
     /** What's written on its standard input, when that isn't the words as they are. */
     gives?(words: string): string;
 };
@@ -114,7 +145,7 @@ export interface Harness {
     info: Omit<HarnessInfo, "version">;
     /** Its version, or null when it isn't there. */
     find(): Promise<string | null>;
-    launch(start: Start): Launch;
+    launch(start: Start): Launch & { served?: Served };
     /** Whether its screen is for the user: it's being set up for the first time, or somebody signs in. That's between the two of
      *  them, and Agorable only shows it. */
     setup(screen: string): boolean;
