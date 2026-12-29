@@ -77,8 +77,9 @@ type Told =
     | { is: "asks"; what: string; detail: string; always: boolean; change?: Ask["change"]; reply: (yes: "yes" | "no" | "always") => unknown }
     /** It wanted to do that, and the program blocked it without asking anybody. */
     | { is: "blocked"; id: string; what: string; detail: string; why: string }
-    /** It's writing. text: what comes after the piece before. Another id is another message. */
-    | { is: "writes"; id: string; text: string }
+    /** It's writing. text: what comes after the piece before. Another id is another message. more: it goes on after that, with a
+     *  tool, so those aren't its last words. */
+    | { is: "writes"; id: string; text: string; more?: boolean }
     /** Its turn is over. last: what it wrote at the end. Null: that's in what it writes down (see log). */
     | { is: "done"; last: string | null }
     /** out: because nobody's signed in. */

@@ -183,7 +183,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
             if (line.type === "USER_INPUT") return [{ is: "read", text: /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(text)?.[1] ?? text }];
             // (one line for each thing it has written, once it's all there. With a tool, it goes on after that. What it was at when it
             // was stopped says so, whether that was something to write or a tool)
-            return [...(line.type === "PLANNER_RESPONSE" && (text.trim() || !Array.isArray(line.tool_calls)) ? [{ is: "writes" as const, id: `${str(line.created_at)}:${String(line.step_index)}`, text }] : []), ...(line.status === "CANCELED" ? [{ is: "stopped" as const }] : [])];
+            return [...(line.type === "PLANNER_RESPONSE" && (text.trim() || !Array.isArray(line.tool_calls)) ? [{ is: "writes" as const, id: `${str(line.created_at)}:${String(line.step_index)}`, text, ...(Array.isArray(line.tool_calls) && line.tool_calls.length ? { more: true } : {}) }] : []), ...(line.status === "CANCELED" ? [{ is: "stopped" as const }] : [])];
         },
     },
 

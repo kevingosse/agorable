@@ -35,13 +35,13 @@ than what they agreed to, it's off until they agree again.
 <p class="row"><label>Port <input id="port"></label> <button class="btn main" id="save">Save</button></p>
 <p class="dim" id="said"></p>
 <script type="module">
-    await agorable.ready;
     const port = document.getElementById("port"), said = document.getElementById("said");
-    port.value = await agorable.store.get("port", "Brest");
     document.getElementById("save").onclick = async () => {
         await agorable.store.set("port", port.value);
         said.textContent = `Saved: ${port.value}`;
     };
+    await agorable.ready;
+    port.value = await agorable.store.get("port", "Brest");
 </script>
 ```
 
@@ -94,7 +94,7 @@ A page is a web page in a frame of its own. It can't see Agorable's window, the 
 missing.
 
 ```js
-await agorable.ready;                          // before anything else
+await agorable.ready;                          // before anything's shown: it has its look, and `me`
 agorable.me                                    // { id, name, place, look, where }
                                                // place: page, glance, panel or popover. look: light or dark
                                                // where: the conversation that's shown, "obol" or "room:garden"
@@ -192,15 +192,15 @@ agorable.store.get("list", []).then((list) => agorable.count(list.length));
 <form class="row"><input class="grow" id="what" placeholder="Eggs"><button class="btn main">Add</button></form>
 <ul id="list"></ul>
 <script type="module">
-    await agorable.ready;
     const show = (list) => document.getElementById("list").replaceChildren(...list.map((x) => Object.assign(document.createElement("li"), { textContent: x })));
-    agorable.on("changed", show);
-    show(await agorable.ask("list"));
     document.querySelector("form").onsubmit = (e) => {
         e.preventDefault();
         agorable.ask("add", { what: document.getElementById("what").value });
         e.target.reset();
     };
+    agorable.on("changed", show);
+    await agorable.ready;
+    show(await agorable.ask("list"));
 </script>
 ```
 
@@ -230,6 +230,7 @@ folders are in `AGORABLE_DATA`, and the folder it starts in.
 - Look at it in light and in dark, wide and narrow, with nothing to show and with a lot.
 - `agorable log <folder>` has what went wrong. `agorable extensions` says which ones there are, and what's wrong with them.
 - What isn't yours is only text: `textContent`, never `innerHTML`.
+- Set what a button or a form does before the page waits for anything, or somebody quick loses what they've just typed.
 - Write its words the way the user would say them. Say in `what` what it's for, not how it's made.
 - If something that's there already does what they want, tell them. If another extension is close to it, offer to change that
   one, and read it first.

@@ -217,7 +217,7 @@ export class Desktop {
     private make(page: string, { width, height }: { width: number; height: number }, more: BrowserWindowConstructorOptions = {}): BrowserWindow {
         const { origin, preferences } = this.o.pages;
         const w = new BrowserWindow({
-            width, height, ...(this.o.aside ? { x: -9000, y: 0 } : {}), show: false, frame: false, transparent: true, backgroundColor: "#00000000", hasShadow: false, roundedCorners: false, resizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: "Agorable",
+            width, height, ...(this.o.aside ? { x: -9000, y: 0, focusable: false } : {}), show: false, frame: false, transparent: true, backgroundColor: "#00000000", hasShadow: false, roundedCorners: false, resizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: "Agorable",
             ...(WINDOWS ? { thickFrame: false } : {}), ...(MAC ? { type: "panel", acceptFirstMouse: true, hiddenInMissionControl: true, enableLargerThanScreen: true } : {}), ...more, webPreferences: preferences,
         });
         void w.loadURL(`${origin}/${page}`).catch(() => {});

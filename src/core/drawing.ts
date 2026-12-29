@@ -8,8 +8,9 @@
 import { AIRS, GROUNDS, PIECES, reads, WALLS } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
 
-/** What draws well, and in less than a minute, by program. Where it isn't known: its usual model. */
-export const DRAWS_WITH: Record<string, string> = { claude: "sonnet" };
+/** What draws well, and in less than half a minute, by program. Where it isn't known, or isn't there any more: its usual model,
+ *  that may think about it for two minutes. */
+export const DRAWS_WITH: Record<string, string> = { claude: "sonnet", antigravity: "gemini-4-carbon-low" };
 
 const size = (n: number | [number, number] | string): string => (Array.isArray(n) ? `${n[0]}-${n[1]}` : String(n));
 const pieces = (): string => Object.entries(PIECES).map(([name, p]) => `- ${name}: ${p.is}, ${size(p.w)} × ${size(p.h)}${p.color ? `. color: ${p.color}` : ""}${p.on ? `. on: "${p.on}"` : ""}`).join("\n");

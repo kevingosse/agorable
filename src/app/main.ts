@@ -165,7 +165,7 @@ function show(): void {
     // (the screen it was on may be gone)
     const seen = was?.x !== undefined && was.y !== undefined && screen.getAllDisplays().some(({ workArea: a }) => was.x! + was.width > a.x + 80 && was.x! < a.x + a.width - 80 && was.y! >= a.y - 10 && was.y! < a.y + a.height - 80);
     const w = win = new BrowserWindow({
-        width: was?.width ?? 1180, height: was?.height ?? 800, ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true } : seen ? { x: was!.x, y: was!.y } : {}), minWidth: 700, minHeight: 460, show: false, title: called(), backgroundColor: "#211B28", icon: owl(64, false, agora?.settings.owl),
+        width: was?.width ?? 1180, height: was?.height ?? 800, ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true, focusable: false } : seen ? { x: was!.x, y: was!.y } : {}), minWidth: 700, minHeight: 460, show: false, title: called(), backgroundColor: "#211B28", icon: owl(64, false, agora?.settings.owl),
         titleBarStyle: MAC ? "hiddenInset" : "hidden", ...(MAC ? { trafficLightPosition: { x: 16, y: 16 } } : { titleBarOverlay: { color: "#00000000", symbolColor: "#808080", height: BAR - 2 } }),
         webPreferences: preferences(),
     });

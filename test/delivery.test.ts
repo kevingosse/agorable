@@ -53,6 +53,9 @@ test("an Enter that comes before its box listens is pressed again, and nothing i
     assert.deepEqual(t.entries("Boo").flatMap((e) => e.got ?? []), ["What's for dinner,\nwith what's in the fridge?"]);
 });
 
+});
+
+// (alone: those delays are for all the sessions there are)
 test("a message that the program took and lost is sent again by itself, once", async () => {
     Object.assign(pace, { look: 1000, lost: 1200 });
     await using t = await agora();
@@ -66,6 +69,4 @@ test("a message that the program took and lost is sent again by itself, once", a
     assert.equal(t.entries("Pip").filter((e) => e.lost).length, 1);
     assert.equal(t.entries("Pip").filter((e) => e.got?.includes("!say two")).length, 1);
     assert.equal(t.a.live(id).stuck, false);
-});
-
 });

@@ -438,6 +438,7 @@ export class Session {
                 break;
             case "goes-on":
                 this.halted = false;
+                this.words = null;
                 if (!this.busy) { this.busy = true; void this.watches(); }
                 break;
             case "tool":
@@ -594,7 +595,8 @@ export class Session {
         if (r.is === "stopped") this.halted = true;
         if (r.is !== "writes") return;
         this.halted = false;
-        this.words = r.text;
+        // (that may be written down late, when it's at something else already)
+        this.words = r.more ? null : r.text;
         // (an assistant is only heard when it means to be)
         if (this.doors.wrote && r.text.trim()) this.writes(r);
     }

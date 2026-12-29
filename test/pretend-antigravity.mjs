@@ -47,10 +47,10 @@ await pretend({
         if (what === "failed") await tell("Stop", { terminationReason: "ERROR", error: x.why });
         return [];
     },
-    wrote({ user, text, halted }) {
+    wrote({ user, text, more, halted }) {
         if (user !== undefined) write({ source: "USER_EXPLICIT", type: "USER_INPUT", content: `<USER_REQUEST>\n${user}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-29T20:41:42+01:00.\n</ADDITIONAL_METADATA>` });
         // (its last line may only be there once its hook has been answered)
-        if (text !== undefined) setTimeout(() => write({ source: "MODEL", type: "PLANNER_RESPONSE", content: text }), 120);
+        if (text !== undefined) setTimeout(() => write({ source: "MODEL", type: "PLANNER_RESPONSE", content: text, ...(more ? { tool_calls: [{ name: "run_command", args: {} }] } : {}) }), 120);
         if (halted !== undefined) write({ source: "MODEL", type: halted === null ? "GENERIC" : "PLANNER_RESPONSE", status: "CANCELED", content: halted ?? "Step was canceled" });
     },
     draw({ said, typed, list, busy, waiting, question: q, page }) {
