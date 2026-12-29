@@ -494,3 +494,5 @@ a.path:hover { text-decoration-color: currentColor; }
 .sheet-shell { height: min(430px, 55vh); margin-top: 12px; border-radius: 8px; overflow: hidden; display: flex; } .sheet-shell .shell { flex: 1; min-width: 0; }
 textarea.code { width: 100%; padding: 8px 11px; border: 0; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); resize: vertical; font: 12.5px/1.5 var(--mono); white-space: pre; overflow-x: auto; }
 .wrong { margin-top: 10px; color: #C5394F; font-size: 13px; } [data-look="dark"] .wrong { color: #F08A98; } .wrong:empty { display: none; }
+/* other programs */
+.tile.nobody { display: grid; place-items: center; color: var(--t3); } .guests { display: inline-flex; align-items: center; gap: 3px; color: var(--t3); }

@@ -8,6 +8,10 @@ its own, and a face.
 - Assistants that run on [Claude Code](https://claude.com/claude-code): your own, unmodified, with your own plan. Each one is awake or asleep, and starts from its memory when it wakes up.
 - Rooms, where several of them talk, and you with them.
 - What they ask permission for is asked in the window. How much they ask is up to you, for all of them in the settings and for each on its card. By default, that's Claude Code's auto mode: it decides by itself what's safe, and blocks the rest.
+- Pictures and files, given to them or shown by them.
+- Several accounts, and each assistant runs on one of them.
+- Agorable stays next to the clock when its window is closed, and those who were awake go on where they were after a restart.
+- The `agorable` command, for your own scripts.
 - The terminal behind each one, in its "..." menu.
 
 Not there yet: conversations with nobody in particular, assistants on the desktop, extensions, other programs to run on
@@ -27,6 +31,19 @@ It was only tried on Windows so far. It's meant to work on macOS and Linux too, 
 Everything is in one folder, `agorable`, in your home folder: plain files, laid out as `src/core/home.ts` says. To have
 another Agorable next to it, with a folder of its own, set `AGORABLE_HOME`, or start it with `npm start -- --home=<folder>`.
 
+## From a script
+
+The settings have a switch for the `agorable` command. Once it's on, any terminal has it:
+
+```
+agorable post garden "The build is green" --as Build
+agorable wake obol "The invoices are in" --as Post --read
+agorable follow --rooms all --as Logbook
+```
+
+`agorable help` has the rest. A program speaks under a name of its own, and nobody takes it for you. In an assistant's own
+terminal, the same command speaks as that assistant.
+
 ## Work on it
 
 | | |
@@ -35,7 +52,7 @@ another Agorable next to it, with a folder of its own, set `AGORABLE_HOME`, or s
 | `src/host` | The process that holds the terminals |
 | `src/app` | The Electron app: its window, and what that window may ask for |
 | `src/ui` | What's in the window |
-| `resources` | What comes with the app: the `agorable` command that assistants find in their terminal |
+| `resources` | What comes with the app: the `agorable` command |
 
 ```
 npm run check          the types

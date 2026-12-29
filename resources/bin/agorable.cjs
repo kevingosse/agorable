@@ -2,22 +2,149 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The "agorable" command. For now it only has one use: the first hook of a session says hello with it, because that one
-// can't be sent over HTTP. It brings the address of the session's inbox, that only its hooks know.
+// The "agorable" command. In an assistant's terminal it speaks as that assistant: Agorable gave that terminal an address and
+// a key. Anywhere else it finds the way in through a file that's there while Agorable runs, and speaks under the name it's
+// given. It needs nothing but Node, and Agorable itself is one (ELECTRON_RUN_AS_NODE).
 "use strict";
 
-const { AGORABLE_URL: url, AGORABLE_KEY: key, CLAUDE_CODE_MESSAGING_SOCKET: inbox, CLAUDE_CODE_MESSAGING_TOKEN: token } = process.env;
+const fs = require("node:fs"), http = require("node:http"), os = require("node:os"), path = require("node:path");
 
-if (process.argv[2] !== "hello" || !url || !key) {
-    console.error("This command is for the assistants that run in Agorable.");
-    process.exit(1);
+const HELP = `agorable: talk with the assistants in Agorable, from a script or a terminal.
+
+  people                         who's there, and who's awake
+  rooms                          the rooms, who's in them, and the number of their last message
+  read <room>                    the last messages. --from <number>, --last <how many>
+  post <room> <text>             speaks in a room. --seen <number>: not if somebody spoke since that one
+  send <who> <text>              writes to an assistant. --read [seconds]: waits until it has read it
+  wake <who> [text]              wakes an assistant up, with that to read. If it's awake already, nothing happens
+  sleep [who]                    lets it write down what matters and go to sleep. In its own terminal: itself
+  stop <who>                     puts it to sleep at once
+  room <name>                    makes a room, or changes it. --about <text>, --members a,b, --add a, --remove b
+  follow                         what's said as it's said, one line of JSON for each. --rooms a,b (or all),
+                                 --after <room>=<number> to begin with what was missed, --people for who does what
+  notify <text>                  tells the user something. --title <text>, --to <room or assistant>
+  open [who or which room] [text]   brings the window up, with that in the box for the user to send, or not
+  ready                          says whether Agorable runs
+  say <text>                     only in an assistant's terminal: to the user, in their conversation
+
+  --as <name>        who's speaking, outside of an assistant's terminal (or AGORABLE_AS)
+  --file <path>      goes with what's said. More than once for several
+  --json             the answer as JSON
+  --wait [seconds]   if Agorable doesn't run, waits until it does. With follow: also comes back after a restart
+  --home <folder>    another Agorable than the usual one (or AGORABLE_HOME)
+  -                  instead of a text: it's read from the standard input
+  --                 what follows is text, even if it begins with a dash
+
+It ends with 0 when that's done, 1 when it isn't, 2 when the command makes no sense, and 3 when Agorable doesn't run.`;
+
+const say = (text) => { fs.writeSync(1, `${text}\n`); };
+const end = (code, text) => { if (text) try { fs.writeSync(code ? 2 : 1, `${text}\n`); } catch { /* nobody listens */ } process.exit(code); };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- the command line ----------
+
+const TAKES = ["as", "home", "from", "last", "seen", "about", "members", "add", "remove", "rooms", "title", "to"], MANY = ["file", "after"], MAYBE = ["wait", "read"], ALONE = ["json", "people", "help"];
+function parse(args) {
+    const words = [], o = { file: [], after: [] };
+    for (let i = 0; i < args.length; i++) {
+        const [, name, inline] = /^--([a-z]+)(?:=([\s\S]*))?$/.exec(args[i]) ?? [];
+        if (args[i] === "--") { words.push(...args.slice(i + 1)); break; }
+        if (args[i] === "-h") o.help = true;
+        else if (!args[i].startsWith("--")) words.push(args[i]);
+        else if (ALONE.includes(name)) o[name] = true;
+        else if (MAYBE.includes(name)) o[name] = inline ?? (/^\d+$/.test(args[i + 1] ?? "") ? args[++i] : "");
+        else if (TAKES.includes(name) || MANY.includes(name)) {
+            const value = inline ?? args[++i];
+            if (value === undefined) end(2, `--${name} needs something after it.`);
+            if (MANY.includes(name)) o[name].push(value); else o[name] = value;
+        } else end(2, `There's no option ${args[i]}. "agorable help" has them all.`);
+    }
+    return { words, o };
 }
-let body = "";
-process.stdin.on("data", (d) => { body += d; }).on("end", () => {
-    let what = {};
+
+// ---------- the way in ----------
+
+const { AGORABLE_URL, AGORABLE_KEY } = process.env, assistant = !!(AGORABLE_URL && AGORABLE_KEY);
+function door(home) {
+    if (assistant) return { url: AGORABLE_URL, key: AGORABLE_KEY };
+    try { return JSON.parse(fs.readFileSync(path.join(home, "door.json"), "utf8")); } catch { return null; }
+}
+/** hear: gets each line as it comes. */
+function ask(at, where, body, hear) {
+    return new Promise((done, fail) => {
+        const req = http.request(at.url + where, { method: "POST", headers: { Authorization: `Bearer ${at.key}`, "Content-Type": "application/json" } }, (res) => {
+            let text = "";
+            res.setEncoding("utf8");
+            res.on("data", (d) => { text += d; if (hear) for (let i; (i = text.indexOf("\n")) >= 0; text = text.slice(i + 1)) if (i) hear(JSON.parse(text.slice(0, i))); });
+            res.on("end", () => done({ status: res.statusCode, text })).on("error", fail);
+        });
+        req.on("error", fail);
+        req.end(JSON.stringify(body));
+    });
+}
+
+// ---------- what it does ----------
+
+async function hello() {
+    // The first hook of a session, that can't be sent over HTTP. It brings the address of the session's inbox, that only its
+    // hooks know. Whatever goes wrong here must not stop the session.
+    let body = "", what = {};
+    for await (const d of process.stdin) body += d;
     try { what = JSON.parse(body); } catch { /* the address is all that matters */ }
-    const req = require("node:http").request(`${url}/hook/SessionStart`, { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" } }, (res) => res.resume());
-    // (whatever goes wrong here must not stop the session)
-    req.on("error", () => {});
-    req.end(JSON.stringify({ ...what, inbox, token }));
-});
+    if (assistant) await ask({ url: AGORABLE_URL, key: AGORABLE_KEY }, "/hook/SessionStart", { ...what, inbox: process.env.CLAUDE_CODE_MESSAGING_SOCKET, token: process.env.CLAUDE_CODE_MESSAGING_TOKEN }).catch(() => {});
+}
+
+async function main() {
+    const { words: [command, ...words], o } = parse(process.argv.slice(2));
+    if (command === "hello") return hello();
+    if (!command || command === "help" || o.help) return say(HELP);
+    const home = path.resolve(o.home ?? process.env.AGORABLE_HOME ?? path.join(os.homedir(), "agorable"));
+    if (assistant && (o.as || o.home)) end(1, "In an assistant's terminal, it's that assistant who speaks, and nobody else.");
+
+    // what it's about
+    const args = { as: o.as ?? process.env.AGORABLE_AS, files: o.file.map((f) => path.resolve(f)) };
+    const first = { read: "room", post: "room", send: "to", wake: "to", start: "to", sleep: "to", stop: "to", room: "name", open: "to" }[command];
+    if (first && words.length) args[first] = words.shift();
+    if (first && args[first] === undefined && !["open", "sleep"].includes(command)) end(2, `agorable ${command} needs to know ${first === "room" ? "which room" : first === "name" ? "what it's called" : "who"}.`);
+    if (words.length === 1 && words[0] === "-") { let text = ""; process.stdin.setEncoding("utf8"); for await (const d of process.stdin) text += d; args.text = text; } else if (words.length) args.text = words.join(" ");
+    for (const k of ["from", "last", "seen", "about", "members", "add", "remove", "title", "read"]) if (o[k] !== undefined) args[k] = o[k];
+    if (o.to !== undefined && args.to === undefined) args.to = o.to;
+    for (const k of ["from", "last", "seen"]) if (args[k] !== undefined && !/^\d+$/.test(args[k])) end(2, `--${k} takes a number.`);
+
+    // whether it runs, or until it does
+    const until = o.wait === undefined ? 0 : o.wait === "" ? Infinity : Date.now() + Number(o.wait) * 1000;
+    const reach = async () => {
+        for (;;) {
+            const at = door(home);
+            if (at) try { const r = await ask(at, "/do/ready", {}); if (r.status === 200) return at; if (assistant) end(3, "This session is over."); } catch { /* it isn't there any more */ }
+            if (Date.now() >= until) end(3, `Agorable isn't running${o.home || process.env.AGORABLE_HOME ? ` in ${home}` : ""}.`);
+            await wait(400);
+        }
+    };
+    let at = await reach();
+
+    if (command === "follow") {
+        const after = Object.fromEntries(o.after.map((x) => { const [, room, n] = /^(.+)=(\d+)$/.exec(x) ?? []; if (!room) end(2, "--after takes a room and a number: garden=120"); return [room, Number(n)]; }));
+        for (;;) {
+            let wrong = null;
+            await ask(at, "/follow", { as: args.as, rooms: o.rooms === "all" ? "all" : (o.rooms ?? "").split(",").filter(Boolean), after, people: !!o.people }, (event) => {
+                if (event.type === "error") { wrong = event.text; return; }
+                // (what was read, to go on from there after a restart)
+                if (event.type === "message") after[event.room] = event.n;
+                if (event.type === "ready") for (const [room, n] of Object.entries(event.last)) after[room] ??= n;
+                say(JSON.stringify(event));
+            }).then((r) => { if (r.status === 404) wrong = "An assistant hears what's said already."; }, () => {});
+            if (wrong) end(1, wrong);
+            if (o.wait === undefined) end(3, "Agorable was closed.");
+            at = await reach();
+        }
+    }
+
+    const r = await ask(at, `/do/${command === "start" ? "wake" : command}`, args).catch((err) => end(3, `Agorable didn't answer: ${err.message}`));
+    if (r.status !== 200) end(1, `Agorable refused that (${r.status}).`);
+    const { text, data, failed } = JSON.parse(r.text);
+    if (o.json) { say(JSON.stringify({ ok: !failed, text, ...(data === undefined ? {} : { data }) })); process.exit(failed ? 1 : 0); }
+    end(failed ? 1 : 0, text);
+}
+process.stdout.on("error", () => process.exit(0));   // (whoever was reading has enough)
+main().catch((err) => end(1, err && err.message || String(err)));

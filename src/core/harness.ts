@@ -28,6 +28,8 @@ export interface Start {
     reads: string[];
     /** The files it must never write in. */
     guarded: string[];
+    /** Those it must never read. */
+    hidden: string[];
     /** Where this start may put its files. */
     run: string;
     /** Where the "agorable" command is. */

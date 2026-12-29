@@ -12,6 +12,7 @@
 //   !hurry <command>        asks too, and says no by itself after 3 s unless an arrow key comes
 //   !deaf                   the next message comes to nothing, as it sometimes does with the real one
 //   !busy <ms>              a tool that takes that long
+//   !sh <command>           runs that for real, as an assistant does in its terminal
 //   !last <text>            what it writes at the end of its turn, in its terminal
 //   !fail <error>           the turn ends with an error
 //   !menu <a>,<b>,<c>       a question that no hook tells about, once the turn is over
@@ -21,7 +22,7 @@
 //
 // What it got goes to the file PRETEND_JOURNAL, so that a test can look at it.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
@@ -128,6 +129,7 @@ async function run() {
             if (order === "say") await tool("mcp__agorable__say", {}, () => mcp("say", { text: rest }));
             if (order === "post") await tool("mcp__agorable__post", {}, () => mcp("post", { room: a, last_seen: Number(b), text: more.join(" ") }));
             if (order === "tool") await tool(`mcp__agorable__${a}`, {}, () => mcp(a, JSON.parse([b, ...more].join(" ") || "{}")));
+            if (order === "sh") await tool("Bash", { command: rest }, async () => { const r = spawnSync(rest, { shell: true, encoding: "utf8" }); journal({ sh: rest, code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }); });
             if (order === "deaf") deaf = true;
             if (order === "last") last = rest;
             if (order === "busy") await tool("Bash", { command: "sleep", description: "Wait a little" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });

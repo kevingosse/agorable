@@ -31,11 +31,11 @@ around it. Then what comes after. One commit for each piece, and it's ticked in 
 
 ### 4. The `agorable` command
 
-- [ ] Post in a room, write to somebody, read, see who's there, wake, put to sleep, make a room and say who's in it, tell the user something
-- [ ] A program can be in rooms under its own name, get what's said there, and be written to; and follow every room
-- [ ] It can wait until Agorable is ready
-- [ ] In an assistant's terminal it speaks as that assistant, never as the user
-- [ ] It says so clearly when Agorable isn't running
+- [x] Post in a room, write to somebody, read, see who's there, wake, put to sleep, make a room and say who's in it, tell the user something
+- [x] A program can be in rooms under its own name, get what's said there, and be written to; and follow every room
+- [x] It can wait until Agorable is ready
+- [x] In an assistant's terminal it speaks as that assistant, never as the user
+- [x] It says so clearly when Agorable isn't running
 
 ### 5. Extensions
 

@@ -17,6 +17,7 @@
 //   files/                           pictures and files that were pasted in the window
 //   awake.json                       who was awake, and in which session, to go on after a restart
 //   seen.json                        how far the user has read, everywhere
+//   door.json                        how the "agorable" command gets in, while Agorable runs
 //   run/                             what the programs behind the assistants need while they run
 //
 // An assistant is its folder: copied somewhere else, it's the same one there. What it's allowed to do isn't in there, because
@@ -51,8 +52,14 @@ export class Home {
     talkOf(id: string): string { return path.join(this.folderOf(id), "talk.jsonl"); }
     roomOf(id: string): string { return path.join(this.root, "rooms", id); }
 
+    /** The files that no assistant may read: what others are started with, and the way in for programs. */
+    get hidden(): string[] { return ["allowed.json", "door.json"].map((f) => path.join(this.root, f)); }
+    saveDoor(door: { url: string; key: string } | null): void {
+        const file = path.join(this.root, "door.json");
+        if (door) fs.writeFileSync(file, JSON.stringify(door), { mode: 0o600 }); else fs.rmSync(file, { force: true });
+    }
     /** The files that no assistant may write in, wherever it works. */
-    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json", "awake.json"].map((f) => path.join(this.root, f)); }
+    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json", "awake.json", "door.json"].map((f) => path.join(this.root, f)); }
     private allowed(): Record<string, Allowed> { return readJson<Record<string, Allowed>>(path.join(this.root, "allowed.json")) ?? {}; }
     private allow(id: string, what: Allowed | null): void {
         const { [id]: was, ...others } = this.allowed();

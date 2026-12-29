@@ -124,7 +124,7 @@ export class Talk {
         const p = this.prev, goes = !!p && p.from === l.from && p.to === l.to && l.at - p.at < 12 * MINUTE && sameDay(p.at, l.at), text = [l.text ? h("div.msg-text", { html: md(l.text) }) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null];
         if (l.from === "you") return h("div.msg.you", { title: when(l.at) === time(l.at) ? time(l.at) : `${when(l.at)}, ${time(l.at)}`, data: { line: l.id ?? (l.n ? `${this.id.slice(5)}:${l.n}` : "") } }, l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, text);
         const who = people.get(l.from), name = nameOf(l.from, l);
-        const el = h("div.msg.it.named", { class: goes ? "more" : "" }, goes ? null : who ? this.portrait(who) : h("span.tile.nobody", { style: { width: "36px", height: "36px" } }),
+        const el = h("div.msg.it.named", { class: goes ? "more" : "" }, goes ? null : who ? this.portrait(who) : h("span.tile.nobody", { style: { width: "36px", height: "36px" }, title: l.from.startsWith("program:") ? "A program on this computer" : "" }, l.from.startsWith("program:") ? icon("prompt", 17) : null),
             h("div.msg-main", goes ? null : h("div.msg-who", h("b.msg-name", name), h("time", time(l.at)), l.quiet ? h("span.quietly", { title: "It didn't say it to you: it's what it wrote at the end, in its terminal" }, "wrote") : null),
                 l.did?.length ? h("details.did", h("summary", icon("right", 12), l.did.length === 1 ? h("span", { html: inline(l.did[0]!) }) : `Did ${l.did.length} things`), l.did.length > 1 ? h("ul", l.did.map((d) => h("li", { html: inline(d) }))) : null) : null, text));
         paint(el, who ? accentOf(who.species, who.coat) : "#8A8296");

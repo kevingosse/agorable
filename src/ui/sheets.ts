@@ -254,7 +254,7 @@ function signIn(id: string, name: string): void {
     shell.begin();
 }
 
-let starts: boolean | null = null;
+let starts: boolean | null = null, within: boolean | null = null;
 export function settingsSheet(): void {
     const body = h("div.set-main"), row = (name: string, note: string | null, end: Node | null): HTMLElement => h("div.set-row", h("span", h("b", name), note ? h("small", note) : null), end);
     const draw = (): void => fill(body,
@@ -266,9 +266,11 @@ export function settingsSheet(): void {
         settings.tell === "nothing" ? null : row("With a sound", null, choice<boolean>([[true, "Yes"], [false, "No"]], settings.sound, (sound) => ask.set({ sound }))),
         row("When I close the window", mac ? null : "Agorable stays next to the clock, or not", choice<boolean>([[true, "Everybody stays at work"], [false, "Quit"]], settings.stays, (stays) => ask.set({ stays }))),
         starts === null ? null : row("Start with the computer", "Without opening its window", choice<boolean>([[true, "Yes"], [false, "No"]], starts, (on_) => { starts = on_; void bridge.starts(on_); })),
+        within === null ? null : row("The “agorable” command", "For your scripts, in any terminal", choice<boolean>([[true, "Yes"], [false, "No"]], within, (yes) => { within = yes; bridge.within(yes).catch(() => { within = !yes; draw(); }); })),
         row("Where everything is", root, h("button.btn.small", { onclick: () => bridge.openFolder("home") }, icon("folder", 14), "Open")));
     draw();
     void bridge.starts().then((is) => { starts = is; draw(); });
+    void bridge.within().then((is) => { within = is; draw(); }, () => {});
     open("Settings", body, [h("button.btn.main", { onclick: close, data: { first: "" } }, "Done")], { width: 560 });
     sheet!.off = on("cast signed", (what) => { if (!what) draw(); });
     ask.whoIs();

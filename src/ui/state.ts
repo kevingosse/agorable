@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Assistant, Answer, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
+import type { Assistant, Answer, Guest, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
 import { isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -19,11 +19,13 @@ export interface Bridge {
     pathOf(file: File): string;
     /** Opens a file, or shows it in its folder when opening it could run something. */
     openPath(path: string): void;
-    /** Somewhere to go, that was asked for outside of the window. */
-    go(fn: (where: string) => void): void;
+    /** Somewhere to go, that was asked for outside of the window; and something for its box. */
+    go(fn: (where: string | null, draft?: { text: string; files: string[] }) => void): void;
     problem(fn: (text: string) => void): void;
     openFolder(which: "home" | "assistant" | "memory", id?: string): void;
     frame(dark: boolean): void;
+    /** Whether terminals find the "agorable" command; or decides it. */
+    within(on?: boolean): Promise<boolean>;
     /** Whether it starts with the computer; or decides it. */
     starts(on?: boolean): Promise<boolean>;
 }
@@ -34,7 +36,7 @@ export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true }, home = "", signed: Signed = {};
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true }, home = "", signed: Signed = {}, guests: Guest[] = [];
 
 const failed = (err: unknown): void => { console.error(err); emit("error", err instanceof Error ? err.message : String(err)); };
 const call = (method: string) => (...args: unknown[]): void => { bridge.call(method, ...args).catch(failed); };
@@ -127,6 +129,7 @@ export async function begin(): Promise<void> {
             }
             case "cleared": lines.set(n.where, [n.line]); unread.delete(n.where); emit("cleared", n.where); emit("unread", n.where); break;
             case "signed": signed = n.signed; emit("signed", ""); break;
+            case "guests": guests = n.guests; emit("cast", "guests"); break;
             case "terminal-over": emit("terminal-over", n.id); break;
             case "read": if (unread.delete(n.where)) emit("unread", n.where); break;
         }
@@ -137,7 +140,7 @@ export async function begin(): Promise<void> {
     for (const r of s.rooms) rooms.set(r.id, r);
     for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
     for (const [k, v] of Object.entries(s.unread)) unread.set(k, v);
-    ({ harnesses, settings, home, signed } = s);
+    ({ harnesses, settings, home, signed, guests } = s);
     dress();
     ready = true;
     // (a line that the picture has already isn't said twice)

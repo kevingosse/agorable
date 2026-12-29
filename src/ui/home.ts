@@ -5,14 +5,15 @@
 // The right side of the window: a conversation, somebody who's asleep, everybody there is, or where it all begins; and
 // somebody's card next to it, if it's asked for.
 
-import { button, closeMenus, fill, h, icon, menu, near } from "./dom.ts";
+import { button, closeMenus, fill, h, icon, list, menu, near } from "./dom.ts";
 import type { Items } from "./dom.ts";
 import { stamp, tile } from "./look.ts";
+import { draft } from "./composer.ts";
 import { asleep, beginning, everybody } from "./pages.ts";
 import { Card } from "./card.ts";
 import * as sheets from "./sheets.ts";
 import * as side from "./side.ts";
-import { ask, awake, bridge, lines, mac, members, on, people, read, rooms, unread, whatIsRead } from "./state.ts";
+import { ask, awake, bridge, guests, lines, mac, members, on, people, read, rooms, unread, whatIsRead } from "./state.ts";
 import type { Person } from "./state.ts";
 import { Talk } from "./talk.ts";
 import { Shell } from "./term.ts";
@@ -51,7 +52,10 @@ export function build(root: HTMLElement): void {
     on("look", () => { if (kind === "asleep" || kind === "other") open(at); else dressHead(); });
     on("error", (text) => toast(text));
     bridge.problem(toast);
-    bridge.go((where) => { if (people.has(where) || rooms.has(where.slice(5))) show(where); });
+    bridge.go((where, begun) => {
+        const to = where !== null && (people.has(where) || rooms.has(where.slice(5))) ? where : at;
+        if (begun && (begun.text || begun.files.length) && (people.has(to) || rooms.has(to.slice(5)))) { draft(to, begun.text, begun.files); open(to); } else if (to === where) show(to);
+    });
     window.addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "b" && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal") { e.preventDefault(); side.fold(); } });
     const last = localStorage.getItem("at") ?? "";
     open(people.has(last) || rooms.has(last.slice(5)) ? last : first());
@@ -104,9 +108,9 @@ export function card(shown = !about): void {
 function dressHead(): void {
     const p = person(), r = room();
     if (r) {
-        const there = members(r), up = there.filter(awake).length;
+        const there = members(r), up = there.filter(awake).length, listening = guests.filter((g) => g.rooms === "all" || g.rooms.includes(r.id));
         fill(head, h("button.title", { title: "Its settings", onclick: () => sheets.room(r) }, stamp(r.scene, r.color, 30), r.name), h("span.dim.about", r.about), h("span.grow"),
-            h("button.who", { title: there.length ? `${up} of ${there.length} awake` : "Nobody's here", onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null),
+            h("button.who", { title: there.length ? `${up} of ${there.length} awake` : "Nobody's here", onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null, listening.length ? h("span.guests", { title: `${list(listening.map((g) => g.name))} ${listening.length > 1 ? "are" : "is"} listening` }, icon("prompt", 13), String(listening.length)) : null),
             button("Settings: its name, who's here, its background", "gear", () => sheets.room(r)));
     } else if (p) {
         fill(head, kind === "asleep" ? null : h("button.whose", { title: "Its role, its personality, its memory", onclick: () => card() }, tile(p, 30, awake(p) ? "idle" : "asleep"), h("b", p.name), h("span.dim", p.job)), h("span.grow"),

@@ -5,6 +5,7 @@
 // What one does all day in the window: pictures, files, what's not read yet, and what's told when it isn't in front.
 
 import assert from "node:assert/strict";
+import { exec } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
@@ -41,6 +42,31 @@ test("a pasted picture is sent as a file, and shown; a path can be opened", asyn
         const tried = await page.evaluate(async (paths) => Promise.all(paths.map(async (p) => new Promise((done) => { const i = new Image(); i.onload = () => done(true); i.onerror = () => done(false); i.src = `/picture?path=${encodeURIComponent(p)}`; }))), [file, path.join(t.home, "agorable.json"), "\\\\localhost\\c$\\a.png", "shot.png"]);
         assert.deepEqual(tried, [true, false, false, false]);
         assert.deepEqual(t.errors.filter((e) => !/404/.test(e)), []);
+    } finally { await t.close(); }
+});
+
+test("another program speaks, tells the user something, and brings the window up", async () => {
+    const t = await start(), { page } = t, dir = path.join(t.home, "bin");
+    const cmd = (args: string): Promise<string> => new Promise((done, fail) => exec(`agorable ${args}`, { timeout: 15_000, env: { ...process.env, AGORABLE_URL: "", AGORABLE_KEY: "", AGORABLE_HOME: "", PATH: `${dir}${path.delimiter}${process.env.PATH ?? process.env.Path}` } }, (err, out, wrong) => (err ? fail(new Error(wrong || err.message)) : done(out.trim()))));
+    try {
+        await t.call("hatch", { name: "Obol" });
+        await t.call("open", { name: "Garden", members: ["obol"] });
+        await page.click('.row[data-id="room:garden"]');
+        await t.until(() => fs.existsSync(path.join(t.home, "door.json")));
+        // (Agorable itself is the Node that runs it)
+        assert.equal(await cmd('post garden "All green" --as Build'), "Posted. It's message 1.");
+        await page.waitForSelector('.msg.it:has-text("All green") .msg-name:text("Build")');
+        await cmd('notify "The disk is full" --as Build --to garden');
+        const said = await t.app.evaluate(() => (globalThis as any).said);
+        assert.deepEqual(said.at(-1), { where: "room:garden", title: "Build", body: "The disk is full", mine: true });
+        const file = path.join(t.home, "agorable.txt");
+        fs.writeFileSync(file, "x");
+        await cmd(`open obol "What's in this?" --file "${file}"`);
+        await page.waitForSelector(".begin.asleep >> text=Obol");
+        await page.waitForFunction(() => (document.querySelector(".composer textarea") as HTMLTextAreaElement).value === "What's in this?");
+        await page.waitForSelector(".waiting-file >> text=agorable.txt");
+        assert.equal((await t.call("snapshot")).lines.obol.length, 0, "it's for the user to send");
+        assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
 

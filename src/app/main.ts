@@ -21,6 +21,7 @@ import { badge, SIZE } from "./badge.ts";
 import { owl } from "./icon.ts";
 import { notices } from "./notices.ts";
 import type { Notice } from "./notices.ts";
+import { within, writeCommand } from "./reach.ts";
 
 const ORIGIN = "app://agorable", MAC = process.platform === "darwin", BAR = 46;
 
@@ -28,6 +29,9 @@ const ORIGIN = "app://agorable", MAC = process.platform === "darwin", BAR = 46;
 const asked = process.argv.find((a) => a.startsWith("--home="))?.slice(7) || process.env.AGORABLE_HOME;
 const home = path.resolve(asked || path.join(os.homedir(), "agorable"));
 if (asked) app.setPath("userData", path.join(home, ".window"));
+
+/** What comes with the app. (Programs that aren't Agorable read those files too, so they aren't in its archive.) */
+const RESOURCES = path.join(app.getAppPath().replace(/app\.asar$/, "app.asar.unpacked"), "resources");
 
 // For tests: the window is there, but out of sight, and it never takes the keyboard from whoever is working.
 const ASIDE = process.env.AGORABLE_ASIDE === "1";
@@ -110,10 +114,10 @@ function show(): void {
     void w.loadURL(`${ORIGIN}/`);
 }
 
-/** Brings the window to the front, on a conversation if there's one to show. */
-function front(where?: string): void {
-    if (!win) show(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
-    const w = win!, go = (): void => { if (where) w.webContents.send("go", where); };
+/** Brings the window to the front, on a conversation if there's one to show, and with something in its box. */
+function front(where?: string, draft?: { text: string; files: string[] }): void {
+    if (!win) show(); else { if (win.isMinimized()) win.restore(); ASIDE ? win.showInactive() : win.show(); if (!ASIDE) win.focus(); }
+    const w = win!, go = (): void => { if (where || draft) w.webContents.send("go", where ?? null, draft); };
     if (w.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go();
 }
 
@@ -167,15 +171,15 @@ const shown = new Map<string, Notification>();
 const said: Notice[] = [];
 if (ASIDE) (globalThis as unknown as { said: Notice[] }).said = said;
 
-function tell(a: Agora, n: Notice): void {
-    if (win?.isFocused()) return;
+function tell(a: Agora, n: Notice, anyway = false): void {
+    if (win?.isFocused() && !anyway) return;
     if (ASIDE) { said.push(n); return; }
     if (n.mine) win?.flashFrame(true);
     // (one for each conversation: the last thing said there takes the place of the one before)
     shown.get(n.where)?.close();
     const is = new Notification({ title: n.title, body: n.body, silent: !a.settings.sound });
     shown.set(n.where, is);
-    is.on("click", () => front(n.where));
+    is.on("click", () => front(n.where || undefined));
     is.on("close", () => { if (shown.get(n.where) === is) shown.delete(n.where); });
     is.show();
 }
@@ -207,6 +211,7 @@ function listen(a: Agora): void {
     ipcMain.handle("pick-files", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "To send", properties: ["openFile", "multiSelections"] }); return r.canceled ? [] : r.filePaths; });
     ipcMain.handle("open-path", (e, file: string) => { mine(e); try { openPath(file); } catch (err) { win?.webContents.send("problem", err instanceof Error ? err.message : String(err)); } });
     ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
+    ipcMain.handle("within", (e, on?: boolean) => { mine(e); return ASIDE ? false : within(path.join(a.home.root, "bin"), on); });
     ipcMain.handle("starts", (e, on?: boolean) => { mine(e); return starts(on); });
     ipcMain.handle("frame", (e, dark: boolean) => { mine(e); win?.setBackgroundColor(dark ? "#211B28" : "#FFFFFF"); if (!MAC) win?.setTitleBarOverlay({ color: "#00000000", symbolColor: dark ? "#C0B4CB" : "#5E5369", height: BAR - 2 }); });
     const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id) }));
@@ -214,6 +219,9 @@ function listen(a: Agora): void {
         win?.webContents.send("news", n);
         const notice = worth(n);
         if (notice) tell(a, notice);
+        // (another program asked for those: the window may be right there)
+        if (n.type === "notify" && a.settings.tell !== "nothing") tell(a, { where: n.where ?? "", title: n.title, body: n.body, mine: true }, true);
+        if (n.type === "open") front(n.where ?? undefined, { text: n.text, files: n.files });
         if (["line", "read", "cleared", "assistant-gone", "room-gone"].includes(n.type)) count(a);
         if (n.type !== "line") dressTray(a);
     });
@@ -254,10 +262,11 @@ else {
         session.defaultSession.setPermissionRequestHandler((_, what, done) => done(what === "clipboard-sanitized-write"));
         serve();
         await findPath();
-        const a = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: path.join(app.getAppPath(), "resources"), discard: (dir) => shell.trashItem(dir) });
+        const a = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: RESOURCES, discard: (dir) => shell.trashItem(dir) });
         listen(a);
         await a.start();
         agora = a;
+        try { writeCommand(a.home.root, process.execPath, path.join(RESOURCES, "bin")); } catch (err) { console.error(err); }
         besideClock(a);
         powerMonitor.on("shutdown", () => { down = true; });
         if (!HIDDEN) show();

@@ -86,7 +86,7 @@ export interface Line {
     n?: number;
     /** What was said before was cleared: the numbers go on from this one. */
     cleared?: number;
-    /** "you", "app", or an assistant's id. */
+    /** "you", "app", an assistant's id, or "program:" and the name of another program. */
     from: string;
     /** What it was called then. */
     name?: string;
@@ -168,7 +168,10 @@ export interface Snapshot {
     /** How many of those the user hasn't read, where there are any. */
     unread: Record<string, number>;
     signed: Signed;
+    guests: Guest[];
 }
+/** Another program, that listens to what's said in some rooms, and can be written to. */
+export interface Guest { id: string; name: string; rooms: string[] | "all" }
 /** Who's signed in, by the id of an account, or of a program for its usual one. Null: nobody. What isn't there isn't known. */
 export type Signed = Record<string, string | null>;
 
@@ -184,6 +187,11 @@ export type News =
     | { type: "read"; where: string }
     | { type: "settings"; settings: Settings }
     | { type: "signed"; signed: Signed }
+    | { type: "guests"; guests: Guest[] }
+    /** Another program has something to tell the user. */
+    | { type: "notify"; title: string; body: string; where: string | null }
+    /** Another program brings the window up, with something for the user to send, or not. */
+    | { type: "open"; where: string | null; text: string; files: string[] }
     /** A plain terminal ended by itself. */
     | { type: "terminal-over"; id: string };
 

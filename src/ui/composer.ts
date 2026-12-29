@@ -13,6 +13,12 @@ export interface Box { el: HTMLElement; text: HTMLTextAreaElement; tray: Tray; f
 /** What was begun and not sent, by the conversation it's for. */
 const drafts = new Map<string, { text: string; files: string[] }>();
 
+/** Puts something in a box, after what was begun there, for the user to send or not. */
+export function draft(id: string, text: string, files: string[]): void {
+    const was = drafts.get(id);
+    drafts.set(id, { text: [was?.text, text].filter(Boolean).join("\n"), files: [...new Set([...(was?.files ?? []), ...files])] });
+}
+
 export function composer({ id, placeholder, chips = [], send }: { id: string; placeholder: string; chips?: HTMLElement[]; send: (text: string, files: string[]) => void }): Box {
     const text = h("textarea", { rows: "1", placeholder, "aria-label": placeholder }) as HTMLTextAreaElement, go = h("button.send", { title: "Send", "aria-label": "Send", type: "submit" }, icon("up")) as HTMLButtonElement;
     const grow = (): void => { text.style.height = "auto"; text.style.height = `${Math.min(text.scrollHeight, 160)}px`; };

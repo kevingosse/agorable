@@ -13,13 +13,17 @@ export interface Tool {
     description: string;
     inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
 }
-export interface Result { text: string; failed?: boolean }
+export interface Result { text: string; /** The same, for programs. */ data?: unknown; failed?: boolean }
 
 export interface Caller {
     tools: Tool[];
     call(tool: string, args: Record<string, unknown>): Result | Promise<Result>;
     /** What a hook says. gone: whoever asked doesn't wait for the answer any more. */
-    hook(event: string, body: Record<string, unknown>, gone: AbortSignal): unknown;
+    hook?(event: string, body: Record<string, unknown>, gone: AbortSignal): unknown;
+    /** What the "agorable" command asks for. */
+    do(command: string, args: Record<string, unknown>): Result | Promise<Result>;
+    /** Tells what happens as it happens, until whoever asked is gone. */
+    follow?(args: Record<string, unknown>, hear: (event: unknown) => void, gone: AbortSignal): void;
 }
 
 const MOST = 20 * 1024 * 1024;
@@ -60,8 +64,21 @@ export class Server {
         if (event) {
             const gone = new AbortController();
             res.on("close", () => { if (!res.writableEnded) gone.abort(); });
-            const said = await caller.hook(event, body, gone.signal);
+            const said = await caller.hook?.(event, body, gone.signal);
             return end(200, said ?? {});
+        }
+        const command = /^\/do\/([\w-]+)$/.exec(url)?.[1];
+        if (command) {
+            let r: Result;
+            try { r = await caller.do(command, body); } catch (err) { r = { text: err instanceof Error ? err.message : String(err), failed: true }; }
+            return end(200, r);
+        }
+        if (url === "/follow" && caller.follow) {
+            const gone = new AbortController(), hear = (event: unknown): void => { if (!gone.signal.aborted) res.write(`${JSON.stringify(event)}\n`); }, still = setInterval(() => res.write("\n"), 20_000);
+            res.on("close", () => { clearInterval(still); gone.abort(); });
+            res.setHeader("Content-Type", "application/x-ndjson");
+            try { caller.follow(body, hear, gone.signal); } catch (err) { hear({ type: "error", text: err instanceof Error ? err.message : String(err) }); res.end(); }
+            return;
         }
         if (url !== "/mcp") return end(404);
         if (body.id === undefined) return end(202);   // (a notification: nothing to say to it)

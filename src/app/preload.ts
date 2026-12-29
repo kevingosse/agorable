@@ -23,9 +23,10 @@ contextBridge.exposeInMainWorld("agorable", {
     pickFiles: () => ipcRenderer.invoke("pick-files"),
     pathOf: (file: File) => webUtils.getPathForFile(file),
     openPath(path: string) { void ipcRenderer.invoke("open-path", path); },
-    go(fn: (where: string) => void) { ipcRenderer.on("go", (_, where: string) => fn(where)); },
+    go(fn: (where: string | null, draft?: { text: string; files: string[] }) => void) { ipcRenderer.on("go", (_, where: string | null, draft?: { text: string; files: string[] }) => fn(where, draft)); },
     problem(fn: (text: string) => void) { ipcRenderer.on("problem", (_, text: string) => fn(text)); },
     openFolder(which: string, id?: string) { void ipcRenderer.invoke("open-folder", which, id); },
+    within: (on?: boolean) => ipcRenderer.invoke("within", on),
     starts: (on?: boolean) => ipcRenderer.invoke("starts", on),
     frame(dark: boolean) { void ipcRenderer.invoke("frame", dark); },
 });
