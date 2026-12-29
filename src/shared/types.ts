@@ -74,7 +74,10 @@ export interface RoomInfo {
     name: string;
     about: string;
     color: string;
+    /** What's behind it. */
     scene: string;
+    /** How the user sees it: as a chat, or as a place where everybody stands and speaks in bubbles. */
+    view: "chat" | "place";
     members: string[];
 }
 

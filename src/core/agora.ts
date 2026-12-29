@@ -374,7 +374,7 @@ export class Agora {
 
     open(r: { name: string } & Partial<Omit<RoomInfo, "id">>): string {
         const id = slug(r.name, (x) => this.rooms.has(x) || fs.existsSync(this.home.roomOf(x)));
-        this.keep({ about: "", color: "#4E73D2", scene: "square", ...r, members: (r.members ?? []).filter((m) => this.all.has(m)), name: r.name.trim() || id, id });
+        this.keep({ about: "", color: "#4E73D2", scene: "square", view: "chat", ...r, members: (r.members ?? []).filter((m) => this.all.has(m)), name: r.name.trim() || id, id });
         for (const m of this.room(id).members) this.introduce(id, m);
         return id;
     }

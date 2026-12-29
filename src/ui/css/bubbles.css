@@ -12,6 +12,7 @@
 .bubble-text > * > * + * { margin-top: 6px; }
 .bubble code { padding: 1px 4px; background: #F1E2C6; }
 .bubble pre { margin: 0; padding: 7px 10px; background: #F6E9CF; box-shadow: none; border-radius: 0; overflow-x: auto; font-size: 12px; } .bubble pre code { padding: 0; background: none; } .bubble .copy { display: none; }
+.bubble .its-lines { white-space: pre-line; }
 .bubble ul, .bubble ol { margin: 0; padding-left: 17px; }
 .bubble a { color: inherit; }
 .bubble .unsaid { visibility: hidden; }

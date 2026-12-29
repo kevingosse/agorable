@@ -7,6 +7,7 @@
 
 import type { Items } from "./dom.ts";
 import type { Person } from "./state.ts";
+import type { RoomInfo } from "../shared/types.ts";
 
 /** Something of its own at the end of a conversation, or in the middle of it. */
 export interface Part { el: HTMLElement; refresh(): void; dispose(): void }
@@ -17,6 +18,8 @@ export interface There {
     terminal(id: string): void;
     card?(): void;
     personMenu?(p: Person): Items;
+    /** What a room is, and who's in it. */
+    room?(r: RoomInfo): void;
     /** What it runs on, to be changed. */
     modelChip?(d: { harness: string; model: string }, change: (x: { harness: string; model: string }) => void): HTMLElement;
     /** An extension that somebody made, to be turned on. */

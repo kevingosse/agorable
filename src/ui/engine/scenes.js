@@ -311,7 +311,8 @@
             el.append(thing);
         }
         el.append(...air);   // (what falls, or floats about)
-        return { el, k, W, H, floor, foot: low, dark: S.night ? S.night() : A.dark };
+        const stands = things.filter(([, , , how]) => !how).map(([thing, x, y]) => ({ x0: x - thing.width / 2, x1: x + thing.width / 2, y }));
+        return { el, k, W, H, floor, foot: low, dark: S.night ? S.night() : A.dark, stands };
     }
     // All of it on one canvas, at one pixel each. Clouds are left out.
     function flat(S) {

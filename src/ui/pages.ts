@@ -6,7 +6,7 @@
 
 import { Body, caretOf } from "./bodies.ts";
 import type { Doing, Who } from "./bodies.ts";
-import { ahead, button, fill, h, icon, list, menu, near, paint, plain, when } from "./dom.ts";
+import { ahead, button, fill, h, icon, list, menu, near, paint, plain, redraws, when } from "./dom.ts";
 import { composer, draft, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
 import * as home from "./home.ts";
@@ -141,11 +141,11 @@ export function everybody(): Page {
     function draw(): void {
         const q = search.value.trim().toLowerCase(), all = [...people.values()].filter((p) => !q || [p.name, p.job, p.folder ?? ""].join(" ").toLowerCase().includes(q)).sort((a, b) => touched(b) - touched(a));
         const group = (name: string, of: Person[]) => (of.length ? [h("h3", name), h("div.people", of.map(one))] : null);
-        fill(groups, group("Awake", all.filter(awake)), group("Asleep", all.filter((p) => !awake(p))), all.length ? null : h("p.dim", q ? "Nobody like that." : "Nobody yet."));
+        redraws(groups, () => fill(groups, group("Awake", all.filter(awake)), group("Asleep", all.filter((p) => !awake(p))), all.length ? null : h("p.dim", q ? "Nobody like that." : "Nobody yet.")));
     }
     function one(p: Person): HTMLElement {
         const said = touched(p), more = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e, { right: true }));
-        const el = h("div.person", { role: "button", tabindex: "0", onclick: () => home.show(p.id), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); more(e); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && e.target === el) home.show(p.id); } },
+        const el = h("div.person", { role: "button", tabindex: "0", data: { id: p.id }, onclick: () => home.show(p.id), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); more(e); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && e.target === el) home.show(p.id); } },
             tile(p, 46, p.live.status), h("span", h("b", p.name), h("span", p.job), h("small", [p.folder, awake(p) ? p.live.line : said ? when(said) : null].filter(Boolean).join(" · "))), button(p.pinned ? "Unpin" : "Pin", "pin", () => ask.change(p.id, { pinned: !p.pinned }), `pin${p.pinned ? " on" : ""}`));
         paint(el, accentOf(p.species, p.coat));
         return el;

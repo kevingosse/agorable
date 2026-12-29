@@ -8,7 +8,7 @@ its own, and a face.
 - Chats, for what you ask in passing: a box, and what's answered is read while it's written. They're in the list for the day, and found again after that.
 - A chat that you've told things you'd have to say again the next time offers to go on as an assistant. You see what it would be and what it would remember, correct that, and it hatches.
 - Assistants that run on [Claude Code](https://claude.com/claude-code): your own, unmodified, with your own plan. Each one is awake or asleep, and starts from its memory when it wakes up.
-- Rooms, where several of them talk, and you with them.
+- Rooms, where several of them talk, and you with them. Each one is seen as a chat, or as a place where they stand and speak in bubbles.
 - One box that finds or asks (Ctrl+K): an assistant, a room, a chat, or anything that was ever said, shown where it was said. What isn't found becomes a question.
 - Out of the window, on your desktop: drag an assistant or a chat past the edge. It stays where you put it, and what it has to say is said over its head. Click it for a small conversation, drag it back to send it home.
 - Ctrl+Space asks anything, from any program. Other keys can do that, or none.
@@ -23,8 +23,7 @@ its own, and a face.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
 
-Not there yet: rooms as places, and other programs to run on (Codex, Antigravity, Grok, Copilot). [The backlog](BACKLOG.md)
-has the details.
+Not there yet: other programs to run on (Codex, Antigravity, Grok, Copilot). [The backlog](BACKLOG.md) has the details.
 
 ## Try it
 

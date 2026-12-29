@@ -5,7 +5,7 @@
 // The left side: the rooms, the assistants, and the chats. Whoever's pinned or awake is in the list, and the others are asleep,
 // behind its last line. Chats are there for the day. Folded, it's a rail of pictures and numbers.
 
-import { button, fill, h, icon, menu, near, paint } from "./dom.ts";
+import { button, fill, h, icon, menu, near, paint, redraws } from "./dom.ts";
 import type { Icon } from "./dom.ts";
 import { accentOf, owl, stamp, tile } from "./look.ts";
 import { lifts, takes } from "./drag.ts";
@@ -24,14 +24,15 @@ export function build(): HTMLElement {
     side = h("aside.side");
     dress();
     on("cast unread look", dress);
-    on("person", (id) => { const p = people.get(id), c = chatAt(id), row = list.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`); if (row && (p || c)) row.replaceWith(p ? personRow(p) : chatRow(c!)); });
+    on("person", (id) => { const p = people.get(id), c = chatAt(id), row = list.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`); if (row && (p || c)) redraws(list, () => row.replaceWith(p ? personRow(p) : chatRow(c!))); });
     // (those of yesterday go away by themselves)
     setInterval(() => { const now = recent().map((c) => c.id).join(); if (now !== listed) dress(); }, 60_000);
     return side;
 }
 export const fold = (): void => ask.set({ side: settings.side === "rail" ? "wide" : "rail" });
 
-export function dress(): void {
+export function dress(): void { redraws(side, draw); }
+function draw(): void {
     const rail = settings.side === "rail", at = list?.scrollTop ?? 0, arrow = button(`${rail ? "Unfold" : "Fold"} the list (${cmd("B")})`, "sidebar", fold, "fold");
     side.classList.toggle("rail", rail);
     fill(side,

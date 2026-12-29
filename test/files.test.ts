@@ -133,6 +133,13 @@ test("what was said long ago is read a page at a time, without a line lost or tw
     assert.deepEqual(all.map((l) => l.n), Array.from({ length: 1500 }, (_, i) => i + 1));
 });
 
+test("a room that was made before it could be a place is a chat, and so is one that says something else", () => {
+    const root = folder(), home = new Home(root);
+    for (const [id, view] of [["old", undefined], ["odd", "cinema"], ["new", "place"]] as const) { fs.mkdirSync(home.roomOf(id), { recursive: true }); fs.writeFileSync(path.join(home.roomOf(id), "room.json"), JSON.stringify({ name: id, members: [], ...(view ? { view } : {}) })); }
+    assert.deepEqual(home.rooms().map((r) => [r.id, r.view]).sort(), [["new", "place"], ["odd", "chat"], ["old", "chat"]]);
+    fs.rmSync(root, { recursive: true });
+});
+
 test("what's worth telling the user when they're elsewhere", () => {
     const settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live }), chat = { id: "sea", title: "The sea" } as Chat;
     const worth = notices(() => ({ settings, assistant: () => live(null), room: () => ({ name: "Kitchen" }) as RoomInfo, chat: () => chat })), line = (where: string, l: Partial<Line>): News => ({ type: "line", where, line: { at: 1, from: "boo", name: "Boo", text: "", ...l } });

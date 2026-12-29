@@ -99,7 +99,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 ### 11. Rooms as places
 
 - [x] Assistants that move: they look at who's speaking, work, ask, and fall asleep
-- [ ] A room can be seen as a chat, or as a place where they stand and speak in bubbles
+- [x] A room can be seen as a chat, or as a place where they stand and speak in bubbles
 - [ ] Its background is drawn from a few words
 
 ### 12. Out on the desktop

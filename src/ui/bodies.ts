@@ -26,7 +26,7 @@ import "./engine/wardrobe.js";
 
 const C = engine(), { TAU, seg, ease, lerp } = C;
 // What they're drawn on, in their own pixels, and where they stand on it. The tallest can jump there, with a sign over its head.
-const W = 80, H = 72, GX = 40, GY = 68, FPS = 12;
+const W = 80, H = 76, GX = 40, GY = 68, FPS = 12;
 export const now = (): number => performance.now() / 1000;
 const ratio = (): number => window.devicePixelRatio || 1;
 const snap = (v: number): number => Math.round(v * ratio()) / ratio();

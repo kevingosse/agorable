@@ -17,8 +17,11 @@ interface Kit {
     choices(harness: string): Species[];
     accentOf(species: string, coat: string): string;
     SPECIES: Record<string, { coats: Record<string, { accent: string; colors?: Record<string, string> }> }>;
-    scenes: { all: Record<string, { name: string; about?: string }>; stamp(id: string, color: string, size?: number): HTMLElement; build(id: string, o: { w: number; h: number; foot: number; color: string; scale?: number }): { el: HTMLElement } };
+    scenes: { all: Record<string, { name: string; about?: string }>; stamp(id: string, color: string, size?: number): HTMLElement; build(id: string, o: { w: number; h: number; foot: number; color: string; scale?: number }): Scene };
 }
+/** A place that's drawn for some width and height, in its own pixels but for k: how big those are on the page. One can stand from
+ *  `floor`, the farthest, to `foot`. stands: what's on the floor there, so that nobody ends up behind it. dark: it's night there. */
+export interface Scene { el: HTMLElement; k: number; W: number; H: number; floor: number; foot: number; dark: boolean; stands: { x0: number; x1: number; y: number }[] }
 export interface Frame { data: Uint32Array; w: number; h: number; clear(): void; bbox(): { x: number; y: number; w: number; h: number } | null; part(draw: (layer: Layer) => void, outline?: string | null): void }
 export interface Layer { px(x: number, y: number, color: string, alpha?: number): void }
 /** Rows of pixels, one letter for each colour. */
