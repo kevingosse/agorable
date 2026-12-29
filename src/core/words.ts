@@ -76,6 +76,8 @@ export interface Around {
     memory: string;
     rooms: { room: RoomInfo; last: number; others: Assistant[] }[];
     others: Assistant[];
+    /** The guide for those who add something to Agorable. */
+    guide: string;
 }
 
 export function instructions(a: Assistant, around: Around): string {
@@ -119,6 +121,9 @@ The messages of a room are numbered. To post in one, give the number of the last
 ${others.map((o) => `- ${who(o)}`).join("\n")}
 
 An assistant who's asleep hears nothing. ${mayWake.length === others.length ? "You may wake any of them up when you need them." : mayWake.length ? `You may wake up ${mayWake.map((o) => o.name).join(", ")} when you need them. For the others, the user is asked first.` : "If you try to wake one of them up, the user is asked first."}` : "",
+        `# Changing Agorable
+
+Agorable can be changed: pages of its own for the user, something to see at a glance, another look, tools for assistants. When the user wants something like that, read ${around.guide} first. It says how.`,
         `# Your memory
 
 You only remember what you write down. Your own folder is ${around.own}, and your memory is ${around.memory}: plain files, organized however you like. Write there what you'll need another day, when you learn it: what the user likes, what was decided and why, where things are. Keep it short and current, and correct what's no longer true. You don't need to ask before writing there. Don't use any other memory you may have.

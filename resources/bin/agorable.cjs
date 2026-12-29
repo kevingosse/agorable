@@ -24,6 +24,10 @@ const HELP = `agorable: talk with the assistants in Agorable, from a script or a
                                  --after <room>=<number> to begin with what was missed, --people for who does what
   notify <text>                  tells the user something. --title <text>, --to <room or assistant>
   open [who or which room] [text]   brings the window up, with that in the box for the user to send, or not
+  extensions                     what was added to Agorable, and whether it's on
+  look <extension>               takes a picture of it. --place page, glance or panel, --dark, --width, --height
+  log <extension>                what went wrong with it lately
+  offer <extension>              only in an assistant's terminal: shows it to the user, who decides
   ready                          says whether Agorable runs
   say <text>                     only in an assistant's terminal: to the user, in their conversation
 
@@ -43,7 +47,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- the command line ----------
 
-const TAKES = ["as", "home", "from", "last", "seen", "about", "members", "add", "remove", "rooms", "title", "to"], MANY = ["file", "after"], MAYBE = ["wait", "read"], ALONE = ["json", "people", "help"];
+const TAKES = ["as", "home", "from", "last", "seen", "about", "members", "add", "remove", "rooms", "title", "to", "place", "width", "height"], MANY = ["file", "after"], MAYBE = ["wait", "read"], ALONE = ["json", "people", "help", "dark"];
 function parse(args) {
     const words = [], o = { file: [], after: [] };
     for (let i = 0; i < args.length; i++) {
@@ -103,13 +107,13 @@ async function main() {
 
     // what it's about
     const args = { as: o.as ?? process.env.AGORABLE_AS, files: o.file.map((f) => path.resolve(f)) };
-    const first = { read: "room", post: "room", send: "to", wake: "to", start: "to", sleep: "to", stop: "to", room: "name", open: "to" }[command];
+    const first = { read: "room", post: "room", send: "to", wake: "to", start: "to", sleep: "to", stop: "to", room: "name", open: "to", look: "id", log: "id", offer: "id" }[command];
     if (first && words.length) args[first] = words.shift();
-    if (first && args[first] === undefined && !["open", "sleep"].includes(command)) end(2, `agorable ${command} needs to know ${first === "room" ? "which room" : first === "name" ? "what it's called" : "who"}.`);
+    if (first && args[first] === undefined && !["open", "sleep"].includes(command)) end(2, `agorable ${command} needs to know ${first === "room" ? "which room" : first === "name" ? "what it's called" : first === "id" ? "which extension" : "who"}.`);
     if (words.length === 1 && words[0] === "-") { let text = ""; process.stdin.setEncoding("utf8"); for await (const d of process.stdin) text += d; args.text = text; } else if (words.length) args.text = words.join(" ");
-    for (const k of ["from", "last", "seen", "about", "members", "add", "remove", "title", "read"]) if (o[k] !== undefined) args[k] = o[k];
+    for (const k of ["from", "last", "seen", "about", "members", "add", "remove", "title", "read", "place", "width", "height", "dark"]) if (o[k] !== undefined) args[k] = o[k];
     if (o.to !== undefined && args.to === undefined) args.to = o.to;
-    for (const k of ["from", "last", "seen"]) if (args[k] !== undefined && !/^\d+$/.test(args[k])) end(2, `--${k} takes a number.`);
+    for (const k of ["from", "last", "seen", "width", "height"]) if (args[k] !== undefined && !/^\d+$/.test(args[k])) end(2, `--${k} takes a number.`);
 
     // whether it runs, or until it does
     const until = o.wait === undefined ? 0 : o.wait === "" ? Infinity : Date.now() + Number(o.wait) * 1000;

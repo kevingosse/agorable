@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld("agorable", {
     go(fn: (where: string | null, draft?: { text: string; files: string[] }) => void) { ipcRenderer.on("go", (_, where: string | null, draft?: { text: string; files: string[] }) => fn(where, draft)); },
     problem(fn: (text: string) => void) { ipcRenderer.on("problem", (_, text: string) => fn(text)); },
     openFolder(which: string, id?: string) { void ipcRenderer.invoke("open-folder", which, id); },
+    /** An extension's pages don't answer any more: what runs them is ended. */
+    endFrames: (id: string) => ipcRenderer.invoke("end-frames", id),
     within: (on?: boolean) => ipcRenderer.invoke("within", on),
     starts: (on?: boolean) => ipcRenderer.invoke("starts", on),
     frame(dark: boolean) { void ipcRenderer.invoke("frame", dark); },

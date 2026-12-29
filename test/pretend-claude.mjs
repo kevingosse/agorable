@@ -41,6 +41,17 @@ if (!args.length || args[0] === "auth") {
     await new Promise(() => {});
 }
 
+// For one task: it's read from the input, and what's printed is the answer.
+if (args.includes("--print")) {
+    let text = "";
+    for await (const d of process.stdin.setEncoding("utf8")) text += d;
+    if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: "task", args, cwd: process.cwd(), account, got: text })}\n`);
+    await new Promise((r) => setTimeout(r, Number(/^!wait (\d+)/.exec(text)?.[1] ?? 0)));
+    const broken = text.startsWith("!broken");
+    console.log(JSON.stringify({ type: "result", subtype: broken ? "error_during_execution" : "success", is_error: broken, result: broken ? "It broke" : `Done: ${text.split("\n").at(-1)}` }));
+    process.exit(broken ? 1 : 0);
+}
+
 const settings = JSON.parse(fs.readFileSync(option("--settings"), "utf8")), server = JSON.parse(fs.readFileSync(option("--mcp-config"), "utf8")).mcpServers.agorable;
 const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: option("--name"), ...what })}\n`); };
 const mode = option("--permission-mode");

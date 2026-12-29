@@ -4,6 +4,7 @@
 
 import "./css/base.css";
 import "./css/app.css";
+import "./css/extensions.css";
 import { begin } from "./state.ts";
 import { build } from "./home.ts";
 

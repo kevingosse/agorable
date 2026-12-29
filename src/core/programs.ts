@@ -44,7 +44,7 @@ export class Programs {
         return all[0] ?? null;
     }
 
-    private message(room: string, l: Line): Record<string, unknown> {
+    message(room: string, l: Line): Record<string, unknown> {
         return { type: "message", room, n: l.n, from: l.from, name: l.from === "you" ? "You" : l.name ?? this.a.name(l.from), text: l.text, ...(l.files?.length ? { files: l.files } : {}), ...(l.to ? { to: l.to } : {}), at: new Date(l.at).toISOString() };
     }
     private who(as: unknown): { id: string; name: string } {
@@ -71,9 +71,9 @@ export class Programs {
         return all;
     }
 
-    /** What a program asks for. What's wrong is thrown, and said to it. */
-    async do(command: string, args: Args): Promise<Result> {
-        const { a } = this;
+    /** What a program asks for. What's wrong is thrown, and said to it. as: when it's known already who that is. */
+    async do(command: string, args: Args, as?: { id: string; name: string }): Promise<Result> {
+        const { a } = this, who = (x: unknown): { id: string; name: string } => as ?? this.who(x);
         switch (command) {
             case "ready": return { text: "Agorable is ready.", data: { ready: true, home: a.home.root } };
             case "people": {
@@ -90,14 +90,14 @@ export class Programs {
                 return { text: messages.map((m) => `#${m.n} ${m.name}, ${stamp(Date.parse(String(m.at)))}: ${m.text}${m.files ? ` [${(m.files as string[]).join(", ")}]` : ""}`).join("\n") || "Nothing.", data: { room: r.id, last, messages } };
             }
             case "post": {
-                const me = this.who(args.as), r = this.room(args.room), words = text(args.text), files = this.files(args.files), last = a.log(roomKey(r.id)).last;
+                const me = who(args.as), r = this.room(args.room), words = text(args.text), files = this.files(args.files), last = a.log(roomKey(r.id)).last;
                 if (!words && !files.length) throw new Error("There's nothing to post in that.");
                 if (args.seen !== undefined && Number(args.seen) < last) return { text: `Not posted: somebody spoke since message ${Number(args.seen)}. The last one is ${last}.`, data: { last }, failed: true };
                 const line = a.number(r, { at: Date.now(), from: me.id, name: me.name, text: words, ...(files.length ? { files } : {}) });
                 return { text: `Posted. It's message ${line.n}.`, data: { n: line.n } };
             }
             case "send": case "wake": {
-                const me = this.who(args.as), to = this.assistant(args.to), words = text(args.text), files = this.files(args.files), up = a.live(to.id).status !== "asleep";
+                const me = who(args.as), to = this.assistant(args.to), words = text(args.text), files = this.files(args.files), up = a.live(to.id).status !== "asleep";
                 if (command === "wake" && up) return { text: `${to.name} is awake already: nothing was sent.`, data: { awake: true, woken: false } };
                 if (command === "send" && !words && !files.length) throw new Error("There's nothing to send in that.");
                 const id = words || files.length ? a.post(to.id, { from: me.id, name: me.name, text: words, ...(files.length ? { files } : {}), ...(command === "wake" ? { wake: true } : {}) }) : null;
@@ -130,7 +130,7 @@ export class Programs {
                 return { text: `${was ? "Changed" : "Made"}: ${r.name} (${r.id}), with ${r.members.map(a.name).join(", ") || "nobody"}.`, data: { id, members: r.members, made: !was } };
             }
             case "notify": {
-                const me = this.who(args.as), words = text(args.text);
+                const me = who(args.as), words = text(args.text);
                 if (!words) throw new Error("There's nothing to tell in that.");
                 a.tell({ type: "notify", title: text(args.title) || me.name, body: words, where: args.to === undefined ? null : this.where(args.to) });
                 return { text: "The user is told." };
@@ -139,8 +139,22 @@ export class Programs {
                 a.tell({ type: "open", where: args.to === undefined ? null : this.where(args.to), text: text(args.text), files: this.files(args.files) });
                 return { text: "It's in front." };
             }
+            case "extensions": {
+                const all = a.extensions.list();
+                return { text: all.map((x) => `${x.name} (${x.id}): ${x.wrong ? `broken. ${x.wrong}` : x.on ? "on" : x.more.length ? "off, until the user agrees to what it wants now" : "off"}`).join("\n") || "None yet.", data: all };
+            }
+            case "log": return { text: a.extensions.logged(this.extension(args.id)) || "Nothing went wrong." };
+            case "look": {
+                const id = this.extension(args.id), file = await a.picture({ id, place: String(args.place ?? "page"), dark: !!args.dark, width: Number(args.width) || 0, height: Number(args.height) || 0 }), log = a.extensions.logged(id);
+                return { text: `Here's a picture of it: ${file}${log ? `\n\nThe end of its log:\n${log.split("\n").slice(-12).join("\n")}` : ""}`, data: { file } };
+            }
             default: throw new Error(`There's no command called "${command}". "agorable help" has them all.`);
         }
+    }
+    private extension(x: unknown): string {
+        const id = String(x ?? "");
+        if (!this.a.extensions.has(id)) throw new Error(`There's no extension "${id}" in ${this.a.extensions.dir}.`);
+        return id;
     }
     /** A conversation: a room, or an assistant. */
     private where(x: unknown): string {

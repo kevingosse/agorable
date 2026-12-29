@@ -91,6 +91,9 @@ export interface Harness {
     };
     /** Why one of those options can't be used, or null. Some would cut Agorable off from the program. */
     refuses(options: string[]): string | null;
+    /** For one task and nothing else: it's given on its standard input, and the program ends once it's done. read: what it
+     *  answered, out of all that it printed. Null when that didn't work. */
+    once(o: { cwd: string; model: string; permissions: Permissions; options: string[]; env: Record<string, string> }): Launch & { read(out: string): { text: string } | { wrong: string } };
     /** What one of its hooks means. */
     report(event: string, body: Record<string, unknown>): Report;
     gate(screen: string): Gate | null;

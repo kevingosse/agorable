@@ -1,0 +1,231 @@
+# Adding something to Agorable
+
+This is for whoever adds something to Agorable, or changes what was added: most of the time, an assistant that the user has
+asked for it. The user doesn't have to know any of this. (Agorable writes this file again each time it starts.)
+
+What's added is an **extension**: one folder in here, next to this file. It's loaded as soon as it's saved, and loaded again
+at each change. There's nothing to restart, and nothing else to touch.
+
+It's off until the user turns it on. When it's ready, offer it from your terminal with `agorable offer <its folder>`: they
+see what it is and what it wants, and decide. Once it's on, what you change in it is there at once. If you make it want more
+than what they agreed to, it's off until they agree again.
+
+## A first one
+
+`tides/extension.json`:
+
+```json
+{
+    "name": "Tides",
+    "icon": "calendar",
+    "what": "When the water's high today",
+    "page": "page.html",
+    "glance": "glance.html"
+}
+```
+
+`tides/page.html`:
+
+```html
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="agorable.css">
+<script src="agorable.js"></script>
+<h1>Tides</h1>
+<p class="row"><label>Port <input id="port"></label> <button class="btn main" id="save">Save</button></p>
+<p class="dim" id="said"></p>
+<script type="module">
+    await agorable.ready;
+    const port = document.getElementById("port"), said = document.getElementById("said");
+    port.value = await agorable.store.get("port", "Brest");
+    document.getElementById("save").onclick = async () => {
+        await agorable.store.set("port", port.value);
+        said.textContent = `Saved: ${port.value}`;
+    };
+</script>
+```
+
+`tides/glance.html`:
+
+```html
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="agorable.css">
+<script src="agorable.js"></script>
+<span>High at <b>16:12</b></span>
+```
+
+`agorable.js` and `agorable.css` are there for every page: you don't write them, and they aren't in your folder.
+
+## extension.json
+
+| | |
+|---|---|
+| `name` | What it's called: letters, digits and spaces |
+| `icon` | One of: calendar, chart, gauge, book, bell, bolt, globe, heart, star, list, chat, folder, gear, search, puzzle |
+| `what` | What it's for, in a few words. The user reads that before they say yes |
+| `page` | A page of its own, in a tab at the top of the window, with all the room there is |
+| `glance` | Something small that's always there, at the right end of the tabs. It's 30 px high, and as wide as what's in it, 320 px at most |
+| `panel` | Something beside a conversation, 300 px wide. The user opens it with a button above that conversation |
+| `style` | A style sheet for Agorable's own window. Its colours are variables (`--bg`, `--side`, `--t1`, `--a`...), on `[data-look="light"]` and `[data-look="dark"]` |
+| `program` | A program that runs as long as Agorable does: `["node", "program.js"]`, or anything else that's on this computer. Node is always there |
+| `tools` | What it lets assistants do: a list of `{ "name", "description", "inputSchema" }`, as in MCP. Its program answers them. Assistants find a new one the next time they wake up, as `<folder>_<name>` |
+| `needs` | What it uses of Agorable: a list of the words below |
+| `sites` | The sites its pages may load something from: `["https://api.example.com"]`. Its program can go anywhere |
+
+Only the name is always needed, and one thing to add. Ask for no more than what it uses: the user reads that list.
+
+| `needs` | what it allows |
+|---|---|
+| `people` | see who's there, and what they're doing |
+| `read` | read what's said in the rooms |
+| `post` | speak in the rooms, under its own name |
+| `rooms` | make rooms, and change who's in them |
+| `write` | write to assistants |
+| `wake` | wake them up, and put them to sleep |
+| `tasks` | have a task done by an assistant that's only there for that, on the user's plan |
+| `notify` | tell the user something when they're looking elsewhere |
+
+## What a page can do
+
+A page is a web page in a frame of its own. It can't see Agorable's window, the disk, nor other extensions. All it has is
+`agorable`, and everything there answers later (`await`). When something isn't allowed, it throws an error that says what's
+missing.
+
+```js
+await agorable.ready;                          // before anything else
+agorable.me                                    // { id, name, place, look, where }
+                                               // place: page, glance, panel or popover. look: light or dark
+                                               // where: the conversation that's shown, "obol" or "room:garden"
+agorable.on("look", (look) => {});             // the user went from light to dark. The style follows by itself
+agorable.on("where", (where) => {});           // they opened another conversation
+
+await agorable.store.set("port", "Brest");     // kept from one time to the next: anything that can be JSON
+await agorable.store.get("port", "nothing yet");
+await agorable.count(3);                       // the number on its tab. 0 takes it away
+agorable.open("https://example.com");          // in the user's browser. Links with target="_blank" do the same
+await agorable.copy("some text");
+agorable.go("room:garden");                    // shows a conversation
+agorable.draft("obol", "Look at this");        // puts that in the box of a conversation, for the user to send
+agorable.popover("more.html", { width: 420 }); // from a glance: another page of its own, under it
+agorable.log("something odd");                 // in its log
+
+// with what it needs in "needs"
+await agorable.people();                       // people: [{ id, name, job, status, line, rooms }]
+agorable.on("assistant", (a) => {});           // people: somebody's status changed
+await agorable.rooms();                        // read: [{ id, name, about, members, last }]
+await agorable.read("garden", { last: 50 });   // read: [{ n, from, name, text, files, at }]. Or { from: 120 }
+agorable.on("message", (m) => {});             // read: something was said in a room
+await agorable.post("garden", "All green");    // post
+await agorable.send("obol", "Can you look?");  // write. It reads that when it wakes up, if it's asleep
+await agorable.wake("obol", "There's mail");   // wake. Nothing happens if it's awake already
+await agorable.room("Garden", { members: ["obol"] });   // rooms: made, or changed
+await agorable.notify("It's done");            // notify
+await agorable.task("Sum up this page: ...", { folder: "D:\\notes", minutes: 20 });   // tasks: what was answered
+
+// with a program
+await agorable.ask("list", { of: "papers" });  // whatever its program answers
+agorable.on("changed", (data) => {});          // whatever its program tells
+```
+
+A page goes on when the user looks at something else, so what it has asked for still arrives. But it only begins when they
+open it for the first time: what has to work all the time, or to keep the number on the tab right, goes in a program.
+
+## A program
+
+It's for what a page can't do: files, other programs, a site that needs a key, or anything that goes on while nobody looks.
+It starts with Agorable, and ends with it.
+
+`errands/extension.json`:
+
+```json
+{
+    "name": "Errands",
+    "icon": "list",
+    "what": "What there is to buy, and assistants can add to it",
+    "page": "page.html",
+    "program": ["node", "program.js"],
+    "tools": [
+        {
+            "name": "add",
+            "description": "Adds something to the user's shopping list.",
+            "inputSchema": { "type": "object", "properties": { "what": { "type": "string" } }, "required": ["what"] }
+        }
+    ]
+}
+```
+
+`errands/program.js`:
+
+```js
+const agorable = require(process.env.AGORABLE_LIB);
+
+async function add(what) {
+    const list = [...await agorable.store.get("list", []), what];
+    await agorable.store.set("list", list);
+    agorable.count(list.length);
+    agorable.tell("changed", list);
+    return list;
+}
+agorable.answers({
+    list: () => agorable.store.get("list", []),
+    add: ({ what }) => add(what),
+});
+agorable.tools({
+    add: async ({ what }, who) => { await add(`${what} (${who.name})`); return "It's on the list."; },
+});
+agorable.store.get("list", []).then((list) => agorable.count(list.length));
+```
+
+`errands/page.html`:
+
+```html
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="agorable.css">
+<script src="agorable.js"></script>
+<h1>Errands</h1>
+<form class="row"><input class="grow" id="what" placeholder="Eggs"><button class="btn main">Add</button></form>
+<ul id="list"></ul>
+<script type="module">
+    await agorable.ready;
+    const show = (list) => document.getElementById("list").replaceChildren(...list.map((x) => Object.assign(document.createElement("li"), { textContent: x })));
+    agorable.on("changed", show);
+    show(await agorable.ask("list"));
+    document.querySelector("form").onsubmit = (e) => {
+        e.preventDefault();
+        agorable.ask("add", { what: document.getElementById("what").value });
+        e.target.reset();
+    };
+</script>
+```
+
+What `require(process.env.AGORABLE_LIB)` gives has everything a page has from `store` to `task`, and:
+
+- `answers({ name: (data) => ... })`: what its pages ask. It can take up to ten minutes, and the others don't wait for it.
+- `tools({ name: (args, who) => ... })`: what assistants call. The answer is a text. who is `{ id, name }`.
+- `tell(name, data)`: to its pages. When there's a lot that rarely changes, tell only what changed.
+- `on("message" | "assistant", fn)`: as in a page. `on("stop", fn)`: Agorable closes, or loads it again. It has 4 seconds.
+- `busy("Reading 12 papers")`: Agorable says so before it quits. `busy(null)` when that's over.
+- `data`: the folder for what it keeps. **Never write in your own folder**: each change there loads it again.
+
+End what you started when it stops. What it prints, and its errors, go to its log. If it ends by itself, it's started again
+once, and after that the user is told that it has stopped working.
+
+In another language, it's lines of JSON. On its input: `{"id":"a1","ask":"list","data":...}`,
+`{"id":"a2","tool":"add","args":{...},"who":{...}}`, `{"event":"message","data":{...}}`, `{"stop":true}`. On its output:
+`{"id":"a1","answer":...}` or `{"id":"a1","error":"..."}`, `{"tell":"changed","data":...}`, `{"count":3}`, `{"busy":"..."}`,
+and `{"id":"c1","call":"post","args":{"room":"garden","text":"..."}}`, that's answered with `{"id":"c1","answer":...}`. Its
+folders are in `AGORABLE_DATA`, and the folder it starts in.
+
+## Before you offer it
+
+- **Look at it.** `agorable look <folder>` takes a picture of it, says where that is, and gives the end of its log. `--place
+  glance` or `--place panel` for the others, `--dark`, and `--width 700`. As long as it's off, all it asks for is refused:
+  have it show something sensible then. Once it's on, look again.
+- Look at it in light and in dark, wide and narrow, with nothing to show and with a lot.
+- `agorable log <folder>` has what went wrong. `agorable extensions` says which ones there are, and what's wrong with them.
+- What isn't yours is only text: `textContent`, never `innerHTML`.
+- Write its words the way the user would say them. Say in `what` what it's for, not how it's made.
+- If something that's there already does what they want, tell them. If another extension is close to it, offer to change that
+  one, and read it first.

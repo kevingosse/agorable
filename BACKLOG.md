@@ -39,14 +39,14 @@ around it. Then what comes after. One commit for each piece, and it's ticked in 
 
 ### 5. Extensions
 
-- [ ] A page in a tab, with a number on it; something to see at a glance; a panel beside what's said; a style for the window
-- [ ] Each runs apart from the window, and one that fails or never ends only takes its own place with it
-- [ ] It's there as soon as its files are saved, without a restart
-- [ ] What it may do, asked before it's on: rooms, assistants, commands
-- [ ] A program behind it: started and ended with Agorable, asked to finish first, with a log. It works while its page is closed, and tells the page what changed
-- [ ] An assistant for one task only, started from an extension
-- [ ] Tools for the assistants
-- [ ] A guide that comes with the app, so that any assistant can make one
+- [x] A page in a tab, with a number on it; something to see at a glance; a panel beside what's said; a style for the window
+- [x] Each runs apart from the window, and one that fails or never ends only takes its own place with it
+- [x] It's there as soon as its files are saved, without a restart
+- [x] What it may do, asked before it's on: rooms, assistants, commands
+- [x] A program behind it: started and ended with Agorable, asked to finish first, with a log. It works while its page is closed, and tells the page what changed
+- [x] An assistant for one task only, started from an extension
+- [x] Tools for the assistants
+- [x] A guide that comes with the app, so that any assistant can make one
 
 ### 6. Moving in
 

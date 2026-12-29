@@ -23,6 +23,19 @@ export function port(): Port {
 
 export const folder = (): string => fs.mkdtempSync(path.join(os.tmpdir(), "agorable-test-"));
 
+/** The examples of the guide, as an assistant would copy them. */
+export function fromGuide(home: string, id: string): void {
+    const guide = fs.readFileSync(path.join(ROOT, "resources/extension/GUIDE.md"), "utf8"), all = [...guide.matchAll(/^`([a-z-]+)\/([\w.]+)`:\n\n```\w+\n([\s\S]*?)\n```$/gm)].filter((m) => m[1] === id);
+    if (!all.length) throw new Error(`The guide has no example called ${id}`);
+    extension(home, id, Object.fromEntries(all.map((m) => [m[2]!, m[3]!])));
+}
+/** Files of an extension, saved one after the other as an editor does. */
+export function extension(home: string, id: string, files: Record<string, unknown>): void {
+    const dir = path.join(home, "extensions", id);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [name, what] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), typeof what === "string" ? what : JSON.stringify(what));
+}
+
 type Truthy<T> = Exclude<T, false | null | undefined | 0 | "">;
 export async function until<T>(what: () => T, ms = 12_000): Promise<Truthy<T>> {
     for (const end = Date.now() + ms; Date.now() < end;) { const r = what(); if (r) return r as Truthy<T>; await new Promise((r) => setTimeout(r, 25)); }

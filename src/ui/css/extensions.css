@@ -1,0 +1,58 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* extensions.css: the tabs over the window, and the places that extensions draw in. */
+
+.window { display: flex; flex-direction: column; height: 100%; }
+.window > .app { flex: 1; height: auto; min-height: 0; }
+
+.topbar { display: flex; align-items: center; gap: 14px; height: 46px; flex: none; padding: 0 10px 0 12px; background: var(--side); border-bottom: 1px solid var(--line); user-select: none; -webkit-user-select: none; cursor: default; }
+[data-os="mac"] .topbar { padding-left: 80px; } [data-os="windows"] .topbar { padding-right: 146px; }
+.top-tabs { display: flex; align-items: center; gap: 3px; min-width: 0; } .top-tabs .icon-btn { flex: none; }
+.top-tab { display: flex; align-items: center; gap: 8px; height: 31px; min-width: 40px; padding: 0 11px 0 9px; border-radius: 8px; color: var(--t2); font-weight: 500; white-space: nowrap; }
+.top-tab:first-child, .top-tab > * { flex: none; } .top-tab > span { flex: 0 1 auto; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.top-tab .owl { width: 17px; height: 17px; } .top-tab .icon { color: var(--t3); }
+.top-tab:hover { background: var(--hover); color: var(--t1); }
+.top-tab.on { background: var(--raised); color: var(--t1); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(20, 12, 30, .1); }
+.top-end { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex: 1 0 60px; min-width: 0; overflow: hidden; }
+/* (the window's own buttons are over the tabs then, and not over what's under them) */
+[data-tabs][data-os="windows"] .head, [data-tabs][data-os="windows"] .has-card .head { padding-right: 10px; }
+[data-tabs][data-os="windows"] .card::before { content: none; }
+[data-tabs][data-os="mac"] .side-top { padding-left: 14px; }
+
+/* a page is only put out of sight when something else is shown: it goes on */
+.x-pages { flex: 1; min-height: 0; display: flex; } .x-pages > .x-slot { flex: 1; min-width: 0; }
+.x-slot { display: flex; min-height: 0; background: var(--bg); }
+.x-frame { display: flex; flex: 1; min-width: 0; min-height: 0; } .x-frame iframe { flex: 1; width: 100%; border: 0; background: none; color-scheme: normal; }
+.x-frame.x-glance { flex: none; height: 30px; -webkit-app-region: no-drag; visibility: hidden; } .x-frame.x-glance iframe { flex: none; height: 30px; border-radius: 8px; } .x-frame.x-glance.fits, .x-offer .x-frame.x-glance, .picture-of .x-frame.x-glance { visibility: visible; }
+
+.x-wreck { display: grid; align-content: center; justify-items: center; gap: 4px; width: min(560px, 100%); margin: auto; padding: 24px; text-align: center; }
+.x-wreck > .icon { margin-bottom: 6px; color: #C5394F; } .x-wreck.x-more > .icon { color: var(--t2); } .x-wreck b { font-size: 16px; } .x-wreck p { color: var(--t2); text-wrap: balance; }
+.x-wreck pre { max-width: 100%; max-height: 220px; margin: 10px 0 4px; padding: 9px 13px; overflow: auto; border-radius: 8px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; user-select: text; -webkit-user-select: text; }
+.x-wreck .offers { justify-content: center; } .x-wreck .x-wants { margin: 10px 0 4px; text-align: left; }
+.x-wants { display: grid; gap: 3px; padding-left: 17px; color: var(--t2); } .x-wants .much { color: #9A6408; } [data-look="dark"] .x-wants .much { color: #F2C766; }
+
+/* beside a conversation, where somebody's card goes */
+.card.x-panel { display: flex; flex-direction: column; overflow: hidden; } .card.x-panel::before { content: none; }
+.card.x-panel > header { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 8px 0 16px; flex: none; } .x-panel > header b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-panel > .x-slot { flex: 1; }
+[data-os="windows"]:not([data-tabs]) .card.x-panel > header { padding-right: 146px; }
+.x-panel .x-wreck { padding: 14px; }
+
+.x-bubble { position: fixed; z-index: 30; display: flex; max-height: calc(100% - 70px); border-radius: 10px; overflow: hidden; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), var(--shadow); visibility: hidden; } .x-bubble.fits { visibility: visible; } .x-bubble iframe { height: 40px; flex: 1; }
+
+.x-offer { display: grid; gap: 8px; padding: 13px 15px 14px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); }
+.x-offer header { display: flex; align-items: center; gap: 9px; } .x-offer header .dim { font-size: 12.5px; } .x-offer header .icon { color: var(--a-text); } .x-offer h4, .sheet h4 { margin: 2px 0 -3px; font-size: 12px; font-weight: 600; color: var(--t3); } .sheet h4 { margin: 12px 0 5px; }
+.x-offer .offers { margin-top: 4px; }
+.x-offer.settled { align-self: center; display: flex; align-items: center; gap: 7px; padding: 0; background: none; box-shadow: none; font-size: 12.5px; color: var(--t3); }
+.x-preview { display: flex; height: 270px; border-radius: 9px; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px var(--line); } .x-preview .x-frame { pointer-events: none; }
+.x-preview[data-place="glance"] { height: 46px; align-items: center; padding: 0 8px; background: var(--side); } .x-preview[data-place="panel"] { width: 300px; }
+
+.set-title { margin: 18px 0 4px; font-size: 12px; font-weight: 600; color: var(--t3); }
+.set-row .x-mark { color: var(--t2); } .set-row.ext small.bad { color: #C5394F; } [data-look="dark"] .set-row.ext small.bad { color: #F08A98; }
+
+/* a picture of one place, for whoever makes it */
+.picture-of { display: flex; height: 100vh; background: var(--bg); } .picture-of[data-place="glance"] { align-items: center; padding: 0 8px; background: var(--side); }
+.head .icon-btn.on { background: var(--press); color: var(--t1); }
+[data-tabs] .side:not(.rail) .app-mark, [data-tabs] .rail .app-mark { display: none; } [data-tabs] .rail .side-top { display: none; } [data-tabs] .rail .starters { padding-top: 8px; }

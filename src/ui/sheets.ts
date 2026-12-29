@@ -6,13 +6,14 @@
 
 import { fill, h, icon, menu, near, paint } from "./dom.ts";
 import type { Items } from "./dom.ts";
+import * as extensions from "./extensions.ts";
 import * as home from "./home.ts";
 import { TONES, WHAT, ideas as unused, ideaTile } from "./ideas.ts";
 import type { Idea } from "./ideas.ts";
 import { accentOf, choices, scenes, standing, still, tile, view } from "./look.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, signed } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, Permissions, RoomInfo, Settings } from "../shared/types.ts";
+import type { Assistant, ExtensionInfo, Permissions, RoomInfo, Settings } from "../shared/types.ts";
 import { roomKey, SIGN_IN } from "../shared/types.ts";
 import { Shell } from "./term.ts";
 
@@ -26,7 +27,7 @@ function open(title: string, body: HTMLElement, buttons: (HTMLElement | null)[],
     sheet = { wrap, from: document.activeElement };
     document.body.append(wrap);
     // (Tab stays in the dialog)
-    document.querySelector<HTMLElement>(".app")!.inert = true;
+    document.querySelector<HTMLElement>(".window")!.inert = true;
     const first = el.querySelector<HTMLElement>("[data-first]") ?? el.querySelector<HTMLElement>("input");
     first?.focus({ preventScroll: true });
     if (first instanceof HTMLInputElement) first.select();
@@ -38,7 +39,7 @@ export function close(): void {
     sheet = null;
     off?.();
     wrap.remove();
-    document.querySelector<HTMLElement>(".app")!.inert = false;
+    document.querySelector<HTMLElement>(".window")!.inert = false;
     if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } });
@@ -216,6 +217,17 @@ function remove(r: RoomInfo): void {
         [h("button.btn", { onclick: close, data: { first: "" } }, "Keep it"), h("button.btn.danger", { onclick: () => { close(); ask.closeRoom(r.id); } }, "Delete it")], { width: 420 });
 }
 
+// ---------- what was added ----------
+
+export function turnOn(x: ExtensionInfo): void {
+    if (x.wrong) { ask.againExtension(x.id); return; }
+    open(`Turn ${x.name} on?`, extensions.agrees(x), [h("button.btn", { onclick: settingsSheet }, "Back"), h("button.btn", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.main", { data: { first: "" }, onclick: () => { ask.turnExtension(x.id, true); settingsSheet(); } }, "Turn it on")], { width: 460 });
+}
+export function removeExtension(x: ExtensionInfo): void {
+    open(`Remove ${x.name}?`, h("p", `Its folder goes to the ${mac ? "Trash" : "recycle bin"}, with all that it kept. If it's only in the way, turn it off.`),
+        [h("button.btn", { onclick: close, data: { first: "" } }, "Keep it"), h("button.btn.danger", { onclick: () => { close(); ask.removeExtension(x.id); } }, "Remove it")], { width: 420 });
+}
+
 // ---------- the settings ----------
 
 // The usual account, and the others there may be.
@@ -267,11 +279,12 @@ export function settingsSheet(): void {
         row("When I close the window", mac ? null : "Agorable stays next to the clock, or not", choice<boolean>([[true, "Everybody stays at work"], [false, "Quit"]], settings.stays, (stays) => ask.set({ stays }))),
         starts === null ? null : row("Start with the computer", "Without opening its window", choice<boolean>([[true, "Yes"], [false, "No"]], starts, (on_) => { starts = on_; void bridge.starts(on_); })),
         within === null ? null : row("The “agorable” command", "For your scripts, in any terminal", choice<boolean>([[true, "Yes"], [false, "No"]], within, (yes) => { within = yes; bridge.within(yes).catch(() => { within = !yes; draw(); }); })),
-        row("Where everything is", root, h("button.btn.small", { onclick: () => bridge.openFolder("home") }, icon("folder", 14), "Open")));
+        row("Where everything is", root, h("button.btn.small", { onclick: () => bridge.openFolder("home") }, icon("folder", 14), "Open")),
+        ...extensions.rows());
     draw();
     void bridge.starts().then((is) => { starts = is; draw(); });
     void bridge.within().then((is) => { within = is; draw(); }, () => {});
     open("Settings", body, [h("button.btn.main", { onclick: close, data: { first: "" } }, "Done")], { width: 560 });
-    sheet!.off = on("cast signed", (what) => { if (!what) draw(); });
+    sheet!.off = on("cast signed extensions", (what) => { if (!what) draw(); });
     ask.whoIs();
 }

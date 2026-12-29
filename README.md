@@ -12,9 +12,10 @@ its own, and a face.
 - Several accounts, and each assistant runs on one of them.
 - Agorable stays next to the clock when its window is closed, and those who were awake go on where they were after a restart.
 - The `agorable` command, for your own scripts.
+- Extensions: a page of your own in a tab, something to see at a glance, a panel beside a conversation, another look, new things that assistants can do. You ask an assistant for it, it makes it, and nothing is on before you've seen what it wants and said yes.
 - The terminal behind each one, in its "..." menu.
 
-Not there yet: conversations with nobody in particular, assistants on the desktop, extensions, other programs to run on
+Not there yet: conversations with nobody in particular, assistants on the desktop, other programs to run on
 (Codex, Antigravity, Grok, Copilot), and an installer.
 
 ## Try it
@@ -44,6 +45,13 @@ agorable follow --rooms all --as Logbook
 `agorable help` has the rest. A program speaks under a name of its own, and nobody takes it for you. In an assistant's own
 terminal, the same command speaks as that assistant.
 
+## Add something to it
+
+Ask one of your assistants, in your own words: they know how it's done. An extension is a folder in `extensions`, in
+Agorable's own folder, with a small file that says what it adds and what it needs. It's loaded as soon as it's saved. Its
+pages run apart from the window and from each other, and can only do what you agreed to; its program, if it has one, runs as
+you do, and that's said too. [The guide](resources/extension/GUIDE.md) has everything.
+
 ## Work on it
 
 | | |
@@ -52,7 +60,7 @@ terminal, the same command speaks as that assistant.
 | `src/host` | The process that holds the terminals |
 | `src/app` | The Electron app: its window, and what that window may ask for |
 | `src/ui` | What's in the window |
-| `resources` | What comes with the app: the `agorable` command |
+| `resources` | What comes with the app: the `agorable` command, and what extensions are made with |
 
 ```
 npm run check          the types

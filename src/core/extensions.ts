@@ -1,0 +1,364 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What's added to Agorable: one folder for each, that an assistant or the user made. resources/extension/GUIDE.md is the
+// guide they have for it, and says what everything here means.
+//
+//   extensions/<id>/extension.json   its name, what it adds, and what it needs
+//   extension-data/<id>/             what it keeps, and log.txt, with what went wrong
+//   extensions.json                  which ones are on, and what the user agreed to
+//
+// Its pages run in the window, each in a frame of its own (ui/frames.ts). Its program, if it has one, runs here. Neither does
+// more than what the user has agreed to, and when that isn't enough any more, the user is asked again.
+
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { ExtensionInfo } from "../shared/types.ts";
+import type { Agora } from "./agora.ts";
+import { readJson, writeJson } from "./files.ts";
+import type { Programs } from "./programs.ts";
+import type { Tool } from "./server.ts";
+
+/** What it can need, one word each. (ui/extensions.ts has what the user reads about them.) */
+const NEEDS = ["people", "read", "post", "rooms", "write", "wake", "tasks", "notify"];
+/** What each of its calls takes. */
+const TAKES: Record<string, string | null> = { ready: null, people: "people", rooms: "read", read: "read", post: "post", room: "rooms", send: "write", wake: "wake", sleep: "wake", stop: "wake", notify: "notify" };
+const WAIT = 10 * 60_000, LOG = 512 * 1024;
+
+interface Manifest { name: string; icon: string; what: string; page?: string; glance?: string; panel?: string; style?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[] }
+interface Kept { on: boolean; agreed: string[]; by: string | null; no?: boolean }
+interface One {
+    id: string;
+    is: Manifest | null;
+    /** What it's called, also while its first file can't be read. */
+    name: string;
+    /** What's wrong with it, if anything is. */
+    wrong: string | null;
+    /** Another one each time it's loaded again. */
+    version: number;
+    count: number;
+    busy: string | null;
+    program: Program | null;
+    /** When it was loaded, and when its program fell over: some do that all the time. */
+    loads: number[];
+    fell: number;
+}
+
+/** What its folder can be called: that's also its address in the window. */
+const isId = (id: string): boolean => /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id) && id.length <= 40;
+
+/** What's in extension.json, or what's wrong with it, for whoever wrote it. */
+export function manifest(dir: string): Manifest {
+    let x: Record<string, unknown>;
+    try { x = JSON.parse(fs.readFileSync(path.join(dir, "extension.json"), "utf8")) as Record<string, unknown>; } catch (err) { throw new Error(`extension.json can't be read: ${err instanceof Error ? err.message : String(err)}`); }
+    const say = (what: string): never => { throw new Error(`extension.json: ${what}`); }, all = (key: string): string[] => { const v = x[key] ?? []; return Array.isArray(v) && v.every((s) => typeof s === "string") ? v as string[] : say(`"${key}" is a list of texts.`); };
+    const file = (key: string): Record<string, string> => {
+        const v = x[key];
+        if (v === undefined) return {};
+        if (typeof v !== "string" || path.isAbsolute(v) || v.split(/[\\/]/).includes("..")) return say(`"${key}" is the name of a file in its own folder.`);
+        return fs.existsSync(path.join(dir, v)) ? { [key]: v } : say(`"${key}" is "${v}", and there's no such file.`);
+    };
+    const name = typeof x.name === "string" ? x.name.trim() : "";
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} ._'-]{0,39}$/u.test(name)) say('"name" is letters, digits and spaces, 40 at most.');
+    const needs = all("needs"), sites = all("sites"), program = all("program"), odd = needs.find((n) => !NEEDS.includes(n)), site = sites.find((s) => !/^(https?|wss?):\/\/[\w*.-]+(:\d+)?$/.test(s));
+    if (odd) say(`"needs" has "${odd}". It can have: ${NEEDS.join(", ")}.`);
+    if (site) say(`"sites" has "${site}". One looks like "https://api.example.com".`);
+    const tools = (Array.isArray(x.tools) ? x.tools : []).map((t: Partial<Tool>) => (/^[a-z][a-z0-9_]{0,39}$/.test(t.name ?? "") && t.description ? { name: t.name!, description: t.description, inputSchema: t.inputSchema ?? { type: "object" as const, properties: {} } } : say(`each of "tools" has a name (small letters, digits and _) and a description.`)));
+    if (tools.length && !program.length) say('"tools" are answered by its "program", and it has none.');
+    const it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...file("page"), ...file("glance"), ...file("panel"), ...file("style"), ...(program.length ? { program } : {}), tools, needs, sites };
+    return Object.keys(it).some((k) => ["page", "glance", "panel", "style", "program"].includes(k)) ? it : say('it adds nothing. It has a "page", a "glance", a "panel", a "style" or a "program".');
+}
+/** Everything the user has to agree to. */
+const wants = (m: Manifest): string[] => [...m.needs, ...m.sites.map((s) => `site:${s}`), ...m.tools.map((t) => `tool:${t.name}`), ...(m.program ? ["program"] : []), ...(m.style ? ["style"] : [])];
+
+export class Extensions {
+    readonly dir: string;
+    private a: Agora;
+    private programs: Programs;
+    private bin: string;
+    private all = new Map<string, One>();
+    private kept: Record<string, Kept>;
+    private watcher: fs.FSWatcher | null = null;
+    private soon = new Map<string, NodeJS.Timeout>();
+    private closing = false;
+
+    /** resources: where the files are that come with Agorable. */
+    constructor(a: Agora, programs: Programs, resources: string) {
+        this.a = a;
+        this.programs = programs;
+        this.bin = path.join(resources, "extension");
+        this.dir = path.join(a.home.root, "extensions");
+        fs.mkdirSync(this.dir, { recursive: true });
+        this.kept = readJson<Record<string, Kept>>(this.file) ?? {};
+        a.on((n) => {
+            if (n.type === "line" && n.line.n && n.where.startsWith("room:")) this.hears("read", "message", () => programs.message(n.where.slice(5), n.line), n.line.from);
+            if (n.type === "assistant") { const { id, name, live } = n.assistant; this.hears("people", "assistant", () => ({ id, name, status: live.status, line: live.line })); }
+        });
+    }
+    /** Something happened, for those that may know. from: who did it, and doesn't have to be told. */
+    private hears(need: string, event: string, what: () => unknown, from = ""): void {
+        const all = [...this.all.values()].filter((x) => from !== `program:${x.id}` && this.may(x, need));
+        if (!all.length) return;
+        const data = what();
+        for (const x of all) {
+            x.program?.send({ event, data });
+            if (x.is!.page || x.is!.glance || x.is!.panel) this.a.tell({ type: "extension-says", id: x.id, what: event, data });
+        }
+    }
+    private get file(): string { return path.join(this.a.home.root, "extensions.json"); }
+    dataOf(id: string): string { return path.join(this.a.home.root, "extension-data", id); }
+
+    start(): void {
+        const guide = path.join(this.bin, "GUIDE.md");
+        if (fs.existsSync(guide)) fs.copyFileSync(guide, path.join(this.dir, "GUIDE.md"));
+        for (const d of fs.readdirSync(this.dir, { withFileTypes: true })) if (d.isDirectory() && !d.name.startsWith(".")) this.load(d.name);
+        this.watcher = fs.watch(this.dir, { recursive: true }, (_, name) => {
+            const [id, ...rest] = (name ?? "").split(/[\\/]/);
+            if (!id || id.startsWith(".") || /^GUIDE\.md/.test(id) || rest.some((r) => r === "node_modules" || r.startsWith(".")) || /(~|\.tmp|\.swp|\.log)$/.test(rest.at(-1) ?? "")) return;
+            // (several files are often saved one after the other)
+            clearTimeout(this.soon.get(id));
+            this.soon.set(id, setTimeout(() => { this.soon.delete(id); if (!this.closing) this.load(id); }, 350));
+        });
+        this.watcher.on("error", () => { /* its folder is gone: nothing to follow any more */ });
+    }
+    async close(): Promise<void> {
+        this.closing = true;
+        this.watcher?.close();
+        for (const t of this.soon.values()) clearTimeout(t);
+        await Promise.all([...this.all.values()].map((x) => x.program?.stop()));
+    }
+
+    // ---------- from its folder to something that's on ----------
+
+    private load(id: string): void {
+        const dir = path.join(this.dir, id), was = this.all.get(id);
+        if (!fs.existsSync(path.join(dir, "extension.json"))) {
+            // (begun, and without its first file yet; or gone)
+            if (was) { void was.program?.stop(); this.all.delete(id); this.changed(); }
+            return;
+        }
+        const now = Date.now(), x: One = { id, is: null, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, count: 0, busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
+        try {
+            if (!isId(id)) throw new Error(`Its folder is called "${id}". It has to be small letters, digits and dashes, 40 at most, and begin with a letter.`);
+            x.is = manifest(dir);
+            x.name = x.is.name;
+            if (["you", "user", "the user", "app", "agorable"].includes(x.name.toLowerCase())) throw new Error(`extension.json: "${x.name}" is somebody else here.`);
+            if (this.a.find(x.is.name)) throw new Error(`extension.json: an assistant is called "${x.is.name}" already.`);
+            if (x.loads.length > 12) throw new Error("It changes the files in its own folder all the time, and is loaded again each time. What it keeps goes in its data folder.");
+        } catch (err) { x.wrong = err instanceof Error ? err.message : String(err); this.log(id, x.wrong); }
+        this.all.set(id, x);
+        const go = (): void => { if (this.all.get(id) === x && !this.closing) this.run(x); };
+        if (was?.program) void was.program.stop().then(go); else go();
+        this.changed();
+    }
+    private run(x: One): void {
+        if (!this.isOn(x) || !x.is?.program || x.wrong) return;
+        const dir = path.join(this.dir, x.id), data = this.dataOf(x.id);
+        fs.mkdirSync(data, { recursive: true });
+        const p = x.program = new Program(x.is.program, dir, { ...this.a.around, AGORABLE_DATA: data, AGORABLE_LIB: path.join(this.bin, "program.cjs"), AGORABLE_HOME: this.a.home.root, AGORABLE_EXTENSION: x.id }, {
+            says: (m) => this.heard(x, m),
+            log: (text) => this.log(x.id, text),
+            over: (why) => {
+                if (x.program !== p) return;
+                x.program = null;
+                x.busy = null;
+                if (this.closing || this.all.get(x.id) !== x || !this.isOn(x)) return;
+                this.log(x.id, `Its program ended by itself: ${why}`);
+                // (once can happen. Twice in a minute, it isn't going to work)
+                if (Date.now() - x.fell > 60_000) { x.fell = Date.now(); setTimeout(() => { if (this.all.get(x.id) === x && !x.program && !this.closing) this.run(x); }, 1000); } else { x.wrong = `Its program ended by itself: ${why}`; }
+                this.changed();
+            },
+        });
+    }
+    private changed(): void { this.a.tell({ type: "extensions", extensions: this.list() }); }
+    private isOn(x: One): boolean { const k = this.kept[x.id]; return !!k?.on && !!x.is && wants(x.is).every((w) => k.agreed.includes(w)); }
+    private may(x: One, what: string): boolean { return this.isOn(x) && !!x.is?.needs.includes(what); }
+
+    list(): ExtensionInfo[] {
+        return [...this.all.values()].sort((a, b) => a.id.localeCompare(b.id)).map((x) => {
+            const k = this.kept[x.id], { icon = "puzzle", what = "", page, glance, panel, style, needs = [] } = x.is ?? {}, more = k?.on && x.is ? wants(x.is).filter((w) => !k.agreed.includes(w)) : [];
+            // (one that's on and can't be read any more is still there, to say so)
+            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...(page ? { page } : {}), ...(glance ? { glance } : {}), ...(panel ? { panel } : {}), ...(style ? { style } : {}), wrong: x.wrong, version: x.version, count: x.count, runs: !!x.program };
+        });
+    }
+    has(id: string): boolean { return this.all.has(id); }
+    /** For the window: where its files are, and which sites its pages may use. */
+    folder(id: string): { dir: string; sites: string[] } | null { const x = this.all.get(id); return x ? { dir: path.join(this.dir, id), sites: this.isOn(x) ? x.is!.sites : [] } : null; }
+
+    /** The user says yes to what it wants now, or turns it off. */
+    turn(id: string, on: boolean): void {
+        const x = this.all.get(id);
+        if (!x || (on && !x.is)) return;
+        this.keep(id, { on, no: !on, ...(on ? { agreed: wants(x.is!) } : {}) });
+        if (on) { if (x.wrong && !this.closing) return this.load(id); if (!x.program) this.run(x); } else { void x.program?.stop(); x.program = null; x.count = 0; x.busy = null; }
+        this.changed();
+    }
+    private keep(id: string, what: Partial<Kept>): void {
+        this.kept = { ...this.kept, [id]: { ...(this.kept[id] ?? { on: false, agreed: [], by: null }), ...what } };
+        writeJson(this.file, this.kept);
+    }
+    /** Loads it again: after it failed. */
+    again(id: string): void { const x = this.all.get(id); if (x) { x.fell = 0; x.loads = []; this.load(id); } }
+    async remove(id: string, discard: (dir: string) => Promise<void>): Promise<void> {
+        const x = this.all.get(id);
+        if (!x) return;
+        await x.program?.stop();
+        await discard(path.join(this.dir, id));
+        await discard(this.dataOf(id));
+        this.all.delete(id);
+        const { [id]: _, ...others } = this.kept;
+        this.kept = others;
+        writeJson(this.file, this.kept);
+        this.changed();
+    }
+    /** An assistant made it, or changed it, and thinks it's ready to be seen. */
+    offer(id: string, by: string): ExtensionInfo {
+        const x = this.all.get(id);
+        if (!x) throw new Error(`There's no extension "${id}" in ${this.dir}. It's a folder with an extension.json in it.`);
+        if (x.wrong) throw new Error(x.wrong);
+        this.keep(id, { by, no: false });
+        this.changed();
+        return this.list().find((e) => e.id === id)!;
+    }
+    /** What the ones that are in the middle of something are doing. */
+    busy(): string[] { return [...this.all.values()].filter((x) => x.busy).map((x) => x.name); }
+
+    // ---------- what it asks for ----------
+
+    /** Its pages and its program ask for the same things. What they may not do is refused, and says what's missing. */
+    async does(id: string, method: string, args: Record<string, unknown> = {}): Promise<unknown> {
+        const x = this.all.get(id);
+        // (also before it's on: that's when most goes wrong)
+        if (method === "log" && x) { this.log(id, String(args.text).slice(0, 4000)); return null; }
+        if (!x?.is || !this.isOn(x)) throw new Error(`"${id}" isn't on.`);
+        switch (method) {
+            case "store.get": return (this.store(id)[String(args.key)] ?? null);
+            case "store.set": { const { [String(args.key)]: _, ...all } = this.store(id); writeJson(path.join(this.dataOf(id), "store.json"), args.value === undefined || args.value === null ? all : { ...all, [String(args.key)]: args.value }); return null; }
+            case "count": x.count = Math.max(0, Math.floor(Number(args.n) || 0)); this.changed(); return null;
+            case "busy": x.busy = args.what ? String(args.what) : null; return null;
+            case "task": if (!this.may(x, "tasks")) throw new Error('That takes "tasks" in "needs".'); return this.a.task({ name: x.is.name, id }, args);
+        }
+        const need = TAKES[method];
+        if (need === undefined) throw new Error(`There's nothing called "${method}".`);
+        if (need && !this.may(x, need)) throw new Error(`That takes "${need}" in "needs".`);
+        const r = await this.programs.do(method, args, { id: `program:${id}`, name: x.is.name });
+        if (r.failed) throw new Error(r.text);
+        return r.data ?? null;
+    }
+    private store(id: string): Record<string, unknown> { return readJson<Record<string, unknown>>(path.join(this.dataOf(id), "store.json")) ?? {}; }
+
+    /** One of its pages asks its program something. */
+    async ask(id: string, what: string, data: unknown): Promise<unknown> {
+        const x = this.all.get(id);
+        if (!x?.is?.program) throw new Error("It has no program to ask.");
+        // (it may only be starting, or starting again)
+        for (let left = 60; left && !x.program && !x.wrong && this.isOn(x) && this.all.get(id) === x; left--) await new Promise((r) => setTimeout(r, 50));
+        if (!x.program) throw new Error(x.wrong ?? "Its program isn't running.");
+        return x.program.ask({ ask: what, data: data ?? null });
+    }
+    private heard(x: One, m: Record<string, unknown>): void {
+        if (this.all.get(x.id) !== x) return;
+        if (typeof m.tell === "string") this.a.tell({ type: "extension-says", id: x.id, what: m.tell, data: m.data ?? null });
+        if ("count" in m) void this.does(x.id, "count", { n: m.count }).catch(() => {});
+        if ("busy" in m) void this.does(x.id, "busy", { what: m.busy }).catch(() => {});
+        if ("log" in m) this.log(x.id, String(m.log));
+        if (typeof m.call === "string") {
+            const reply = (r: Record<string, unknown>): void => { if (m.id !== undefined) x.program?.send({ id: m.id, ...r }); };
+            this.does(x.id, m.call, (m.args ?? {}) as Record<string, unknown>).then((answer) => reply({ answer }), (err: unknown) => reply({ error: err instanceof Error ? err.message : String(err) }));
+        }
+    }
+
+    // ---------- tools for assistants ----------
+
+    get tools(): Tool[] { return [...this.all.values()].filter((x) => this.isOn(x)).flatMap((x) => x.is!.tools.map((t) => ({ ...t, name: `${x.id.replaceAll("-", "_")}_${t.name}`, description: `${t.description} (From "${x.is!.name}", that was added to Agorable.)` }))); }
+    /** Null when there's no such tool. */
+    tool(name: string, args: Record<string, unknown>, who: { id: string; name: string }): Promise<string> | null {
+        for (const x of this.all.values()) {
+            const t = this.isOn(x) ? x.is!.tools.find((o) => `${x.id.replaceAll("-", "_")}_${o.name}` === name) : undefined;
+            if (!t) continue;
+            if (!x.program) return Promise.reject(new Error(x.wrong ?? `"${x.is!.name}" isn't running.`));
+            return x.program.ask({ tool: t.name, args, who }).then((r) => (typeof r === "string" ? r : JSON.stringify(r, null, 1) ?? "Done."));
+        }
+        return null;
+    }
+
+    // ---------- what went wrong ----------
+
+    log(id: string, text: string): void {
+        const file = path.join(this.dataOf(id), "log.txt");
+        try {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            if (fs.existsSync(file) && fs.statSync(file).size > LOG) fs.renameSync(file, `${file}.old`);
+            fs.appendFileSync(file, `${new Date().toISOString().slice(0, 19).replace("T", " ")}  ${text.trimEnd()}\n`);
+        } catch { /* it isn't worth more than that */ }
+    }
+    logged(id: string): string { try { return fs.readFileSync(path.join(this.dataOf(id), "log.txt"), "utf8").trimEnd().split("\n").slice(-60).join("\n"); } catch { return ""; } }
+}
+
+/** What went wrong, out of the last lines that a program printed: the error itself, and where, without what's around it. */
+export function reason(lines: string[]): string {
+    const mine = lines.filter((l) => !/^Node\.js v|\((node:|.*[\\/]node_modules[\\/])|^\s+at node:|^\s*$/.test(l)), at = mine.findLastIndex((l) => /^\s*(Uncaught )?[\w.]*(Error|Exception)\b/.test(l));
+    return (at < 0 ? mine.slice(-6) : mine.slice(at, at + 5)).join("\n").trim();
+}
+/** Its program: lines of JSON on its input and output. It starts and ends with Agorable. */
+class Program {
+    private child: ChildProcess;
+    private waiting = new Map<string, { done: (x: unknown) => void; fail: (e: Error) => void; late: NodeJS.Timeout }>();
+    private n = 0;
+    private ended: Promise<void>;
+    private last: string[] = [];
+
+    constructor([file, ...args]: string[], cwd: string, env: Record<string, string>, on: { says(m: Record<string, unknown>): void; log(text: string): void; over(why: string): void }) {
+        // (Agorable is a Node too: nobody needs to have another one)
+        const node = file === "node";
+        this.child = spawn(node ? process.execPath : file!, args, { cwd, env: { ...env, ...(node ? { ELECTRON_RUN_AS_NODE: "1" } : {}) }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+        let over = (): void => {};
+        this.ended = new Promise((r) => { over = r; });
+        const end = (why: string): void => { over(); for (const w of this.waiting.values()) { clearTimeout(w.late); w.fail(new Error("Its program ended.")); } this.waiting.clear(); on.over(why); };
+        this.child.on("error", (err) => end(/ENOENT/.test(err.message) ? `there's no program called "${file}" on this computer` : err.message));
+        this.child.on("close", (code) => end(reason(this.last) || `code ${code}`));
+        this.child.stdin!.on("error", () => {});
+        const lines = (from: NodeJS.ReadableStream, each: (l: string) => void): void => { let text = ""; from.setEncoding("utf8"); from.on("data", (d: string) => { text += d; const all = text.split("\n"); text = all.pop()!; for (const l of all) if (l.trim()) each(l.trimEnd()); }).on("end", () => { if (text.trim()) each(text.trimEnd()); }); };
+        const note = (l: string): void => { this.last = [...this.last, l].slice(-60); on.log(l); };
+        lines(this.child.stderr!, note);
+        lines(this.child.stdout!, (l) => {
+            let m: unknown;
+            try { m = JSON.parse(l); } catch { return note(l); }
+            if (!m || typeof m !== "object" || Array.isArray(m)) return note(l);
+            const { id, answer, error, call } = m as Record<string, unknown>, w = call === undefined ? this.waiting.get(String(id)) : undefined;
+            if (!w) return on.says(m as Record<string, unknown>);
+            this.waiting.delete(String(id));
+            clearTimeout(w.late);
+            if (error !== undefined) w.fail(new Error(String(error))); else w.done(answer ?? null);
+        });
+    }
+    send(m: unknown): void { if (this.child.stdin!.writable) this.child.stdin!.write(`${JSON.stringify(m)}\n`); }
+    ask(m: Record<string, unknown>): Promise<unknown> {
+        const id = `a${++this.n}`;
+        return new Promise((done, fail) => {
+            const late = setTimeout(() => { this.waiting.delete(id); fail(new Error("Its program didn't answer.")); }, WAIT);
+            this.waiting.set(id, { done, fail, late });
+            this.send({ id, ...m });
+        });
+    }
+    private stopping: Promise<void> | null = null;
+    /** It's asked to finish first, and has a few seconds for it. Then it ends, with all that it started. */
+    stop(): Promise<void> {
+        return this.stopping ??= (async () => {
+            this.send({ stop: true });
+            this.child.stdin!.end();
+            const late = await Promise.race([this.ended.then(() => false), new Promise<boolean>((r) => { setTimeout(() => r(true), 4000).unref(); })]);
+            if (!late || this.child.pid === undefined) return;
+            endAll(this.child.pid);
+            await Promise.race([this.ended, new Promise((r) => { setTimeout(r, 2000).unref(); })]);
+        })();
+    }
+}
+/** Ends a program, and those it started. */
+export function endAll(pid: number): void {
+    if (process.platform === "win32") { spawn("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" }).on("error", () => {}); return; }
+    try { process.kill(-pid, "SIGKILL"); } catch { /* it ended meanwhile */ }
+}

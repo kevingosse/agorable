@@ -14,6 +14,6 @@ const node = { ...all, platform: "node", format: "cjs", outExtension: { ".js": "
 await Promise.all([
     build({ ...node, entryPoints: ["src/app/main.ts", "src/app/preload.ts"], outdir: "dist/app" }),
     build({ ...node, entryPoints: ["src/host/pty.ts"], outdir: "dist/host" }),
-    build({ ...all, format: "esm", entryPoints: ["src/ui/main.ts"], outdir: "dist/ui", loader: { ".woff2": "file" }, assetNames: "[name]" }),
+    build({ ...all, format: "esm", entryPoints: ["src/ui/main.ts", "src/ui/picture.ts"], splitting: true, outdir: "dist/ui", loader: { ".woff2": "file" }, assetNames: "[name]" }),
 ]);
-fs.copyFileSync("src/ui/index.html", "dist/ui/index.html");
+for (const page of ["index.html", "picture.html"]) fs.copyFileSync(`src/ui/${page}`, `dist/ui/${page}`);

@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Assistant, Answer, Guest, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
+import type { Assistant, Answer, ExtensionInfo, Guest, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
 import { isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -22,7 +22,9 @@ export interface Bridge {
     /** Somewhere to go, that was asked for outside of the window; and something for its box. */
     go(fn: (where: string | null, draft?: { text: string; files: string[] }) => void): void;
     problem(fn: (text: string) => void): void;
-    openFolder(which: "home" | "assistant" | "memory", id?: string): void;
+    openFolder(which: "home" | "assistant" | "memory" | "extension", id?: string): void;
+    /** Ends what runs the pages of an extension. */
+    endFrames(id: string): Promise<void>;
     frame(dark: boolean): void;
     /** Whether terminals find the "agorable" command; or decides it. */
     within(on?: boolean): Promise<boolean>;
@@ -36,7 +38,11 @@ export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true }, home = "", signed: Signed = {}, guests: Guest[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, accounts: [], stays: true }, home = "", signed: Signed = {}, guests: Guest[] = [], extensions: ExtensionInfo[] = [];
+/** For a window that shows nothing but one of them. */
+export const only = (x: ExtensionInfo[]): void => { extensions = x; };
+/** What the programs of extensions tell their pages, and what those pages may hear. */
+export const says = new Set<(id: string, what: string, data: unknown) => void>();
 
 const failed = (err: unknown): void => { console.error(err); emit("error", err instanceof Error ? err.message : String(err)); };
 const call = (method: string) => (...args: unknown[]): void => { bridge.call(method, ...args).catch(failed); };
@@ -66,6 +72,9 @@ export const ask = {
     open: (room: Partial<RoomInfo>) => bridge.call("open", room) as Promise<string>,
     earlier: (where: string, have: number) => bridge.call("earlier", where, have) as Promise<Line[]>,
     look: async () => { harnesses = await bridge.call("look") as HarnessInfo[]; emit("cast", ""); },
+    turnExtension: call("turnExtension") as (id: string, on: boolean) => void,
+    againExtension: call("againExtension") as (id: string) => void,
+    removeExtension: call("removeExtension") as (id: string) => void,
     whoIs: call("whoIs") as () => void,
     signIn: call("signIn") as (account: string) => void,
     signedIn: call("signedIn") as () => void,
@@ -77,9 +86,9 @@ export const ask = {
 };
 
 // ---------- what changes ----------
-// signed: who's signed in to the accounts. terminal-over: a plain one ended.
+// extensions: one was added, changed, or turned on or off. signed: who's signed in to the accounts. terminal-over: a plain one ended.
 // line: something was said (where). person: somebody changed (id). cast: somebody or a room came, went or changed. look.
-type Kind = "line" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "signed" | "terminal-over";
+type Kind = "line" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "signed" | "terminal-over" | "extensions";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -130,6 +139,8 @@ export async function begin(): Promise<void> {
             case "cleared": lines.set(n.where, [n.line]); unread.delete(n.where); emit("cleared", n.where); emit("unread", n.where); break;
             case "signed": signed = n.signed; emit("signed", ""); break;
             case "guests": guests = n.guests; emit("cast", "guests"); break;
+            case "extensions": extensions = n.extensions; emit("extensions", ""); break;
+            case "extension-says": for (const fn of says) fn(n.id, n.what, n.data); break;
             case "terminal-over": emit("terminal-over", n.id); break;
             case "read": if (unread.delete(n.where)) emit("unread", n.where); break;
         }
@@ -140,7 +151,7 @@ export async function begin(): Promise<void> {
     for (const r of s.rooms) rooms.set(r.id, r);
     for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
     for (const [k, v] of Object.entries(s.unread)) unread.set(k, v);
-    ({ harnesses, settings, home, signed, guests } = s);
+    ({ harnesses, settings, home, signed, guests, extensions } = s);
     dress();
     ready = true;
     // (a line that the picture has already isn't said twice)

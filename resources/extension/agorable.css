@@ -1,0 +1,42 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Agorable's own colours and controls, for the pages of extensions: with these, one looks like the rest of the window, in
+ * light and in dark. */
+
+:root { --ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", sans-serif; --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, Menlo, monospace; }
+:root, [data-look="light"] {
+    --bg: #FFFFFF; --side: #F4F1F7; --raised: #FFFFFF; --sunk: #F6F3F9; --line: rgba(43, 34, 51, .11); --line2: rgba(43, 34, 51, .2);
+    --t1: #2B2233; --t2: #5E5369; --t3: #756A82; --hover: rgba(43, 34, 51, .055); --press: rgba(43, 34, 51, .1);
+    --btn: #2B2233; --on-btn: #FFF5E2; --accent: #6B5B95; --soft: #EDE9F5; --good: #2E7D4F; --warn: #A3610A; --bad: #C5394F;
+    color-scheme: light;
+}
+[data-look="dark"] {
+    --bg: #211B28; --side: #1A1520; --raised: #2B2433; --sunk: #1C1722; --line: rgba(255, 245, 226, .1); --line2: rgba(255, 245, 226, .2);
+    --t1: #F6EFE3; --t2: #C0B4CB; --t3: #998DA6; --hover: rgba(255, 245, 226, .06); --press: rgba(255, 245, 226, .12);
+    --btn: #FFF5E2; --on-btn: #2B2233; --accent: #B7A6E0; --soft: #362D45; --good: #79C493; --warn: #E0AC5A; --bad: #F08A98;
+    color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { height: 100%; background: var(--bg); }
+body { min-height: 100%; margin: 0; padding: 22px 26px; font: 13.5px/1.5 var(--ui); color: var(--t1); -webkit-font-smoothing: antialiased; }
+[data-place="glance"] { background: var(--side); overflow: hidden; } [data-place="glance"] body { display: inline-flex; align-items: center; gap: 8px; height: 30px; min-height: 0; padding: 0 9px; white-space: nowrap; font-size: 12.5px; color: var(--t2); border-radius: 8px; cursor: default; user-select: none; }
+[data-place="glance"] body:hover { background: var(--hover); }
+[data-place="popover"] { height: auto; background: var(--raised); } [data-place="popover"] body { min-height: 0; padding: 14px 16px; }
+[data-place="panel"] body { padding: 14px 16px; }
+h1 { margin: 0 0 14px; font-size: 20px; font-weight: 600; line-height: 1.25; } h2 { margin: 22px 0 8px; font-size: 14.5px; font-weight: 600; } h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; color: var(--t2); } p { margin: 0 0 10px; }
+body > :is(h1, h2, h3):first-of-type, .card > :first-child, .row > * { margin-top: 0; } .row > * { margin-bottom: 0; }
+b, strong { font-weight: 600; } small, .small { font-size: 12px; } .dim { color: var(--t3); } .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+a { color: var(--accent); } code, pre { font-family: var(--mono); font-size: .92em; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); font-weight: 500; white-space: nowrap; }
+.btn:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); } .btn.small { height: 27px; padding: 0 10px; } .btn.main { background: var(--btn); color: var(--on-btn); box-shadow: none; } .btn:disabled { opacity: .45; cursor: default; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 7px; color: var(--t2); font-size: 12.5px; box-shadow: inset 0 0 0 1px var(--line2); } .chip:hover { background: var(--hover); } .chip.on { background: var(--soft); color: var(--accent); }
+input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select { height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); } textarea { height: auto; padding: 8px 10px; }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .grow { flex: 1; min-width: 0; }
+.card { padding: 14px 16px; border-radius: 10px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+table { width: 100%; border-collapse: collapse; } th { padding: 6px 10px; text-align: left; font-size: 12px; font-weight: 600; color: var(--t3); border-bottom: 1px solid var(--line2); } td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; } tr:hover td { background: var(--hover); }
+:focus { outline: none; } :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--line2) padding-box; } ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: none; }

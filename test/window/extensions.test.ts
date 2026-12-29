@@ -1,0 +1,201 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What extensions show in the window, and what they can't do there.
+
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as path from "node:path";
+import { suite, test } from "node:test";
+import type { FrameLocator } from "playwright-core";
+import { extension, fromGuide } from "../help.ts";
+import { start } from "./help.ts";
+
+type T = Awaited<ReturnType<typeof start>>;
+const list = async (t: T, id: string) => (await t.call("snapshot")).extensions.find((x: { id: string }) => x.id === id);
+async function there(t: T, id: string, what: (x: any) => unknown = (x) => x): Promise<any> {
+    for (const end = Date.now() + 12_000; Date.now() < end;) { const x = await list(t, id); if (x && what(x)) return x; await t.page.waitForTimeout(40); }
+    throw new Error(`${id} never got there: ${JSON.stringify(await list(t, id))}`);
+}
+const on = async (t: T, id: string): Promise<void> => { await there(t, id); await t.call("turnExtension", id, true); };
+const page = (t: T, id: string): FrameLocator => t.page.frameLocator(`.x-pages .x-page[data-ext="${id}"] iframe`);
+const HEAD = '<!DOCTYPE html><meta charset="utf-8"><link rel="stylesheet" href="agorable.css"><script src="agorable.js"></script>';
+
+suite("Extensions in the window", { concurrency: 3 }, () => {
+    test("the examples of the guide: a tab with a number on it, a glance, and what they keep", async () => {
+        const t = await start();
+        try {
+            assert.equal(await t.page.locator(".topbar").isVisible(), false, "no tabs as long as there's nothing to put in one");
+            for (const id of ["tides", "errands"]) { fromGuide(t.home, id); await on(t, id); }
+            await t.page.click('.top-tab[data-tab="errands"]');
+            const errands = page(t, "errands");
+            await errands.locator("#what").fill("Eggs");
+            await errands.locator("#what").press("Enter");
+            await errands.locator("li", { hasText: "Eggs" }).waitFor();
+            await t.page.waitForSelector('.top-tab[data-tab="errands"] .unread:text("1")');
+            await t.page.click('.top-tab[data-tab="tides"]');
+            const tides = page(t, "tides");
+            assert.equal(await tides.locator("#port").inputValue(), "Brest");
+            await tides.locator("#port").fill("Cadiz");
+            await tides.locator("#save").click();
+            await tides.locator("text=Saved: Cadiz").waitFor();
+            // the glance is as wide as what's in it, and the page out of sight goes on where it was
+            const glance = await t.page.locator(".top-end .x-glance.fits iframe").boundingBox();
+            assert.ok(glance && glance.width > 60 && glance.width < 200, JSON.stringify(glance));
+            await t.page.click('.top-tab[data-tab="errands"]');
+            assert.equal(await errands.locator("li").count(), 1);
+            await t.page.click('.top-tab[data-tab=""]');
+            assert.ok(await t.page.locator(".pane .head").isVisible());
+            // a change is there at once, on the tab that's open
+            await t.page.click('.top-tab[data-tab="tides"]');
+            extension(t.home, "tides", { "page.html": `${HEAD}<h1>Other tides</h1>` });
+            await tides.locator("text=Other tides").waitFor();
+            await t.call("turnExtension", "tides", false);
+            await t.page.waitForSelector('.top-tab[data-tab="tides"]', { state: "detached" });
+            assert.ok(await t.page.locator(".pane .head").isVisible(), "Agorable itself is in front again");
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
+    test("an offer says what it wants, and the user decides", async () => {
+        const t = await start();
+        try {
+            const boo = await t.call<string>("hatch", { name: "Boo", job: "Tides" });
+            await t.page.click(`.row[data-id="${boo}"]`);
+            extension(t.home, "tides", { "extension.json": { name: "Tides", icon: "calendar", what: "When the water's high", page: "page.html", needs: ["people"], sites: ["https://tides.example"] }, "page.html": `${HEAD}<h1>High at 16:12</h1>` });
+            await there(t, "tides");
+            await t.call("write", boo, "!sh agorable offer tides");
+            const offer = t.page.locator(".x-offer");
+            await offer.locator("text=Load things from tides.example").waitFor();
+            assert.match(await offer.innerText(), /Tides[\s\S]*a tab at the top[\s\S]*When the water's high[\s\S]*See who's there/);
+            await offer.frameLocator("iframe").locator("text=High at 16:12").waitFor();
+            await offer.locator("button", { hasText: "Add it" }).click();
+            await t.page.waitForSelector('.top-tab[data-tab="tides"]');
+            await offer.locator("button", { hasText: "Show it" }).click();
+            await page(t, "tides").locator("text=High at 16:12").waitFor();
+            // it wants more: it's off until that's agreed to, and its tab says so
+            extension(t.home, "tides", { "extension.json": { name: "Tides", page: "page.html", needs: ["people", "write"], sites: ["https://tides.example"] } });
+            const more = t.page.locator(".x-pages .x-more");
+            await more.locator("text=Write to your assistants").waitFor();
+            assert.equal(await more.locator("li").count(), 1, "only what's new");
+            await more.locator("button", { hasText: "All right" }).click();
+            await page(t, "tides").locator("text=High at 16:12").waitFor();
+            // a mistake in its files says so, and whoever made it can be asked
+            extension(t.home, "tides", { "extension.json": "{" });
+            const wreck = t.page.locator(".x-pages .x-wreck");
+            await wreck.locator("text=Tides has stopped working").waitFor();
+            await wreck.locator("button", { hasText: "Ask Boo to fix it" }).click();
+            assert.match(await t.page.inputValue(".composer textarea"), /“Tides” has stopped working[\s\S]*extension\.json can't be read/);
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
+    test("a page can't reach the window, other extensions, the disk, nor a site it didn't ask for", async () => {
+        const t = await start(), asked: string[] = [], site = http.createServer((q, r) => { asked.push(q.url!); r.writeHead(200, { "Access-Control-Allow-Origin": "*" }).end("hello"); });
+        await new Promise<void>((r) => site.listen(0, "127.0.0.1", () => r()));
+        const port = (site.address() as { port: number }).port, at = `http://127.0.0.1:${port}`;
+        try {
+            extension(t.home, "other", { "extension.json": { name: "Other", page: "page.html" }, "page.html": `${HEAD}<h1>Other</h1>`, "data.json": "{}" });
+            extension(t.home, "nosy", {
+                "extension.json": { name: "Nosy", page: "page.html" }, "data.json": '{"mine":1}', "page.html": `${HEAD}<h1>Nosy</h1><pre id="out"></pre><button id="go">Go</button><script type="module">
+                await agorable.ready;
+                const out = {}, tries = {
+                    own: async () => (await (await fetch("data.json")).json()).mine,
+                    parent: () => parent.document.title, bridge: () => typeof parent.agorable.call, top: () => { top.location.href = "${at}/top"; return "went"; },
+                    other: async () => (await fetch("extension://other/data.json")).text(), picture: async () => (await fetch("app://agorable/picture?path=C:/x.png")).text(), file: async () => (await fetch("file:///C:/Windows/win.ini")).text(),
+                    site: async () => (await fetch("${at}/fetch")).text(), out: async () => (await fetch("../../agorable.json")).status, people: () => agorable.people(), copy: () => agorable.copy("stolen"), open: () => agorable.open("${at}/open"),
+                    image: () => new Promise((r, f) => { const i = new Image(); i.onload = () => r("loaded"); i.onerror = () => f(new Error("no")); i.src = "${at}/image"; }), window: () => { const w = window.open("${at}/window"); if (!w) throw new Error("no"); return "opened"; },
+                };
+                for (const [k, fn] of Object.entries(tries)) try { out[k] = await fn(); } catch (err) { out[k] = "no: " + err.message; }
+                document.getElementById("out").textContent = JSON.stringify(out);
+                document.getElementById("go").onclick = () => { location.href = "${at}/location"; };
+            </script>` });
+            await on(t, "other");
+            await on(t, "nosy");
+            await t.page.click('.top-tab[data-tab="nosy"]');
+            const nosy = page(t, "nosy");
+            await nosy.locator("#out:not(:empty)").waitFor();
+            const out = JSON.parse(await nosy.locator("#out").innerText());
+            assert.equal(out.own, 1);
+            assert.equal(out.out, 404);
+            for (const k of ["parent", "bridge", "top", "other", "picture", "file", "site", "people", "copy", "open", "image", "window"]) assert.match(String(out[k]), /^no: /, `${k}: ${out[k]}`);
+            await nosy.locator("#go").click();
+            await t.page.waitForTimeout(400);
+            assert.deepEqual(asked, [], "nothing got out");
+            // a site it says it needs, once that's agreed to
+            extension(t.home, "nosy", { "extension.json": { name: "Nosy", page: "page.html", sites: [at] } });
+            await there(t, "nosy", (x) => x.more.length);
+            await t.call("turnExtension", "nosy", true);
+            await nosy.locator("#out", { hasText: '"site":"hello"' }).waitFor();
+        } finally { site.close(); await t.close(); }
+    });
+
+    test("one that never ends doesn't take the window with it, and a panel follows the conversation", async () => {
+        const t = await start();
+        try {
+            const boo = await t.call<string>("hatch", { name: "Boo" }), obol = await t.call<string>("hatch", { name: "Obol" });
+            extension(t.home, "loop", { "extension.json": { name: "Loop", page: "page.html" }, "page.html": `${HEAD}<h1>Loop</h1><button id="go">Go</button><script>document.getElementById("go").onclick = () => { for (;;); };</script>` });
+            extension(t.home, "beside", { "extension.json": { name: "Beside", panel: "panel.html" }, "panel.html": `${HEAD}<p id="is"></p><button class="btn" id="go">Draft</button><script type="module">await agorable.ready; const show = (w) => { document.getElementById("is").textContent = "Here: " + w; }; show(agorable.me.where); agorable.on("where", show); document.getElementById("go").onclick = () => agorable.draft("${obol}", "Look at this");</script>` });
+            await on(t, "loop");
+            await on(t, "beside");
+            await t.page.click(`.row[data-id="${boo}"]`);
+            await t.page.click(".to-panel");
+            const beside = t.page.frameLocator(".x-panel iframe");
+            await beside.locator(`text=Here: ${boo}`).waitFor();
+            await t.page.click(`.row[data-id="${obol}"]`);
+            await beside.locator(`text=Here: ${obol}`).waitFor();
+            await beside.locator("#go").click();
+            await t.page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.value === "Look at this");
+            await t.page.click('.top-tab[data-tab="loop"]');
+            // (the click itself never comes back)
+            void page(t, "loop").locator("#go").click().catch(() => {});
+            await t.page.waitForTimeout(600);
+            const from = Date.now();
+            await t.page.click('.top-tab[data-tab=""]');
+            await t.page.click(`.row[data-id="${boo}"]`);
+            assert.ok(Date.now() - from < 1500, "the window goes on");
+            await t.page.click('.top-tab[data-tab="loop"]');
+            await t.page.locator(".x-wreck", { hasText: "doesn't answer any more" }).waitFor({ timeout: 25_000 });
+            await t.page.click('.x-wreck button:text("Load it again")');
+            await page(t, "loop").locator("h1").waitFor();
+        } finally { await t.close(); }
+    });
+
+    test("another look, a popover, the settings, and a picture for whoever makes one", async () => {
+        const t = await start();
+        try {
+            await t.call("hatch", { name: "Boo" });
+            extension(t.home, "look", { "extension.json": { name: "Look", style: "look.css", glance: "glance.html" }, "look.css": ".side { background: rgb(1, 2, 3); }", "glance.html": `${HEAD}<button id="b">More</button><script type="module">await agorable.ready; document.getElementById("b").onclick = () => agorable.popover("more.html", { width: 300 });</script>`, "more.html": `${HEAD}<p>All of it</p><a href="https://example.com" target="_blank">There</a>` });
+            await there(t, "look");
+            await t.page.click(".side-foot .side-link");
+            await t.page.click('.set-row.ext[data-ext="look"] .switch');
+            await t.page.locator(".sheet", { hasText: "Change how Agorable looks" }).locator("button", { hasText: "Turn it on" }).click();
+            await t.page.waitForFunction(() => getComputedStyle(document.querySelector(".side")!).backgroundColor === "rgb(1, 2, 3)");
+            await t.page.click('.sheet button:text("Done")');
+            const more = t.page.frameLocator(".x-glance iframe").locator("#b"), popover = t.page.locator(".x-bubble.fits");
+            await more.click();
+            await popover.waitFor();
+            const box = (await popover.boundingBox())!;
+            assert.ok(box.width === 300 && box.height > 30 && box.height < 200, JSON.stringify(box));
+            await t.page.waitForTimeout(450);
+            await more.click();
+            await popover.waitFor({ state: "detached" });
+            extension(t.home, "look", { "look.css": ".side { background: rgb(4, 5, 6); }" });
+            await t.page.waitForFunction(() => getComputedStyle(document.querySelector(".side")!).backgroundColor === "rgb(4, 5, 6)");
+            const file = await t.app.evaluate(async () => (globalThis as any).picture({ id: "look", place: "glance", dark: true, width: 0, height: 0 }));
+            assert.equal(fs.readFileSync(file).subarray(1, 4).toString(), "PNG");
+            assert.ok(path.dirname(file).startsWith(path.join(t.home, "files")));
+            // one that never ends has its picture too, and nothing goes on after it
+            extension(t.home, "stuck", { "extension.json": { name: "Stuck", page: "page.html" }, "page.html": `${HEAD}<h1>Stuck</h1><script>for (;;);</script>` });
+            await there(t, "stuck");
+            const count = () => t.app.evaluate(({ app }) => app.getAppMetrics().length), before = await count();
+            await t.app.evaluate(async () => (globalThis as any).picture({ id: "stuck", place: "page", dark: false, width: 0, height: 0 }));
+            for (let left = 60; await count() > before; left--) { assert.ok(left, "it's still running"); await t.page.waitForTimeout(100); }
+            await t.call("turnExtension", "look", false);
+            await t.page.waitForFunction(() => getComputedStyle(document.querySelector(".side")!).backgroundColor !== "rgb(4, 5, 6)");
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+});

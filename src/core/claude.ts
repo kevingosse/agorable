@@ -197,6 +197,18 @@ export const claude: Harness = {
         return null;
     },
 
+    once({ cwd, model, permissions, options, env }) {
+        if (!program) throw new Error("Claude Code isn't on this computer.");
+        // (with nothing but what it's asked: no server, no memory)
+        const args = ["--print", "--output-format", "json", "--permission-mode", MODES[permissions] ?? MODES.auto, "--strict-mcp-config", "--settings", JSON.stringify({ autoMemoryEnabled: false }), ...(model === "default" ? [] : ["--model", model]), ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? [])];
+        return {
+            ...runWith(program, args), cwd, env: withEnv(cleanEnv(), env),
+            read(out) {
+                try { const r = JSON.parse(out.trim().split("\n").at(-1)!) as Record<string, unknown>; return r.is_error ? { wrong: str(r.result) || str(r.subtype) || "Something went wrong." } : { text: str(r.result) }; } catch { return { wrong: short(out.trim(), 400) || "It ended without an answer." }; }
+            },
+        };
+    },
+
     report(event, body): Report {
         const tool = str(body.tool_name), input = (body.tool_input ?? {}) as Record<string, unknown>;
         switch (event) {

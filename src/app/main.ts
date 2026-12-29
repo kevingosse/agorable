@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, screen, session, shell, Tray, utilityProcess } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
 import { Agora } from "../core/agora.ts";
+import type { Picture } from "../core/agora.ts";
 import { claude } from "../core/claude.ts";
 import { readJson, writeJson } from "../core/files.ts";
 import { Terminals } from "../core/terminals.ts";
@@ -53,8 +54,8 @@ function findPath(): Promise<void> {
 
 // ---------- the window's files ----------
 
-protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true } }]);
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true } }, { scheme: "extension", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src extension:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function serve(): void {
     const root = path.join(import.meta.dirname, "../ui");
     protocol.handle("app", async (req) => {
@@ -64,12 +65,66 @@ function serve(): void {
             const at = url.searchParams.get("path") ?? "";
             return here(at) && PICTURE.test(at) && fs.existsSync(at) ? net.fetch(pathToFileURL(at).toString()) : new Response("Not found", { status: 404 });
         }
+        // (how an extension changes the look of the window. From here it can only ever be a style)
+        if (url.host === "agorable" && url.pathname === "/extension-style") {
+            const x = agora?.extensions.list().find((e) => e.id === url.searchParams.get("id") && e.on && e.style), css = x && inside(agora!.extensions.folder(x.id)!.dir, x.style!);
+            return css ? new Response(fs.readFileSync(css), { headers: { "Content-Type": "text/css; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" } }) : new Response("Not found", { status: 404 });
+        }
         const file = path.join(root, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname));
         if (url.host !== "agorable" || !file.startsWith(root + path.sep) || !fs.existsSync(file)) return new Response("Not found", { status: 404 });
         const r = await net.fetch(pathToFileURL(file).toString()), headers = new Headers(r.headers);
         headers.set("Content-Security-Policy", CSP);
         return new Response(r.body, { status: r.status, headers });
     });
+}
+
+/** A file in a folder, and really in there. */
+function inside(dir: string, name: string): string | null {
+    try { const file = fs.realpathSync(path.join(dir, name)); return file.startsWith(fs.realpathSync(dir) + path.sep) && fs.statSync(file).isFile() ? file : null; } catch { return null; }
+}
+/** The files of extensions. Each has an address of its own, so its pages are apart from the window, and from each other's:
+ *  they run in another process, and can't reach anything but what's said here. */
+function serveExtensions(): void {
+    protocol.handle("extension", async (req) => {
+        const url = new URL(req.url), is = agora?.extensions.folder(url.host), name = decodeURIComponent(url.pathname).slice(1);
+        const file = is && (["agorable.js", "agorable.css"].includes(name) ? path.join(RESOURCES, "extension", name) : inside(is.dir, name));
+        if (!file) return new Response("Not found", { status: 404 });
+        const r = await net.fetch(pathToFileURL(file).toString()), headers = new Headers(r.headers), sites = is.sites.join(" ");
+        headers.set("Content-Security-Policy", `default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' ${sites}; img-src 'self' data: blob: ${sites}; media-src 'self' data: blob: ${sites}; font-src 'self' data: ${sites}; connect-src 'self' ${sites}; worker-src 'self' blob:; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ${ORIGIN}`);
+        headers.set("Cache-Control", "no-store");
+        headers.set("X-DNS-Prefetch-Control", "off");
+        return new Response(r.body, { status: r.status, headers });
+    });
+}
+// Whatever window it is, what's in it stays there. Links go to the user's browser.
+app.on("web-contents-created", (_, c) => {
+    c.setWindowOpenHandler(({ url }) => { outside(url); return { action: "deny" }; });
+    c.on("will-navigate", (e) => { e.preventDefault(); });
+    c.on("will-frame-navigate", (e) => {
+        if (e.isMainFrame) return;
+        const from = e.frame?.url ?? "", to = new URL(e.url);
+        if (to.protocol !== "extension:" || (from.startsWith("extension://") && new URL(from).host !== to.host)) e.preventDefault();
+    });
+    c.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+});
+
+/** A picture of an extension, for whoever made it: in a window that nobody sees. */
+async function picture(a: Agora, { id, place, dark, width, height }: Picture): Promise<string> {
+    const x = a.extensions.list().find((e) => e.id === id)!, usual: Record<string, [number, number]> = { page: [1180, 760], glance: [420, 46], panel: [300, 640] }, size = usual[place], sized = (n: number, or: number, least: number): number => Math.max(least, Math.min(3000, n || or));
+    if (x.wrong) throw new Error(x.wrong);
+    if (!size) throw new Error(`There's no place called "${place}". There are: page, glance and panel.`);
+    if (!x[place as "page"]) throw new Error(`It has no ${place}.`);
+    const v = new BrowserWindow({ show: false, frame: false, useContentSize: true, width: sized(width, size[0], 120), height: sized(height, size[1], 30), webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: true } });
+    try {
+        await v.loadURL(`${ORIGIN}/picture.html?${new URLSearchParams({ id, place, look: dark ? "dark" : "light" })}`);
+        await v.webContents.executeJavaScript("window.shown");
+        return a.home.keep(`${id}-${place}${dark ? "-dark" : ""}.png`, (await v.webContents.capturePage()).toPNG());
+    } finally { v.destroy(); }   // (and nothing more: the same process may run its pages in the window that the user has)
+}
+/** Ends what runs an extension's pages: for one that never comes back to itself. The window goes on. */
+function endFrames(c: Electron.WebContents, id: string): void {
+    const mine = c.mainFrame.osProcessId;
+    for (const pid of new Set(c.mainFrame.framesInSubtree.filter((f) => f.url.startsWith(`extension://${id}/`)).map((f) => f.osProcessId))) if (pid && pid !== mine) try { process.kill(pid); } catch { /* it ended meanwhile */ }
 }
 
 /** A full path on this computer: only looking at one that's on another would tell that one who's here. */
@@ -103,9 +158,6 @@ function show(): void {
     w.once("ready-to-show", () => (ASIDE ? w.showInactive() : w.show()));
     w.on("close", () => { try { writeJson(file, { ...w.getNormalBounds(), max: w.isMaximized() }); } catch { /* it opens where it wants next time */ } });
     w.on("closed", () => { win = null; agora?.watch(null); if (agora && !leaving) stillThere(agora); });
-    // Nothing else is ever shown in this window. Links go to the user's browser.
-    w.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: "deny" }; });
-    w.webContents.on("will-navigate", (e) => { e.preventDefault(); });
     w.webContents.on("context-menu", (_, p) => {
         if (p.isEditable) Menu.buildFromTemplate([{ role: "cut" }, { role: "copy" }, { role: "paste" }, { type: "separator" }, { role: "selectAll" }]).popup();
         else if (p.selectionText.trim()) Menu.buildFromTemplate([{ role: "copy" }]).popup();
@@ -133,13 +185,15 @@ function besideClock(a: Agora): void {
 let trayWas = "";
 function dressTray(a: Agora): void {
     if (!tray) return;
-    const s = a.people().filter((p) => p.live.status !== "asleep"), unread = Object.values(a.unread()).some(Boolean) || s.some((p) => p.live.ask), now = JSON.stringify([s.map((p) => [p.id, p.name, p.live.line]), unread]);
+    const s = a.people().filter((p) => p.live.status !== "asleep"), unread = Object.values(a.unread()).some(Boolean) || s.some((p) => p.live.ask), looks = a.extensions.list().filter((x) => x.on && x.style), now = JSON.stringify([s.map((p) => [p.id, p.name, p.live.line]), unread, looks.map((x) => x.name)]);
     if (now === trayWas) return;
     trayWas = now;
     tray.setImage(owl(32, unread));
     tray.setToolTip(s.length ? `Agorable: ${s.length} awake` : "Agorable: everybody's asleep");
     tray.setContextMenu(Menu.buildFromTemplate([
         { label: "Open Agorable", click: () => front() }, { type: "separator" },
+        // (one that makes the window unreadable has to be turned off from somewhere else)
+        ...looks.map((x) => ({ label: `Without the look of ${x.name}`, click: () => a.turnExtension(x.id, false) })), ...(looks.length ? [{ type: "separator" as const }] : []),
         ...s.slice(0, 20).map((p) => ({ label: `${p.name}: ${p.live.line.toLowerCase()}`.slice(0, 70), click: () => front(p.id) })), ...(s.length ? [{ type: "separator" as const }] : []),
         { label: "Quit", click: () => app.quit() },
     ]));
@@ -195,8 +249,8 @@ function count(a: Agora): void {
 
 // ---------- what the window may ask for ----------
 
-const DOES = ["set", "change", "letGo", "changeRoom", "closeRoom", "join", "leave", "write", "speak", "callIn", "wake", "rest", "stop", "interrupt", "clear", "read", "again", "answer", "size", "input", "removeAccount", "signIn", "signedIn", "whoIs"] as const;
-const TELLS = ["snapshot", "look", "hatch", "open", "earlier", "memory", "keepFile", "addAccount"] as const;
+const DOES = ["set", "change", "letGo", "changeRoom", "closeRoom", "join", "leave", "write", "speak", "callIn", "wake", "rest", "stop", "interrupt", "clear", "read", "again", "answer", "size", "input", "removeAccount", "signIn", "signedIn", "whoIs", "turnExtension", "againExtension", "removeExtension"] as const;
+const TELLS = ["snapshot", "look", "hatch", "open", "earlier", "memory", "keepFile", "addAccount", "extensionDoes", "extensionAsk"] as const;
 
 function listen(a: Agora): void {
     const mine = (e: IpcMainInvokeEvent): void => { if (!e.senderFrame?.url.startsWith(`${ORIGIN}/`)) throw new Error("Not from the window."); };
@@ -210,8 +264,9 @@ function listen(a: Agora): void {
     ipcMain.handle("pick-folder", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "What it works on", properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0] ?? null; });
     ipcMain.handle("pick-files", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "To send", properties: ["openFile", "multiSelections"] }); return r.canceled ? [] : r.filePaths; });
     ipcMain.handle("open-path", (e, file: string) => { mine(e); try { openPath(file); } catch (err) { win?.webContents.send("problem", err instanceof Error ? err.message : String(err)); } });
-    ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
+    ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory" | "extension", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "extension" ? a.extensions.folder(id!)?.dir ?? a.extensions.dir : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
     ipcMain.handle("within", (e, on?: boolean) => { mine(e); return ASIDE ? false : within(path.join(a.home.root, "bin"), on); });
+    ipcMain.handle("end-frames", (e, id: string) => { mine(e); endFrames(e.sender, id); });
     ipcMain.handle("starts", (e, on?: boolean) => { mine(e); return starts(on); });
     ipcMain.handle("frame", (e, dark: boolean) => { mine(e); win?.setBackgroundColor(dark ? "#211B28" : "#FFFFFF"); if (!MAC) win?.setTitleBarOverlay({ color: "#00000000", symbolColor: dark ? "#C0B4CB" : "#5E5369", height: BAR - 2 }); });
     const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id) }));
@@ -231,7 +286,7 @@ function listen(a: Agora): void {
 
 /** Quitting stops everybody. Those who are in the middle of something are named first. */
 function mayLeave(a: Agora): boolean {
-    const names = a.busy().map((id) => a.get(id).name);
+    const names = a.busy();
     if (!names.length || down) return true;
     if (ASIDE) return (globalThis as unknown as { mayLeave?: (names: string[]) => boolean }).mayLeave?.(names) ?? true;
     const who = names.length < 2 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`, o = {
@@ -259,13 +314,15 @@ else {
     });
     void app.whenReady().then(async () => {
         if (!MAC) Menu.setApplicationMenu(null);
-        session.defaultSession.setPermissionRequestHandler((_, what, done) => done(what === "clipboard-sanitized-write"));
+        session.defaultSession.setPermissionRequestHandler((_, what, done, { requestingUrl }) => done(what === "clipboard-sanitized-write" && requestingUrl.startsWith(`${ORIGIN}/`)));
         serve();
+        serveExtensions();
         await findPath();
-        const a = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: RESOURCES, discard: (dir) => shell.trashItem(dir) });
+        const a: Agora = new Agora({ home, harnesses: [claude], terminals: new Terminals(port()), resources: RESOURCES, discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
         listen(a);
         await a.start();
         agora = a;
+        if (ASIDE) (globalThis as unknown as { picture: (o: Picture) => Promise<string> }).picture = (o) => picture(a, o);
         try { writeCommand(a.home.root, process.execPath, path.join(RESOURCES, "bin")); } catch (err) { console.error(err); }
         besideClock(a);
         powerMonitor.on("shutdown", () => { down = true; });

@@ -107,6 +107,8 @@ export interface Line {
     turn?: "up" | "down";
     /** Those who were asleep when they were named, so that they can be woken up for it. */
     wake?: string[];
+    /** In an assistant's own conversation: an extension that it made, or changed, for the user to look at. */
+    offer?: string;
     /** A question that has been answered; or something that the program blocked by itself, and the text says why. */
     asked?: { what: string; detail: string; answer: Answer | "blocked"; /** What was picked, when there was more than yes or no. */ chose?: string };
 }
@@ -169,7 +171,40 @@ export interface Snapshot {
     unread: Record<string, number>;
     signed: Signed;
     guests: Guest[];
+    extensions: ExtensionInfo[];
 }
+/** Something that was added to Agorable: a folder with pages, a program, or both. */
+export interface ExtensionInfo {
+    id: string;
+    name: string;
+    icon: string;
+    /** What it's for, in a few words. */
+    what: string;
+    /** The assistant that made it, if it was one. */
+    by: string | null;
+    on: boolean;
+    /** It was on, and this is what it wants now beyond what was agreed to. It's off until that's settled. */
+    more: string[];
+    /** The user was asked, and doesn't want it. */
+    no: boolean;
+    /** What the user agrees to by turning it on: its needs, then "site:…", "tool:…", "program" and "style". */
+    wants: string[];
+    needs: string[];
+    /** Its files, for the places it has something in. */
+    page?: string;
+    glance?: string;
+    panel?: string;
+    style?: string;
+    /** What's wrong with it, if anything is. */
+    wrong: string | null;
+    /** Another one each time it was loaded again. */
+    version: number;
+    /** The number on its tab. */
+    count: number;
+    /** Whether it has a program, and that's running. */
+    runs: boolean;
+}
+
 /** Another program, that listens to what's said in some rooms, and can be written to. */
 export interface Guest { id: string; name: string; rooms: string[] | "all" }
 /** Who's signed in, by the id of an account, or of a program for its usual one. Null: nobody. What isn't there isn't known. */
@@ -188,6 +223,9 @@ export type News =
     | { type: "settings"; settings: Settings }
     | { type: "signed"; signed: Signed }
     | { type: "guests"; guests: Guest[] }
+    | { type: "extensions"; extensions: ExtensionInfo[] }
+    /** Its program tells its pages something, or it's something that they may hear. */
+    | { type: "extension-says"; id: string; what: string; data: unknown }
     /** Another program has something to tell the user. */
     | { type: "notify"; title: string; body: string; where: string | null }
     /** Another program brings the window up, with something for the user to send, or not. */

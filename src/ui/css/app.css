@@ -9,7 +9,7 @@
 /* what moves the window, and what's on it that doesn't */
 [data-drag] { -webkit-app-region: drag; } [data-drag] button, [data-drag] input { -webkit-app-region: no-drag; }
 /* (over what can be dragged, a menu or a dialog wouldn't get its clicks) */
-.menus:not(:empty) ~ .app [data-drag], body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-drag; }
+body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-drag; }
 .takes { background: var(--a-soft); box-shadow: inset 0 0 0 2px var(--a-line); }
 
 /* a portrait */

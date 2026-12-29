@@ -8,6 +8,7 @@
 import { fill, h, icon, line as inline, list, md, menu, near, paint, plain, sameDay, time, when } from "./dom.ts";
 import { composer, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
+import { Offer } from "./extensions.ts";
 import { attached } from "./files.ts";
 import { accentOf, face, tile } from "./look.ts";
 import * as home from "./home.ts";
@@ -50,6 +51,7 @@ export class Talk {
             on("person", (who) => { if (who === this.id || this.room?.members.includes(who)) this.update(); }),
             on("cast", () => { if (this.room || this.person) this.update(); }),
             on("look", () => this.redraw()),
+            on("extensions", () => { const { near } = this; for (const o of this.offers) o.refresh(); if (near) this.bottom(); }),
         ];
         // (when somebody goes back up to what was said long ago)
         this.log.addEventListener("scroll", () => { if (this.log.scrollTop < 60) void this.earlier(); });
@@ -58,7 +60,8 @@ export class Talk {
     }
     get person(): Person | null { return people.get(this.id) ?? null; }
     get room(): RoomInfo | null { return this.id.startsWith("room:") ? rooms.get(this.id.slice(5)) ?? null : null; }
-    dispose(): void { this.offs.forEach((f) => f()); this.el.remove(); }
+    private offers: Offer[] = [];
+    dispose(): void { this.offs.forEach((f) => f()); this.offers.forEach((o) => o.dispose()); this.el.remove(); }
 
     // (a picture has no size before it's there, and pushes the end away once it has)
     private follow = true;
@@ -71,6 +74,8 @@ export class Talk {
         const color = this.room?.color ?? (this.person ? accentOf(this.person.species, this.person.coat) : null), all = lines.get(this.id) ?? [];
         if (color) paint(this.el, color);
         fill(this.lines, this.tail);
+        this.offers.forEach((o) => o.dispose());
+        this.offers = [];
         this.prev = null;
         const first = this.missed && this.missed < all.length ? all.length - this.missed : -1;
         all.forEach((l, i) => { if (i === first) { this.tail.before(h("div.msg.new-mark", h("span", "New"))); this.prev = null; } this.add(l); });
@@ -96,6 +101,8 @@ export class Talk {
     // ---------- a line ----------
     private add(l: Line, fresh = false): void {
         const { near, prev } = this;
+        // (the one before gives way to it)
+        if (fresh && l.offer && this.offers.some((o) => o.id === l.offer)) return this.redraw();
         if (prev ? !sameDay(prev.at, l.at) : !sameDay(l.at, Date.now())) { this.tail.before(h("div.msg.day", h("span", when(l.at, false)))); this.prev = null; }
         // (somebody can be woken up for the last thing you said, not for an older one)
         if (l.from === "you") this.lines.querySelectorAll(".wake").forEach((b) => b.remove());
@@ -115,6 +122,8 @@ export class Talk {
         if (l.asked?.chose !== undefined) return h("div.msg.note", icon("check", 13), h("span", "You picked: ", l.asked.chose));
         if (l.asked) { const { what, detail, answer } = l.asked; return h("div.msg.note", icon(answer === "no" ? "close" : "check", 13), h("span", answer === "no" ? "You said no: " : answer === "always" ? "You said yes, always: " : "You said yes: ", what.toLowerCase(), " ", h("code", plain(detail).slice(0, 120)))); }
         if (l.letter) return h("div.msg.note.letter", icon("letter", 14), h("details", h("summary", h("b", l.letter), " wrote to it", h("span.preview", ": ", plain(l.text).slice(0, 110))), h("div.msg-text", { html: md(l.text) }), l.files ? attached(l.files, () => {}) : null));
+        if (l.offer && lines.get(this.id)?.findLast((x) => x.offer === l.offer) === l) { const o = new Offer(l.offer); this.offers.push(o); return o.el; }
+        if (l.offer) return null;
         if (l.turn) return h("div.msg.note", icon(l.turn === "up" ? "sun" : "moon", 14), h("span", l.text));
         // (they can be woken up for it, once)
         const room = this.room, wake = room ? (l.wake ?? []).flatMap((id) => people.get(id) ?? []).filter((p) => !awake(p)) : [];

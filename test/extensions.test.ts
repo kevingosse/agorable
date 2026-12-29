@@ -1,0 +1,184 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What's added to Agorable: loaded as it's saved, on when the user says so, and doing no more than what they agreed to.
+
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { suite, test } from "node:test";
+import { reason } from "../src/core/extensions.ts";
+import { agora, extension, fromGuide, until } from "./help.ts";
+
+type T = Awaited<ReturnType<typeof agora>>;
+const is = (t: T, id: string) => t.a.extensions.list().find((x) => x.id === id);
+const ready = (t: T, id: string) => until(() => { const x = is(t, id); return x?.runs && x; });
+const running = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** A program that says what it gets, and does what it's told. */
+const ECHO = `const a = require(process.env.AGORABLE_LIB), fs = require("node:fs"), path = require("node:path"), cp = require("node:child_process");
+const note = (x) => fs.appendFileSync(path.join(a.data, "heard.txt"), JSON.stringify(x) + "\\n");
+a.answers({ echo: (x) => x, slow: async (ms) => { await new Promise((r) => setTimeout(r, ms)); return "late"; }, fail: () => { throw new Error("no luck"); }, do: ({ what, args }) => a[what](...args), pid: () => process.pid,
+    child: () => cp.spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }).pid, crash: () => { process.exit(3); }, stubborn: () => { a.on("stop", () => new Promise(() => {})); } });
+a.on("message", (m) => note({ message: m.text }));
+a.on("assistant", (x) => note({ assistant: x.name, status: x.status }));
+a.on("stop", () => note({ stop: true }));`;
+const heard = (t: T, id: string): any[] => { try { return fs.readFileSync(path.join(t.home, "extension-data", id, "heard.txt"), "utf8").trim().split("\n").map((l) => JSON.parse(l)); } catch { return []; } };
+
+suite("Extensions", { concurrency: 4 }, () => {
+    test("what went wrong is the error, not what's around it", () => {
+        assert.equal(reason(["C:\\x\\p.js:3", "    throw new Error('no');", "    ^", "", "Error: no such column", "    at f (C:\\x\\p.js:3:7)", "    at Module._compile (node:internal/modules/cjs/loader:1:2)", "    at node:internal/main:33:47", "", "Node.js v24.24.0"]), "Error: no such column\n    at f (C:\\x\\p.js:3:7)");
+        assert.equal(reason(["Traceback (most recent call last):", '  File "p.py", line 2', "KeyError: 'minutes'"]), "KeyError: 'minutes'");
+        assert.equal(reason(["port 80 is taken"]), "port 80 is taken");
+        assert.equal(reason([]), "");
+    });
+
+    test("the example of the guide works: a list, a number on its tab, and a tool for assistants", async () => {
+        await using t = await agora();
+        fromGuide(t.home, "errands");
+        const x = await until(() => is(t, "errands"));
+        assert.deepEqual([x.name, x.on, x.wrong, x.wants], ["Errands", false, null, ["tool:add", "program"]]);
+        await assert.rejects(t.a.extensionAsk("errands", "list", null), /isn't running/);
+        t.a.turnExtension("errands", true);
+        await ready(t, "errands");
+        assert.deepEqual(await t.a.extensionAsk("errands", "add", { what: "Eggs" }), ["Eggs"]);
+        await until(() => is(t, "errands")!.count === 1);
+        const boo = t.a.hatch({ name: "Boo" });
+        await t.a.write(boo, '!tool errands_add {"what":"Milk"}');
+        await until(() => t.entries("Boo").some((e) => e.tool === "errands_add" && e.text === "It's on the list."));
+        assert.deepEqual(await t.a.extensionAsk("errands", "list", null), ["Eggs", "Milk (Boo)"]);
+        assert.ok(t.news.some((n) => n.type === "extension-says" && n.what === "changed" && (n.data as string[]).length === 2));
+    });
+
+    test("it does what it's allowed to, and nothing else", async () => {
+        await using t = await agora();
+        extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"], needs: ["post", "read"] } });
+        const garden = t.a.open({ name: "Garden" });
+        await until(() => is(t, "echo"));
+        await assert.rejects(t.a.extensionDoes("echo", "post", { room: "garden", text: "Too early" }), /isn't on/);
+        t.a.turnExtension("echo", true);
+        await ready(t, "echo");
+        const does = (what: string, ...args: unknown[]): Promise<any> => t.a.extensionAsk("echo", "do", { what, args });
+        await does("post", "garden", "All green", { as: "Somebody else" });
+        assert.deepEqual(t.lines(`room:${garden}`).map((l) => [l.from, l.name, l.text]), [["program:echo", "Echo", "All green"]]);
+        assert.equal((await does("read", "garden"))[0].text, "All green");
+        t.a.speak(garden, "Good", null, []);
+        await until(() => heard(t, "echo").some((h) => h.message === "Good"));
+        assert.ok(!heard(t, "echo").some((h) => h.message === "All green"), "it isn't told what it said itself");
+        for (const [what, ...args] of [["people"], ["send", "boo", "Hello"], ["wake", "boo"], ["room", "Attic"], ["notify", "Hello"], ["task", "Do it"]]) await assert.rejects(does(what!, ...args), /That takes "\w+" in "needs"/, what);
+        await assert.rejects(t.a.extensionDoes("echo", "stopEverything"), /nothing called/);
+        await assert.rejects(async () => t.a.extensionDoes("echo", "task", { text: "Do it", options: ["--x"] }), /Only its program/);
+        await t.a.extensionDoes("echo", "store.set", { key: "a", value: { b: 1 } });
+        assert.deepEqual(await t.a.extensionDoes("echo", "store.get", { key: "a" }), { b: 1 });
+    });
+
+    test("changes are there at once, and wanting more takes another yes", async () => {
+        await using t = await agora();
+        extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"] } });
+        await until(() => is(t, "echo"));
+        t.a.turnExtension("echo", true);
+        const { version } = await ready(t, "echo"), first = await t.a.extensionAsk("echo", "pid", null) as number;
+        extension(t.home, "echo", { "program.js": `${ECHO}\na.answers({ echo: () => "new" });` });
+        await until(() => is(t, "echo")!.version > version);
+        assert.equal(await t.a.extensionAsk("echo", "echo", "old"), "new");
+        assert.ok(!running(first), "the one before has ended");
+        assert.ok(heard(t, "echo").some((h) => h.stop), "it was asked to finish first");
+        extension(t.home, "echo", { "extension.json": { name: "Echo", program: ["node", "program.js"], needs: ["write"] } });
+        const x = await until(() => { const e = is(t, "echo")!; return e.more.length && e; });
+        assert.deepEqual([x.on, x.more], [false, ["write"]]);
+        await until(() => !is(t, "echo")!.runs);
+        t.a.turnExtension("echo", true);
+        await ready(t, "echo");
+        assert.deepEqual([is(t, "echo")!.on, is(t, "echo")!.more], [true, []]);
+        // a mistake in its first file: it's still there, to say so
+        extension(t.home, "echo", { "extension.json": '{ "name": "Echo", ' });
+        const broken = await until(() => { const e = is(t, "echo")!; return e.wrong && e; });
+        assert.deepEqual([broken.name, broken.on], ["Echo", true]);
+        assert.match(broken.wrong!, /extension\.json can't be read/);
+        extension(t.home, "echo", { "extension.json": { name: "Echo", program: ["node", "program.js"], needs: ["write"] } });
+        await ready(t, "echo");
+        assert.equal(is(t, "echo")!.wrong, null);
+    });
+
+    test("one that falls over is started again once, and all it started ends with it", async () => {
+        await using t = await agora();
+        extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"] } });
+        await until(() => is(t, "echo"));
+        t.a.turnExtension("echo", true);
+        await ready(t, "echo");
+        const slow = t.a.extensionAsk("echo", "slow", 5000);
+        assert.equal(await t.a.extensionAsk("echo", "echo", "x"), "x", "one that takes long doesn't hold the others up");
+        await assert.rejects(t.a.extensionAsk("echo", "fail", null), /no luck/);
+        const pid = await t.a.extensionAsk("echo", "pid", null);
+        await Promise.all([assert.rejects(slow, /ended/), assert.rejects(t.a.extensionAsk("echo", "crash", null), /ended/)]);
+        await until(() => is(t, "echo")!.runs);
+        assert.notEqual(await t.a.extensionAsk("echo", "pid", null), pid);
+        await assert.rejects(t.a.extensionAsk("echo", "crash", null), /ended/);
+        assert.match((await until(() => { const e = is(t, "echo")!; return e.wrong && e; })).wrong!, /ended by itself/);
+        assert.match(t.a.extensions.logged("echo"), /no luck[\s\S]*ended by itself/);
+        // the user has it started again; it's stubborn, and then has a program of its own
+        t.a.againExtension("echo");
+        await ready(t, "echo");
+        const child = await t.a.extensionAsk("echo", "child", null) as number;
+        await t.a.extensionAsk("echo", "stubborn", null);
+        assert.ok(running(child));
+        t.a.turnExtension("echo", false);
+        await until(() => !running(child), 9000);
+    });
+
+    test("a task is done by somebody who's only there for that, and it counts as work", async () => {
+        await using t = await agora();
+        extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"], needs: ["tasks"] } });
+        await until(() => is(t, "echo"));
+        t.a.turnExtension("echo", true);
+        await ready(t, "echo");
+        const does = (what: string, ...args: unknown[]): Promise<any> => t.a.extensionAsk("echo", "do", { what, args }), task = does("task", "!wait 600\nSum it up", { options: ["--effort", "low"] });
+        await until(() => t.a.busy().includes("Echo"));
+        assert.match(await task, /Sum it up/);
+        assert.deepEqual(t.a.busy(), []);
+        const e = t.entries().find((x) => x.args?.includes("--print"))!;
+        assert.ok(e.args!.includes("--effort") && !e.args!.some((x) => x === "--mcp-config"), "with nothing of Agorable's");
+        await assert.rejects(does("task", "!broken"), /It broke/);
+        void does("busy", "Reading");
+        await until(() => t.a.busy().includes("Echo"));
+        assert.deepEqual(t.a.people(), [], "nobody is added for that");
+    });
+
+    test("an assistant offers one, and what's wrong is said to whoever makes it", async () => {
+        await using t = await agora();
+        const boo = t.a.hatch({ name: "Boo" }), sh = async (command: string) => { const n = t.entries("Boo").filter((e) => e.sh).length; await t.a.write(boo, `!sh agorable ${command}`); return until(() => t.entries("Boo").filter((e) => e.sh)[n]); };
+        extension(t.home, "tides", { "extension.json": { name: "Tides", page: "page.html" } });
+        assert.match((await until(() => is(t, "tides"))).wrong!, /there's no such file/);
+        const r = await sh("offer tides");
+        assert.equal(r.code, 1);
+        assert.match(r.err!, /page\.html/);
+        extension(t.home, "tides", { "page.html": "<h1>Tides</h1>" });
+        await until(() => !is(t, "tides")!.wrong);
+        assert.equal((await sh("offer tides")).code, 0);
+        assert.equal(t.lines(boo).findLast((l) => l.offer)!.offer, "tides");
+        assert.equal(is(t, "tides")!.by, boo);
+        t.a.turnExtension("tides", false);
+        assert.equal(is(t, "tides")!.no, true);
+        assert.match((await sh("extensions")).out!, /Tides \(tides\): off/);
+        for (const [what, why] of [[{ name: "Boo", style: "a.css" }, /no such file/], [{ name: "Boo", page: "page.html" }, /an assistant is called/], [{ name: "You", page: "page.html" }, /somebody else/], [{ name: "T" }, /adds nothing/], [{ name: "T", page: "../../agorable.json" }, /in its own folder/], [{ name: "T", page: "page.html", needs: ["everything"] }, /"everything"/], [{ name: "T", page: "page.html", sites: ["example.com"] }, /looks like/], [{ name: "T", page: "page.html", tools: [{ name: "x", description: "x" }] }, /has none/]] as const) {
+            extension(t.home, "tides", { "extension.json": what });
+            await until(() => why.test(is(t, "tides")!.wrong ?? ""));
+        }
+        extension(t.home, "Bad Name", { "extension.json": { name: "T", page: "x" } });
+        assert.match((await until(() => is(t, "Bad Name"))).wrong!, /small letters/);
+    });
+
+    test("it's still on after a restart, with what it kept; and gone when it's removed", async () => {
+        const t = await agora();
+        fromGuide(t.home, "errands");
+        await until(() => is(t, "errands"));
+        t.a.turnExtension("errands", true);
+        await ready(t, "errands");
+        await t.a.extensionAsk("errands", "add", { what: "Eggs" });
+        await using u = await t.again();
+        await ready(u, "errands");
+        assert.deepEqual(await u.a.extensionAsk("errands", "list", null), ["Eggs"]);
+        await u.a.removeExtension("errands");
+        assert.deepEqual([is(u, "errands"), fs.existsSync(path.join(u.home, "extensions/errands")), fs.existsSync(path.join(u.home, "extension-data/errands"))], [undefined, false, false]);
+    });
+});

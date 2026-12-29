@@ -47,7 +47,7 @@ test("in the middle of something: it's told, and what it hadn't read isn't lost"
     t.a.write(obol, "!busy 60000");
     await until(() => [boo, obol].every((id) => t.a.live(id).status === "working"));
     t.a.write(obol, "!say Got it.");
-    assert.deepEqual(t.a.busy().sort(), [boo, obol].sort());
+    assert.deepEqual(t.a.busy().sort(), ["Boo", "Obol"]);
     await using u = await t.again();
     await until(() => u.entries("Boo").some((e) => e.got?.includes("Agorable was restarted")));
     await until(() => u.lines(obol).some((l) => l.text === "Got it."));

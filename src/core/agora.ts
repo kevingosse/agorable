@@ -5,11 +5,13 @@
 // Who's there, what they say to each other, and who's awake. The window only shows this and asks for changes: it runs
 // without one.
 
+import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isNews, roomKey, SIGN_IN } from "../shared/types.ts";
 import type { Answer, Assistant, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
+import { endAll, Extensions } from "./extensions.ts";
 import { slug } from "./files.ts";
 import type { Harness } from "./harness.ts";
 import { Home, NOTHING } from "./home.ts";
@@ -37,12 +39,18 @@ export interface Options {
     resources: string;
     /** What every program is started with, besides what Agorable itself was. */
     env?: Record<string, string>;
+    /** Takes a picture of an extension, and says where it is. */
+    picture?: (o: Picture) => Promise<string>;
     /** Puts a folder where the user can still get it back. */
     discard?: (dir: string) => Promise<void>;
 }
 
+/** What a picture of an extension shows. 0: as wide, or as high, as it usually is. */
+export interface Picture { id: string; place: string; dark: boolean; width: number; height: number }
+
 export class Agora {
     readonly home: Home;
+    readonly extensions: Extensions;
     private o: Options;
     private server: Server;
     private programs: Programs;
@@ -68,9 +76,10 @@ export class Agora {
         this.server = new Server((key) => {
             if (key === this.key) return { tools: [], call: () => no("Programs have the agorable command."), do: (c, args) => this.programs.do(c, args), follow: (args, hear, gone) => this.programs.follow(args, hear, gone) };
             const s = [...this.awake.values()].find((x) => x.key === key);
-            return s ? { tools: TOOLS, call: (t, args) => this.call(s, t, args), do: (c, args) => this.does(s, c, args), hook: (e, body, gone) => s.hook(e, body, gone) } : null;
+            return s ? { tools: [...TOOLS, ...this.extensions.tools], call: (t, args) => this.call(s, t, args), do: (c, args) => this.does(s, c, args), hook: (e, body, gone) => s.hook(e, body, gone) } : null;
         });
         this.programs = new Programs(this);
+        this.extensions = new Extensions(this, this.programs, o.resources);
     }
 
     async start(): Promise<void> {
@@ -85,6 +94,7 @@ export class Agora {
         }
         this.noteUp();
         this.home.saveDoor({ url: this.server.url, key: this.key });
+        this.extensions.start();
     }
     /** Looks again for the programs that assistants can run on. */
     async look(): Promise<HarnessInfo[]> {
@@ -99,11 +109,52 @@ export class Agora {
         this.closing = true;
         this.home.saveDoor(null);
         for (const s of this.awake.values()) s.stop();
-        await this.o.terminals.close();
+        for (const pid of this.tasks.keys()) endAll(pid);
+        await Promise.all([this.o.terminals.close(), this.extensions.close()]);
         this.server.close();
     }
-    /** Those who are in the middle of something. */
-    busy(): string[] { return [...this.awake].filter(([, s]) => s.working || s.live.status === "asking").map(([id]) => id); }
+    /** The names of those who are in the middle of something. */
+    busy(): string[] { return [...new Set([...[...this.awake].filter(([, s]) => s.working || s.live.status === "asking").map(([id]) => this.name(id)), ...this.extensions.busy(), ...this.tasks.values()])]; }
+
+    /** What other programs find in their environment when they're started from here. */
+    get around(): Record<string, string> { const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env; return { ...env as Record<string, string>, ...this.o.env }; }
+    async picture(o: Picture): Promise<string> { if (!this.o.picture) throw new Error("There's no window to take a picture of."); return this.o.picture(o); }
+    turnExtension(id: string, on: boolean): void { this.extensions.turn(id, on); }
+    againExtension(id: string): void { this.extensions.again(id); }
+    removeExtension(id: string): Promise<void> { return this.extensions.remove(id, (d) => this.discard(d)); }
+    /** For its pages. (Options of a program can run commands, and a page can't: only a program of its own may give some.) */
+    extensionDoes(id: string, method: string, { options, ...args }: Record<string, unknown> = {}): Promise<unknown> {
+        if (method === "task" && options !== undefined) throw new Error("Only its program can give options to a task.");
+        return this.extensions.does(id, method, args);
+    }
+    extensionAsk(id: string, what: string, data: unknown): Promise<unknown> { return this.extensions.ask(id, what, data); }
+
+    // ---------- one task, and nothing else ----------
+
+    private tasks = new Map<number, string>();
+    /** Has something done by an assistant that's only there for that: no name, no memory, no room. */
+    task(by: { id: string; name: string }, args: Record<string, unknown>): Promise<{ text: string }> {
+        const words = String(args.text ?? "").trim(), harness = this.o.harnesses.find((h) => h.info.id === (args.harness ?? "claude")), account = this.kept.accounts.find((x) => x.id === args.account), cwd = args.folder ? String(args.folder) : this.extensions.dataOf(by.id), minutes = Math.min(240, Number(args.minutes) || 45);
+        if (!words) throw new Error("What's the task? It goes in text.");
+        if (!harness) throw new Error(`There's no "${String(args.harness)}" to run on.`);
+        if (args.account && !account) throw new Error(`There's no account "${String(args.account)}".`);
+        const options = Array.isArray(args.options) ? args.options.map(String) : [], wrong = harness.refuses(options);
+        if (wrong) throw new Error(wrong);
+        if (!args.folder) fs.mkdirSync(cwd, { recursive: true }); else if (!fs.existsSync(cwd)) throw new Error(`There's no folder ${cwd}.`);
+        const { file, args: how, env, read } = harness.once({ cwd, model: String(args.model ?? "default"), permissions: this.kept.permissions, options, env: { ...this.o.env, ...(account ? harness.accounts?.env(account.folder) : {}) } });
+        return new Promise((done, fail) => {
+            const p = spawn(file, how, { cwd, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+            let out = "", err = "", late = false;
+            const timer = setTimeout(() => { late = true; endAll(p.pid!); }, minutes * 60_000), over = (then: () => void): void => { clearTimeout(timer); this.tasks.delete(p.pid ?? 0); then(); };
+            if (p.pid) this.tasks.set(p.pid, by.name);
+            p.stdout.setEncoding("utf8").on("data", (d: string) => { out += d; });
+            p.stderr.setEncoding("utf8").on("data", (d: string) => { err = (err + d).slice(-2000); });
+            p.on("error", (e) => over(() => fail(e)));
+            p.on("close", () => over(() => { if (late) return fail(new Error(`It wasn't done after ${minutes} minutes.`)); const r = read(out); if ("text" in r) done(r); else fail(new Error(err.trim() || r.wrong)); }));
+            p.stdin.on("error", () => {});
+            p.stdin.end(words);
+        });
+    }
 
     // Who's awake is written down as it changes, and not only at the end: there may be no end, but a power cut.
     private wasUp = "";
@@ -120,7 +171,7 @@ export class Agora {
         const lines: Record<string, Line[]> = {};
         for (const id of this.all.keys()) lines[id] = this.log(id).lines.slice(-SHOWN);
         for (const id of this.rooms.keys()) lines[roomKey(id)] = this.log(roomKey(id)).lines.slice(-SHOWN);
-        return { home: this.home.root, settings: this.kept, harnesses: this.found, assistants: [...this.all.values()].map((a) => ({ ...a, live: this.live(a.id) })), rooms: [...this.rooms.values()], lines, unread: this.unread(), signed: this.signed, guests: this.programs.guests };
+        return { home: this.home.root, settings: this.kept, harnesses: this.found, assistants: [...this.all.values()].map((a) => ({ ...a, live: this.live(a.id) })), rooms: [...this.rooms.values()], lines, unread: this.unread(), signed: this.signed, guests: this.programs.guests, extensions: this.extensions.list() };
     }
 
     set(patch: Partial<Settings>): void {
@@ -427,11 +478,11 @@ export class Agora {
         if (a.account && !account) return fail(`${a.name} runs on an account that isn't there any more. Its card has the others.`);
         if (this.signed[account?.id ?? a.harness] === null && !harness.accounts?.without(a.env)) { void this.whoIs(); return fail(`${a.name} can't wake up: nobody's signed in to ${account ? `“${account.name}”` : harness.info.program}. That's in the settings.`); }
         const others = [...this.all.values()].filter((o) => o.id !== id);
-        const words = instructions(a, { own, memory: this.home.memoryOf(id), others, rooms: this.roomsOf(id).map((room) => ({ room, last: this.log(roomKey(room.id)).last, others: others.filter((o) => room.members.includes(o.id)) })) });
+        const words = instructions(a, { own, memory: this.home.memoryOf(id), others, guide: path.join(this.extensions.dir, "GUIDE.md"), rooms: this.roomsOf(id).map((room) => ({ room, last: this.log(roomKey(room.id)).last, others: others.filter((o) => room.members.includes(o.id)) })) });
         const permissions = a.permissions ?? this.kept.permissions;
         let s: Session;
         try {
-            s = new Session(a, harness, this.o.terminals, (key) => harness.launch({ assistant: a, permissions, options: split(a.options), env: { ...this.o.env, ...(account ? harness.accounts?.env(account.folder) : {}), ...a.env }, reads: [this.home.files], guarded: this.home.guarded, hidden: this.home.hidden, own, cwd, run, bin: path.join(this.o.resources, "bin"), resume: was?.talk ?? null, instructions: words, url: this.server.url, key }), { permissions, trusted: !a.folder }, {
+            s = new Session(a, harness, this.o.terminals, (key) => harness.launch({ assistant: a, permissions, options: split(a.options), env: { ...this.o.env, ...(account ? harness.accounts?.env(account.folder) : {}), ...a.env }, reads: [this.home.files, this.extensions.dir], guarded: this.home.guarded, hidden: this.home.hidden, own, cwd, run, bin: path.join(this.o.resources, "bin"), resume: was?.talk ?? null, instructions: words, url: this.server.url, key }), { permissions, trusted: !a.folder }, {
                 changed: () => this.changed(id),
                 data: (d, whole) => { if (this.watched?.id === id) this.watched.data(d, whole); },
                 // The user wrote to it, and it only answered in its terminal. That happens, and shouldn't be lost.
@@ -500,7 +551,7 @@ export class Agora {
 
     // ---------- what assistants do ----------
 
-    private call(s: Session, tool: string, args: Record<string, unknown>): Result {
+    private call(s: Session, tool: string, args: Record<string, unknown>): Result | Promise<Result> {
         const me = s.assistant.id, text = typeof args.text === "string" ? args.text.trim() : "", files = Array.isArray(args.files) ? args.files.map(String) : [], more = files.length ? { files } : {};
         const lost = ["say", "post", "send"].includes(tool) ? files.find((f) => !path.isAbsolute(f) || !fs.existsSync(f)) : undefined;
         if (lost !== undefined) return no(`Nothing was sent: there's no file "${lost}". Give full paths.`);
@@ -570,7 +621,7 @@ export class Agora {
                 return { text: `The user has been asked whether you may wake ${a.name} up. You'll be told what they say: don't wait for it in this turn.` };
             }
             case "sleep": s.sleepy = true; return { text: "You'll be asleep as soon as this turn is over. Good night." };
-            default: return no(`There's no tool called "${tool}".`);
+            default: return this.extensions.tool(tool, args, { id: me, name: this.name(me) })?.then((t) => ({ text: t }), (err: Error) => no(err.message)) ?? no(`There's no tool called "${tool}".`);
         }
     }
     /** The same from its terminal, with the "agorable" command. */
@@ -584,6 +635,12 @@ export class Agora {
             case "wake": return this.call(s, "wake", { who: args.to, message: args.text });
             case "sleep": return args.to === undefined || this.find(args.to)?.id === s.assistant.id ? this.call(s, "sleep", {}) : no("Only the user puts others to sleep.");
             case "rooms": return { text: this.roomsOf(s.assistant.id).map((r) => `${r.name} (${r.id}): ${r.members.map(this.name).join(", ")}. Last message: ${this.log(roomKey(r.id)).last}`).join("\n") || "You aren't in any room." };
+            case "extensions": case "log": case "look": return this.programs.do(command, args);
+            case "offer": {
+                const x = this.extensions.offer(String(args.id ?? ""), s.assistant.id);
+                this.add(s.assistant.id, { at: Date.now(), from: "app", text: `${this.name(s.assistant.id)} offers you “${x.name}”`, offer: x.id });
+                return { text: x.on ? `${x.name} is on already, and what you changed is there. The user is told.` : `The user sees ${x.name} in your conversation with them, with what it wants, and decides.` };
+            }
             default: return no(`That's not for an assistant to do: "${command}". The user can.`);
         }
     }

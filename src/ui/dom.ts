@@ -62,9 +62,21 @@ const ICONS: Record<string, string> = {
     clip: "M12.6 7.6l-4.9 4.9a2.9 2.9 0 0 1-4.1-4.1l5.5-5.5a1.9 1.9 0 0 1 2.7 2.7l-5.4 5.4a.9.9 0 0 1-1.3-1.3l4.6-4.6",
     file: "M4 2.4h5l3 3v8.2H4zM9 2.4v3h3",
     letter: "M2.4 4h11.2v8.2H2.4zM2.6 4.4L8 8.7l5.4-4.3",
+    calendar: "M2.6 4h10.8v9.2H2.6zM2.6 7h10.8M5.4 2.5v2.7M10.6 2.5v2.7",
+    chart: "M2.4 13.4h11.2M4.6 10.8V7.6M8 10.8V3.2M11.4 10.8V5.6",
+    gauge: "M3.2 12.2a5.9 5.9 0 1 1 9.6 0M8 9.2l2.7-3.3M8 9.2h.01",
+    book: "M8 4.2C6.6 3.2 4.6 2.9 2.4 3.2v9.2c2.2-.3 4.2 0 5.6 1 1.4-1 3.4-1.3 5.6-1V3.2C11.4 2.9 9.4 3.2 8 4.2zM8 4.2v9.2",
+    bell: "M4.2 11V7.2a3.8 3.8 0 0 1 7.6 0V11l1.2 1.3H3zM6.8 14h2.4M8 3.4V2.2",
+    bolt: "M9 2L3.8 9.2h3.8L7 14l5.2-7.2H8.4z",
+    globe: "M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM2.2 8h11.6M8 2.2c3.2 3.4 3.2 8.2 0 11.6M8 2.2c-3.2 3.4-3.2 8.2 0 11.6",
+    heart: "M8 13.2C4.4 10.6 2.4 8.6 2.4 6.2a2.8 2.8 0 0 1 5.6-.8 2.8 2.8 0 0 1 5.6.8c0 2.4-2 4.4-5.6 7z",
+    star: "M8 2.4l1.7 3.6 3.9.5-2.9 2.7.8 3.9L8 11.2l-3.5 1.9.8-3.9-2.9-2.7 3.9-.5z",
+    list: "M5.8 4.2h7.6M5.8 8h7.6M5.8 11.8h7.6M2.8 4.2h.01M2.8 8h.01M2.8 11.8h.01",
+    puzzle: "M3 5.6h2.6a1.7 1.7 0 1 1 3.2 0H11v2.6a1.7 1.7 0 1 1 0 3.2V13H3z",
     card: "M2.2 3.4h11.6v9.2H2.2zM5.8 6.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zM3.8 11c.2-1 .9-1.5 2-1.5s1.8.5 2 1.5M10 6.7h2M10 9.2h2",
 };
 export type Icon = keyof typeof ICONS & string;
+export const hasIcon = (name: string): boolean => Object.hasOwn(ICONS, name);
 export function icon(name: Icon, size = 16): SVGSVGElement {
     const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     for (const [k, v] of Object.entries({ viewBox: "0 0 16 16", width: size, height: size, class: `icon${name === "dots" || name === "dice" ? " fat" : ""}`, "aria-hidden": "true" })) el.setAttribute(k, String(v));
