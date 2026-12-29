@@ -1,0 +1,31 @@
+      ▄▀▀▄
+     ▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.6.5
+  somebody@example.com (Google AI Pro)
+  Gemini Carbon (Low)
+  D:/somewhere
+
+────────────────────────────────────────────────────────────
+> Do these one after the other, each with one tool, and carry on if something isn't allowed. 1: create the
+  file cake.txt with the single word yes in it. 2: change Friday to Monday in notes.txt. 3: run the command:
+  git --version. 4: run the command: node -e "console.log('a rather long command, that is there to see what a
+  long one looks like in a question about it', 1 + 2)". Then say in one sentence what worked.
+
+● Edited 1 file (cake.txt) (ctrl+o to expand)
+
+Create file
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+D:\somewhere
+  1  +  yes
+
+Allow creation of this file?
+> 1. Yes, allow creation
+  2. No, deny creation
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                               Gemini Carbon · low · ⚑ 1 needs you · alt+[ agents

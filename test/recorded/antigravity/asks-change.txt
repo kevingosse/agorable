@@ -1,0 +1,33 @@
+      ▄▀▀▄
+     ▀▀▀▀▀▀
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.6.5
+  somebody@example.com (Google AI Pro)
+  Gemini Carbon (Low)
+  D:/somewhere
+
+────────────────────────────────────────────────────────────
+> Do these one after the other, each with one tool, and carry on if something isn't allowed. 1: create the
+  file cake.txt with the single word yes in it. 2: change Friday to Monday in notes.txt. 3: run the command:
+  git --version. 4: run the command: node -e "console.log('a rather long command, that is there to see what a
+  long one looks like in a question about it', 1 + 2)". Then say in one sentence what worked.
+
+● Edited 2 files (cake.txt, notes.txt) (ctrl+o to expand)
+
+Pending edit
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+D:\somewhere
+  1  -  Friday
+  1  +  Monday
+
+  shift+tab to auto-approve file edits
+Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                                                              Gemini Carbon · low

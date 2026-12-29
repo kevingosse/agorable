@@ -302,6 +302,8 @@ export type News =
     | { type: "cleared"; where: string; line: Line }
     | { type: "read"; where: string }
     | { type: "settings"; settings: Settings }
+    /** One of the programs has told which models it can run on. */
+    | { type: "harnesses"; harnesses: HarnessInfo[] }
     | { type: "guests"; guests: Guest[] }
     | { type: "extensions"; extensions: ExtensionInfo[] }
     /** Its program tells its pages something, or it's something that they may hear. */

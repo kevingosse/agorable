@@ -17,7 +17,8 @@ import type { Ask, Assistant, Chat, Line, Live, News, RoomInfo, Settings } from 
 import { isSlug, slug } from "../src/core/files.ts";
 import { Home, NOTHING, parts } from "../src/core/home.ts";
 import { Log } from "../src/core/log.ts";
-import { claude, cleanEnv, rule } from "../src/core/claude.ts";
+import { claude, rule } from "../src/core/claude.ts";
+import { cleanEnv } from "../src/core/running.ts";
 import { folder } from "./help.ts";
 
 const dir = folder();
