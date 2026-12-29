@@ -21,6 +21,7 @@ const note = (x) => fs.appendFileSync(path.join(a.data, "heard.txt"), JSON.strin
 a.answers({ echo: (x) => x, slow: async (ms) => { await new Promise((r) => setTimeout(r, ms)); return "late"; }, fail: () => { throw new Error("no luck"); }, do: ({ what, args }) => a[what](...args), pid: () => process.pid,
     child: () => cp.spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }).pid, crash: () => { process.exit(3); }, stubborn: () => { a.on("stop", () => new Promise(() => {})); } });
 a.on("message", (m) => note({ message: m.text }));
+a.on("said", (m) => note({ said: m.text, who: m.who, from: m.from, name: m.name }));
 a.on("assistant", (x) => note({ assistant: x.name, status: x.status }));
 a.on("stop", () => note({ stop: true }));`;
 const heard = (t: T, id: string): any[] => { try { return fs.readFileSync(path.join(t.home, "extension-data", id, "heard.txt"), "utf8").trim().split("\n").map((l) => JSON.parse(l)); } catch { return []; } };
@@ -70,6 +71,25 @@ suite("Extensions", { concurrency: 4 }, () => {
         await assert.rejects(async () => t.a.extensionDoes("echo", "task", { text: "Do it", options: ["--x"] }), /Only its program/);
         await t.a.extensionDoes("echo", "store.set", { key: "a", value: { b: 1 } });
         assert.deepEqual(await t.a.extensionDoes("echo", "store.get", { key: "a" }), { b: 1 });
+    });
+
+    test("what's said in private is only for one that asked for it", async () => {
+        await using t = await agora();
+        for (const [id, needs] of [["echo", ["talks"]], ["deaf", ["read", "people"]]] as const) extension(t.home, id, { "program.js": ECHO, "extension.json": { name: id === "echo" ? "Echo" : "Deaf", program: ["node", "program.js"], needs } });
+        await until(() => is(t, "echo") && is(t, "deaf"));
+        for (const id of ["echo", "deaf"]) { t.a.turnExtension(id, true); await ready(t, id); }
+        const boo = t.a.hatch({ name: "Boo" });
+        t.a.write(boo, "!say Fine, thanks.");
+        await until(() => heard(t, "echo").some((h) => h.said === "Fine, thanks."));
+        t.a.post(boo, { from: "program:post", name: "Post", text: "A parcel" });
+        await until(() => heard(t, "echo").some((h) => h.said === "A parcel"));
+        const all = [["boo", "you", "You"], ["boo", "boo", "Boo"], ["boo", "letter", "Post"]];
+        assert.deepEqual(heard(t, "echo").filter((h) => h.said).map((h) => [h.who, h.from, h.name]), all, "and none of the notes in between");
+        const read = await t.a.extensionAsk("echo", "do", { what: "talk", args: ["Boo", { last: 2 }] }) as { who: string; from: string; name: string }[];
+        assert.deepEqual(read.map((m) => [m.who, m.from, m.name]), all.slice(1));
+        assert.ok(!heard(t, "deaf").some((h) => h.said));
+        await assert.rejects(t.a.extensionAsk("deaf", "do", { what: "talk", args: ["boo"] }), /That takes "talks"/);
+        await assert.rejects(async () => t.a["programs"].do("talk", { who: "boo" }), /Only an extension/);
     });
 
     test("changes are there at once, and wanting more takes another yes", async () => {

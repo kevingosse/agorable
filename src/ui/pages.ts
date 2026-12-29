@@ -34,9 +34,10 @@ export function beginning(): Page {
 
 /** It wakes up when it's written to, and begins with its memory. */
 export function asleep(p: Person, { read }: { read: () => void }): Page {
-    const id = p.id, last = home.lastSaid(id), name = h("h2"), job = h("p.job"), own = h("p.dim"), nest = h("div.nest.sleeps");
+    // (or a letter, when so many came since that nothing else is at hand)
+    const id = p.id, last = home.lastSaid(id) ?? lines.get(id)?.findLast((l) => l.letter) ?? null, name = h("h2"), job = h("p.job"), own = h("p.dim"), nest = h("div.nest.sleeps");
     const box = composer({ id, placeholder: "", send: (text, files) => { ask.write(id, text, files); read(); } });
-    const times = last ? h("section.times", h("h3", "Last time"), h("button", { title: "Read what was said", onclick: read }, h("span", `${last.from === "you" ? "You: " : ""}${plain(last.text)}`), h("time", when(last.at)))) : null;
+    const times = last ? h("section.times", h("h3", "Last time"), h("button", { title: "Read what was said", onclick: read }, h("span", `${last.letter ? `${last.letter}: ` : last.from === "you" ? "You: " : ""}${plain(last.text)}`), h("time", when(last.at)))) : null;
     const mail = h("p.dim.mail");
     const el = h("div.begin.asleep", h("div.begin-in", nest, name, job, box.el, mail, times, own));
     // (what others wrote to it since it went to sleep)

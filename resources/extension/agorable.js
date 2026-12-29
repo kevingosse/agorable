@@ -24,6 +24,7 @@ window.agorable = (() => {
         people: () => does("people"),
         rooms: () => does("rooms"),
         read: (room, more = {}) => does("read", { room, ...more }).then((r) => r.messages),
+        talk: (who, more = {}) => does("talk", { who, ...more }).then((r) => r.messages),
         post: (room, text, more = {}) => does("post", { room, text, ...more }),
         send: (to, text, more = {}) => does("send", { to, text, ...more }),
         wake: (to, text) => does("wake", { to, text }),

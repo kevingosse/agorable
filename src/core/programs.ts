@@ -7,7 +7,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { roomKey } from "../shared/types.ts";
+import { isSaid, roomKey } from "../shared/types.ts";
 import type { Guest, Line, RoomInfo } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
@@ -46,6 +46,10 @@ export class Programs {
 
     message(room: string, l: Line): Record<string, unknown> {
         return { type: "message", room, n: l.n, from: l.from, name: l.from === "you" ? "You" : l.name ?? this.a.name(l.from), text: l.text, ...(l.files?.length ? { files: l.files } : {}), ...(l.to ? { to: l.to } : {}), at: new Date(l.at).toISOString() };
+    }
+    /** The same for what's said in private, between the user and an assistant, or in a letter that it got. */
+    told(who: string, l: Line): Record<string, unknown> {
+        return { who, from: l.letter ? "letter" : l.from, name: l.letter ?? (l.from === "you" ? "You" : l.name ?? this.a.name(l.from)), text: l.text, ...(l.files?.length ? { files: l.files } : {}), at: new Date(l.at).toISOString() };
     }
     private who(as: unknown): { id: string; name: string } {
         const name = String(as ?? "").replace(/\s+/g, " ").trim(), low = name.toLowerCase();
@@ -88,6 +92,13 @@ export class Programs {
                 const r = this.room(args.room), log = a.log(roomKey(r.id)), last = log.last, many = Math.min(5000, Math.max(1, Number(args.last) || (args.from ? 5000 : 20))), from = Number(args.from) || Math.max(1, last - many + 1);
                 const messages = log.from(from).slice(0, many).map((l) => this.message(r.id, l));
                 return { text: messages.map((m) => `#${m.n} ${m.name}, ${stamp(Date.parse(String(m.at)))}: ${m.text}${m.files ? ` [${(m.files as string[]).join(", ")}]` : ""}`).join("\n") || "Nothing.", data: { room: r.id, last, messages } };
+            }
+            // (only for an extension that the user has said yes to: other programs have the rooms)
+            case "talk": {
+                if (!as) throw new Error("Only an extension can read that, once it's allowed to.");
+                const p = this.assistant(args.who), log = a.log(p.id), many = Math.min(1000, Math.max(1, Number(args.last) || 20));
+                while (log.lines.filter(isSaid).length < many && log.earlier()) { /* further back */ }
+                return { text: "", data: { messages: log.lines.filter(isSaid).slice(-many).map((l) => this.told(p.id, l)) } };
             }
             case "post": {
                 const me = who(args.as), r = this.room(args.room), words = text(args.text), files = this.files(args.files), last = a.log(roomKey(r.id)).last;

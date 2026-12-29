@@ -80,6 +80,8 @@ suite("Moving in", { concurrency: 3 }, () => {
             fs.writeFileSync(path.join(dir, "room.json"), JSON.stringify({ name: `Room ${r}`, about: "", color: "#4E73D2", scene: "square", members: people }));
             fs.writeFileSync(path.join(dir, "log.jsonl"), Array.from({ length: many }, (_, i) => JSON.stringify({ n: i + 1, at: day + i * 60_000, from: people[i % 16], name: people[i % 16], text: `Message ${i + 1}: ${"what was said about it, and why. ".repeat(4 + (i % 30))}` })).join("\n") + "\n");
         }
+        // (and one that got so many letters since it was last talked with that what the user said is far back)
+        fs.writeFileSync(path.join(home, "assistants/helper-3/talk.jsonl"), [{ at: day, from: "you", text: "Long ago" }, ...Array.from({ length: 300 }, (_, i) => ({ at: day + (i + 1) * 1000, from: "app", letter: "helper 4", text: `Letter ${i}` })), { at: day + 400_000, from: "app", turn: "down", text: "Went to sleep" }].map((l) => JSON.stringify(l)).join("\n") + "\n");
         const from = Date.now(), t = await start({ home }), opened = Date.now() - from, { page } = t;
         try {
             assert.ok(opened < 6000, `it took ${opened} ms to open`);
@@ -92,6 +94,10 @@ suite("Moving in", { concurrency: 3 }, () => {
             for (let i = 0; i < 4; i++) { const n = await page.locator(".msg.it").count(); await page.evaluate(() => { document.querySelector(".talk-log")!.scrollTop = 0; }); await page.waitForFunction((had) => document.querySelectorAll(".msg.it").length > had, n); }
             const all = (await page.locator(".msg.it .msg-text").allInnerTexts()).map((x) => Number(/^Message (\d+)/.exec(x)![1]));
             assert.ok(all.length > 900 && all.every((n, i) => !i || n === all[i - 1]! + 1), `${all.length} messages, from ${all[0]} to ${all.at(-1)}`);
+            await page.click('.row[data-id="helper-3"]');
+            assert.match(await page.locator(".times button").innerText(), /helper 4: Letter 299/);
+            await page.click(".times button");
+            await page.locator(".talk-lines", { hasText: "Letter 299" }).waitFor();
             // a busy moment: everything that's said gets there, and the window still answers
             await page.click('.row[data-id="room:room-1"]');
             const busy = Date.now();

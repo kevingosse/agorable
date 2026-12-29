@@ -16,6 +16,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isSaid } from "../shared/types.ts";
 import type { ExtensionInfo } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { readJson, writeJson } from "./files.ts";
@@ -23,9 +24,9 @@ import type { Programs } from "./programs.ts";
 import type { Tool } from "./server.ts";
 
 /** What it can need, one word each. (ui/extensions.ts has what the user reads about them.) */
-const NEEDS = ["people", "read", "post", "rooms", "write", "wake", "tasks", "notify"];
+const NEEDS = ["people", "read", "talks", "post", "rooms", "write", "wake", "tasks", "notify"];
 /** What each of its calls takes. */
-const TAKES: Record<string, string | null> = { ready: null, people: "people", rooms: "read", read: "read", post: "post", room: "rooms", send: "write", wake: "wake", sleep: "wake", stop: "wake", notify: "notify" };
+const TAKES: Record<string, string | null> = { ready: null, people: "people", rooms: "read", read: "read", talk: "talks", post: "post", room: "rooms", send: "write", wake: "wake", sleep: "wake", stop: "wake", notify: "notify" };
 const WAIT = 10 * 60_000, LOG = 512 * 1024;
 
 interface Manifest { name: string; icon: string; what: string; page?: string; glance?: string; panel?: string; style?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[] }
@@ -95,6 +96,7 @@ export class Extensions {
         this.kept = readJson<Record<string, Kept>>(this.file) ?? {};
         a.on((n) => {
             if (n.type === "line" && n.line.n && n.where.startsWith("room:")) this.hears("read", "message", () => programs.message(n.where.slice(5), n.line), n.line.from);
+            if (n.type === "line" && !n.where.startsWith("room:") && isSaid(n.line)) this.hears("talks", "said", () => programs.told(n.where, n.line));
             if (n.type === "assistant") { const { id, name, live } = n.assistant; this.hears("people", "assistant", () => ({ id, name, status: live.status, line: live.line })); }
         });
     }

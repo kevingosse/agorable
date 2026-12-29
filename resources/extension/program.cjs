@@ -56,6 +56,7 @@ module.exports = {
     people: () => call("people"),
     rooms: () => call("rooms"),
     read: (room, more = {}) => call("read", { room, ...more }).then((r) => r.messages),
+    talk: (who, more = {}) => call("talk", { who, ...more }).then((r) => r.messages),
     post: (room, words, more = {}) => call("post", { room, text: words, ...more }),
     send: (to, words, more = {}) => call("send", { to, text: words, ...more }),
     wake: (to, words) => call("wake", { to, text: words }),

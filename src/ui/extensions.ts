@@ -26,7 +26,7 @@ export const tabs = (): ExtensionInfo[] => extensions.filter((x) => (x.on && x.p
 // ---------- in words ----------
 
 const NEEDS: Record<string, string> = {
-    people: "See who's there, and what they're doing", read: "Read what's said in the rooms", post: "Speak in the rooms, under its own name", rooms: "Make rooms, and change who's in them",
+    people: "See who's there, and what they're doing", read: "Read what's said in the rooms", talks: "Read what's said in private, between you and your assistants", post: "Speak in the rooms, under its own name", rooms: "Make rooms, and change who's in them",
     write: "Write to your assistants", wake: "Wake them up, and put them to sleep", tasks: "Have tasks done by assistants of its own, on your plan", notify: "Tell you something when you're looking elsewhere",
     program: "Run a program on this computer, that can do all that you can", style: "Change how Agorable looks",
 };

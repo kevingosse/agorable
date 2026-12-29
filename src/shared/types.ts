@@ -253,5 +253,7 @@ export type News =
 export const SIGN_IN = "terminal:sign-in";
 export const roomKey = (id: string): string => `room:${id}`;
 
+/** Whether somebody said that, or it's only a note. */
+export const isSaid = (l: Line): boolean => l.from !== "app" || !!l.letter;
 /** Whether that's something the user may have missed, and not only a note about what happens. */
 export const isNews = (where: string, l: Line): boolean => l.from !== "you" && (l.from !== "app" || (!l.turn && !l.asked && !l.letter && !l.cleared && !where.startsWith("room:")));
