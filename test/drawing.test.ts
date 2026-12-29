@@ -8,10 +8,12 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
+import { antigravity } from "../src/core/antigravity.ts";
+import { claude } from "../src/core/claude.ts";
 import { sketched, sketching } from "../src/core/drawing.ts";
 import { FARS, KEPT, kept, PIECES, reads } from "../src/shared/scene.ts";
 import type { Drawing } from "../src/shared/scene.ts";
-import { agora, until } from "./help.ts";
+import { agora, folder, until } from "./help.ts";
 
 const POND = { name: "The pond", light: "night", where: "outside", air: ["fireflies"], far: [{ is: "forest", h: 40 }], ground: { is: "grass", flowers: true }, own: { frog: { w: 20, h: 14, art: [{ oval: [10, 8, 9, 6], c: "#5FA04A" }, { box: [5, 1, 3, 3], c: "#5FA04A", times: [2, 1], step: [7, 0] }] } }, things: [{ is: "frog", x: 0.2, y: 0.6 }, { is: "tree", x: 0.9, y: 0, h: 90 }] };
 const pond = (more: object = {}): Drawing => reads({ ...POND, ...more })!;
@@ -91,6 +93,20 @@ test("it's drawn by what's on this computer, that can do nothing else meanwhile"
     // (what they've seen is told again, with what it was asked for with)
     await t.a.draw(`!draft ${JSON.stringify(POND)}`, d);
     assert.match(t.entries("task").at(-1)!.got!, /<seen>\n\{"name":"The pond"/);
+});
+
+test("it's drawn by the program that they've picked, on the model that this one runs on", async () => {
+    // (it reads what the user has set for it, and that's nobody's business here)
+    process.env.HOME = process.env.USERPROFILE = folder();
+    process.env.AGORABLE_ANTIGRAVITY = path.join(import.meta.dirname, "pretend-antigravity.mjs");
+    await using t = await agora({ on: [claude, antigravity] });
+    t.a.set({ chatsOn: "antigravity" });
+    // (all that this stand-in ever answers is that it's done)
+    await assert.rejects(t.a.draw("A well under a tree"), /can't be drawn. Try again/);
+    const { task, args, settings } = t.entries().at(-1) as unknown as { task: string; args: string[]; settings: { permissions: { allow: string[]; deny: string[] } } };
+    assert.match(task, /A well under a tree/);
+    assert.ok(args.includes("--input-format") && !args.includes("--model"), args.join(" "));
+    assert.ok(!settings.permissions.allow.length && settings.permissions.deny.includes("command(*)"), "and it can do nothing else either");
 });
 
 test("an assistant has one drawn: the user sees it before it's behind their room", async () => {

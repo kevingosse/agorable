@@ -223,10 +223,10 @@ export class Agora {
     }
     /** What's behind a room, from a few words. was: what they've just seen, to have it changed. */
     async draw(words: string, was: unknown = null): Promise<Drawing> {
-        const asked = String(words ?? "").replace(/\s+/g, " ").trim().slice(0, 600), there = this.found.filter((x) => x.version !== null), on = there.find((x) => x.id === this.kept.chatsOn) ?? there[0];
+        const asked = String(words ?? "").replace(/\s+/g, " ").trim().slice(0, 600), on = this.usual;
         if (!asked) throw new Error("Say what it looks like.");
-        if (!on) throw new Error("There's nothing on this computer that could draw it.");
-        const d = sketched(await this.think(sketching(asked, was ? reads(was) : null), { harness: on.id, model: DRAWS_WITH[on.id] ?? "default", cwd: this.home.scratch }), asked);
+        if (!this.found.some((x) => x.version !== null)) throw new Error("There's nothing on this computer that could draw it.");
+        const d = sketched(await this.think(sketching(asked, was ? reads(was) : null), { harness: on, model: DRAWS_WITH[on] ?? "default", cwd: this.home.scratch }), asked);
         if (!d) throw new Error("What came back can't be drawn. Try again, or with other words.");
         return d;
     }
