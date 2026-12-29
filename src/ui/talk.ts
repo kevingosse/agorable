@@ -322,6 +322,7 @@ export class Talk {
         el.title = `${p.name}${p.job ? `: ${p.job}` : ""}`;
         el.addEventListener("click", () => (home.view() === p.id ? home.card?.() : home.show(p.id)));
         el.addEventListener("contextmenu", (e) => { e.preventDefault(); if (home.personMenu) menu(home.personMenu(p), { x: e.clientX, y: e.clientY }); });
+        home.lifts?.(el, p.id, () => people.get(p.id) ?? p);
         return el;
     }
 

@@ -7,7 +7,8 @@
 // it's shown.
 //
 // Those who are asleep sleep where they'd stand. The others look at whoever speaks, and at what you type. They walk in when they
-// join, and out when they leave.
+// join, and out when they leave. Somebody who's out on the desktop isn't here: there's only one of each, and its words are still in
+// the chat.
 
 import "./css/place.css";
 import { may } from "./asks.ts";
@@ -17,10 +18,11 @@ import type { Box, Offer } from "./bubbles.ts";
 import { h, md, menu, plain } from "./dom.ts";
 import type { Scene } from "./kit.ts";
 import { scenery } from "./look.ts";
-import { awake, members, on, people, roomAt } from "./state.ts";
+import { lifts } from "./drag.ts";
+import { awake, members, on, out, people, roomAt } from "./state.ts";
 import type { Person } from "./state.ts";
 import { there } from "./there.ts";
-import type { Line } from "../shared/types.ts";
+import type { Line, RoomInfo } from "../shared/types.ts";
 
 /** What it needs of the conversation that it's in. */
 export interface Around {
@@ -56,6 +58,7 @@ const LONG = 150;
 
 const clamp = (v: number, from: number, to: number): number => Math.max(from, Math.min(v, to));
 const from = (x: number, y: number, tx: number, ty: number): NonNullable<Folk["at"]> => ({ x, y, pace: Math.max(PACE, Math.hypot(tx - x, ty - y) / SOON) });
+const present = (r: RoomInfo): Person[] => members(r).filter((p) => !(p.id in out));
 const shorten = (s: string, long: number): string => (s.length > long ? `${s.slice(0, long).replace(/\s+\S*$/, "")}…` : s);
 
 /** How big they're drawn, and in how many rows they stand, for all of them to fit. */
@@ -122,11 +125,11 @@ export class Place {
     // ---------- the scenery ----------
     /** Where they'd stand now: just above the box, and what's above that. */
     private ground(): number { return this.around.foot.getBoundingClientRect().top - this.el.getBoundingClientRect().top - UNDER; }
-    private changed(): boolean { const r = this.room, n = r ? members(r).length : 0, p = plan(this.drawn.w, this.drawn.foot, n); return !!this.scene && !!r && this.drawn.is !== [r.scene, r.color, p.scale, p.rows].join(); }
+    private changed(): boolean { const r = this.room, n = r ? present(r).length : 0, p = plan(this.drawn.w, this.drawn.foot, n); return !!this.scene && !!r && this.drawn.is !== [r.scene, r.color, p.scale, p.rows].join(); }
     draw(): void {
         const w = this.el.clientWidth, hh = this.el.clientHeight, r = this.room;
         if (!w || !hh || !r) return;
-        const foot = this.ground(), { scale, rows } = plan(w, foot, members(r).length), old = this.scene;
+        const foot = this.ground(), { scale, rows } = plan(w, foot, present(r).length), old = this.scene;
         this.drawn = { w, h: hh, foot, ratio: window.devicePixelRatio, is: [r.scene, r.color, scale, rows].join() };
         this.rows = rows;
         this.scene = scenery(r.scene, { w, h: hh + MORE, foot, color: r.color, scale });
@@ -164,7 +167,7 @@ export class Place {
     private gather(atOnce = false): void {
         const s = this.scene, r = this.room;
         if (!s || !r) return;
-        const all = members(r), spots = this.spots(all.length), first = !this.folk.size && !this.leaving.length && atOnce;
+        const all = present(r), spots = this.spots(all.length), first = !this.folk.size && !this.leaving.length && atOnce;
         all.forEach((p, i) => {
             const { x, y } = spots[i]!, fresh = !this.folk.has(p.id), f = this.folk.get(p.id) ?? this.comes(p);
             // (nobody walks in its sleep)
@@ -187,7 +190,7 @@ export class Place {
             f.x = x < s.W / 2 ? -16 : s.W + 16;
             f.at = from(x, y, f.x, f.y);
             const p = people.get(id);
-            if (atOnce || still() || !p || !awake(p)) f.body.leave(); else this.leaving.push(f);
+            if (atOnce || still() || !p || !awake(p) || id in out) f.body.leave(); else this.leaving.push(f);
         }
         this.arrange();
     }
@@ -199,6 +202,7 @@ export class Place {
         g.addEventListener("click", (e) => { if (e.detail > 1) return there.show(id); body.boop(); this.around.to(id); });
         g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.around.to(id); } });
         g.addEventListener("contextmenu", (e) => { e.preventDefault(); const items = there.personMenu?.(people.get(id) ?? p); if (items) menu(items, { x: e.clientX, y: e.clientY }); });
+        lifts(g, id, () => people.get(id) ?? p, () => body);
         for (const k of ["pointerenter", "focus"]) g.addEventListener(k, () => this.names(id));
         for (const k of ["pointerleave", "blur"]) g.addEventListener(k, () => { if (!g.matches(":hover, :focus-visible")) this.untag(); });
         return f;

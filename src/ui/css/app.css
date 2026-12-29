@@ -163,6 +163,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 .lately time, .times time { color: var(--t3); font-size: 12px; white-space: nowrap; }
 .lately .more-of { color: var(--t3); }
 .begin.asleep h2 { margin: 10px 0 0; }
+.begin.asleep .nest .body-grab, .card-pic .body-grab { pointer-events: auto; cursor: grab; }
 .begin.asleep .nest { margin-top: 52px; }   /* (for what it says in its sleep) */
 .begin .job { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin: 3px 0 18px; color: var(--t2); }
 .times { width: 100%; margin-top: 22px; }

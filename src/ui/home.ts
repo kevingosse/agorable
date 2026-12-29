@@ -24,7 +24,7 @@ import type { Hit } from "../shared/types.ts";
 import { Talk } from "./talk.ts";
 import { Shell } from "./term.ts";
 import * as there from "./there.ts";
-import { comesOver, isDropped } from "./drag.ts";
+import { comesOver, isDropped, lifts } from "./drag.ts";
 
 /** What fills the right side, under its head. */
 export interface Page { el: HTMLElement; focus?(): void; refresh?(): void; dispose?(): void }
@@ -45,7 +45,7 @@ const room = () => roomAt(at);
 const chat = () => chatAt(at);
 
 export function build(root: HTMLElement): void {
-    there.is({ view, show, terminal, card, personMenu, room: sheets.room, modelChip: sheets.modelChip, offer: (id) => new Offer(id), end: (id, grows) => new hatch.End(id, grows) });
+    there.is({ view, show, terminal, card, personMenu, lifts, room: sheets.room, modelChip: sheets.modelChip, offer: (id) => new Offer(id), end: (id, grows) => new hatch.End(id, grows) });
     head = h("header.head", { data: { drag: "" } });
     main = h("main.pane");
     app = h("div.app", side.build(), main);
@@ -223,7 +223,9 @@ function drawHead(): void {
             kind === "terminal" ? h("button.btn.small.main", { onclick: () => terminal(at, false) }, icon("chat", 14), h("span.label", "Conversation")) : null, outOrBack(at),
             button("More", "dots", (e) => menu(chatMenu(c), near(e, { right: true }))));
     } else if (p) {
-        fill(head, kind === "asleep" ? null : h("button.whose", { title: "Its role, its personality, its memory", onclick: () => card() }, tile(p, 30, awake(p) ? "idle" : "asleep"), h("b", p.name), h("span.dim", p.job)), h("span.grow"),
+        const whose = h("button.whose", { title: "Its role, its personality, its memory", onclick: () => card() }, tile(p, 30, awake(p) ? "idle" : "asleep"), h("b", p.name), h("span.dim", p.job));
+        lifts(whose, p.id, () => people.get(p.id) ?? p);
+        fill(head, kind === "asleep" ? null : whose, h("span.grow"),
             kind === "terminal" ? h("button.btn.small.main", { onclick: () => terminal(p.id, false) }, icon("chat", 14), h("span.label", "Conversation")) : null,
             panels, outOrBack(p.id),
             h("button.btn.small", { class: about ? "on" : "", "aria-pressed": String(!!about), title: "Its role, its personality, its memory", onclick: () => card() }, icon("card", 15), h("span.label", "About")),

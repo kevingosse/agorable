@@ -7,6 +7,7 @@
 
 import { Body } from "./bodies.ts";
 import { button, capital, fill, h, hour, icon, menu, near, paint, when } from "./dom.ts";
+import { lifts } from "./drag.ts";
 import { accentOf, face } from "./look.ts";
 import * as sheets from "./sheets.ts";
 import { ask, awake, bridge, on, people, rooms, settings } from "./state.ts";
@@ -26,6 +27,7 @@ export class Card {
         this.id = id;
         this.close = close;
         this.body = new Body(people.get(id)!);
+        lifts(this.body.grab, this.id, () => people.get(this.id) ?? { species: "egg", coat: "cream" }, () => this.body);
         this.off = on("person cast look", () => this.refresh());
         this.draw();
         void this.remember();

@@ -7,6 +7,7 @@
 import { Body, caretOf } from "./bodies.ts";
 import type { Doing, Who } from "./bodies.ts";
 import { ahead, button, fill, h, icon, list, menu, near, paint, plain, redraws, when } from "./dom.ts";
+import { lifts } from "./drag.ts";
 import { composer, draft, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
 import * as home from "./home.ts";
@@ -79,7 +80,7 @@ export function beginning(): Page {
     const el = h("div.begin", h("div.begin-in", stage, h("h2", "What do you need?"), box.el, hint, under));
     const refresh = (): void => {
         const before = [...chats.values()].sort((a, b) => b.at - a.at);
-        if (before.length) return fill(under, h("div.lately", h("h3", "Lately"), before.slice(0, all ? undefined : 5).map((c) => h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", c.title), h("time", when(c.at)))),
+        if (before.length) return fill(under, h("div.lately", h("h3", "Lately"), before.slice(0, all ? undefined : 5).map((c) => { const el = h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", c.title), h("time", when(c.at))); lifts(el, chatKey(c.id), () => ({ species: "egg", coat: c.shell })); return el; }),
             !all && before.length > 5 ? h("button.more-of", { onclick: () => { all = true; refresh(); } }, `${before.length - 5} more`) : null));
         fill(under, people.size ? null : h("section.first-ideas", h("h3", "Or have an assistant"), h("p.dim", WHAT), h("div.ideas", ideas().slice(0, 4).map((x) => ideaTile(x, (i) => sheets.agent(null, i)))),
             h("div.other-ways", h("button.inline.more-ideas", { onclick: () => sheets.ideas() }, "More ideas"), h("button.inline.something", { onclick: () => sheets.agent() }, "Something else"), h("button.inline.brings", { onclick: sheets.brings }, "One that you have already"))));
@@ -103,6 +104,7 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
     const box = composer({ id, placeholder: "", send: (text, files) => { ask.write(id, text, files); read(); } });
     const times = last ? h("section.times", h("h3", "Last time"), h("button", { title: "Read what was said", onclick: read }, h("span", `${last.letter ? `${last.letter}: ` : last.from === "you" ? "You: " : ""}${plain(last.text)}`), h("time", when(last.at)))) : null;
     const mail = h("p.dim.mail");
+    lifts(body.grab, id, () => people.get(id) ?? p, () => body);
     const el = h("div.begin.asleep", h("div.begin-in", stage, name, job, box.el, mail, times, own));
     // One eye open while something's typed, and back to sleep if it isn't sent.
     let back: ReturnType<typeof setTimeout>;
@@ -148,6 +150,7 @@ export function everybody(): Page {
         const el = h("div.person", { role: "button", tabindex: "0", data: { id: p.id }, onclick: () => home.show(p.id), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); more(e); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && e.target === el) home.show(p.id); } },
             tile(p, 46, p.live.status), h("span", h("b", p.name), h("span", p.job), h("small", [p.folder, awake(p) ? p.live.line : said ? when(said) : null].filter(Boolean).join(" · "))), button(p.pinned ? "Unpin" : "Pin", "pin", () => ask.change(p.id, { pinned: !p.pinned }), `pin${p.pinned ? " on" : ""}`));
         paint(el, accentOf(p.species, p.coat));
+        lifts(el, p.id, () => people.get(p.id) ?? p);
         return el;
     }
     draw();

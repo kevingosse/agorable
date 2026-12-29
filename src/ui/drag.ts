@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What's in the list can be picked up. Wherever dropping it would mean something, that's said before it's dropped. And it can be
+// Somebody can be picked up wherever they're shown, and a chat in the lists. Wherever dropping it would mean something, that's said before it's dropped. And it can be
 // carried out of the window: the edge holds it back for a while, and lets go. From there on it's in a window of its own, that
 // follows the mouse on any screen (app/desktop.ts).
 
@@ -34,10 +34,12 @@ function over(what: string, x: number, y: number): Spot | null {
     return null;
 }
 
-/** who: what it looks like. */
-export function lifts(el: HTMLElement, what: string, who: () => Who): void {
+/** who: what it looks like. shown: its body, when that's what is picked up. It isn't there while it's in the hand. */
+export function lifts(el: HTMLElement, what: string, who: () => Who, shown?: () => Body): void {
     el.addEventListener("pointerdown", (down) => {
-        if (down.button !== 0 || (down.target as Element).closest("button")) return;
+        const b = (down.target as Element).closest("button");
+        if (down.button !== 0 || (b && b !== el)) return;
+        const its = shown?.().el;
         let hand: HTMLElement | null = null, body: Body | null = null, out = false, last = { x: down.clientX, y: down.clientY, t: now() }, strain = "";
         const says = h("span");
         const move = (e: PointerEvent): void => {
@@ -50,6 +52,7 @@ export function lifts(el: HTMLElement, what: string, who: () => Who): void {
                 body = new Body(who());
                 body.stand(hand, 0, 0, settings.size);
                 body.acting.dragStart(t);
+                if (its) its.style.visibility = "hidden";
                 bridge.desk("lift", { who: what });
             }
             const b = body!, feet = { x, y: y + b.tall * 0.55 }, x0 = b.half + 6, x1 = innerWidth - x0, y0 = b.tall + 6, y1 = innerHeight - 4;
@@ -68,7 +71,8 @@ export function lifts(el: HTMLElement, what: string, who: () => Who): void {
             if (t > last.t) b.acting.dragMove(t, (x - last.x) / (t - last.t), (y - last.y) / (t - last.t));
             last = { x, y, t };
             hand.style.translate = `${cx}px ${cy}px`;
-            const to = pulls ? { el: null, says: "Out on the desktop", act: () => {} } : over(what, x, y);
+            // (where it's already, there's nothing to say)
+            const here = pulls ? null : over(what, x, y), to = pulls ? { el: null, says: "Out on the desktop", act: () => {} } : here?.el || !its ? here : null;
             if (to?.says !== spot?.says) fill(says, to?.says ?? "");
             aim(to);
             // (over its head, that's higher while it strains, or under its feet when that would be out of the window; never past its sides)
@@ -87,6 +91,8 @@ export function lifts(el: HTMLElement, what: string, who: () => Who): void {
             const none = (e: Event): void => { e.stopPropagation(); e.preventDefault(); };
             window.addEventListener("click", none, { capture: true, once: true });
             setTimeout(() => window.removeEventListener("click", none, true));
+            // (once it's out there, that one is gone. It takes a moment to be told so)
+            if (its) setTimeout(() => { its.style.visibility = ""; }, out ? 500 : 0);
             if (out) return bridge.desk(drop ? "drop" : "cancel", { who: what, x: at?.clientX ?? last.x, y: at?.clientY ?? last.y });
             aim(null);
             body!.leave();

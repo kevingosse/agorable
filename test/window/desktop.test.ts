@@ -229,6 +229,55 @@ test("carried out through the edge of the window, put down there, and back into 
     } finally { await t.close(); }
 });
 
+test("picked up wherever it's shown: in its nest, on its card, in a place; and it's only in one of them at a time", async () => {
+    const t = await start(), d = desk(t), { page } = t;
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" }), pip = await t.call("hatch", { name: "Pip" }), room = await t.call("open", { name: "Kitchen", members: [boo, pip], view: "place" });
+        /** Past the right edge, and put down there. */
+        const carryOut = async (sel: string): Promise<void> => {
+            const at = await d.eventually(() => page.locator(sel).first().boundingBox(), sel);
+            await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(700, 380, { steps: 4 });
+            await page.waitForSelector(".hand .body canvas");
+            await page.mouse.move(1310, 400, { steps: 6 });
+            await d.stands(boo);
+            await page.mouse.up();
+            await d.eventually(async () => (await d.out())[boo], `it's out, from ${sel}`);
+        };
+        const home = async (): Promise<void> => { await t.call("callBack", boo); await d.gone(boo); };
+        await page.click(`.row[data-id="${boo}"]`);
+        await carryOut(".nest .body-grab");
+        await page.waitForSelector(".nest >> text=On your desktop");
+        await home();
+        await page.waitForSelector(".nest .body canvas");
+        await page.click(".head button[aria-pressed]");
+        await carryOut(".card-pic .body-grab");
+        await home();
+        await page.click(".head button[aria-pressed]");
+
+        await page.click(`.row[data-id="room:${room}"]`);
+        await page.waitForSelector(".place .body canvas >> nth=1");
+        // Within the room there's nothing to say about that, and it's back where it stood.
+        const at = (await page.locator(`.place [data-who="${boo}"]`).boundingBox())!;
+        await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(700, 380, { steps: 4 });
+        await page.waitForSelector(".hand .body canvas");
+        assert.equal(await page.locator(".hand > span").textContent(), "");
+        assert.equal(await page.locator(`.place .body:has([data-who="${boo}"])`).evaluate((el) => getComputedStyle(el).visibility), "hidden");
+        await page.mouse.up();
+        await page.waitForSelector(".hand", { state: "detached" });
+        await d.eventually(() => page.locator(`.place .body:has([data-who="${boo}"])`).evaluate((el) => getComputedStyle(el).visibility === "visible"), "it's back");
+        await carryOut(`.place [data-who="${boo}"]`);
+        await page.waitForSelector(`.place [data-who="${boo}"]`, { state: "detached" });
+        assert.equal(await page.locator(".place .body canvas").count(), 1);
+        await home();
+        await page.waitForSelector(`.place [data-who="${boo}"]`);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("the line: a question becomes a chat that's out there, and what's begun is kept", async () => {
     const t = await start(), d = desk(t);
     try {
