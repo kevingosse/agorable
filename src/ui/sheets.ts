@@ -4,20 +4,22 @@
 
 // The few forms: somebody new, or another name and body; a room and its settings; letting somebody go; and the settings.
 
-import { ahead, fill, h, icon, list, low, menu, near, paint } from "./dom.ts";
+import { ahead, fill, h, icon, list, low, menu, near, paint, redraws } from "./dom.ts";
 import type { Items } from "./dom.ts";
+import * as easel from "./easel.ts";
 import * as extensions from "./extensions.ts";
 import * as home from "./home.ts";
 import { TONES, WHAT, ideas as unused, ideaTile } from "./ideas.ts";
 import type { Idea } from "./ideas.ts";
 import { freshBody, freshColor } from "../shared/looks.ts";
 import { OWLS } from "../shared/owl.ts";
-import { accentOf, choices, owl, scenes, standing, still, tile, view } from "./look.ts";
+import { accentOf, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
 import { installed, missingNames, modelChip, toGet, usual } from "./runs.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings } from "./state.ts";
 import type { Person } from "./state.ts";
 import type { Assistant, Brought, Chat, ExtensionInfo, Permissions, RoomInfo, Settings, Time } from "../shared/types.ts";
 import { pressed, written } from "../shared/keys.ts";
+import type { Drawing } from "../shared/scene.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
 import { roomKey } from "../shared/types.ts";
 
@@ -183,25 +185,46 @@ export function letGo(p: Assistant): void {
 // ---------- a room, new or not ----------
 
 export function room(r: RoomInfo | null = null): void {
-    const d = { name: r?.name ?? "", about: r?.about ?? "", scene: r?.scene ?? any(Object.keys(scenes)), color: r?.color ?? freshColor([...rooms.values()]) }, inside = new Set(r?.members);
+    const d = { name: r?.name ?? "", about: r?.about ?? "", scene: r?.scene ?? any(Object.keys(scenes)), color: r?.color ?? freshColor([...rooms.values()]) }, inside = new Set(r?.members), room = r?.id ?? "";
+    // (those it has, and those that were drawn since and that it may get)
+    const drawn = (): Drawing[] => (rooms.get(room) ?? r)?.drawn ?? [], pictures = (): Drawing[] => [...new Map([...drawn(), ...easel.tried(room, d.scene)].map((x) => [x.id, x])).values()];
     const go = h("button.btn.main", { onclick: () => void done() }, r ? "Save" : "Create") as HTMLButtonElement;
     const text = (key: "name" | "about", props: Record<string, unknown>): HTMLElement => h("input", { type: "text", spellcheck: "false", value: d[key], oninput: (e: Event) => { d[key] = (e.target as HTMLInputElement).value.trim(); go.disabled = !d.name; }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && d.name) void done(); }, ...props });
     const row = h("div.pick-row"), views = h("div.views");
     const drawPeople = (): void => fill(row, [...people.values()].sort((a, b) => Number(r?.members.includes(b.id)) - Number(r?.members.includes(a.id)) || a.name.localeCompare(b.name)).map((p) => h("button.pick", { type: "button", title: `${p.job}${awake(p) ? "" : " (asleep)"}`, class: inside.has(p.id) ? "on" : "", "aria-pressed": String(inside.has(p.id)), onclick: () => { if (!inside.delete(p.id)) inside.add(p.id); drawPeople(); } }, tile(p, 38, awake(p) ? "idle" : "asleep"), p.name)));
-    const drawViews = (): void => fill(views, Object.entries(scenes).map(([id, s]) => h("button.view-pick", { type: "button", title: s.about ?? s.name, class: id === d.scene ? "on" : "", "aria-pressed": String(id === d.scene), onclick: () => { d.scene = id; for (const b of views.children) { const on = b === views.children[Object.keys(scenes).indexOf(id)]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } } }, view(id, d.color), h("span", s.name))));
+    const mark = (): void => { for (const b of views.querySelectorAll<HTMLElement>("[data-id]")) { const on = b.dataset.id === d.scene; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } };
+    const pick = (id: string, name: string, title: string): HTMLElement => h("button.view-pick", { type: "button", title, data: { id }, onclick: () => { d.scene = id; mark(); } }, view(id, d.color), h("span", name));
+    const drawViews = (): void => { redraws(views, () => fill(views, Object.entries(scenes).map(([id, s]) => pick(id, s.name, s.about ?? s.name)), pictures().map((x) => pick(know(x), x.name, x.words || x.name)),
+        h("button.view-pick.draws", { type: "button", onclick: () => turn(true) }, h("span.view", easel.busy(room) ? h("i.dots3") : icon("brush", 22)), h("span", easel.busy(room) ? "Being drawn…" : "Draw me one…")))); mark(); };
     drawPeople();
     drawViews();
     go.disabled = !d.name;
-    const el = open(r ? r.name : "A new room", h("div.room", h("div.room-top", field("Name", text("name", { placeholder: "Garden", maxlength: "30", "aria-label": "Name" })), field("What it's about", text("about", { placeholder: "Who does what, and when it rains", maxlength: "120", "aria-label": "What it's about" }))),
-        people.size ? field("Who's in it", row, h("p.dim", "Those who are awake read all that's said here. The others don't, until somebody wakes them up.")) : null, field("Its picture", views)),
-        [r ? h("button.btn.quiet-danger", { onclick: () => remove(r) }, icon("trash", 14), "Delete the room") : null, h("span.grow"), cancel(), go], { width: 660 });
+    const title = r ? r.name : "A new room", form = h("div.room", h("div.room-top", field("Name", text("name", { placeholder: "Garden", maxlength: "30", "aria-label": "Name" })), field("What it's about", text("about", { placeholder: "Who does what, and when it rains", maxlength: "120", "aria-label": "What it's about" }))),
+        people.size ? field("Who's in it", row, h("p.dim", "Those who are awake read all that's said here. The others don't, until somebody wakes them up.")) : null, field("Its picture", views));
+    const pages = h("div", form), foot = [r ? h("button.btn.quiet-danger", { onclick: () => remove(r) }, icon("trash", 14), "Delete the room") : null, h("span.grow"), cancel(), go], el = open(title, pages, foot, { width: 660 }), off = easel.follow(room, () => { if (!paper) drawViews(); });
+    sheet!.off = () => { off(); paper?.dispose(); };
     paint(el, d.color);
+
+    /** The easel, or back to the rest. */
+    let paper: easel.Easel | null = null;
+    function turn(to: boolean): void {
+        const says = to ? "Draw me a background" : title;
+        paper?.dispose();
+        paper = to ? new easel.Easel(room, d.color, pictures().find((x) => x.id === d.scene) ?? null, () => turn(false), (x) => { d.scene = x.id; turn(false); }) : null;
+        fill(pages, paper?.el ?? form);
+        fill(el.querySelector<HTMLElement>(".sheet-foot")!, paper?.foot ?? foot);
+        el.querySelector("h2")!.textContent = says;
+        el.setAttribute("aria-label", says);
+        if (!paper) drawViews();
+        (paper?.box ?? views.querySelector<HTMLElement>(".on"))?.focus({ preventScroll: true });
+    }
 
     async function done(): Promise<void> {
         go.disabled = true;
-        const id = r?.id ?? await ask.open({ ...d, members: [...inside] });
+        const now = { ...d, drawn: [...drawn(), ...easel.tried(room, d.scene).filter((x) => x.id === d.scene)] }, id = r?.id ?? await ask.open({ ...now, members: [...inside] });
+        if (!r) easel.made(id);
         if (r) {
-            ask.changeRoom(id, d);
+            ask.changeRoom(id, now);
             for (const p of people.keys()) if (inside.has(p) !== r.members.includes(p)) (inside.has(p) ? ask.join : ask.leave)(id, p);
         }
         close();

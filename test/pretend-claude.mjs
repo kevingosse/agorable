@@ -24,6 +24,8 @@
 //   !title <text>           what it calls this, in the title of its terminal
 //
 // Somebody's signed in, unless PRETEND_SIGNED says "out"; or "fresh", and then it wants to be set up first.
+// What it's asked just once, with --print, takes PRETEND_THINKS ms. The answer can be given to it: !draft <json>, or !draft-from
+// <file> when that's long.
 // With PRETEND_SLOW, its box doesn't listen to Enter for that many ms: what's typed stays in there.
 // With PRETEND_QUESTION, it has one before it starts, too. A session can be resumed if there was one with that name.
 //
@@ -47,8 +49,8 @@ if (args.includes("--print")) {
     let text = "";
     for await (const d of process.stdin.setEncoding("utf8")) text += d;
     if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: "task", args, cwd: process.cwd(), config, got: text })}\n`);
-    await new Promise((r) => setTimeout(r, Number(/^!wait (\d+)/.exec(text)?.[1] ?? 0)));
-    const broken = text.startsWith("!broken"), made = /^!draft (.*)$/m.exec(text)?.[1];
+    await new Promise((r) => setTimeout(r, Number(/^!wait (\d+)/.exec(text)?.[1] ?? process.env.PRETEND_THINKS ?? 0)));
+    const broken = /^!broken/m.test(text), from = /^!draft-from (.*)$/m.exec(text)?.[1], made = from ? fs.readFileSync(from, "utf8") : /^!draft (.*)$/m.exec(text)?.[1];
     console.log(JSON.stringify({ type: "result", subtype: broken ? "error_during_execution" : "success", is_error: broken, result: broken ? "It broke" : made ? `Here it is:\n\`\`\`json\n${made}\n\`\`\`` : `Done: ${text.split("\n").at(-1)}` }));
     process.exit(broken ? 1 : 0);
 }

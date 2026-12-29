@@ -11,8 +11,9 @@ import type { Offer } from "./bubbles.ts";
 import type { Ask } from "../shared/types.ts";
 
 const SHORT = 160;
-/** Whether all that a yes is about can be read in a few words: what's written in a file can't, nor can several commands. */
-export const isShort = (q: Ask): boolean => !["unchecked", "choice"].includes(q.kind) && !q.change && q.detail.length <= SHORT && q.detail.trim().split("\n").length <= (q.kind === "change" ? 3 : 1);
+/** Whether all that a yes is about can be read in a few words: what's written in a file can't, nor can several commands, nor a
+ *  picture. */
+export const isShort = (q: Ask): boolean => !["unchecked", "choice"].includes(q.kind) && !q.change && !q.picture && q.detail.length <= SHORT && q.detail.trim().split("\n").length <= (q.kind === "change" ? 3 : 1);
 /** A command, a path or an address on one line. It's as it is: nothing in there is markdown. */
 export const flat = (detail: string, long: number): string => { const all = detail.trim().replace(/\s+/g, " "); return all.length > long + 5 ? `${all.slice(0, long)}…` : all; };
 /** The rest of what it asks, as it is; or its beginning, when that isn't short. */

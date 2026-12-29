@@ -4,7 +4,7 @@
 
 // scenes.js: the scenery of the places, drawn in the mascots' own pixels: a quay, an olive tree, a stoa and
 // a square, somewhere around the Aegean, by day or by night depending on the look. Nothing but drawing:
-// who stands there is places.js, and those that are drawn on demand are draw.js.
+// who stands there is place.ts, and those that are drawn for a room are draw.js.
 
 (function (A) {
     "use strict";
@@ -293,10 +293,13 @@
         } },
     };
 
+    // Those that were drawn for a room, by their id (draw.js puts them there).
+    const drawn = new Map(), find = (id) => (Object.hasOwn(SCENES, id) ? SCENES[id] : drawn.get(id) || SCENES.square);
+
     // A scene, laid out for a room of w × h pixels, `foot` pixels down to where one can stand: the element, and
-    // the lines that places.js needs, in art pixels.
+    // the lines that place.ts needs, in art pixels.
     function scene(id, { w, h: hh, foot, color, scale = 3 }) {
-        const dpr = window.devicePixelRatio || 1, S = SCENES[id] || SCENES.square;
+        const dpr = window.devicePixelRatio || 1, S = find(id);
         k = Math.max(1, Math.round(scale * dpr)) / dpr;
         C = S.palette ? S.palette() : A.dark ? NIGHT : DAY;
         const W = Math.ceil(w / k), H = Math.ceil(hh / k), low = Math.round(foot / k), horizon = Math.round(low * 0.56);
@@ -304,9 +307,9 @@
         const el = h("div.scene", back);
         back.classList.add("back");
         for (let i = 0; i < 3 && !indoors; i++) { const c = cloud(i); Object.assign(c.style, { top: `${Math.round(horizon * (0.42 + 0.16 * i)) * k}px`, animationDelay: `${-i * 71 - 40}s`, animationDuration: `${190 + i * 50}s` }); el.append(c); }
-        // how: hangs from above, bobs on the water, or is a wall, behind everybody.
+        // how: hangs from above (hung: down to its own height), bobs on the water, or is a wall, behind everybody.
         for (const [thing, x, y, how] of things) {
-            Object.assign(thing.style, { left: `${Math.round(x - thing.width / 2) * k}px`, top: `${Math.round(y - thing.height) * k}px`, zIndex: how === "hangs" ? 2 : how === "bobs" || how === "wall" ? 1 : Math.round(y) });
+            Object.assign(thing.style, { left: `${Math.round(x - thing.width / 2) * k}px`, top: `${Math.round(y - thing.height + (thing.sink || 0)) * k}px`, zIndex: how === "hangs" || how === "hung" ? 2 : how === "bobs" || how === "wall" ? 1 : Math.round(y) });
             if (how === "hangs") thing.style.top = `${10 * k}px`;
             el.append(thing);
         }
@@ -323,7 +326,7 @@
     // Its picture in the list, as faces are: the best square of the view.
     const stamps = new Map();
     function stamp(id, color, size = 26) {
-        const S = SCENES[id] || SCENES.square, key = [id, color, A.dark, S.seed].join();
+        const S = find(id), key = [id, color, A.dark, S.seed].join();
         if (!stamps.has(key)) {
             const W = 300, c = h("canvas", { width: size * 3, height: size * 3 }), g = c.getContext("2d"), dpr = window.devicePixelRatio || 1, all = flat(scene(id, { w: W / dpr, h: 190 / dpr, foot: 172 / dpr, color, scale: 1 / dpr })), [x, y, s] = S.stamp || [W * 0.5 - 46, 52, 92];
             g.imageSmoothingQuality = "high";
@@ -333,5 +336,5 @@
         return h("img.stamp", { src: stamps.get(key), alt: "", width: String(size), height: String(size), draggable: "false" });
     }
 
-    A.scenes = { all: SCENES, build: scene, flat, stamp, kit: { art, noise, sea, paving, cloud, cypress, olive, crate, amphora, ship, tea, column, lamp, fountain, stall, DAY, NIGHT, get C() { return C; }, get k() { return k; } } };
+    A.scenes = { all: SCENES, drawn, build: scene, flat, stamp, kit: { art, noise, sea, paving, cloud, cypress, olive, crate, amphora, ship, tea, column, lectern, fountain, stall, DAY, NIGHT, get C() { return C; }, get k() { return k; } } };
 })(window.Kit);

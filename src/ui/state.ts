@@ -5,6 +5,7 @@
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
 import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Guest, HarnessInfo, Hit, Line, Live, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
+import type { Drawing } from "../shared/scene.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -107,6 +108,8 @@ export const ask = {
     /** What a chat would be as an assistant. */
     draft: (chat: string) => bridge.call("draft", chat) as Promise<Draft>,
     open: (room: Partial<RoomInfo>) => bridge.call("open", room) as Promise<string>,
+    /** What's behind a room, from a few words. was: the one they're about, if there is one. */
+    draw: (words: string, was: Drawing | null) => bridge.call("draw", words, was) as Promise<Drawing>,
     earlier: (where: string, have: number) => bridge.call("earlier", where, have) as Promise<Line[]>,
     look: async () => { harnesses = await bridge.call("look") as HarnessInfo[]; emit("cast", ""); },
     turnExtension: call("turnExtension") as (id: string, on: boolean) => void,

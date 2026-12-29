@@ -48,6 +48,7 @@ export function redraws(el: HTMLElement, draw: () => void): void {
 
 // ---------- icons: 16 x 16 line drawings ----------
 const ICONS: Record<string, string> = {
+    brush: "M13.3 2.7L7.4 8.8M7.6 8.6c-1.5-1-3.4 0-3.6 1.8-.1 1.1-.6 1.8-1.5 2.2 2.2.9 5.2.4 5.7-1.8.2-.8-.1-1.6-.6-2.2z",
     plus: "M8 3v10M3 8h10",
     close: "M4 4l8 8M12 4l-8 8",
     out: "M9.5 2.5h4v4M13.5 2.5l-6 6M11.5 9.2v4.3h-9v-9h4.3",

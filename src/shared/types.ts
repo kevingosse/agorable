@@ -4,6 +4,8 @@
 
 // What the window and the rest of Agorable say to each other.
 
+import type { Drawing } from "./scene.ts";
+
 /** What an assistant is up to. Asleep only means that nothing is running for it. */
 export type Status = "asleep" | "starting" | "idle" | "thinking" | "working" | "asking" | "failed";
 
@@ -76,8 +78,10 @@ export interface RoomInfo {
     name: string;
     about: string;
     color: string;
-    /** What's behind it. */
+    /** What's behind it: one of the places there are (looks.ts), or one that was drawn for it. */
     scene: string;
+    /** Those that were drawn for it and that it had, the last one at the end. */
+    drawn: Drawing[];
     /** How the user sees it: as a chat, or as a place where everybody stands and speaks in bubbles. */
     view: "chat" | "place";
     members: string[];
@@ -122,6 +126,8 @@ export interface Ask {
     always: boolean;
     /** What would change, in a file or in Agorable. */
     change?: { before: string; after: string };
+    /** What was drawn for a room, and the room's colour. A yes puts it there. */
+    picture?: { drawing: Drawing; color: string };
     /** What can be answered, when it isn't yes or no. */
     options?: string[];
 }

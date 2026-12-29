@@ -189,6 +189,10 @@ test("the chat above is pulled down for more of it, with the pointer or the keys
     const t = await start(), { page } = t, high = async (): Promise<number> => (await there(t)).log.h;
     try {
         await garden(t, 3, ["boo"]);
+        // (with nothing said yet, there's only the sky)
+        assert.ok(!await page.locator(".sky-edge").isVisible());
+        await t.call("speak", "garden", "Hello, everybody.", null, []);
+        await page.waitForSelector(".sky-edge");
         const was = await high(), edge = (await page.locator(".sky-edge").boundingBox())!;
         await page.mouse.move(edge.x + 200, edge.y + 7);
         await page.mouse.down();

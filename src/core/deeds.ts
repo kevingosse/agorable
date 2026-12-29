@@ -113,14 +113,24 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
 };
 
 const VIEWS = { chat: "A chat", place: "A place" };
-const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members">, Field<RoomInfo>> = {
+/** Those there are, and those that were drawn for that room. */
+const pictures = (r: RoomInfo): Record<string, string> => ({ ...PLACES, ...Object.fromEntries(r.drawn.map((d) => [d.id, d.name])) });
+const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members" | "drawn">, Field<RoomInfo>> = {
     // (those two are for whoever is in it)
     name: { about: "what it's called", as: name(30) },
     about: { about: "what it's about, in a few words", as: line(120) },
-    scene: { about: "the picture behind it", free: true, choices: () => PLACES, as: (v) => one(PLACES, v), show: (v: string) => PLACES[v] ?? v },
+    scene: { about: "the picture behind it", free: true, choices: ({ is }) => pictures(is), as: (v, { is }) => one(pictures(is), v), show: (v: string, a) => PLACES[v] ?? a.allRooms().flatMap((r) => r.drawn).find((d) => d.id === v)?.name ?? v },
     view: { about: "how the user sees it: as a chat, or as a place where everybody stands and speaks in bubbles", free: true, choices: () => VIEWS, as: (v) => one(VIEWS, v), show: (v: keyof typeof VIEWS) => VIEWS[v] },
     color: { about: `its colour, as #RRGGBB. For instance ${COLORS.join(", ")}`, free: true, as: (v) => { if (!/^#[0-9a-f]{6}$/i.test(String(v))) throw new Error("it's written as #4E73D2"); return String(v).toUpperCase(); } },
 };
+
+/** What a picture that isn't there yet should look like. */
+function drawn(v: unknown, given: Args): string {
+    const s = line(600)(v);
+    if (!s) throw new Error("Say in draw what it should look like.");
+    if ("scene" in given) throw new Error("Either scene, for a picture that's there, or draw, for another one.");
+    return s;
+}
 
 const CHAT: Record<Exclude<keyof Chat, "id" | "named" | "shell" | "began" | "at" | "offer">, Field<Chat>> = {
     title: { about: "what it's called in the list", own: true, as: name(60) },
@@ -230,7 +240,7 @@ export class Deeds {
         }
         if (m.kind === "room") {
             const r = a.room(m.id);
-            return [`${r.name} (id: ${r.id}). With change:`, ...this.fields(ROOM, r, false), `- members (who's in it besides the user, as a list of ids; or add and remove, for some of them): ${JSON.stringify(r.members)}`].join("\n");
+            return [`${r.name} (id: ${r.id}). With change:`, ...this.fields(ROOM, r, false), "- draw (another picture behind it, that isn't there yet: what it should look like, or what should be different from the one it has, in the user's words. It's drawn in half a minute or so, and they see it before it goes there)", `- members (who's in it besides the user, as a list of ids; or add and remove, for some of them): ${JSON.stringify(r.members)}`].join("\n");
         }
         if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
         return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : [])].join("\n");
@@ -286,13 +296,15 @@ export class Deeds {
             };
         }
         if (m.kind === "room") {
-            const r = a.room(m.id), { members, add, remove, ...rest } = to as Args, c = this.patch(ROOM, r, rest, false, "A room (it also has members, add and remove)"), who = (x: unknown): string[] => all(x).map((s) => this.someone(me, s).id);
+            const r = a.room(m.id), { members, add, remove, draw, ...rest } = to as Args, asked = draw === undefined ? "" : drawn(draw, rest), c = this.patch(ROOM, r, rest, false, "A room (it also has draw, members, add and remove)"), who = (x: unknown): string[] => all(x).map((s) => this.someone(me, s).id);
             const next = [...new Set([...(members === undefined ? r.members : who(members)), ...who(add)])].filter((x) => !who(remove).includes(x)), come = next.filter((x) => !r.members.includes(x)), go = r.members.filter((x) => !next.includes(x)), there = (x: string[]): string => `Who's in it: ${x.map(a.name).join(", ") || "nobody"}`;
-            if (!Object.keys(c.patch).length && !come.length && !go.length) return SAME;
+            // (the user is asked about that one when there's something to see)
+            const draws = (): string => { void a.drawFor(me, r.id, asked); return `It's being drawn, and that takes half a minute or so. ${a.live(me).permissions === "never" ? "It goes there by itself" : "The user sees it then, and says whether it goes there"}. You'll be told: don't wait for it in this turn.`; };
+            if (!Object.keys(c.patch).length && !come.length && !go.length) return asked ? draws() : SAME;
             const moved = come.length || go.length;
             return {
-                what: `Change the room ${r.name}`, detail: "", change: { before: [c.before, moved ? there(r.members) : ""].filter(Boolean).join("\n"), after: [c.after, moved ? there(next) : ""].filter(Boolean).join("\n") }, free: c.free && !moved,
-                act: () => { if (Object.keys(c.patch).length) a.changeRoom(r.id, c.patch); for (const x of come) a.join(r.id, x); for (const x of go) a.leave(r.id, x); return `It's done. ${a.room(r.id).name} (id: ${r.id}) has ${a.room(r.id).members.map(a.name).join(", ") || "nobody"} in it, and the user.`; },
+                what: `Change the room ${r.name}`, detail: asked ? `And have another picture drawn for it, that you'll see first: ${asked}` : "", change: { before: [c.before, moved ? there(r.members) : ""].filter(Boolean).join("\n"), after: [c.after, moved ? there(next) : ""].filter(Boolean).join("\n") }, free: c.free && !moved,
+                act: () => { if (Object.keys(c.patch).length) a.changeRoom(r.id, c.patch); for (const x of come) a.join(r.id, x); for (const x of go) a.leave(r.id, x); return `It's done. ${a.room(r.id).name} (id: ${r.id}) has ${a.room(r.id).members.map(a.name).join(", ") || "nobody"} in it, and the user.${asked ? ` As for its picture: ${draws()}` : ""}`; },
             };
         }
         if (m.kind === "chat") {
@@ -366,10 +378,10 @@ export class Deeds {
     }
 
     private makeRoom(me: string, args: Args): Deed {
-        const { a } = this, { members, ...rest } = args, blank: RoomInfo = { id: "", name: "", about: "", scene: "square", view: "chat", color: freshColor(a.allRooms()), members: [] };
-        const c = this.patch(ROOM, blank, { ...rest, name: rest.name ?? "" }, false, "A room (it also has members)"), inside = [...new Set(all(members).map((x) => this.someone(me, x).id))], r = { ...blank, ...c.patch, members: inside };
+        const { a } = this, { members, draw, ...rest } = args, asked = draw === undefined ? "" : drawn(draw, rest), blank: RoomInfo = { id: "", name: "", about: "", scene: "square", view: "chat", drawn: [], color: freshColor(a.allRooms()), members: [] };
+        const c = this.patch(ROOM, blank, { ...rest, name: rest.name ?? "" }, false, "A room (it also has draw and members)"), inside = [...new Set(all(members).map((x) => this.someone(me, x).id))], r = { ...blank, ...c.patch, members: inside };
         if (a.roomNamed(r.name)) throw new Error(`There's a room called "${r.name}" already.`);
-        return { what: `Make a room, ${r.name}`, detail: [inside.length ? `With ${list(["you", ...inside.map(a.name)])}` : "With nobody but you", r.about ? `What it's about: ${r.about}` : ""].filter(Boolean).join("\n"), free: false, act: () => { const { id: _, ...is } = r, id = a.open(is); return `The room ${r.name} is there (id: ${id}).`; } };
+        return { what: `Make a room, ${r.name}`, detail: [inside.length ? `With ${list(["you", ...inside.map(a.name)])}` : "With nobody but you", r.about ? `What it's about: ${r.about}` : "", asked ? `What's behind it, once it's drawn: ${asked}` : ""].filter(Boolean).join("\n"), free: false, act: () => { const { id: _, ...is } = r, id = a.open(is); if (asked) void a.drawFor(me, id, asked, true); return `The room ${r.name} is there (id: ${id}).${asked ? " Its picture is being drawn, and will be there in half a minute or so." : ""}`; } };
     }
 
     private remove(me: string, args: Args): Deed {

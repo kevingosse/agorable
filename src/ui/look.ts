@@ -13,15 +13,30 @@ import "./engine/pack.js";
 import "./engine/mascots.js";
 import "./engine/wardrobe.js";
 import "./engine/scenes.js";
+import "./engine/draw.js";
 import { h, shades } from "./dom.ts";
-import { settings } from "./state.ts";
+import { rooms, settings } from "./state.ts";
 import { OWL, owlInk } from "../shared/owl.ts";
+import { isDrawn } from "../shared/scene.ts";
+import type { Drawing } from "../shared/scene.ts";
 
 export const choices = kit.choices, accentOf = kit.accentOf, scenes = kit.scenes.all;
-export const stamp = (scene: string, color: string, size = 26): HTMLElement => kit.scenes.stamp(scene, color, size);
-export const scenery: typeof kit.scenes.build = (scene, room) => kit.scenes.build(scene, room);
+/** One that was drawn: it's in no list, and it's known by the room that has it. */
+const known = new Set<string>();
+export function know(d: Drawing): string { if (!known.has(d.id)) { known.add(d.id); kit.scenes.know(d); } return d.id; }
+const place = (scene: string): string => { if (isDrawn(scene) && !known.has(scene)) for (const r of rooms.values()) for (const d of r.drawn) if (d.id === scene) know(d); return scene; };
+export const stamp = (scene: string, color: string, size = 26): HTMLElement => kit.scenes.stamp(place(scene), color, size);
+export const scenery: typeof kit.scenes.build = (scene, room) => kit.scenes.build(place(scene), room);
+/** A place that's as large as that element, and as high as it is in a room. */
+export const within = (el: HTMLElement, scene: string, color: string): ReturnType<typeof kit.scenes.build> => { const w = el.clientWidth, hh = el.clientHeight; return scenery(scene, { w, h: hh, foot: Math.round(hh * 0.91), color, scale: Math.max(1, hh / 190) }); };
+/** What was drawn for a room, to be looked at before it's behind it. */
+export function sight(d: Drawing, color: string): HTMLElement {
+    const el = h("div.sight", { role: "img", "aria-label": d.name });
+    new ResizeObserver(() => { if (el.clientWidth) el.replaceChildren(within(el, know(d), color).el); }).observe(el);
+    return el;
+}
 /** A small picture of a place. */
-export const view = (scene: string, color: string): HTMLElement => h("span.view", kit.scenes.build(scene, { w: 300, h: 190, foot: 172, color, scale: 1 }).el);
+export const view = (scene: string, color: string): HTMLElement => h("span.view", scenery(scene, { w: 300, h: 190, foot: 172, color, scale: 1 }).el);
 
 const W = 80, H = 64, GX = 40, GY = 57;   // the stage they're drawn on, and where they stand
 // What a face says of what somebody is up to.
