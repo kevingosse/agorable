@@ -10,6 +10,8 @@ import { isNews, roomKey } from "../shared/types.ts";
 /** What the window may ask for. The names are those of Agora's methods. */
 export interface Bridge {
     platform: string;
+    /** How things are written where the user is: "en-GB". That isn't the language of the system. */
+    region: string;
     call(method: string, ...args: unknown[]): Promise<unknown>;
     news(fn: (n: News) => void): void;
     watch(id: string | null, fn?: (data: string, whole: boolean) => void): void;

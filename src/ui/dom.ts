@@ -62,6 +62,7 @@ const ICONS: Record<string, string> = {
     clip: "M12.6 7.6l-4.9 4.9a2.9 2.9 0 0 1-4.1-4.1l5.5-5.5a1.9 1.9 0 0 1 2.7 2.7l-5.4 5.4a.9.9 0 0 1-1.3-1.3l4.6-4.6",
     file: "M4 2.4h5l3 3v8.2H4zM9 2.4v3h3",
     letter: "M2.4 4h11.2v8.2H2.4zM2.6 4.4L8 8.7l5.4-4.3",
+    clock: "M8 2.4a5.6 5.6 0 1 0 0 11.2A5.6 5.6 0 0 0 8 2.4zM8 4.9V8l2.2 1.5",
     calendar: "M2.6 4h10.8v9.2H2.6zM2.6 7h10.8M5.4 2.5v2.7M10.6 2.5v2.7",
     chart: "M2.4 13.4h11.2M4.6 10.8V7.6M8 10.8V3.2M11.4 10.8V5.6",
     gauge: "M3.2 12.2a5.9 5.9 0 1 1 9.6 0M8 9.2l2.7-3.3M8 9.2h.01",
@@ -136,8 +137,12 @@ document.addEventListener("click", (e) => {
 });
 
 const DAY = 86_400_000, midnight = (at = Date.now()): number => new Date(at).setHours(0, 0, 0, 0);
-export const time = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+// (hours the way that the system writes them, and not the way that its language does: many have it in English with 24 of them)
+const hours = ((): Intl.DateTimeFormat => { const how = { hour: "2-digit", minute: "2-digit" } as const; try { return new Intl.DateTimeFormat((window as { agorable?: { region?: string } }).agorable?.region || [], how); } catch { return new Intl.DateTimeFormat([], how); } })();
+export const time = (at: number): string => hours.format(at);
 export const sameDay = (a: number, b: number): boolean => midnight(a) === midnight(b);
+/** "08:00", the way this computer writes it. */
+export const hour = (at: string): string => time(new Date(2000, 0, 1, ...(at.split(":").map(Number) as [number, number])).getTime());
 /** 14:02 today, then Yesterday, Friday, 9 December. */
 export function when(at: number, short = true): string {
     const today = midnight(), d = new Date(at);
@@ -146,6 +151,9 @@ export function when(at: number, short = true): string {
     if (at >= today - 6 * DAY) return d.toLocaleDateString("en", { weekday: short ? "short" : "long" });
     return d.toLocaleDateString("en-GB", { day: "numeric", month: short ? "short" : "long", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 }
+/** The same for what's to come, within a week: "tomorrow at 08:00". */
+export const ahead = (at: number): string => `${sameDay(at, Date.now()) ? "today" : sameDay(at, Date.now() + DAY) ? "tomorrow" : `on ${new Date(at).toLocaleDateString("en", { weekday: "long" })}`} at ${time(at)}`;
+export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const list = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 // ---------- menus ----------

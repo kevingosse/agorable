@@ -12,6 +12,7 @@ ipcRenderer.on("terminal", (_, id: string, data: string, whole: boolean) => { if
 
 contextBridge.exposeInMainWorld("agorable", {
     platform: process.platform,
+    region: process.argv.find((a) => a.startsWith("--region="))?.slice(9) ?? "",
     async call(method: string, ...args: unknown[]) {
         const { value, error } = await ipcRenderer.invoke("call", method, ...args) as { value?: unknown; error?: string };
         if (error !== undefined) throw new Error(error);

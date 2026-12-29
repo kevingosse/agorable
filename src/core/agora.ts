@@ -9,8 +9,9 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isTime, lastDue } from "../shared/times.ts";
 import { isNews, roomKey, SIGN_IN } from "../shared/types.ts";
-import type { Answer, Assistant, Brought, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, HarnessInfo, Line, Live, News, RoomInfo, Settings, Signed, Snapshot, Time } from "../shared/types.ts";
 import { endAll, Extensions } from "./extensions.ts";
 import { slug } from "./files.ts";
 import type { Harness } from "./harness.ts";
@@ -23,10 +24,10 @@ import type { Result } from "./server.ts";
 import { Session } from "./session.ts";
 import type { Terminal, Terminals } from "./terminals.ts";
 import { TOOLS } from "./tools.ts";
-import { frame, frameRoom, instructions, notice, REST, split, what, withFiles, written } from "./words.ts";
+import { frame, frameRoom, instructions, notice, onTime, REST, split, what, withFiles, written } from "./words.ts";
 
 const ASLEEP: Live = { status: "asleep", line: "Asleep", ask: null, waiting: [], stuck: false, terminal: false, permissions: null };
-const SHOWN = 200, PAGE = 20, MISSED = 10;
+const SHOWN = 200, PAGE = 20, MISSED = 10, LATE = 5 * 60_000;
 
 const no = (text: string): Result => ({ text, failed: true });
 const list = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
@@ -70,6 +71,7 @@ export class Agora {
         this.o = o;
         this.home = new Home(o.home);
         this.kept = this.home.settings();
+        this.done = this.home.done();
         for (const a of this.home.assistants()) this.all.set(a.id, a);
         for (const r of this.home.rooms()) this.rooms.set(r.id, { ...r, members: r.members.filter((m) => this.all.has(m)) });
         this.seen = this.home.seen() ?? Object.fromEntries([...this.all.keys(), ...[...this.rooms.keys()].map(roomKey)].map((w) => [w, this.log(w).lines.at(-1)?.at ?? 0]));
@@ -95,6 +97,8 @@ export class Agora {
         this.noteUp();
         this.home.saveDoor({ url: this.server.url, key: this.key });
         this.extensions.start();
+        this.clock();
+        this.clockwork = setInterval(() => this.clock(), 10_000);
     }
     /** Looks again for the programs that assistants can run on. */
     async look(): Promise<HarnessInfo[]> {
@@ -102,11 +106,44 @@ export class Agora {
         void this.whoIs();
         return this.found;
     }
+    // ---------- at set times ----------
+
+    private done: Record<string, Record<string, number>>;
+    private clockwork: NodeJS.Timeout | null = null;
+    /** Looks for what's due. What was missed is done as soon as it can be, and once, however many times it was missed. */
+    clock(now = Date.now()): void {
+        if (this.closing || !this.ready) return;
+        const due: { a: Assistant; t: Time; at: number }[] = [];
+        for (const a of this.all.values()) for (const t of a.times) {
+            const was = this.done[a.id]?.[t.id], at = lastDue(t, now);
+            // (it has only just been set; or the computer's clock was ahead, and isn't any more)
+            if (was === undefined || was > now) this.isDone(a.id, t, now); else if (at > was) due.push({ a, t, at });
+        }
+        for (const { a, t, at } of due.sort((x, y) => x.at - y.at)) {
+            // (written down before, and not after: if anything goes wrong, it's better once too few than again and again)
+            this.isDone(a.id, t, now);
+            let line: Line | null = null;
+            const say = (): Line => (line ??= this.add(a.id, { at: Date.now(), from: "app", time: t.at, text: t.what.trim(), id: randomUUID() }));
+            const s = this.awake.get(a.id) ?? this.rise(a.id, { say }), text = onTime(t, now - at > LATE ? new Date(now).toTimeString().slice(0, 5) : null);
+            s?.deliver({ id: say().id!, text, how: "type", proof: text, direct: true });
+        }
+    }
+    private isDone(id: string, t: Time, now: number): void { this.done = { ...this.done, [id]: { ...this.done[id], [t.id]: now } }; this.home.saveDone(this.done); }
+    /** One that's new, or that's for another time now, counts from now on: not for earlier today. */
+    private setTimes(a: Assistant, before: Time[]): void {
+        const when = (t: Time): string => JSON.stringify([t.at, t.days]), same = a.times.filter((t) => before.some((b) => b.id === t.id && when(b) === when(t))), now = Date.now();
+        if (same.length === a.times.length && a.times.length === before.length) return;
+        const { [a.id]: was = {}, ...others } = this.done;
+        this.done = a.times.length ? { ...others, [a.id]: Object.fromEntries(a.times.map((t) => [t.id, same.includes(t) ? was[t.id] ?? now : now])) } : others;
+        this.home.saveDone(this.done);
+    }
+
     private closing = false;
     private ready = false;
     async close(): Promise<void> {
         this.noteUp();
         this.closing = true;
+        if (this.clockwork) clearInterval(this.clockwork);
         this.home.saveDoor(null);
         for (const s of this.awake.values()) s.stop();
         for (const pid of this.tasks.keys()) endAll(pid);
@@ -223,6 +260,7 @@ export class Agora {
         this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);
+        this.setTimes(a, []);
         this.changed(id);
         return id;
     }
@@ -232,15 +270,16 @@ export class Agora {
         return { folder: at, name: (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 18).trim(), says: reads.filter((f) => fs.existsSync(path.join(at, f))), there: [...this.all.values()].filter((a) => a.folder && path.resolve(a.folder) === at).map((a) => a.name) };
     }
     change(id: string, patch: Partial<Omit<Assistant, "id">>): void {
-        const a = { ...this.get(id), ...patch, id };
+        const before = this.get(id), a = { ...before, ...patch, id };
         a.name = a.name.trim() || this.get(id).name;
         this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);
+        this.setTimes(a, before.times);
         this.changed(id);
     }
     private check(a: Assistant): void {
-        const wrong = this.o.harnesses.find((h) => h.info.id === a.harness)?.refuses(split(a.options)) ?? Object.keys(a.env).filter((k) => !/^[^\s=]+$/.test(k)).map((k) => `“${k}” can't be the name of a variable.`)[0];
+        const wrong = this.o.harnesses.find((h) => h.info.id === a.harness)?.refuses(split(a.options)) ?? Object.keys(a.env).filter((k) => !/^[^\s=]+$/.test(k)).map((k) => `“${k}” can't be the name of a variable.`)[0] ?? (a.times.every(isTime) ? null : "Something that's set for a time needs an hour, and something to do.");
         if (wrong) throw new Error(wrong);
     }
 
@@ -300,6 +339,7 @@ export class Agora {
         for (const o of this.all.values()) if (Array.isArray(o.wakes) && o.wakes.includes(id)) this.change(o.id, { wakes: o.wakes.filter((w) => w !== id) });
         await this.discard(folder);
         this.home.forget(id);
+        this.setTimes({ ...this.get(id), times: [] }, this.get(id).times);
         this.all.delete(id);
         this.logs.delete(id);
         delete this.seen[id];

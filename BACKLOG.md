@@ -24,6 +24,7 @@ around it. Then what comes after. One commit for each piece, and it's ticked in 
 
 ### 3. What an assistant runs with
 
+- [x] Something to do at a set time, every day or on some of them: it wakes up for that, and what was missed is done once
 - [x] Several accounts: each assistant runs on one of them
 - [x] Signing in to an account, in a plain terminal in the window
 - [x] Options and environment of its own, for those who need them

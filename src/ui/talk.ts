@@ -5,7 +5,7 @@
 // What's said, and the box to answer in: with an assistant (its portrait next to what it says), or in a room (a card each, in
 // everybody's colour).
 
-import { fill, h, icon, line as inline, list, md, menu, near, paint, plain, sameDay, time, when } from "./dom.ts";
+import { fill, h, hour, icon, line as inline, list, md, menu, near, paint, plain, sameDay, time, when } from "./dom.ts";
 import { composer, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
 import { Offer } from "./extensions.ts";
@@ -124,6 +124,7 @@ export class Talk {
         if (l.letter) return h("div.msg.note.letter", icon("letter", 14), h("details", h("summary", h("b", l.letter), " wrote to it", h("span.preview", ": ", plain(l.text).slice(0, 110))), h("div.msg-text", { html: md(l.text) }), l.files ? attached(l.files, () => {}) : null));
         if (l.offer && lines.get(this.id)?.findLast((x) => x.offer === l.offer) === l) { const o = new Offer(l.offer); this.offers.push(o); return o.el; }
         if (l.offer) return null;
+        if (l.time) return h("div.msg.note.on-time", icon("clock", 14), h("span", h("b", hour(l.time)), " ", l.text));
         if (l.turn) return h("div.msg.note", icon(l.turn === "up" ? "sun" : "moon", 14), h("span", l.text));
         // (they can be woken up for it, once)
         const room = this.room, wake = room ? (l.wake ?? []).flatMap((id) => people.get(id) ?? []).filter((p) => !awake(p)) : [];

@@ -98,4 +98,38 @@ test("the card: what's changed there is in its folder", async () => {
     } finally { await t.close(); }
 });
 
+test("something to do at a set time: set, changed and taken away on its card", async () => {
+    const t = await start(), { page } = t, times = async () => (await t.call("snapshot")).assistants[0].times;
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
+        await page.click(".head >> text=About");
+        await page.click(".card .add-time");
+        const go = page.locator(".sheet-foot .main");
+        assert.ok(await go.isDisabled(), "with nothing to do yet");
+        await page.fill(".sheet textarea", "Look at what's due");
+        await page.fill('.sheet input[type="time"]', "07:30");
+        for (const day of ["Saturday", "Sunday"]) await page.click(`.sheet .day[aria-label="${day}"]`);
+        await go.click();
+        await page.locator(".card .time-row", { hasText: "On weekdays" }).waitFor();
+        assert.deepEqual((await times()).map(({ id: _, ...x }: { id: string }) => x), [{ at: "07:30", days: [1, 2, 3, 4, 5], what: "Look at what's due" }]);
+        await page.locator(".begin.asleep .when-next", { hasText: "Wakes up" }).waitFor();
+        // (hours are written as the system does, and not as its language does)
+        const region = await t.app.evaluate(({ app }) => app.getSystemLocale());
+        assert.equal(await page.textContent(".card .time-row b"), new Date(2026, 0, 1, 7, 30).toLocaleTimeString(region, { hour: "2-digit", minute: "2-digit" }));
+        // no day at all isn't every day
+        await page.click(".card .time-row");
+        for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]) await page.click(`.sheet .day[aria-label="${day}"]`);
+        assert.ok(await go.isDisabled());
+        await page.click('.sheet .day[aria-label="Sunday"]');
+        await go.click();
+        await page.locator(".card .time-row", { hasText: "On Sunday" }).waitFor();
+        await page.click(".card .time-row");
+        await page.click(".sheet >> text=Remove it");
+        await page.waitForFunction(() => !document.querySelector(".time-row") && !document.querySelector(".when-next"));
+        assert.deepEqual(await times(), []);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 });

@@ -31,6 +31,8 @@ export interface Assistant {
     always: boolean;
     /** What it has to do when it starts with nobody writing to it. */
     first: string;
+    /** What it has to do at set times. If it's asleep then, that wakes it up. */
+    times: Time[];
     /** After a restart of Agorable, it goes on where it was. If not, it begins again from its memory. */
     resumes: boolean;
     pinned: boolean;
@@ -44,6 +46,16 @@ export interface Assistant {
     options: string;
     /** What it finds in its environment, besides what everybody does. Some are there and empty, and that means something too. */
     env: Record<string, string>;
+}
+
+export interface Time {
+    id: string;
+    /** "08:00", by this computer's clock. */
+    at: string;
+    /** 0 is Sunday. None: every day. */
+    days: number[];
+    /** What it has to do then, in the user's words. */
+    what: string;
 }
 
 /** A folder where an assistant worked before it came here. */
@@ -118,6 +130,8 @@ export interface Line {
     quiet?: boolean;
     /** It woke up, or went to sleep. */
     turn?: "up" | "down";
+    /** In an assistant's own conversation: the time that this was set for. Nobody wrote it just then. */
+    time?: string;
     /** Those who were asleep when they were named, so that they can be woken up for it. */
     wake?: string[];
     /** In an assistant's own conversation: an extension that it made, or changed, for the user to look at. */
@@ -256,4 +270,4 @@ export const roomKey = (id: string): string => `room:${id}`;
 /** Whether somebody said that, or it's only a note. */
 export const isSaid = (l: Line): boolean => l.from !== "app" || !!l.letter;
 /** Whether that's something the user may have missed, and not only a note about what happens. */
-export const isNews = (where: string, l: Line): boolean => l.from !== "you" && (l.from !== "app" || (!l.turn && !l.asked && !l.letter && !l.cleared && !where.startsWith("room:")));
+export const isNews = (where: string, l: Line): boolean => l.from !== "you" && (l.from !== "app" || (!l.turn && !l.asked && !l.time && !l.letter && !l.cleared && !where.startsWith("room:")));

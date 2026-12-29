@@ -4,7 +4,7 @@
 
 // The few forms: somebody new, or another name and body; a room and its settings; letting somebody go; and the settings.
 
-import { fill, h, icon, list, menu, near, paint } from "./dom.ts";
+import { ahead, fill, h, icon, list, menu, near, paint } from "./dom.ts";
 import type { Items } from "./dom.ts";
 import * as extensions from "./extensions.ts";
 import * as home from "./home.ts";
@@ -14,7 +14,8 @@ import { OWLS } from "../shared/owl.ts";
 import { accentOf, choices, owl, scenes, standing, still, tile, view } from "./look.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, signed } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, Brought, ExtensionInfo, Permissions, RoomInfo, Settings } from "../shared/types.ts";
+import type { Assistant, Brought, ExtensionInfo, Permissions, RoomInfo, Settings, Time } from "../shared/types.ts";
+import { DAYS, isTime, nextDue } from "../shared/times.ts";
 import { roomKey, SIGN_IN } from "../shared/types.ts";
 import { Shell } from "./term.ts";
 
@@ -232,6 +233,30 @@ export function turnOn(x: ExtensionInfo): void {
 export function removeExtension(x: ExtensionInfo): void {
     open(`Remove ${x.name}?`, h("p", `Its folder goes to the ${mac ? "Trash" : "recycle bin"}, with all that it kept. If it's only in the way, turn it off.`),
         [h("button.btn", { onclick: close, data: { first: "" } }, "Keep it"), h("button.btn.danger", { onclick: () => { close(); ask.removeExtension(x.id); } }, "Remove it")], { width: 420 });
+}
+
+// ---------- at set times ----------
+
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+/** What it has to do at some time of the day, and on which days. */
+export function atTime(p: Person, was: Time | null = null): void {
+    const id = was?.id ?? crypto.randomUUID(), others = p.times.filter((t) => t.id !== id);
+    let days = was?.days.length ? [...was.days] : [...WEEK];
+    const at = h("input", { type: "time", required: "true", value: was?.at ?? "08:00", "aria-label": "Time", oninput: () => check() }) as HTMLInputElement;
+    const what = h("textarea", { rows: "3", "aria-label": "What it has to do", placeholder: "Look at what's due this week, and tell me if there's anything.", data: { first: "" }, oninput: () => check() }) as HTMLTextAreaElement;
+    const row = h("div.week", { role: "group", "aria-label": "Days" }), said = h("p.dim.time-said"), go = h("button.btn.main", { onclick: () => { ask.change(p.id, { times: [...others, now()] }); close(); } }, was ? "Save" : "Set it") as HTMLButtonElement;
+    const now = (): Time => ({ id, at: at.value, days: days.length === 7 ? [] : [...days].sort(), what: what.value.trim() });
+    const draw = (): void => fill(row, WEEK.map((d) => h("button.day", { type: "button", "aria-label": DAYS[d], "aria-pressed": String(days.includes(d)), class: days.includes(d) ? "on" : "", onclick: () => { days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d]; draw(); check(); } }, DAYS[d]!.slice(0, 2))));
+    const check = (): void => {
+        const t = now(), next = at.value && days.length ? nextDue(t, Date.now()) : null;
+        go.disabled = !isTime(t) || !days.length;
+        said.textContent = next ? `The next one is ${ahead(next)}. If Agorable isn't running then, it's done as soon as it is.` : days.length ? "" : "Pick a day at least.";
+    };
+    what.value = was?.what ?? "";
+    draw();
+    check();
+    open(`At a set time: ${p.name}`, h("div", field("What it has to do", what), h("div.time-line", field("At", at), field("On", row)), said),
+        [was ? h("button.btn.take-away", { onclick: () => { ask.change(p.id, { times: others }); close(); } }, "Remove it") : null, cancel(), go], { width: 480 });
 }
 
 // ---------- the settings ----------

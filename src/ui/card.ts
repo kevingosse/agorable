@@ -5,11 +5,12 @@
 // Somebody's card: what makes it who it is, to read and to change. Its memory is its own business: the card only says where
 // it is.
 
-import { button, fill, h, icon, menu, near, paint, when } from "./dom.ts";
+import { button, capital, fill, h, hour, icon, menu, near, paint, when } from "./dom.ts";
 import { accentOf, face, standing } from "./look.ts";
 import * as sheets from "./sheets.ts";
 import { ask, awake, bridge, on, people, rooms, settings, signed } from "./state.ts";
 import type { Person } from "./state.ts";
+import { which } from "../shared/times.ts";
 
 export class Card {
     readonly el = h("aside.card");
@@ -71,6 +72,9 @@ export class Card {
                 h("section", h("h3", "Memory"), h("button.its-memory", { title: "Look inside", onclick: () => bridge.openFolder("memory", p.id) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Nothing yet"), files ? h("small", `Last written ${when(at)}`) : null), icon("right", 12)), p.folder ? this.keeper(p) : null),
                 h("section", h("h3", "Awake"), seg, h("p.dim", p.always ? "It starts with Agorable, and follows what goes on." : "It costs nothing the rest of the time, and hears nothing. When it's done, it goes back to sleep by itself."),
                     p.always || p.first ? [h("h4", "When it starts by itself"), this.area(p, "first", "What it has to do when it starts by itself", { placeholder: "Nothing: it waits until somebody writes to it" })] : null),
+                h("section.times-set", h("h3", "At set times"), p.times.length ? h("div.time-rows", [...p.times].sort((a, b) => a.at.localeCompare(b.at)).map((t) => h("button.time-row", { title: "Change it", onclick: () => sheets.atTime(p, t) }, h("b", hour(t.at)), h("span", h("span.time-what", t.what), h("small", capital(which(t))))))) : null,
+                    h("div.chips", h("button.chip.add-time", { onclick: () => sheets.atTime(p) }, icon("plus", 12), p.times.length ? "Another time" : "Something to do")),
+                    p.times.length ? null : h("p.dim", "Every morning, or on some days. It wakes up for that if it's asleep.")),
                 others.length ? this.wakes(p, others) : null,
                 rooms.size ? h("section", h("h3", "Rooms"), h("div.chips", [...rooms.values()].map((r) => { const in_ = r.members.includes(p.id); return h("button.chip", { class: in_ ? "on" : "", "aria-pressed": String(in_), onclick: () => (in_ ? ask.leave : ask.join)(r.id, p.id) }, r.name); }))) : null,
                 h("section.card-line", h("h3", "Permissions"), sheets.permissionsChip(p.permissions, (permissions) => set({ permissions }), settings.permissions)),

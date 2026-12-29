@@ -4,7 +4,7 @@
 
 // Where something begins: the very first assistant; somebody who's asleep; and everybody there is.
 
-import { button, fill, h, icon, list, menu, near, paint, plain, when } from "./dom.ts";
+import { ahead, button, fill, h, icon, list, menu, near, paint, plain, when } from "./dom.ts";
 import { composer, drops } from "./composer.ts";
 import * as home from "./home.ts";
 import type { Page } from "./home.ts";
@@ -13,6 +13,7 @@ import { accentOf, standing, tile } from "./look.ts";
 import * as sheets from "./sheets.ts";
 import { ask, awake, bridge, harnesses, lines, on, people } from "./state.ts";
 import type { Person } from "./state.ts";
+import { nextDue } from "../shared/times.ts";
 
 const EGG = { species: "egg", coat: "cream" };
 
@@ -52,7 +53,8 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
         fill(nest, standing(now, "asleep", 4));
         name.textContent = now.name;
         box.text.placeholder = box.text.ariaLabel = `Write to ${now.name}, and it wakes up`;
-        fill(job, now.job, now.folder ? h("span.where", { title: "What it works on" }, icon("folder", 13), now.folder) : null);
+        fill(job, now.job, now.folder ? h("span.where", { title: "What it works on" }, icon("folder", 13), now.folder) : null,
+            now.times.length ? h("span.where.when-next", { title: "What it does at set times is on its card" }, icon("clock", 13), `Wakes up ${ahead(Math.min(...now.times.map((t) => nextDue(t, Date.now()))))}`) : null);
     };
     drops(el, box.tray);
     refresh();

@@ -36,8 +36,8 @@ export interface Mail { id: string; at: number; from: string; name: string; text
 /** Somebody who was awake when Agorable was last there. */
 export interface Up { talk: string | null; busy: boolean; /** What the user wrote, and that it hadn't read. */ left?: { text: string; id: string }[] }
 
-type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "account" | "options" | "env">;
-export const NOTHING: Allowed = { permissions: null, wakes: [], first: "", account: null, options: "", env: {} };
+type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "times" | "account" | "options" | "env">;
+export const NOTHING: Allowed = { permissions: null, wakes: [], first: "", times: [], account: null, options: "", env: {} };
 type Kept = Omit<Assistant, "id" | "role" | "personality" | keyof Allowed>;
 
 export class Home {
@@ -61,7 +61,7 @@ export class Home {
         if (door) fs.writeFileSync(file, JSON.stringify(door), { mode: 0o600 }); else fs.rmSync(file, { force: true });
     }
     /** The files that no assistant may write in, wherever it works. */
-    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json", "awake.json", "door.json", "extensions.json"].map((f) => path.join(this.root, f)); }
+    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json", "awake.json", "door.json", "extensions.json", "times.json"].map((f) => path.join(this.root, f)); }
     private allowed(): Record<string, Allowed> { return readJson<Record<string, Allowed>>(path.join(this.root, "allowed.json")) ?? {}; }
     private allow(id: string, what: Allowed | null): void {
         const { [id]: was, ...others } = this.allowed();
@@ -76,6 +76,10 @@ export class Home {
 
     up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }
     saveUp(all: Record<string, Up>): void { writeJson(path.join(this.root, "awake.json"), all); }
+
+    /** When each thing that was set for a time was last done, by assistant. */
+    done(): Record<string, Record<string, number>> { return readJson<Record<string, Record<string, number>>>(path.join(this.root, "times.json")) ?? {}; }
+    saveDone(all: Record<string, Record<string, number>>): void { writeJson(path.join(this.root, "times.json"), all); }
 
     /** When the last line was written that the user has read, in each conversation. Null before the first time. */
     seen(): Record<string, number> | null { return readJson<Record<string, number>>(path.join(this.root, "seen.json")); }
@@ -112,13 +116,13 @@ export class Home {
             }];
         });
     }
-    saveAssistant({ id, role, personality, wakes, permissions, first, account, options, env, ...kept }: Assistant): void {
+    saveAssistant({ id, role, personality, wakes, permissions, first, times, account, options, env, ...kept }: Assistant): void {
         fs.mkdirSync(this.memoryOf(id), { recursive: true });
         const file = path.join(this.folderOf(id), "instructions.md"), before = parts(read(file) ?? "");
         // (it's a file that the user, or the assistant, may write in too: it's left alone unless one of those two changed)
         if (before.role !== role || before.personality !== personality || !fs.existsSync(file)) write(file, instructions(role, personality));
         writeJson(path.join(this.folderOf(id), "assistant.json"), kept);
-        this.allow(id, { wakes, permissions, first, account, options, env });
+        this.allow(id, { wakes, permissions, first, times, account, options, env });
     }
 
     rooms(): RoomInfo[] {
