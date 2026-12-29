@@ -1,0 +1,32 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What a conversation asks of the window it's in. There are two of those: Agorable's own (home.ts), and the small one next to
+// somebody who's out on the desktop (small.ts). What can't be done in that one is left out here, and isn't offered.
+
+import type { Items } from "./dom.ts";
+import type { Person } from "./state.ts";
+import type { RoomInfo } from "../shared/types.ts";
+
+/** Something of its own at the end of a conversation, or in the middle of it. */
+export interface Part { el: HTMLElement; refresh(): void; dispose(): void }
+export interface There {
+    /** Which conversation is shown. */
+    view(): string;
+    show(where: string): void;
+    terminal(id: string): void;
+    card?(): void;
+    personMenu?(p: Person): Items;
+    /** What a room is, and who's in it. */
+    room?(r: RoomInfo): void;
+    /** What it runs on, to be changed. */
+    modelChip?(d: { harness: string; model: string }, change: (x: { harness: string; model: string }) => void): HTMLElement;
+    /** An extension that somebody made, to be turned on. */
+    offer?(id: string): Part & { id: string };
+    /** What a chat could become. grows: does what makes it longer, and keeps the end in sight. */
+    end?(chat: string, grows: (change: () => void) => void): Part;
+}
+export const there = {} as There;
+/** Said once, by the window. */
+export const is = (how: There): void => { Object.assign(there, how); };

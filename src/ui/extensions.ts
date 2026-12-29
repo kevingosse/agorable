@@ -147,26 +147,29 @@ export class Bar {
 
 // ---------- more of a glance, under it ----------
 
-let popped: { el: HTMLElement; frame: Frame; from: Frame } | null = null, last = { from: null as Frame | null, at: 0 };
+let popped: { el: HTMLElement; frame: Frame; from: Frame; file: string; at: number } | null = null, last = { from: null as Frame | null, at: 0 };
 export function unpop(): void { if (!popped) return; last = { from: popped.from, at: Date.now() }; popped.frame.dispose(); popped.el.remove(); popped = null; }
 around.popover = (from, file, width) => {
-    // (the click that asks for it has closed it first, when it was there: that's how it goes away)
+    // (asked for again, it goes away. And the click that asks for it may have closed it already)
     if (last.from === from && Date.now() - last.at < 400) return;
+    const again = popped?.from === from && popped.file === file;
     unpop();
+    if (again) return;
     const x = get(from.id);
     if (!x || from.place !== "glance") throw new Error("A popover is only for a glance.");
     const f = new Frame(from.id, "popover", file), r = from.el.getBoundingClientRect(), wide = Math.max(160, Math.min(innerWidth - 20, width || 320)), i = f.el.firstElementChild as HTMLElement;
     const el = h("div.x-bubble", { style: { width: `${wide}px`, top: `${r.bottom + 7}px`, left: `${Math.max(8, Math.min(r.right - wide, innerWidth - wide - 8))}px` } }, f.el);
     f.onfit = (_, high) => { i.style.height = `${Math.min(high, innerHeight - r.bottom - 24)}px`; el.classList.add("fits"); };
     f.onclose = f.onstuck = unpop;
-    popped = { el, frame: f, from };
+    popped = { el, frame: f, from, file, at: Date.now() };
     document.body.append(el);
     i.focus();
 };
 document.addEventListener("pointerdown", (e) => { if (popped && !popped.el.contains(e.target as Node)) unpop(); }, true);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") unpop(); });
-// (a click in another frame never gets here: the window only sees that something else has the keyboard)
-window.addEventListener("blur", () => setTimeout(() => { if (popped && !popped.el.contains(document.activeElement)) unpop(); }));
+// (a click in another frame never gets here: the window only sees that something else has the keyboard. And it can see that of the
+// click that has just opened it once it's open: then the keyboard is for what was opened)
+window.addEventListener("blur", () => setTimeout(() => { if (popped && !popped.el.contains(document.activeElement)) if (Date.now() - popped.at < 300) popped.el.querySelector("iframe")!.focus(); else unpop(); }));
 on("extensions", () => { if (popped && (get(popped.from.id)?.version !== popped.from.version || !get(popped.from.id)?.on)) unpop(); });
 
 // ---------- an offer, in the conversation with whoever made it ----------

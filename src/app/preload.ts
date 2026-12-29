@@ -41,5 +41,9 @@ contextBridge.exposeInMainWorld("agorable", {
     another: (title: string, owl: string) => ipcRenderer.invoke("another", title, owl),
     openOther: (home: string) => ipcRenderer.invoke("open-other", home),
     starts: (on?: boolean) => ipcRenderer.invoke("starts", on),
+    /** Between the window and the desktop: see app/desktop.ts. */
+    desk(what: string, data?: unknown) { ipcRenderer.send("desk", what, data); },
+    onDesk(fn: (what: string, data: unknown) => void) { ipcRenderer.on("desk", (_, what: string, data: unknown) => fn(what, data)); },
+    keys: (suspend?: boolean) => ipcRenderer.invoke("keys", suspend),
     frame(dark: boolean) { void ipcRenderer.invoke("frame", dark); },
 });

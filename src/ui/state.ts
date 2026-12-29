@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Guest, HarnessInfo, Hit, Line, Live, News, Part, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Guest, HarnessInfo, Hit, Line, Live, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot } from "../shared/types.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -37,16 +37,25 @@ export interface Bridge {
     openOther(home: string): Promise<void>;
     /** Whether it starts with the computer; or decides it. */
     starts(on?: boolean): Promise<boolean>;
+    /** Between this window and the desktop: see app/desktop.ts. */
+    desk(what: string, data?: object): void;
+    onDesk(fn: (what: string, data: unknown) => void): void;
+    /** Whether the keys that ask from anywhere are its own, or another program has them. suspend: while others are being chosen. */
+    keys(suspend?: boolean): Promise<"none" | "ours" | "taken">;
 }
 export type Person = Assistant & { live: Live };
 export type Asked = Chat & { live: Live };
 
-export const bridge = (window as unknown as { agorable: Bridge }).agorable;
+const raw = (window as unknown as { agorable: Bridge }).agorable;
+/** What's answered goes with what has happened by then: none of that is held back any longer. */
+export const bridge: Bridge = { ...raw, call: async (method, ...args) => { try { return await raw.call(method, ...args); } finally { catchUp(); } }, go: (fn) => raw.go((...x) => { catchUp(); fn(...x); }), onDesk: (fn) => raw.onDesk((...x) => { catchUp(); fn(...x); }) };
 export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), chats = new Map<string, Asked>(), saying = new Map<string, Saying>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, chatsOn: "", chatsModel: "default", offers: true, title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
+/** Who's out on the desktop. */
+export let out: Out = {};
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
 /** Whether there's such a conversation: an assistant's, a room's, or a chat. */
@@ -85,8 +94,10 @@ export const ask = {
     /** Whose job that sounds like, or null. */
     suits: (text: string) => bridge.call("suits", text) as Promise<string | null>,
     /** To nobody in particular: that begins a chat, and says which. */
-    begins: (text: string, files: string[], on: { harness?: string; model?: string }) => bridge.call("begins", text, files, on) as Promise<string>,
+    begins: (text: string, files: string[], on: { harness?: string; model?: string; shell?: string }) => bridge.call("begins", text, files, on) as Promise<string>,
     getReady: call("getReady") as (on: { harness?: string; model?: string }) => void,
+    takeOut: call("takeOut") as (who: string, at?: Point) => void,
+    callBack: call("callBack") as (who: string) => void,
     changeChat: call("changeChat") as (id: string, patch: Partial<Chat>) => void,
     dropChat: call("dropChat") as (id: string) => void,
     /** notes: what it knows from the start. chat: where those come from. */
@@ -138,11 +149,18 @@ export const members = (r: RoomInfo): Person[] => r.members.flatMap((m) => peopl
 export const awake = (p: { live: Live }): boolean => p.live.status !== "asleep";
 export const nameOf = (id: string, l?: Line): string => people.get(id)?.name ?? l?.name ?? "Somebody who left";
 
+// What's pressed has to be there still when it's let go, and in the same place, or that was a click on nothing: while somebody is at
+// work, what's drawn about it changes several times a second. So what's new waits for that, though never for long.
+let pressed: ReturnType<typeof setTimeout> | undefined, hears: ((n: News) => void) | null = null;
+const late: News[] = [], LONG = 1000;
+function catchUp(): void { if (hears) for (const n of late.splice(0)) hears(n); }
+/** in: until what's pressed is let go, and the click it makes was heard. */
+function free(ms: number): void { clearTimeout(pressed); pressed = setTimeout(() => { pressed = undefined; catchUp(); }, ms); }
+window.addEventListener("pointerdown", () => free(LONG), true);
+for (const k of ["pointerup", "pointercancel"]) window.addEventListener(k, () => { if (pressed) free(20); }, true);
+
 export async function begin(): Promise<void> {
     document.documentElement.dataset.os = mac ? "mac" : "windows";
-    // (what happens while the first picture of it all is on its way comes after it)
-    const early: News[] = [];
-    let ready = false;
     const hear = (n: News): void => {
         switch (n.type) {
             case "assistant": { const was = people.get(n.assistant.id); people.set(n.assistant.id, n.assistant); if (!lines.has(n.assistant.id)) lines.set(n.assistant.id, []); emit("person", n.assistant.id); if (!was || JSON.stringify({ ...was, live: awake(was) }) !== JSON.stringify({ ...n.assistant, live: awake(n.assistant) })) emit("cast", n.assistant.id); break; }
@@ -175,11 +193,13 @@ export async function begin(): Promise<void> {
             case "cleared": lines.set(n.where, [n.line]); unread.delete(n.where); emit("cleared", n.where); emit("unread", n.where); break;
             case "guests": guests = n.guests; emit("cast", "guests"); break;
             case "extensions": extensions = n.extensions; emit("extensions", ""); break;
+            case "out": { const were = out; out = n.out; for (const who of new Set([...Object.keys(were), ...Object.keys(out)])) if (who in were !== who in out) emit("cast", who); break; }
             case "extension-says": for (const fn of says) fn(n.id, n.what, n.data); break;
             case "read": if (unread.delete(n.where)) emit("unread", n.where); break;
         }
     };
-    bridge.news((n) => { if (ready) hear(n); else early.push(n); });
+    // (what happens while the first picture of it all is on its way comes after it)
+    bridge.news((n) => { late.push(n); if (!pressed) catchUp(); });
     const s = await bridge.call("snapshot") as Snapshot;
     for (const a of s.assistants) people.set(a.id, a);
     for (const r of s.rooms) rooms.set(r.id, r);
@@ -187,9 +207,9 @@ export async function begin(): Promise<void> {
     for (const [k, v] of Object.entries(s.saying)) saying.set(k, v);
     for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
     for (const [k, v] of Object.entries(s.unread)) unread.set(k, v);
-    ({ harnesses, settings, home, guests, extensions } = s);
+    ({ harnesses, settings, home, guests, extensions, out } = s);
     dress();
-    ready = true;
+    hears = hear;
     // (a line that the picture has already isn't said twice)
-    for (const n of early) if (n.type !== "line" || !lines.get(n.where)?.some((l) => l.at === n.line.at && l.text === n.line.text && l.from === n.line.from)) hear(n);
+    for (const n of late.splice(0)) if (n.type !== "line" || !lines.get(n.where)?.some((l) => l.at === n.line.at && l.text === n.line.text && l.from === n.line.from)) hear(n);
 }

@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import { _electron } from "playwright-core";
 import type { Page } from "playwright-core";
-import { folder, until } from "../help.ts";
+import { folder, remove, until } from "../help.ts";
 import type { Entry } from "../help.ts";
 
 const ROOT = path.join(import.meta.dirname, "../..");
@@ -45,7 +45,7 @@ export async function start(o: { home?: string; claude?: string; trust?: "known"
         app, page, home, errors, is,
         entries: (who?: string): Entry[] => (fs.existsSync(journal) ? fs.readFileSync(journal, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Entry).filter((e) => !who || e.who === who) : []),
         until,
-        async close(keep = false) { if (is.exitCode === null) await app.close(); if (!keep) fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); },
+        async close(keep = false) { if (is.exitCode === null) await app.close(); if (!keep) await remove(home); },
     };
 }
 

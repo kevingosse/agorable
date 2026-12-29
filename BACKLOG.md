@@ -99,14 +99,14 @@ around it. Then what it's for in the first place. One commit for each piece, and
 ### 11. Rooms as places
 
 - [x] Assistants that move: they look at who's speaking, work, ask, and fall asleep
-- [ ] A room can be seen as a chat, or as a place where they stand and speak in bubbles
+- [x] A room can be seen as a chat, or as a place where they stand and speak in bubbles
 - [ ] Its background is drawn from a few words
 
 ### 12. Out on the desktop
 
-- [ ] An assistant or a chat can be taken out of the window. It stays where it's put, and says there what it has to say
-- [ ] A small conversation next to it, without opening the window
-- [ ] Ctrl+Space asks anything from anywhere; it can be another key, or none
+- [x] An assistant or a chat can be taken out of the window. It stays where it's put, and says there what it has to say
+- [x] A small conversation next to it, without opening the window
+- [x] Ctrl+Space asks anything from anywhere; it can be another key, or none
 
 ## What takes something that isn't here
 

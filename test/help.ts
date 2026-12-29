@@ -24,6 +24,13 @@ export function port(): Port {
 }
 
 export const folder = (): string => fs.mkdtempSync(path.join(os.tmpdir(), "agorable-test-"));
+/** Windows keeps a folder for a moment after the last program that was in there has ended. */
+export async function remove(dir: string): Promise<void> {
+    for (const end = Date.now() + 8000; ;) {
+        try { return fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { if (Date.now() > end) throw e; }
+        await new Promise((r) => setTimeout(r, 100));
+    }
+}
 
 /** The examples of the guide, as an assistant would copy them. */
 export function fromGuide(home: string, id: string): void {
@@ -59,6 +66,6 @@ export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: 
         idle: (id: string) => until(() => a.live(id).status === "idle" && !a.live(id).waiting.length),
         /** Closed as when the app quits, and opened again in the same folder. */
         async again(more: { env?: Record<string, string> } = {}) { await a.close(); return agora({ ...o, ...more, home }); },
-        async [Symbol.asyncDispose]() { await a.close(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); },
+        async [Symbol.asyncDispose]() { await a.close(); await remove(home); },
     };
 }

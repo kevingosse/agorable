@@ -36,11 +36,22 @@ export function fill(el: HTMLElement, ...children: Child[]): void {
     el.replaceChildren(...(children.flat(Infinity as 1) as Child[]).filter((c) => c != null && c !== false).map((c) => (c instanceof Node ? c : String(c))));
 }
 
+/** Draws something in there again, and what had the keyboard has it still: the same row, or the same button. */
+export function redraws(el: HTMLElement, draw: () => void): void {
+    const on = document.activeElement as HTMLElement | null, was = on && on !== el && el.contains(on) ? on : null;
+    const id = was?.closest<HTMLElement>("[data-id]")?.dataset.id, same = (x: HTMLElement): boolean => (was!.dataset.id !== undefined ? x.dataset.id === id : [x.tagName, x.title, x.textContent].join() === [was!.tagName, was!.title, was!.textContent].join());
+    draw();
+    if (!was || was.isConnected) return;
+    const at = (id !== undefined && el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)) || el;
+    [at, ...at.querySelectorAll<HTMLElement>("*")].find((x) => x !== el && same(x))?.focus({ preventScroll: true });
+}
+
 // ---------- icons: 16 x 16 line drawings ----------
 const ICONS: Record<string, string> = {
     plus: "M8 3v10M3 8h10",
     close: "M4 4l8 8M12 4l-8 8",
     out: "M9.5 2.5h4v4M13.5 2.5l-6 6M11.5 9.2v4.3h-9v-9h4.3",
+    home: "M2.6 7.7L8 2.9l5.4 4.8M4.2 6.5v6.4h7.6V6.5M6.9 12.9V9.6h2.2v3.3",
     gear: "M8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2",
     dots: "M3.4 8h.01M8 8h.01M12.6 8h.01",
     up: "M8 13V3.4M3.9 7.4L8 3.3l4.1 4.1",
@@ -182,8 +193,9 @@ function reach(c: Rgb, to: Rgb, against: Rgb, ratio: number): Rgb {
 const INK = parse("#2B2233"), CREAM = parse("#FFF5E2"), WHITE: Rgb = [255, 255, 255], BLACK: Rgb = [0, 0, 0];
 
 export const dark = (): boolean => document.documentElement.dataset.look === "dark";
-export function shades(color: string): Record<string, string> {
-    const night = dark(), c = parse(/^#[0-9a-f]{6}$/i.test(color) ? color : "#8A8296"), page = parse(night ? "#211B28" : "#FFFFFF"), away = night ? WHITE : BLACK;
+/** night: what they're on is dark, whatever the rest of the window looks like. */
+export function shades(color: string, night = dark()): Record<string, string> {
+    const c = parse(/^#[0-9a-f]{6}$/i.test(color) ? color : "#8A8296"), page = parse(night ? "#211B28" : "#FFFFFF"), away = night ? WHITE : BLACK;
     const on = contrast(c, INK) >= 4.5 || contrast(c, INK) > contrast(c, CREAM) ? INK : CREAM;
     return {
         "--a": hex(reach(c, on === INK ? WHITE : BLACK, on, 4.5)), "--on-a": hex(on),
@@ -191,4 +203,4 @@ export function shades(color: string): Record<string, string> {
         "--a-soft": hex(mix(page, c, night ? 0.2 : 0.16)), "--a-softer": hex(mix(page, c, night ? 0.1 : 0.08)),
     };
 }
-export const paint = (el: HTMLElement, color: string): void => { for (const [k, v] of Object.entries(shades(color))) el.style.setProperty(k, v); };
+export const paint = (el: HTMLElement, color: string, night = dark()): void => { for (const [k, v] of Object.entries(shades(color, night))) el.style.setProperty(k, v); };

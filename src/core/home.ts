@@ -31,7 +31,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Assistant, Chat, RoomInfo, Settings } from "../shared/types.ts";
+import type { Assistant, Chat, Out, RoomInfo, Settings } from "../shared/types.ts";
 import { isSlug, read, readJson, write, writeJson } from "./files.ts";
 
 /** Something that somebody wrote to one assistant, in private. */
@@ -91,11 +91,14 @@ export class Home {
     trusts(folder: string): boolean { return (readJson<string[]>(path.join(this.root, "trusted.json")) ?? []).includes(path.resolve(folder)); }
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
-    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", offers: true, ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings { return { look: "system", side: "wide", permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
 
     up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }
     saveUp(all: Record<string, Up>): void { writeJson(path.join(this.root, "awake.json"), all); }
+
+    out(): Out { return readJson<Out>(path.join(this.root, "desktop.json")) ?? {}; }
+    saveOut(all: Out): void { writeJson(path.join(this.root, "desktop.json"), all); }
 
     /** When each thing that was set for a time was last done, by assistant. */
     done(): Record<string, Record<string, number>> { return readJson<Record<string, Record<string, number>>>(path.join(this.root, "times.json")) ?? {}; }
@@ -148,7 +151,7 @@ export class Home {
     rooms(): RoomInfo[] {
         return this.inside("rooms").flatMap((id) => {
             const kept = readJson<Partial<RoomInfo>>(path.join(this.roomOf(id), "room.json"));
-            return kept ? [{ name: id, about: "", color: "#4E73D2", scene: "square", members: [], ...kept, id }] : [];
+            return kept ? [{ name: id, about: "", color: "#4E73D2", scene: "square", members: [], ...kept, view: kept.view === "place" ? "place" : "chat", id }] : [];
         });
     }
     saveRoom({ id, ...kept }: RoomInfo): void { writeJson(path.join(this.roomOf(id), "room.json"), kept); }

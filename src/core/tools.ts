@@ -38,7 +38,7 @@ export const TOOLS: Tool[] = [
     tool("look_up", "What can be changed in Agorable, and how it is now: an assistant's card (your own too), a room, an extension, or the settings. Without anything: what there is.", { what: { ...text, description: 'An id, "you", or "settings".' } }, []),
     tool("change", "Change a card (your own or another assistant's), a room, whether an extension is on, or Agorable's settings, when the user wants that. look_up says what each has, and which values.", {
         what: { ...text, description: 'An id, "you", or "settings".' },
-        to: { type: "object", description: 'What changes, and into what. For instance {"personality": "Dry"}, {"look": "dark"} or, for a room, {"add": ["boo"]}.', additionalProperties: true },
+        to: { type: "object", description: 'What changes, and into what. For instance {"personality": "Dry"}, {"out": true} to be out on the user\'s desktop, {"look": "dark"} or, for a room, {"add": ["boo"]}.', additionalProperties: true },
     }),
     tool("set_time", "Have something done at a set time, every day or on some of them: a reminder, a round in the morning. That wakes you up if you're asleep, and it's done late if the computer was off.", {
         what: { ...text, description: "What has to be done then, in a sentence, in the user's own words: they see it, and it's what you'll read then. Whatever else you'll need to know for it goes in your memory, now." },
@@ -61,7 +61,7 @@ export const TOOLS: Tool[] = [
     }, ["name", "job", "role"]),
     tool("make_room", "Make a room for the user, with some of the assistants in it.", {
         name: text, about: { ...text, description: "What it's about, in a few words." }, members: { type: "array", items: text, description: "Their ids, yours too if you're in it." },
-        more: { type: "object", description: "Its picture (scene) and its colour. look_up with a room's id has them all.", additionalProperties: true },
+        more: { type: "object", description: "Its picture (scene), its colour, and how the user sees it (view): as a chat, or as a place. look_up with a room's id has them all.", additionalProperties: true },
     }, ["name"]),
     tool("remove", "Let an assistant go, delete a room, remove an extension, or clear what was said. The user can still find it in the recycle bin.", {
         what: { ...text, description: "Its id." }, only_messages: { type: "boolean", description: "Only what was said there, and nothing else." },
