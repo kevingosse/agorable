@@ -36,6 +36,18 @@ test("somebody goes out, stays where it's put, and is still there the next day",
     assert.deepEqual(t.a.out, {});
 });
 
+test("one that only comes to say something isn't out there for good, unless it's told to stay", async () => {
+    const before = await agora(), boo = before.a.hatch({ name: "Boo" }), pip = before.a.hatch({ name: "Pip" });
+    before.a.takeOut(boo, { x: 10, y: 20 }, true);
+    before.a.takeOut(pip, { x: 90, y: 20 }, true);
+    assert.deepEqual(before.a.out, { boo: { x: 10, y: 20, visit: true }, pip: { x: 90, y: 20, visit: true } });
+    before.a.takeOut(pip);
+    assert.deepEqual(before.a.out.pip, { x: 90, y: 20 }, "where it is");
+    before.a.takeOut(boo, { x: 50, y: 20 }, true);
+    await using t = await before.again();
+    assert.deepEqual(t.a.out, { pip: { x: 90, y: 20 } });
+});
+
 test("an assistant comes out when it's asked to, and goes home", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" });

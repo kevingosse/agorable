@@ -422,11 +422,11 @@ export class Agora {
     private outside: Out;
     get out(): Out { return this.outside; }
     /** Out of the window: somebody, or a chat. at: where its feet go. Without that, it stays where it is, or goes wherever there's
-     *  room. */
-    takeOut(who: string, at: Point | null = null): void {
+     *  room. visit: only to say something. */
+    takeOut(who: string, at: Point | null = null, visit = false): void {
         if (!this.isHere(who)) throw new Error(`There's nobody called "${who}" to take out.`);
-        const was = this.outside[who], to = at && { x: Math.round(at.x), y: Math.round(at.y) };
-        if (was === undefined || (to && (was?.x !== to.x || was.y !== to.y))) this.nowOut({ ...this.outside, [who]: to });
+        const was = this.outside[who], { x, y } = at ?? was ?? {}, to = x === undefined || y === undefined ? null : { x: Math.round(x), y: Math.round(y), ...(visit ? { visit } : {}) };
+        if (was === undefined || (to && (was?.x !== to.x || was.y !== to.y || was.visit !== to.visit))) this.nowOut({ ...this.outside, [who]: to });
     }
     /** Back into the window. */
     callBack(who: string): void {

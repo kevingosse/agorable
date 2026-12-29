@@ -18,7 +18,7 @@ import { capital, closeMenus, fill, h, icon, md, menu, plain } from "./dom.ts";
 import type { Icon } from "./dom.ts";
 import { Tray } from "./files.ts";
 import { accentOf } from "./look.ts";
-import { ask, awake, begin, bridge, chatAt, harnesses, on, people, read, settings, unread } from "./state.ts";
+import { ask, awake, begin, bridge, chatAt, harnesses, on, out, people, read, settings, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { isNews } from "../shared/types.ts";
 import type { Line } from "../shared/types.ts";
@@ -78,7 +78,8 @@ function say(words: HTMLElement, is: typeof about, { offers = [], seconds }: { o
             bubble = null;
             desk("says", { area: null });
             // (if it went away by itself, the other side knows better whether anybody was there to see it)
-            if (about === "said" && !missed) { if (seen) read(who); else desk("unread", { seconds: now() - from }); }
+            // (and nobody was waiting for one that came by itself)
+            if (about === "said" && !missed) { if (seen) read(who); else if (!visits()) desk("unread", { seconds: now() - from }); }
             dress();
         },
     });
@@ -129,7 +130,18 @@ on("line", (where, l) => {
     setTimeout(() => { if (unread.has(who) && !talking && !(bubble && about !== "said")) said(l); }, 150);
 });
 on("person", (id) => { if (id === who) { waits(); dress(); } });
-on("cast unread look", () => { if (!unread.has(who)) missed = false; waits(); dress(); });
+// (somebody who only came to say that has nothing more to do there, once it's read in the window)
+on("cast unread look", () => { if (!unread.has(who)) { missed = false; if (visits() && about === "said") bubble?.close(); } waits(); dress(); });
+
+// ---------- it only came to say something ----------
+
+/** With nothing more to say, and nobody who does anything with it, it goes back in. arrived: it has begun to say it. */
+const visits = (): boolean => !!out[who]?.visit;
+let arrived = false, off = 0;
+function rests(): void {
+    clearTimeout(off);
+    if (arrived && visits() && !bubble && !talking && !carried && !tag && !document.querySelector(".menu")) off = window.setTimeout(() => desk("leaves", { where: who }), 1200);
+}
 
 const talk = (): void => desk("talk"), leave = (): void => { read(who); desk("home", { where: who }); };
 
@@ -160,6 +172,7 @@ function options(): void {
         { label: "Open in Agorable", icon: "sidebar", hint: "Double-click", act: () => desk("show", { where: who }) },
         "-",
         p ? (awake(p) ? { label: "That's all for now", icon: "moon", act: () => ask.rest(who) } : { label: "Wake it up", icon: "sun", act: () => ask.wake(who) }) : null,
+        visits() ? { label: "Stay out here", icon: "out", act: () => ask.takeOut(who) } : null,
         isChat ? { label: "Done with it", icon: "check", act: leave } : { label: "Send home", icon: "home", act: leave },
     ], { x: f.x + body.half + 14, y: f.y, up: true });
     hot();
@@ -172,6 +185,7 @@ let told = "";
 function hot(): void {
     const areas = [body.grab, ...document.querySelectorAll(".bubble:not(.nowhere, .closing), .tag, .menu")].map((el) => el.getBoundingClientRect()).filter((r) => r.width).map((r) => ({ x: Math.floor(r.left), y: Math.floor(r.top), width: Math.ceil(r.width), height: Math.ceil(r.height) })), now_ = JSON.stringify(areas);
     if (now_ !== told) { told = now_; desk("hot", { areas }); }
+    rests();
 }
 let left = 0;
 /** takes: the window gets what the mouse does. It's the other side that knows: it stops that by itself too. */
@@ -271,6 +285,8 @@ bridge.onDesk((what, data) => {
         }
         case "scale": { const to = (k?: number): string => `scale(${(k ?? body.k) / body.k})`; body.el.animate([{ transform: to(d.from) }, { transform: to(d.to) }], { duration: d.ms, easing: "ease-in-out", fill: d.to ? "forwards" : "none" }); break; }
         case "lands": body.boop(); break;
+        // (what came after that is said already, and then this one is still to be read)
+        case "brings": arrived = true; if (data && unread.has(who)) { if (bubble) missed = true; else said(data as Line); } hot(); break;
         case "pop": body.acting.popOut(now()); crumbs(8, body.feet().x, body.feet().y - body.tall / 2); break;
         case "leave": void goes(d.how).then(done); break;
         case "hand":

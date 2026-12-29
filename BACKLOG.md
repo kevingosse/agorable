@@ -109,11 +109,12 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 - [x] An assistant or a chat can be taken out of the window. It stays where it's put, and says there what it has to say
 - [x] A small conversation next to it, without opening the window
+- [x] For who wants that, news comes in person instead of with a notification: whoever has something to say comes out, says it, and goes back in
 - [x] Ctrl+Space asks anything from anywhere; it can be another key, or none
 
 ## Not there, for when somebody needs it
 
-- [ ] More places for extensions: a page in a window of its own, a line above the box, something in the +, in the search or on a card
+- [ ] More places for extensions: a page in a window of its own, something to see at a glance next to the clock, a line above the box, something in the +, in the search or on a card
 - [ ] Mascots, or programs to run on, that come from an extension
 
 ## What takes something that isn't here

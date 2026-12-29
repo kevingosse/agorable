@@ -164,6 +164,7 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     title: { about: "what this Agorable is called, when there are several on this computer", free: true, as: line(24) },
     owl: { about: "the colour of the owl on its icon", free: true, choices: () => Object.keys(OWLS), as: (v) => one(Object.keys(OWLS), v) },
     sound: { about: "whether there's a sound when the user is told something", free: true, as: yes, show: truth("yes", "no") },
+    visits: { about: "how the user is told: whoever has something for them comes out on their desktop, says it and goes back in, or it's a notification of the system", free: true, as: yes, show: truth("in person", "with a notification") },
     tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's for them", all: "Everything", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v) },
     permissions: { about: "how much the assistants ask before they do something, when their card doesn't say", choices: () => HOW_MUCH, as: (v) => one(HOW_MUCH, v), show: (v: keyof typeof HOW_MUCH) => HOW_MUCH[v] },
     stays: { about: "whether everybody stays at work when the window is closed. If not, that quits", as: yes, show: truth("everybody stays at work", "quit") },
@@ -180,7 +181,7 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "When it starts by itself", folder: "Works on", harness: "Runs on", wakes: "Can wake up", ownMemory: "Memory", config: "Config folder", env: "Environment",
-    about: "What it's about", scene: "Picture", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "With a sound", tell: "Tell me", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", offers: "Offer to become an assistant", size: "Size on the desktop", askKeys: "Ask from anywhere", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "What it's about", scene: "Picture", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "With a sound", tell: "Tell me", visits: "How I'm told", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", offers: "Offer to become an assistant", size: "Size on the desktop", askKeys: "Ask from anywhere", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 

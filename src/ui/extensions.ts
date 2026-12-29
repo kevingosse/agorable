@@ -221,6 +221,8 @@ export class Drawn {
     private is = "";
     private high = 0;
     private begun = 0;
+    /** How long it has before that: it's very likely to be as big again as it was, however busy the computer is. */
+    private time = 700;
     private later: ReturnType<typeof setTimeout> | undefined;
     private seen: IntersectionObserver;
     constructor(l: Line, grows: (change: () => void) => void) {
@@ -240,7 +242,7 @@ export class Drawn {
     private fits(high: number): void {
         clearTimeout(this.later);
         this.begun ||= Date.now();
-        const left = this.begun + 700 - Date.now();
+        const left = this.begun + this.time - Date.now();
         if (high < this.high && left > 0) { this.later = setTimeout(() => this.fits(high), left); return; }
         heights.set(this.key, high);
         if (high !== this.high) this.grows(() => this.tall(high));
@@ -256,6 +258,7 @@ export class Drawn {
         if (this.near) {
             const f = this.frame = new Frame(this.what.ext, "answer", this.what.file, this.what.data);
             this.begun = 0;
+            this.time = heights.has(this.key) ? 4000 : 700;
             f.onfit = (_, high) => this.fits(Math.max(24, Math.min(HIGH, high)));
             f.onstuck = () => fill(this.room, h("p.x-gone", icon("warn", 14), "It doesn't answer any more.", h("button.inline", { onclick: () => ask.againExtension(this.what.ext) }, "Load it again")));
             fill(this.room, f.el);

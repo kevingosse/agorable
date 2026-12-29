@@ -18,6 +18,7 @@ import { readJson, writeJson } from "../core/files.ts";
 import { harnesses } from "../core/harnesses.ts";
 import { Terminals } from "../core/terminals.ts";
 import type { FromHost, Port } from "../core/terminals.ts";
+import type { Line } from "../shared/types.ts";
 import { badge, SIZE } from "./badge.ts";
 import { Desktop } from "./desktop.ts";
 import { owl } from "./icon.ts";
@@ -250,9 +251,10 @@ const shown = new Map<string, Notification>();
 const said: Notice[] = [];
 if (ASIDE) (globalThis as unknown as { said: Notice[] }).said = said;
 
-function tell(a: Agora, n: Notice, anyway = false): void {
+function tell(a: Agora, n: Notice, line: Line | null, anyway = false): void {
     // (whoever is out on the desktop says it there)
     if ((win?.isFocused() || desktop?.speaksFor(n.where)) && !anyway) return;
+    if (n.mine && !anyway && desktop?.visit(n.where, line)) { if (a.settings.sound && !ASIDE) shell.beep(); return; }
     if (ASIDE) { said.push(n); return; }
     if (n.mine) win?.flashFrame(true);
     // (one for each conversation: the last thing said there takes the place of the one before)
@@ -311,9 +313,9 @@ function listen(a: Agora): void {
         win?.webContents.send("news", n);
         desktop?.hears(n);
         const notice = worth(n);
-        if (notice) tell(a, notice);
+        if (notice) tell(a, notice, n.type === "line" ? n.line : null);
         // (another program asked for those: the window may be right there)
-        if (n.type === "notify" && a.settings.tell !== "nothing") tell(a, { where: n.where ?? "", title: n.title, body: n.body, mine: true }, true);
+        if (n.type === "notify" && a.settings.tell !== "nothing") tell(a, { where: n.where ?? "", title: n.title, body: n.body, mine: true }, null, true);
         if (n.type === "open") front(n.where ?? undefined, { text: n.text, files: n.files });
         if (["line", "read", "cleared", "assistant-gone", "room-gone", "chat-gone"].includes(n.type)) count(a);
         if (n.type === "settings" && win) { win.setTitle(called()); if (!MAC) win.setIcon(owl(64, false, a.settings.owl)); }

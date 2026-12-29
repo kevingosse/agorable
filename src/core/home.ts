@@ -95,14 +95,15 @@ export class Home {
     trusts(folder: string): boolean { return (readJson<string[]>(path.join(this.root, "trusted.json")) ?? []).includes(path.resolve(folder)); }
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
-    settings(): Settings { return { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", tell: "mine", sound: true, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings { return { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
 
     up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }
     saveUp(all: Record<string, Up>): void { writeJson(path.join(this.root, "awake.json"), all); }
 
     out(): Out { return readJson<Out>(path.join(this.root, "desktop.json")) ?? {}; }
-    saveOut(all: Out): void { writeJson(path.join(this.root, "desktop.json"), all); }
+    /** (without those who are only there for a moment) */
+    saveOut(all: Out): void { writeJson(path.join(this.root, "desktop.json"), Object.fromEntries(Object.entries(all).filter(([, at]) => !at?.visit))); }
 
     /** When each thing that was set for a time was last done, by assistant. */
     done(): Record<string, Record<string, number>> { return readJson<Record<string, Record<string, number>>>(path.join(this.root, "times.json")) ?? {}; }

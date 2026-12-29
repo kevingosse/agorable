@@ -189,6 +189,85 @@ test("a question stays over its head until it's answered; and what nobody was th
     } finally { await t.close(); }
 });
 
+test("whoever has something to say comes out for that, if that's how the user wants it, and goes back in", async () => {
+    const t = await start(), d = desk(t);
+    /** Time goes by faster in that page. */
+    const hurry = (p: Page): Promise<void> => p.evaluate(() => {
+        const real = window.setTimeout, clock = performance.now.bind(performance);
+        let more = 0;
+        window.setTimeout = ((fn: () => void, ms = 0) => real(fn, Math.min(ms, 300))) as typeof window.setTimeout;
+        performance.now = () => clock() + more;
+        (window as any).later = (seconds: number) => { more += seconds * 1000; };
+    }), later = (p: Page): Promise<void> => p.evaluate(() => (window as any).later(90)), unread = async (who: string): Promise<number> => (await t.call("snapshot")).unread[who] ?? 0;
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" }), pip = await t.call("hatch", { name: "Pip" }), den = await t.call("open", { name: "Den", members: [boo, pip] });
+        await t.page.click(".starters .box");
+        await t.page.keyboard.press("Escape");
+        await t.page.click(".side-foot >> text=Settings");
+        await t.page.click(".set-row:has-text(\"How I'm told\") >> text=In person");
+        await t.page.waitForSelector(".set-row >> text=They come out near the clock");
+        await t.page.click(".sheet .btn.main");
+
+        await t.call("write", boo, "!say The **basil** needs water.");
+        const b = await d.stands(boo), at = (await d.out())[boo] as { x: number; y: number; visit?: true };
+        assert.equal(at.visit, true);
+        await b.waitForSelector(".bubble.typed >> text=The basil needs water.");
+        assert.deepEqual(await b.evaluate(cut), []);
+        assert.equal((await d.said()).length, 0);
+        // (there's only one of it)
+        await t.page.waitForSelector(`.row[data-id="${boo}"] .is-out`);
+        // What it says while it's there comes after that. It goes back in by itself, and nobody has read it yet: whoever was at the
+        // computer may have been busy with something else.
+        await hurry(b);
+        await t.call("write", boo, "!say And the mint too.");
+        await b.waitForSelector(".bubble >> text=And the mint too.");
+        await later(b);
+        await d.gone(boo);
+        assert.deepEqual([await d.out(), await unread(boo), (await d.said()).length], [{}, 2, 0]);
+        await t.page.waitForSelector(`.row[data-id="${boo}"] .is-out`, { state: "detached" });
+
+        // A question stays till it's answered.
+        await t.call("write", boo, "!run npm test");
+        const q = await d.stands(boo);
+        await q.waitForSelector(".bubble-buttons >> text=Go ahead");
+        await q.waitForTimeout(1800);
+        await q.click(".bubble-buttons >> text=Go ahead");
+        await d.gone(boo);
+        await t.idle(boo);
+        await d.gone(boo);
+        assert.ok(t.entries("Boo").some((e) => e.ran === "npm test"));
+
+        // Once it's read in the window, there's nothing more to say.
+        await t.call("read", boo);
+        await t.call("write", boo, "!say The parsley is fine.");
+        await (await d.stands(boo)).waitForSelector(".bubble");
+        await t.call("read", boo);
+        await d.gone(boo);
+
+        // What's said in a room is a notice, as before; and with three of them out there, so is all the rest.
+        await t.call("set", { tell: "all" });
+        await t.call("speak", den, "!post den 1 Soup is ready.");
+        await d.eventually(async () => (await d.said()).some((n) => n.where === `room:${den}`), "a notice for the room");
+        const more = await Promise.all(["Mo", "Zed"].map((name) => t.call("hatch", { name })));
+        for (const who of [boo, pip, ...more]) await t.call("write", who, "!run npm start");
+        await d.eventually(async () => Object.keys(await d.out()).length === 3 && (await d.said()).filter((n) => !n.where.startsWith("room:")).length === 1, "three of them, and a notice for the last one");
+
+        // Told to stay, it does.
+        const [first] = Object.keys(await d.out()), p = await d.stands(first!);
+        await d.lands(first!);
+        await d.point(p, FEET.x, FEET.y - 40);
+        await p.mouse.click(FEET.x, FEET.y - 40, { button: "right" });
+        await p.click(".menu-item >> text=Stay out here");
+        await d.eventually(async () => { const x = (await d.out())[first!] as { visit?: true } | null; return x && !x.visit; }, "it stays");
+        await d.point(p, 40, 40);
+        await p.click(".bubble-buttons >> text=Go ahead");
+        await t.idle(first!);
+        await wait(1800);
+        assert.ok(await d.bounds(d.own(first!)));
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("carried out through the edge of the window, put down there, and back into a room", async () => {
     const t = await start(), d = desk(t), { page } = t;
     try {

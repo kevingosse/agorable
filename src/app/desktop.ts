@@ -13,7 +13,7 @@ import { BrowserWindow, globalShortcut, powerMonitor, screen } from "electron";
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions, WebContents } from "electron";
 import type { Agora } from "../core/agora.ts";
 import { chatKey } from "../shared/types.ts";
-import type { News, Point } from "../shared/types.ts";
+import type { Line, News, Point } from "../shared/types.ts";
 import { beside, holds, nearest, onScreen, roomFor } from "./room.ts";
 import type { Area } from "./room.ts";
 
@@ -23,6 +23,8 @@ const OWN = { width: 800, height: 620 }, FEET = { x: 400, y: 594 };
 const TALK = { width: 420, height: 500 }, ASK = { width: 680, height: 470 };
 /** Around what's in the window of the conversation, there's room for its shadow. */
 const SHADOW = 24;
+/** That many can come out by themselves at the same time. With more, it's a crowd, and not news. */
+const VISITS = 3;
 // Over the other windows, but under the taskbar, the menus and the Dock. (On Windows, being right under the taskbar should also take
 // them behind whatever fills the main screen, a film or a presentation: that's where the taskbar goes then.)
 const LEVEL = "floating";
@@ -101,6 +103,9 @@ class Own extends Soft {
     since = 0;
     flight: NodeJS.Timeout | null = null;
     leaves = false;
+    /** It only came to say something: that. (Null: a question, and its page knows about those) */
+    visit = false;
+    brings: Line | null = null;
     constructor(who: string, win: BrowserWindow, size: number) { super(win, false); this.who = who; this.half = 14 * size; this.tall = 30 * size; }
 }
 
@@ -165,7 +170,7 @@ export class Desktop {
 
     private softs(): Soft[] { return [...this.own.values(), ...(this.small ? [this.small] : [])].filter((s) => !s.gone); }
     /** Whether it says by itself what was said there. */
-    speaksFor(where: string): boolean { return this.own.has(where) || (this.mode === "talk" && this.where === where); }
+    speaksFor(where: string): boolean { return this.own.get(where)?.leaves === false || (this.mode === "talk" && this.where === where); }
     /** Every screen, without what the system keeps for itself. */
     private get areas(): Area[] { return this.o.aside ? [{ x: -9000, y: 0, width: 1500, height: 900 }] : screen.getAllDisplays().map((d) => d.workArea); }
     private cursor(): Point { return this.o.aside ? this.pretend : screen.getCursorScreenPoint(); }
@@ -191,7 +196,7 @@ export class Desktop {
         if (n.type === "settings") { if (this.began) this.bind(); }
         const who = n.type === "assistant" ? n.assistant.id : n.type === "chat" ? chatKey(n.chat.id) : "where" in n && n.type !== "notify" && n.type !== "open" ? n.where : null;
         // (each of them only wants to know about itself, and not every word as it's written)
-        for (const s of this.softs()) if (!(s instanceof Own) || n.type === "settings" || (who === s.who && n.type !== "saying")) s.hears(n);
+        for (const s of this.softs()) if (!(s instanceof Own) || n.type === "settings" || n.type === "out" || (who === s.who && n.type !== "saying")) s.hears(n);
     }
 
     /** Whoever is out has a window, and the others don't. */
@@ -202,16 +207,34 @@ export class Desktop {
         for (const [who, at] of Object.entries(out)) {
             if (this.hand?.who === who) continue;
             const s = this.own.get(who), to = (o: { half: number; tall: number }): Point => onScreen(this.areas, at!, o);
+            if (s) s.visit = !!at!.visit;
             if (!s || s.leaves || s.gone) this.comes(who, to(this.guess), this.began); else if (s.flight) void this.fly(s, to(s), 200); else if (to(s).x !== s.at.x || to(s).y !== s.at.y) void this.fly(s, to(s), 140, 0);
         }
         for (const s of this.own.values()) if (!(s.who in out) && this.hand?.who !== s.who) void this.goes(s);
         this.places();
     }
     private get guess(): { half: number; tall: number } { return { half: 14 * this.a.settings.size, tall: 30 * this.a.settings.size }; }
-    /** Where there's room for one more. */
-    private room(who: string): Point {
-        const w = this.window, middle = w ? { x: w.x + w.width / 2, y: w.y + w.height / 2 } : this.cursor(), area = nearest(this.areas, middle);
+    /** Where there's room for one more, on the screen where that is. */
+    private room(who: string, near?: Point): Point {
+        const w = this.window, area = nearest(this.areas, near ?? (w ? { x: w.x + w.width / 2, y: w.y + w.height / 2 } : this.cursor()));
         return roomFor(area, this.guess, Object.entries(this.a.out).flatMap(([x, at]) => (at && x !== who ? [{ ...this.guess, ...at }] : [])), w, isChat(who) ? this.nest : null);
+    }
+
+    /** Somebody has something to tell the user: it comes out, says it, and goes back in. False: it has to be told in another way. */
+    visit(who: string, line: Line | null): boolean {
+        const { out, settings } = this.a;
+        if (!this.began || !settings.visits || !who || who.startsWith("room:") || who in out || Object.values(out).filter((at) => at?.visit).length >= VISITS) return false;
+        const at = this.room(who, this.cursor());
+        this.from.set(who, this.door(at));
+        this.a.takeOut(who, at, true);
+        const s = this.own.get(who);
+        if (s) s.brings = line;
+        return !!s;
+    }
+    /** Where those come from, and go: its icon next to the clock, or what's under their feet when that's on another screen. */
+    private door(at: Point): From {
+        const i = this.o.icon(), a = nearest(this.areas, at), icon = i?.width ? { x: i.x + i.width / 2, y: i.y + i.height } : null;
+        return icon && nearest(this.areas, icon) === a ? { ...icon, k: 1 } : { x: at.x, y: a.y + a.height + 60, k: 1 };
     }
 
     private make(page: string, { width, height }: { width: number; height: number }, more: BrowserWindowConstructorOptions = {}): BrowserWindow {
@@ -232,6 +255,7 @@ export class Desktop {
     private comes(who: string, to: Point, anew: boolean): Own {
         const s = this.appears(who);
         s.at = to;
+        s.visit = !!this.a.out[who]?.visit;
         void (async () => {
             const from = this.from.get(who) ?? (anew ? await this.picture(who) : null);
             this.from.delete(who);
@@ -242,6 +266,7 @@ export class Desktop {
             if (from) { this.put(s, from); s.tell("scale", { from: from.k, ms: 460 }); s.win.showInactive(); await this.fly(s, at, 460, 90); if (!s.gone) s.tell("lands"); }
             else { this.put(s, at); if (anew) s.tell("pop"); s.win.showInactive(); }
             this.places();
+            if (s.visit) s.tell("brings", s.brings);
         })();
         return s;
     }
@@ -264,7 +289,7 @@ export class Desktop {
         s.leaves = true;
         s.take(false);
         if (this.where === s.who) void this.shut();
-        const how = this.how.get(s.who), to = how ? null : await this.picture(s.who);
+        const how = this.how.get(s.who), to = how ? null : s.visit ? this.door(s.at) : await this.picture(s.who);
         this.how.delete(s.who);
         if (s.gone) return;
         if (s.win.isVisible()) {
@@ -499,6 +524,8 @@ export class Desktop {
             case "shut": return void this.shut();
             case "sent": return this.sent(String(d.where), { x: Number(d.x), y: Number(d.y) });
             case "home": return this.done(String(d.where));
+            // (it has said what it came for)
+            case "leaves": return this.a.callBack(String(d.where));
             case "settings": void this.shut(); this.o.front(); return this.o.tell("settings");
         }
         if (!own) return;

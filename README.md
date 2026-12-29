@@ -11,7 +11,7 @@ its own, and a face.
 - Assistants. Each one is awake or asleep, and starts from its memory when it wakes up.
 - Rooms, where several of them talk, and you with them. Each one is seen as a chat, or as a place where they stand and speak in bubbles. What's behind them there can be drawn from a few words: "a greenhouse at night, with rain".
 - One box that finds or asks (Ctrl+K): an assistant, a room, a chat, or anything that was ever said, shown where it was said. What isn't found becomes a question.
-- Out of the window, on your desktop: drag an assistant or a chat past the edge. It stays where you put it, and what it has to say is said over its head. Click it for a small conversation, drag it back to send it home.
+- Out of the window, on your desktop: drag an assistant or a chat past the edge. It stays where you put it, and what it has to say is said over its head. Click it for a small conversation, drag it back to send it home. If you'd like that better than notifications, whoever has something to say comes out by itself, says it, and goes back in.
 - Ctrl+Space asks anything, from any program. Other keys can do that, or none.
 - What they ask permission for is asked in the window. How much they ask is up to you, for all of them in the settings and for each on its card. By default, that's the auto mode of the program they run on: it decides by itself what's safe, and blocks the rest.
 - Pictures and files, given to them or shown by them.

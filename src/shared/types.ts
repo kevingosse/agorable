@@ -229,6 +229,8 @@ export interface Settings {
     /** What the user is told about when the window isn't in front. mine: what's said to them, and what needs their OK. */
     tell: "all" | "mine" | "nothing";
     sound: boolean;
+    /** Whoever has something to tell them comes out on the desktop for that, and goes back in. If not, it's a notification. */
+    visits: boolean;
     /** What this Agorable is called, when there are several on one computer, and the colour of its owl. */
     title: string;
     owl: string;
@@ -248,8 +250,8 @@ export interface Settings {
 /** Somewhere on the user's screens. */
 export interface Point { x: number; y: number }
 /** Those who are out on the desktop, by conversation, and where their feet are. Null: wherever there's room, till the desktop
- *  says where that is. */
-export type Out = Record<string, Point | null>;
+ *  says where that is. visit: it only came to say something, and goes back in after that. */
+export type Out = Record<string, (Point & { visit?: true }) | null>;
 
 export interface Snapshot {
     home: string;
