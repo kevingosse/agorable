@@ -144,6 +144,7 @@ export interface Where { x: number; y: number; up?: boolean; right?: boolean }
 
 const layer = h("div.menus");
 export const closeMenus = (): void => layer.replaceChildren();
+export const menuIsOpen = (): boolean => !!layer.firstChild;
 document.addEventListener("pointerdown", (e) => { if (!layer.contains(e.target as Node)) closeMenus(); }, true);
 document.addEventListener("keydown", (e) => {
     if (!layer.firstChild) return;

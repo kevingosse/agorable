@@ -19,6 +19,7 @@ import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
 import { roomKey } from "../shared/types.ts";
 import type { Assistant, Chat, RoomInfo, Settings, Time } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
+import { slug } from "./files.ts";
 
 /** Something that an assistant wants to have done. */
 export interface Deed {
@@ -74,7 +75,11 @@ const truth = (is: string, isnt: string) => (v: boolean): string => (v ? is : is
 
 /** Programs, and the models that one of them has. */
 const programs = (a: Agora): Record<string, string> => Object.fromEntries(a.harnesses.map((h) => [h.id, h.version === null ? `${h.program}, which isn't on this computer` : h.program]));
-const models = (a: Agora, harness: string): Record<string, string> => Object.fromEntries((a.harnesses.find((h) => h.id === harness)?.models ?? []).map((m) => [m.id, m.name]));
+/** Its own, and those that come from somewhere else: whoever can't run on one of those is changed for one that can (see `able`). */
+const models = (a: Agora, harness: string): Record<string, string> => Object.fromEntries([...(a.harnesses.find((h) => h.id === harness)?.models ?? []).map((m) => [m.id, m.name]), ...a.sources.all().flatMap((s) => (s.by.length ? s.models.filter((m) => m.tools).map((m) => [`${m.id}@${s.id}`, `${m.name}, ${s.here && !m.away ? "on this computer" : `at ${s.name}`}`]) : []))]);
+/** The program that goes with a model, when only the model was said. */
+const able = (a: Agora, given: Args, now: string, [harness, model]: [string, string] = ["harness", "model"]): void => { const is = model in given && !(harness in given) ? a.runsOn(String(given[model]), now) : now; if (is !== now) given[harness] = is; };
+const ROOMS: Record<string, string> = { 16384: "16,000 tokens", 32768: "32,000 tokens", 65536: "64,000 tokens", 131072: "128,000 tokens", 262144: "256,000 tokens" };
 const looks = (a: Agora, harness: string): Record<string, string> => Object.fromEntries(bodies(harness, a.bodies).map((b) => [b, a.bodies[b]!.name]));
 const HOW_MUCH = { auto: "Decides by itself: each action is checked, and what looks risky is blocked", edits: "Asks, except for files", ask: "Asks first", never: "Never asks, and nothing is checked" };
 
@@ -95,7 +100,7 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
     folder: { about: "the folder it works on, as a full path. Empty: nothing in particular", as: folder },
     harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v) },
     model: { about: "the model it runs on", choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => one(models(a, is.harness), v) },
-    permissions: { about: "how much it asks before it does something. Empty: as in the settings", choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: (v: keyof typeof HOW_MUCH | null) => (v ? HOW_MUCH[v] : "as in the settings") },
+    permissions: { about: "how much it asks before it does something. Empty: as in the settings. With a model that comes from somewhere else than its program's own plan, nobody can check what it does: auto is the same as edits then", choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: (v: keyof typeof HOW_MUCH | null) => (v ? HOW_MUCH[v] : "as in the settings") },
     wakes: {
         about: 'whom it may wake up without asking: a list of ids, or "anybody"',
         as: (v, { a, is }) => (v === "anybody" ? v : (Array.isArray(v) ? v : String(v ?? "").split(",").filter((x) => x.trim())).map((x) => { const who = a.find(x); if (!who || who.id === is.id) throw new Error(who ? "it can't be itself" : `there's no assistant called "${String(x)}"`); return who.id; })),
@@ -175,6 +180,24 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     stays: { about: "whether everybody stays at work when the window is closed. If not, that quits", as: yes, show: truth("everybody stays at work", "quit") },
     chatsOn: { about: "the program that new chats run on, and new assistants when nobody says which", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v), show: (v: string, a) => programs(a)[v] ?? "the first one that's there" },
     chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || a.usual), as: (v, { a, is }) => one(models(a, is.chatsOn || a.usual), v) },
+    sources: {
+        about: 'other services that models come from, or other computers, by name: {"OpenRouter": {"at": "https://openrouter.ai/api/v1", "models": ["qwen/qwen3-coder"]}}. Those you give are added or changed, and null takes one away. If it wants a key, the user is asked for that in the window. Never ask for it yourself. What runs in Ollama or LM Studio on this computer is there without that',
+        as: (v, { is }) => {
+            if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error('it\'s names, and what each one is: {"OpenRouter": {"at": "https://…", "models": ["…"]}}');
+            let all_ = [...is.sources];
+            for (const [k, x] of Object.entries(v as Record<string, { at?: unknown; models?: unknown } | null>)) {
+                const called = name(40)(k), was = all_.find((s) => [s.id, s.name.toLowerCase()].includes(called.toLowerCase())), at = String(x?.at ?? was?.at ?? "").trim().replace(/\/+$/, "");
+                if (x === null) { all_ = all_.filter((s) => s !== was); continue; }
+                if (!/^https?:\/\/[^\s/]+/i.test(at)) throw new Error(`where is ${called}? Its address goes in at, as in https://openrouter.ai/api/v1`);
+                const models = x.models === undefined ? was?.models ?? [] : all(x.models).map((id) => was?.models.find((m) => m.id === id) ?? { id, name: id, room: null, tools: true }), same = was?.at === at && models.every((m) => was.models.includes(m));
+                const s = { ...(was ?? { id: slug(called, (id) => ["ollama", "lmstudio"].includes(id) || all_.some((o) => o.id === id)), name: called }), at, models, speaks: same ? was.speaks : [] };
+                all_ = was ? all_.map((o) => (o === was ? s : o)) : [...all_, s];
+            }
+            return all_;
+        },
+        show: (v: Settings["sources"]) => v.map((s) => `${s.name} (${s.at})${s.models.length ? `, with ${s.models.map((m) => m.id).join(", ")}` : ""}`).join("; "),
+    },
+    room: { about: "how much of a conversation the models on this computer keep in mind. More takes more of its memory, and is slower", choices: () => ROOMS, as: (v) => Number(one(ROOMS, v)), show: (v: number) => ROOMS[v] ?? `${v} tokens` },
     offers: { about: "whether a chat may offer, once, to go on as an assistant that remembers", free: true, as: yes, show: truth("yes", "no") },
     size: { about: "how big they are on the desktop", free: true, choices: () => SIZES, as: (v) => Number(one(SIZES, v)), show: (v: number) => SIZES[v] ?? String(v) },
     askKeys: { about: 'the keys that ask something from any program, as in "Ctrl+Space". No other program can use those then. Empty: none', as: (v) => { const s = String(v ?? "").trim(), keys = keysOf(s); if (s && !keys) throw new Error('it\'s a key with Ctrl, Alt or Super held, as in "Ctrl+Space" or "Ctrl+Alt+K"'); return keys ?? ""; }, show: (v: string) => written(v) || "none" },
@@ -186,7 +209,7 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "When it starts by itself", folder: "Works on", harness: "Runs on", wakes: "Can wake up", ownMemory: "Memory", config: "Config folder", env: "Environment",
-    about: "What it's about", scene: "Picture", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "With a sound", tell: "Tell me", visits: "How I'm told", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", offers: "Offer to become an assistant", size: "Size on the desktop", askKeys: "Ask from anywhere", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "What it's about", scene: "Picture", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "With a sound", tell: "Tell me", visits: "How I'm told", stays: "When I close the window", chatsOn: "New chats run on", chatsModel: "Their model", sources: "Other services", room: "Room for a conversation", offers: "Offer to become an assistant", size: "Size on the desktop", askKeys: "Ask from anywhere", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
@@ -306,6 +329,7 @@ export class Deeds {
             // (another body comes in a colour of its own, when nobody says which)
             const coats = "species" in given ? coatsOf(a, given.species) : null;
             if (coats && !("coat" in given) && !coats.includes(p.coat)) given.coat = coats[0];
+            able(a, given, p.harness);
             if ("harness" in given && !("model" in given) && given.harness !== p.harness) given.model = "default";
             const c = this.patch(CARD, p, given, own, "A card", ["out"]), keys = Object.keys(c.patch), later = keys.filter((k) => LATER.includes(k)), after = [c.after, o.after].filter(Boolean).join("\n");
             if (!after) return SAME;
@@ -329,6 +353,7 @@ export class Deeds {
         }
         if (m.kind === "chat") {
             const was = a.chats.get(m.id), own = me === `chat:${was.id}`, { out, ...given } = { ...to as Args }, o = this.patch(PLACE, this.isOut(`chat:${was.id}`), out === undefined ? {} : { out }, own, "");
+            able(a, given, was.harness);
             if ("harness" in given && !("model" in given) && given.harness !== was.harness) given.model = "default";
             const c = this.patch(CHAT, was, given, own, "A chat", ["out"]), keys = Object.keys(c.patch), after = [c.after, o.after].filter(Boolean).join("\n"), called = own ? "this chat" : `the chat “${was.title}”`;
             if (!after) return SAME;
@@ -349,7 +374,9 @@ export class Deeds {
             if (on) return a.offers(me, x.id);
             return { what: `Turn ${x.name} off`, detail: "It stays there, with all that it kept. The settings can turn it on again.", free: false, act: () => { a.turnExtension(x.id, false); return `${x.name} is off.`; } };
         }
-        const given = to as Args, system = this.system ? Object.keys(SYSTEM).filter((k) => k in given) : [], is = system.length ? await this.isSet() : {} as Record<keyof System, boolean>;
+        const given = { ...to as Args };
+        able(a, given, a.usual, ["chatsOn", "chatsModel"]);
+        const system = this.system ? Object.keys(SYSTEM).filter((k) => k in given) : [], is = system.length ? await this.isSet() : {} as Record<keyof System, boolean>;
         const c = this.patch(SETTINGS, a.settings, Object.fromEntries(Object.entries(given).filter(([k]) => !system.includes(k))), false, `Agorable's settings (${this.system ? `they also have ${Object.keys(SYSTEM).join(" and ")}` : "all of them"})`), s = this.patch(SYSTEM as Record<string, Field<object>>, is, Object.fromEntries(system.map((k) => [k, given[k]])), false, "");
         if (!Object.keys(c.patch).length && !Object.keys(s.patch).length) return SAME;
         const change = { before: [c.before, s.before].filter(Boolean).join("\n"), after: [c.after, s.after].filter(Boolean).join("\n") };
@@ -380,7 +407,7 @@ export class Deeds {
     }
 
     private hatch(me: string, args: Args): Deed {
-        const { a } = this, { rooms, message, memory, ...rest } = args, notes = (Array.isArray(memory) ? memory : memory ? [memory] : []).map((n) => String(n).replace(/\s+/g, " ").replace(/^[-*]\s/, "").trim()).filter(Boolean), harness = String(rest.harness ?? (rest.ownMemory && rest.folder ? a.movesIn(String(rest.folder)).harness : a.usual)), first = String(message ?? "").trim();
+        const { a } = this, { rooms, message, memory, ...rest } = args, notes = (Array.isArray(memory) ? memory : memory ? [memory] : []).map((n) => String(n).replace(/\s+/g, " ").replace(/^[-*]\s/, "").trim()).filter(Boolean), harness = String(rest.harness ?? a.runsOn(String(rest.model ?? ""), rest.ownMemory && rest.folder ? a.movesIn(String(rest.folder)).harness : a.usual)), first = String(message ?? "").trim();
         const blank = { ...a.blank(), harness, ...freshBody(harness, a.people(), a.bodies) }, given: Args = { ...rest };
         if (!String(given.name ?? "").trim()) throw new Error("It needs a name.");
         if ("species" in given && !("coat" in given)) given.coat = coatsOf(a, given.species)?.[0];

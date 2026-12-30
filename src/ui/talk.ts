@@ -15,7 +15,8 @@ import { accentOf, face, sight, tile } from "./look.ts";
 import { there as home } from "./there.ts";
 import type { Part as Piece } from "./there.ts";
 import { Place } from "./place.ts";
-import { ask, awake, chatAt, harnesses, lines, members, nameOf, on, people, roomAt, saying, unread } from "./state.ts";
+import { starter } from "./runs.ts";
+import { ask, awake, chatAt, harnesses, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { query } from "../shared/find.ts";
 import { inOrder } from "../shared/types.ts";
@@ -301,6 +302,8 @@ export class Talk {
         if (l.hatched) return h("div.msg.note", icon("hatch", 14), h("span", l.text), people.has(l.hatched) ? h("button.inline.wake", { onclick: () => home.show(l.hatched!) }, "Open") : null);
         if (l.time) return h("div.msg.note.on-time", icon("clock", 14), h("span", h("b", hour(l.time)), " ", l.text));
         if (l.turn) return h("div.msg.note", icon(l.turn === "up" ? "sun" : "moon", 14), h("span", l.text));
+        const off = l.starts && sources.find((s) => s.id === l.starts && !s.on);
+        if (off) return h("div.msg.note", icon("warn", 14), h("span", l.text), starter(off, ".inline.wake"));
         // (they can be woken up for it, once)
         const room = this.room, wake = room ? (l.wake ?? []).flatMap((id) => people.get(id) ?? []).filter((p) => !awake(p)) : [];
         return h("div.msg.note", l.wake ? icon("moon", 14) : null, h("span", l.text), wake.map((p) => h("button.inline.wake", { onclick: (e: MouseEvent) => { (e.currentTarget as HTMLElement).remove(); ask.callIn(room!.id, p.id); } }, `Wake ${p.name} up`)));

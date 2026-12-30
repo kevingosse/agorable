@@ -33,6 +33,7 @@ import { bare, MAC, now, steady, there, tint } from "./windows.ts";
 import type { Was } from "./windows.ts";
 import { written } from "../shared/keys.ts";
 import { WINDOW } from "../shared/window.ts";
+import { locked } from "./keys.ts";
 
 const ORIGIN = "app://agorable";
 
@@ -366,7 +367,7 @@ else {
         serve();
         serveExtensions();
         await findPath();
-        const a: Agora = new Agora({ home, harnesses, terminals: new Terminals(port), resources: RESOURCES, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
+        const a: Agora = new Agora({ home, harnesses, terminals: new Terminals(port), resources: RESOURCES, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, keys: locked(path.join(home, "keys.json")), discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
         listen(a);
         desktop = new Desktop(a, { window: () => win, front, tell: (what, data) => { const w = win, go = (): void => w?.webContents.send("desk", what, data); if (w?.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go(); }, icon: () => tray?.getBounds() ?? null, pages: { origin: ORIGIN, preferences: preferences() }, aside: ASIDE });
         apart = new Apart({ pages: { origin: ORIGIN, preferences }, file: path.join(app.getPath("userData"), "apart.json"), window: () => win, icon: () => owl(64, false, a.settings.owl), back: (id) => { if (!down) a.apartExtension(id, false); }, aside: ASIDE });

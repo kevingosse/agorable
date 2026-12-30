@@ -102,7 +102,11 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] Antigravity, with a Google AI plan. Tried with the real one: assistants, chats, a room, its questions, stopping it, going on where it was. Not tried: signing in, "Asks, except for files" and "Never asks"
 - [x] GitHub Copilot. Tried with the real one, on its smaller models: assistants, chats, a room, its questions at each of the four levels, stopping it, going on where it was, somebody who helps it, tasks, and what it shows while nobody's signed in. Not tried: signing in to the end, what it says when a limit is reached, and what its own judge asks in "Auto" when it isn't sure
 - [ ] Grok
-- [ ] Models that are paid for by the word, or that run on this computer
+- [x] Models that run on this computer, in Ollama or LM Studio, and those of a service with an address and a key, or of another computer. Claude Code, Codex and GitHub Copilot do the work, and ask them through Agorable: so a key is nowhere that an assistant could read it, there's room enough for a conversation, and what goes wrong is said in plain words. Tried with the three real ones on Ollama, with ministral-3 (3B and 8B) and nobody signed in anywhere: files, commands and their questions, chats, starting Claude Code for the first time. Only tried on a stand-in: LM Studio, services with a key, another computer
+  - Small models do small jobs. Two of them in a room took minutes on a card with 12 GB, and got nowhere
+  - With these, "Decides by itself" is the same as "Asks, except for files": there's nobody who could judge what looks risky. (An 8B was tried: it took over two minutes, and then nothing was allowed)
+  - Agorable adds copies with more room to Ollama, called `agorable/…`. They take no space, and those that it doesn't need any more are deleted
+  - Anthropic doesn't support Claude Code on other models than its own. Ollama and LM Studio both say how it's done
 - [x] The first time: "Which one do you already use?" It's only asked when there's more than one on the computer, or none
 
 ### 11. Rooms as places

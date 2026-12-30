@@ -81,7 +81,7 @@ test("with more than one, it asks which one, once; and any of them can be picked
         // (its models come once it has said which there are, and the strengths of one are together)
         while ((await t.call("snapshot")).harnesses.find((h: { id: string }) => h.id === "antigravity").models.length < 2) await page.waitForTimeout(50);
         await page.click(".chip.runs-with");
-        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude\nClaude Code", "Others\nChatGPT and GitHub Copilot"]);
+        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude\nClaude Code", "Others\nChatGPT and GitHub Copilot", "Another service…\nWith its address and a key"]);
         await page.click(".menu-item:has-text('Gemini Neon')");
         await page.click(".menu-item:has-text('Low')");
         await page.waitForSelector(".chip.runs-with:has-text('Google AI, Gemini Neon (Low)')");

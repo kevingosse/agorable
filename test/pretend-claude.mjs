@@ -15,6 +15,7 @@
 //   !sh <command>           runs that for real, as an assistant does in its terminal
 //   !last <text>            what it writes at the end of its turn, in its terminal
 //   !fail <error>           the turn ends with an error
+//   !ask <text>             asks its model that, when it was told where that is, and writes what it says
 //   !menu <a>,<b>,<c>       a question that no hook tells about, once the turn is over
 //
 // In a chat, where what it writes is what the user reads, it says what it was told, unless it's told something else:
@@ -37,11 +38,13 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
+import { model } from "./pretending.mjs";
 
 const args = process.argv.slice(2), option = (n) => args[args.indexOf(n) + 1];
 if (args.includes("--version")) { console.log("9.9.9 (Claude Code)"); process.exit(0); }
 
 const config = process.env.CLAUDE_CONFIG_DIR ?? null;
+const ask = (words, signal) => model({ signal, at: `${process.env.ANTHROPIC_BASE_URL}/v1`, key: process.env.ANTHROPIC_AUTH_TOKEN, way: "messages", name: option("--model"), words });
 let signed = !["fresh", "out"].includes(process.env.PRETEND_SIGNED);
 
 // For one task: it's read from the input, and what's printed is the answer.
@@ -50,6 +53,8 @@ if (args.includes("--print")) {
     for await (const d of process.stdin.setEncoding("utf8")) text += d;
     if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: "task", args, cwd: process.cwd(), config, got: text })}\n`);
     await new Promise((r) => setTimeout(r, Number(/^!wait (\d+)/.exec(text)?.[1] ?? process.env.PRETEND_THINKS ?? 0)));
+    const asks = /^!ask (.*)$/m.exec(text)?.[1], said = asks ? await ask(asks) : null;
+    if (said) { console.log(JSON.stringify({ type: "result", subtype: "success", is_error: !!said.wrong, result: said.wrong ? `API Error: ${said.status} ${said.wrong}` : said.text })); process.exit(said.wrong ? 1 : 0); }
     const broken = /^!broken/m.test(text), from = /^!draft-from (.*)$/m.exec(text)?.[1], made = from ? fs.readFileSync(from, "utf8") : /^!draft (.*)$/m.exec(text)?.[1];
     console.log(JSON.stringify({ type: "result", subtype: broken ? "error_during_execution" : "success", is_error: broken, result: broken ? "It broke" : made ? `Here it is:\n\`\`\`json\n${made}\n\`\`\`` : `Done: ${text.split("\n").at(-1)}` }));
     process.exit(broken ? 1 : 0);
@@ -100,7 +105,7 @@ process.stdin.on("data", (d) => {
         if (dialog) dialog(key);
         else if (key === "\r" && Date.now() < slow) print(`❯ ${box}`);
         else if (key === "\r") { const text = box; if (slow) print("❯ "); box = ""; if (text.trim()) got(text.replaceAll("\r", "\n")); }
-        else if (key === "\x1b") { if (turn) turn.stop = true; }
+        else if (key === "\x1b") { if (turn) { turn.stop = true; turn.asks?.abort(); } }
         else if (key >= " " && !key.startsWith("\x1b")) box += key;
     }
 });
@@ -202,6 +207,14 @@ async function run() {
                 if (said.behavior === "allow") await hook("PostToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
             }
             if (order === "menu") menu = rest.split(",");
+            if (order === "ask") {
+                turn.asks = new AbortController();
+                const r = await ask(rest, turn.asks.signal);
+                journal({ asked: rest, ...r });
+                if (turn.stop) continue;
+                if (r.wrong) { turn = null; print(`API Error: ${r.status} ${r.wrong}`); await hook("StopFailure", { error: r.status === 400 ? "invalid_request" : r.status >= 500 ? "server_error" : "unknown" }); return; }
+                await writes(last = r.text, { on: TOOLS.includes(all[i + 1]?.[1]) });
+            }
             if (order === "fail") { turn = null; await hook("StopFailure", { error: a }); return; }
         }
         if (chat && !last && !turn.stop) await writes(last = `You said: ${text}`);
@@ -239,4 +252,4 @@ net.createServer((s) => {
             if (m.type === "auth") { ok = m.token === token; if (!ok) s.destroy(); } else if (ok && m.type === "user") got(m.message.content);
         }
     });
-}).listen(inbox, () => { if (process.env.PRETEND_SLOW) slow = Date.now() + Number(process.env.PRETEND_SLOW); print(`Claude Code, pretending${signed ? "" : "\nNot logged in · run /login"}`); process.stdout.write("\x1b]0;✳ Claude Code\x07"); journal({ args, alwaysLoad: !!server.alwaysLoad, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("TRY_"))), instructions: fs.readFileSync(option("--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });
+}).listen(inbox, () => { if (process.env.PRETEND_SLOW) slow = Date.now() + Number(process.env.PRETEND_SLOW); print(`Claude Code, pretending${signed ? "" : "\nNot logged in · run /login"}`); process.stdout.write("\x1b]0;✳ Claude Code\x07"); journal({ args, alwaysLoad: !!server.alwaysLoad, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(TRY_|ANTHROPIC_|API_|CLAUDE_CODE_)/.test(k))), instructions: fs.readFileSync(option(args.includes("--system-prompt-file") ? "--system-prompt-file" : "--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });

@@ -12,6 +12,9 @@ import * as path from "node:path";
 import type { Permissions } from "../shared/types.ts";
 import type { Harness, Report } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
+import { isSmall } from "./sources.ts";
+import type { Lent } from "./sources.ts";
+import { HANDS } from "./words.ts";
 import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, menu, runWith, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
@@ -57,6 +60,23 @@ const onScreen = (screen: string) => menu(screen, "❯", /\b(enter to (confirm|s
 const OURS = new Set(["--settings", "--append-system-prompt", "--append-system-prompt-file", "--name", "-n", "--resume", "-r", "--continue", "-c", "--session-id", "--fork-session", "--from-pr", "--print", "-p", "--output-format", "--input-format",
     "--bg", "--background", "--cloud", "--teleport", "--desktop", "--tmux", "--bare", "--safe-mode", "--no-session-persistence", "--version", "-v", "--help", "-h"]);
 
+/** What it needs for its work, when there's little room: with all of its tools, half of that is gone before anybody has said anything. */
+const FEW = "Bash,PowerShell,Read,Edit,Write,Glob,Grep";
+/** Where it finds a model that isn't on the user's plan. The first line has it take that from here: their own settings may have
+ *  another address, and a key. */
+function elsewhere({ url, room, here }: Lent, key: string): Record<string, string> {
+    // (it sums up a conversation once there's no room left for an answer and 13,000 more: that's half of a small one. So it's told
+    // that there's a little more than there is)
+    const answer = Math.min(32_000, Math.round(room / 8)), spare = Math.min(13_000, Math.round(room / 5)), some = String(Math.min(25_000, Math.round(room / 6)));
+    return {
+        CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1", ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_API_KEY: "",
+        CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1", CLAUDE_CODE_DISABLE_THINKING: "1", CLAUDE_CODE_ATTRIBUTION_HEADER: "0",
+        CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(answer), CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(room + 13_000 - spare), CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS: some, MAX_MCP_OUTPUT_TOKENS: some, BASH_MAX_OUTPUT_LENGTH: String(Math.min(30_000, Math.round(room / 2))),
+        // (nobody else is told anything then, and there's no hurry: a slow computer may take minutes for the first word)
+        ...(here ? { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", API_TIMEOUT_MS: "0", CLAUDE_STREAM_IDLE_TIMEOUT_MS: "1800000" } : {}),
+    };
+}
+
 const WHY: Record<string, string> = {
     rate_limit: "Your plan's limit is reached for now.",
     authentication_failed: "Nobody's signed in to Claude Code.",
@@ -96,8 +116,9 @@ export const claude: Harness = {
         return program && versionOf(program);
     },
 
-    launch({ name, model, chat, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
-        const file = there(program, "Claude Code");
+    asks: ["messages"],
+    launch({ name, model, lent, chat, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
+        const file = there(program, "Claude Code"), small = !!lent && isSmall(lent);
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
         const web = (event: string) => [{ hooks: [{ type: "http", url: `${url}/hook/${event}`, headers, allowedEnvVars, ...(event === "PermissionRequest" ? { timeout: A_DAY } : {}) }] }];
@@ -113,16 +134,16 @@ export const claude: Harness = {
         });
         // (a chat seldom needs those tools: it looks for them when it does)
         writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, ...(chat ? {} : { alwaysLoad: true }) } } });
-        write(told, instructions);
+        write(told, small ? `${instructions}\n\n${HANDS}` : instructions);
         const args = [
-            ...(name ? ["--name", name] : []), "--permission-mode", MODES[permissions] ?? MODES.auto, "--settings", settings, "--mcp-config", mcp, "--append-system-prompt-file", told,
+            ...(name ? ["--name", name] : []), "--permission-mode", MODES[permissions] ?? MODES.auto, "--settings", settings, "--mcp-config", mcp, ...(small ? ["--system-prompt-file", told, "--tools", FEW] : ["--append-system-prompt-file", told]),
             // (it asks its questions in its own words, where the user is)
             "--disallowedTools", "AskUserQuestion,EnterPlanMode,ExitPlanMode",
             ...(resume ? ["--resume", resume] : []),
-            ...(model === "default" ? [] : ["--model", model]),
+            ...(lent ? ["--model", lent.name] : model === "default" ? [] : ["--model", model]),
             ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? []),
         ];
-        return { ...runWith(file, args), cwd, env: around(more, { bin, url, key }) };
+        return { ...runWith(file, args), cwd, env: { ...around(more, { bin, url, key }), ...(lent ? elsewhere(lent, key) : {}) } };
     },
 
     // Its box is always the last thing on its screen, but for these. (What's in the conversation above a box may look the same.)
@@ -142,12 +163,12 @@ export const claude: Harness = {
     },
 
     reads: ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
-    once({ cwd, model, permissions, options, env, plain }) {
-        const file = there(program, "Claude Code");
+    once({ cwd, model, lent, permissions, options, env, plain }) {
+        const file = there(program, "Claude Code"), small = !!lent && isSmall(lent);
         // (with nothing but what it's asked: no server, no memory)
-        const args = ["--print", "--output-format", "json", "--permission-mode", MODES[permissions] ?? MODES.auto, "--strict-mcp-config", "--settings", JSON.stringify({ autoMemoryEnabled: false }), ...(plain ? ["--tools", ""] : []), ...(model === "default" ? [] : ["--model", model]), ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? [])];
+        const args = ["--print", "--output-format", "json", "--permission-mode", MODES[permissions] ?? MODES.auto, "--strict-mcp-config", "--settings", JSON.stringify({ autoMemoryEnabled: false }), ...(plain ? ["--tools", ""] : small ? ["--tools", FEW] : []), ...(small ? ["--system-prompt", HANDS] : []), ...(lent ? ["--model", lent.name] : model === "default" ? [] : ["--model", model]), ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? [])];
         return {
-            ...runWith(file, args), cwd, env: withEnv(cleanEnv(), env),
+            ...runWith(file, args), cwd, env: { ...withEnv(cleanEnv(), env), ...(lent ? elsewhere(lent, lent.key) : {}) },
             read(out) {
                 try { const r = JSON.parse(out.trim().split("\n").at(-1)!) as Record<string, unknown>; return r.is_error ? { wrong: str(r.result) || str(r.subtype) || "Something went wrong." } : { text: str(r.result) }; } catch { return { wrong: short(out.trim(), 400) || "It ended without an answer." }; }
             },

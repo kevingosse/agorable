@@ -93,7 +93,7 @@ Only the name is always needed, and one thing to add. Ask for no more than what 
 | `rooms` | make rooms, and change who's in them |
 | `write` | write to assistants |
 | `wake` | wake them up, and put them to sleep |
-| `tasks` | have a task done by an assistant that's only there for that, on the user's plan |
+| `tasks` | have a task done by an assistant that's only there for that, on the user's plan, or on the model of their own that they have their chats on |
 | `notify` | tell the user something when they're looking elsewhere |
 
 ## What a page can do

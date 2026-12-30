@@ -20,6 +20,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { HarnessInfo, Permissions } from "../shared/types.ts";
 import type { Harness, Launch, Link, Report, Seen, Served, Start } from "./harness.ts";
+import { isSmall } from "./sources.ts";
+import type { Lent } from "./sources.ts";
+import { HANDS } from "./words.ts";
 import { around, asking, base, besides, changing, cleanEnv, doing, locate, printed, runWith, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
@@ -27,6 +30,8 @@ const NAME = "Codex";
 let program: string | null = null;
 /** Whether it knows of the sandbox that Windows has: nothing has to be set up for that one, and OpenAI recommends it. */
 let boxed = false;
+/** All that can be switched in this version. */
+let parts = new Set<string>();
 
 /** What it may do in its sandbox, and who's asked when it wants to go further. */
 const LEVELS: Record<Permissions, { sandbox: "workspace-write" | "read-only" | "danger-full-access"; approvalPolicy: "on-request" | "never"; approvalsReviewer: "auto_review" | "user" }> = {
@@ -226,7 +231,7 @@ function connect(at: string, door: string, hear: (m: Message) => void, lost: () 
 }
 
 async function join(at: string, door: string, s: Start, view: () => Launch, ears: Parameters<Served["join"]>[1]): Promise<Link> {
-    const { own, cwd, chat, name, model, permissions, guarded, hidden, resume } = s, k = fresh("", cwd), open = new Map<string, AbortController>(), level = LEVELS[permissions];
+    const { own, cwd, chat, name, model, lent, permissions, guarded, hidden, resume } = s, k = fresh("", cwd), open = new Map<string, AbortController>(), level = LEVELS[permissions];
     const inside = (file: string, dir: string): boolean => { const to = path.relative(dir, file); return !!to && !to.startsWith("..") && !path.isAbsolute(to); };
     // (where its own sandbox isn't there, it asks about each file: Agorable knows what the user has said about those)
     const may = (all: Change[]): boolean => all.length > 0 && all.flatMap((c) => [c.path, ...(c.kind.move_path ? [c.kind.move_path] : [])]).every((f) => (inside(f, own) || permissions === "edits" && inside(f, cwd)) && ![...guarded, ...hidden].some((g) => path.resolve(g) === path.resolve(f) || inside(f, g)));
@@ -244,9 +249,9 @@ async function join(at: string, door: string, s: Start, view: () => Launch, ears
     try {
         await wire.ask("initialize", { ...WE, capabilities: { experimentalApi: false, requestAttestation: false, optOutNotificationMethods: QUIET } });
         const [theirs, who] = await Promise.all([wire.ask("config/read", { cwd }).then((r) => (r.config ?? {}) as Json, () => ({}) as Json), wire.ask("account/read", {})]);
-        k.account = who.requiresOpenaiAuth === true;
+        k.account = !lent && who.requiresOpenaiAuth === true;
         const always = {
-            cwd, approvalPolicy: level.approvalPolicy, approvalsReviewer: level.approvalsReviewer, ...(model === "default" ? {} : { model }),
+            cwd, approvalPolicy: level.approvalPolicy, approvalsReviewer: level.approvalsReviewer, ...(lent ? { model: lent.name, modelProvider: OUR } : model === "default" ? {} : { model }), ...(lent && isSmall(lent) ? { baseInstructions: HANDS } : {}),
             // (what the user tells it everywhere would be lost otherwise: there's only one place for that)
             developerInstructions: [str(theirs.developer_instructions), s.instructions, ...(chat ? [] : ["What the others write to you comes as the output of a tool called agorable_message, which you never called. The user doesn't see what you ask with request_user_input_async: ask with say."]),
                 ...(permissions === "never" ? [] : [`The "agorable" command isn't for you, only the tools of its server: from the sandbox that your commands run in, it can't reach Agorable.`])].filter(Boolean).join("\n\n"),
@@ -256,6 +261,7 @@ async function join(at: string, door: string, s: Start, view: () => Launch, ears
             // (the user has said so, or it's a folder of Agorable's. Codex would write it in their settings otherwise)
             projects: { [cwd]: { trust_level: "trusted" } },
             ...(s.ownMemory ? {} : { memories: { use_memories: false, generate_memories: false } }),
+            ...(lent ? { model_context_window: lent.room, model_auto_compact_token_limit: Math.round(lent.room * 0.75) } : {}),
         };
         // (with files that it must never read. Not every sandbox can do that, and it doesn't start then. On Windows it's the one that
         // needn't be set up, unless they've chosen another)
@@ -317,6 +323,22 @@ function models(file: string): Promise<HarnessInfo["models"]> {
     });
 }
 
+const OUR = "agorable";
+/** What it can do that a small model doesn't need, and that takes a lot of words to say. */
+const MANY = ["goals", "multi_agent", "view_image", "image_generation"];
+/** Where it finds a model that isn't on the user's plan. Nobody has to be signed in for that. Its terminal is told too, or it would
+ *  ask for it. */
+function elsewhere(lent: Lent | null | undefined): string[] {
+    if (!lent) return [];
+    const its = `model_providers.${OUR}`, off = [...(isSmall(lent) ? MANY : []), ...(lent.here ? ["plugins", "remote_plugin", "apps"] : [])];
+    return [
+        ...[`model_provider=${OUR}`, `${its}.name=Agorable`, `${its}.base_url=${lent.url}/v1`, `${its}.env_key=AGORABLE_KEY`, `${its}.wire_api=responses`, "web_search=disabled",
+            // (nobody else is told anything then, and there's no hurry: a slow computer may take minutes for the first word)
+            ...(lent.here ? [`${its}.stream_idle_timeout_ms=1800000`, "analytics.enabled=false", "feedback.enabled=false", "check_for_update_on_startup=false"] : [])].flatMap((c) => ["-c", c]),
+        ...off.filter((p) => parts.has(p)).flatMap((p) => ["--disable", p]),
+    ];
+}
+
 /** The options that its server takes. All the others are about its terminal, or on a card already. */
 const TAKES = new Set(["-c", "--config", "--enable", "--disable"]);
 
@@ -325,19 +347,21 @@ export const codex: Harness = {
 
     async find() {
         program = locate("codex", "AGORABLE_CODEX", WINDOWS ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "Programs", "OpenAI", "Codex", "bin")] : []);
-        const [version, features] = program ? await Promise.all([versionOf(program), WINDOWS ? printed(program, ["features", "list"]) : null]) : [null];
-        boxed = /^prefer_mxc\s/m.test(features?.out ?? "");
+        const [version, features] = program ? await Promise.all([versionOf(program), printed(program, ["features", "list"])]) : [null];
+        parts = new Set((features?.out ?? "").split("\n").flatMap((l) => /^([a-z][\w.]*)\s/.exec(l)?.[1] ?? []));
+        boxed = WINDOWS && parts.has("prefer_mxc");
         return version;
     },
     async models() { return [...this.info.models, ...(program ? await models(program) : [])]; },
 
+    asks: ["responses"],
     launch(start) {
         // (what opens that door isn't in the environment of its server: its commands are started with that, and one of them could say
         // yes to its own questions)
         const file = there(program, NAME), door = randomBytes(32).toString("hex"), env = around(start.env, start);
-        const view = (): Launch => ({ ...runWith(file, []), cwd: start.cwd, env: { ...env, AGORABLE_DOOR: door } });
+        const from = elsewhere(start.lent), view = (): Launch => ({ ...runWith(file, from), cwd: start.cwd, env: { ...env, AGORABLE_DOOR: door } });
         return {
-            ...runWith(file, ["app-server", "--listen", "ws://127.0.0.1:0", "--ws-auth", "capability-token", "--ws-token-sha256", createHash("sha256").update(door).digest("hex"), ...start.options]), cwd: start.cwd, env,
+            ...runWith(file, ["app-server", "--listen", "ws://127.0.0.1:0", "--ws-auth", "capability-token", "--ws-token-sha256", createHash("sha256").update(door).digest("hex"), ...from, ...start.options]), cwd: start.cwd, env,
             served: { at: (screen) => /ws:\/\/127\.0\.0\.1:\d+/.exec(screen)?.[0] ?? null, join: (at, ears) => join(at, door, start, view, ears) },
         };
     },
@@ -354,10 +378,10 @@ export const codex: Harness = {
     },
 
     reads: ["AGENTS.md", "AGENTS.override.md"],
-    once({ cwd, model, permissions, options, env, plain }) {
+    once({ cwd, model, lent, permissions, options, env, plain }) {
         const how = plain ? ["--sandbox", "read-only"] : { auto: ["--approve-for-me"], edits: ["--sandbox", "workspace-write"], ask: ["--sandbox", "read-only"], never: ["--dangerously-bypass-approvals-and-sandbox"] }[permissions];
         return {
-            ...runWith(there(program, NAME), ["exec", "--json", "--ephemeral", "--skip-git-repo-check", ...(boxed ? ["-c", "features.prefer_mxc=true"] : []), ...how, ...(model === "default" ? [] : ["--model", model]), ...options, "-"]), cwd, env: withEnv(cleanEnv(), env),
+            ...runWith(there(program, NAME), ["exec", "--json", "--ephemeral", "--skip-git-repo-check", ...(boxed ? ["-c", "features.prefer_mxc=true"] : []), ...how, ...elsewhere(lent), ...(lent ? ["-c", `model_context_window=${lent.room}`, "--model", lent.name] : model === "default" ? [] : ["--model", model]), ...options, "-"]), cwd, env: { ...withEnv(cleanEnv(), env), ...(lent ? { AGORABLE_KEY: lent.key } : {}) },
             // (after a command in Windows' sandbox, it can take it most of a minute to end)
             whole: (out) => /^\{"type":"turn\.(completed|failed)"/m.test(out),
             read(out) {

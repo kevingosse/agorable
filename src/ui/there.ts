@@ -10,7 +10,7 @@ import type { Box } from "./composer.ts";
 import type { Items } from "./dom.ts";
 import type { Run } from "./runs.ts";
 import type { Person } from "./state.ts";
-import type { Line, RoomInfo } from "../shared/types.ts";
+import type { Line, RoomInfo, SourceInfo } from "../shared/types.ts";
 
 /** Something of its own at the end of a conversation, or in the middle of it. */
 export interface Part { el: HTMLElement; refresh(): void; dispose(): void }
@@ -27,6 +27,8 @@ export interface There {
     room?(r: RoomInfo): void;
     /** What it runs on, to be changed. */
     modelChip?(d: Run, change: (x: Run) => void): HTMLElement;
+    /** Somewhere else that models can come from: to be added, or changed. */
+    source?(s: SourceInfo | null): void;
     /** An extension that somebody made, to be turned on. */
     offer?(id: string): Part & { id: string };
     /** Something that an extension has drawn. grows: as above. */

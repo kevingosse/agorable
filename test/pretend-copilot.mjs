@@ -14,8 +14,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { args, call, input, journal, option, options, pretend, SHOWN } from "./pretending.mjs";
+import { args, call, input, journal, model, option, options, pretend, SHOWN } from "./pretending.mjs";
 
 const print = (type, data) => console.log(JSON.stringify({ type, data }));
 if (args.includes("--version")) { console.log("GitHub Copilot CLI 1.0.129.\nRun 'copilot update' to check for updates."); process.exit(0); }
@@ -36,9 +37,10 @@ if (args.includes("--headless")) {
     process.exit(0);
 }
 if (option("--output-format") === "json") {
-    const text = (await input()).trim(), broken = text.startsWith("!broken");
+    const text = (await input()).trim(), asks = /^!ask (.*)$/m.exec(text)?.[1], { COPILOT_PROVIDER_BASE_URL: at, COPILOT_PROVIDER_API_KEY: key, COPILOT_PROVIDER_WIRE_API: wire, COPILOT_MODEL: name } = process.env;
+    const said = asks ? await model({ at, key, way: wire === "responses" ? wire : "chat/completions", name, words: asks }) : null, broken = text.startsWith("!broken") || !!said?.wrong;
     journal({ task: text, args, cwd: process.cwd() });
-    if (broken) print("session.error", { errorType: "query", message: "It broke" }); else print("assistant.message", { messageId: "1", content: `Done: ${text.split("\n").at(-1)}`, toolRequests: [] });
+    if (broken) print("session.error", { errorType: "query", message: said?.wrong ?? "It broke" }); else print("assistant.message", { messageId: "1", content: said?.text ?? `Done: ${text.split("\n").at(-1)}`, toolRequests: [] });
     console.log(JSON.stringify({ type: "result", exitCode: broken ? 1 : 0 }));
     process.exit(broken ? 1 : 0);
 }
@@ -63,6 +65,11 @@ const boxed = (all) => [`╭${"─".repeat(98)}╮`, ...all.flatMap((l) => l.mat
 await pretend({
     server: { url: server.url, headers: server.headers },
     chat: !args.includes("--name"),
+    // (the key isn't in the file: only how to get it)
+    model() {
+        const { providers: [p], models: [m] } = JSON.parse(fs.readFileSync(process.env.COPILOT_PROVIDERS_CONFIG, "utf8"));
+        return { at: p.baseUrl, key: execSync(p.apiKeyCommand, { encoding: "utf8" }).trim(), way: p.wireApi === "responses" ? "responses" : "chat/completions", name: option("--model") === `${m.provider}/${m.id}` ? m.id : "none" };
+    },
     joins: "told", refusing: true, stopKey: "\x03",
     interrupted: "● Operation cancelled by user",
     title: (t) => (t ? `${t} - GitHub Copilot` : "GitHub Copilot"),

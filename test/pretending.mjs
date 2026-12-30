@@ -16,6 +16,7 @@
 //   !calm <ms>              for that long, its screen looks as if it was done
 //   !fail <why>             the turn ends with an error
 //   !title <text>           what it calls this, in the title of its terminal
+//   !ask <text>             asks its model that, when it was told where that is, and writes what it says
 //   !die                    it ends by itself
 //
 // At the end of its turn it writes what it was told, unless it has written something else. PRETEND_SIGNED is "out" when nobody's
@@ -36,6 +37,16 @@ export const SHOWN = 16;
 export const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify(what)}\n`); };
 export async function input() { let text = ""; for await (const d of process.stdin.setEncoding("utf8")) text += d; return text; }
 
+/** Asks its model something, at the address that it was told: at ends with /v1. What it says, or what's wrong. */
+export async function model({ at, key, way, name, words, signal }) {
+    const body = way === "messages" ? { max_tokens: 1000, system: "You help.", messages: [{ role: "user", content: [{ type: "text", text: words }] }], metadata: { user_id: "somebody" } }
+        : way === "responses" ? { instructions: "You help.", input: [{ type: "message", role: "user", content: [{ type: "input_text", text: words }] }], client_metadata: { session: "somebody" } } : { messages: [{ role: "system", content: "You help." }, { role: "user", content: words }] };
+    const r = await fetch(`${at}/${way}`, { method: "POST", signal, headers: { "content-type": "application/json", authorization: `Bearer ${key}`, ...(way === "messages" ? { "anthropic-version": "2023-06-01", "anthropic-beta": "something-new" } : {}) }, body: JSON.stringify({ model: name, stream: true, ...body }) }).catch((err) => ({ status: 0, ok: false, text: async () => String(err) }));
+    const text = await r.text().catch(String);
+    if (!r.ok) return { status: r.status, wrong: text };
+    return { status: r.status, text: text.split("\n").filter((l) => l.startsWith("data: {")).map((l) => JSON.parse(l.slice(6))).map((e) => e.choices?.[0].delta.content ?? e.delta?.text ?? e.delta ?? "").join("") };
+}
+
 /** One of its hooks: a command that gets it on its input and prints the answer, or an address. */
 export async function call(hook, body) {
     try {
@@ -48,6 +59,7 @@ export async function call(hook, body) {
 
 /**
  * its.server          { url, headers } of its tools
+ * its.model()         where it asks its model, when it was told that: { at, key, way, name }
  * its.hook(event, x)  tells one of these, and resolves to what others wrote in the meantime (a list): "start" (only when its hooks say
  *                     so) "message" {text} "step" "tool" {id, name, input} "tool-over" {id, name, input} "tool-refused" the same
  *                     "done" {last} "failed" {why} "stopped"
@@ -190,6 +202,7 @@ export async function pretend(its) {
             if (order === "half") { s.said.push(rest); its.wrote({ half: rest }); draw(); while (!turn.stop) await wait(30); its.wrote({ halted: rest }); }
             if (order === "calm") { s.busy = false; draw(); for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); s.busy = true; }
             if (order === "title") { if (its.asks) its.wrote({ title: rest }); else title(its.title(rest)); }
+            if (order === "ask") { const r = await model({ ...its.model(), words: rest }); journal({ asked: rest, ...r }); if (r.wrong) failed = r.wrong; else { last = r.text; s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); } }
             if (order === "fail") failed = rest;
             if (order === "die") process.exit(3);
             if (!over()) take(await its.hook("step"));
@@ -209,7 +222,7 @@ export async function pretend(its) {
     if (its.asks) return { got, stop() { if (turn) turn.stop = true; } };
     await its.begin?.({ page, choose, journal });
     title(its.title(""));
-    journal({ args, cwd: process.cwd(), started: true, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|COPILOT_|GROK_|CODEX_)/.test(k))) });
+    journal({ args, cwd: process.cwd(), started: true, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|COPILOT_|GROK_|CODEX_|AGORABLE_)/.test(k))) });
     draw();
     await its.hook("start");
 }

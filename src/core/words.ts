@@ -52,6 +52,11 @@ export const notice = (text: string): Framed => frame("Note", "Agorable, the app
 
 // ---------- who it is ----------
 
+/** For a model with little room, that hears nothing else about its tools: what a program says about them all takes a third of that. */
+export const HANDS = `# Your tools
+
+You do things yourself, with your tools: you read, write and change files, look for things in them, and run commands. When the user wants something done, do it. Don't explain how they could do it. Copy a path exactly as you got it. If something goes wrong, read what it says and try another way. If that doesn't work either, say what's in the way. Never say that something is done before you've seen that it is.`;
+
 const SMALL = 12_000;   // characters of memory that are given at once
 
 /** What it wrote down, when there's little enough of it. If not, only what there is. */

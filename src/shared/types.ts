@@ -169,6 +169,8 @@ export interface Line {
     time?: string;
     /** Those who were asleep when they were named, so that they can be woken up for it. */
     wake?: string[];
+    /** What has to run for its model to answer, by the id of that: it can be started from there. */
+    starts?: string;
     /** In a chat: who hatched from there. */
     hatched?: string;
     /** In an assistant's own conversation: an extension that it made, or changed, for the user to look at. */
@@ -219,6 +221,59 @@ export interface HarnessInfo {
     config: string | null;
 }
 
+/** A model that doesn't come with the plan of a program. */
+export interface LentModel {
+    /** As it's called where it is. */
+    id: string;
+    name: string;
+    /** How much of a conversation it can keep in mind, in tokens. Null: nobody says. */
+    room: number | null;
+    /** Whether it can use tools. Nobody can do anything here without. */
+    tools: boolean;
+    /** It isn't on this computer, although what runs the others is. */
+    away?: true;
+    /** What it takes on the disk, in bytes. */
+    size?: number;
+    /** What a million tokens cost, in dollars: those that it reads, and those that it writes. */
+    price?: [number, number];
+}
+/** Another service that models come from, or another computer: the user said where that is. */
+export interface Source {
+    id: string;
+    name: string;
+    at: string;
+    /** The ways it can be asked something (see Speech in sources.ts). None: that isn't known yet. */
+    speaks: string[];
+    /** What runs them there, when that has to be known. */
+    is?: "ollama" | "lmstudio";
+    /** Those that the user picked there. */
+    models: LentModel[];
+}
+/** Somewhere that models come from, besides the programs' own plans: Ollama and LM Studio when they're on this computer, and
+ *  what the user has added. On a card, one of its models is called "model@id" (see lentOf). */
+export interface SourceInfo extends Source {
+    /** On this computer. */
+    here: boolean;
+    /** The user has added it. */
+    added: boolean;
+    /** Whether it answers. (Those that aren't here are only asked when there's something to ask) */
+    on: boolean;
+    /** Whether it can be started from here. */
+    starts: boolean;
+    /** Whether there's a key for it. Which one is nobody's business. */
+    key: boolean;
+    /** The programs on this computer that can run on its models, the best first. */
+    by: string[];
+}
+/** What a card says when its model comes from somewhere else: "ministral-3:8b@ollama". */
+export function lentOf(model: string): { id: string; source: string } | null {
+    const m = /^(.+)@([a-z][a-z0-9-]*)$/.exec(model);
+    return m ? { id: m[1]!, source: m[2]! } : null;
+}
+/** How much it really asks, on that model. What looks risky is judged by another model of the same plan, and with one from somewhere
+ *  else there's nobody for that (a small one was tried: it takes minutes, and then nothing is allowed). So it's asked instead. */
+export const checks = (p: Permissions, model: string): Permissions => (p === "auto" && lentOf(model) ? "edits" : p);
+
 export interface Settings {
     look: "system" | "light" | "dark";
     /** The list at the left: whole, or folded into pictures. */
@@ -240,6 +295,10 @@ export interface Settings {
     /** What new chats run on. Empty: the first program that's there. */
     chatsOn: string;
     chatsModel: string;
+    /** Where models come from that the user has added. */
+    sources: Source[];
+    /** How much of a conversation those on this computer keep in mind, in tokens. More takes more of its memory. */
+    room: number;
     /** A chat that has learned something about the user can offer to go on as an assistant. */
     offers: boolean;
     /** How big they are on the desktop: of the screen, for each of their own pixels. */
@@ -258,6 +317,7 @@ export interface Snapshot {
     home: string;
     settings: Settings;
     harnesses: HarnessInfo[];
+    sources: SourceInfo[];
     assistants: (Assistant & { live: Live })[];
     rooms: RoomInfo[];
     chats: (Chat & { live: Live })[];
@@ -376,6 +436,9 @@ export type News =
     | { type: "settings"; settings: Settings }
     /** One of the programs came or went, or has told which models it can run on. */
     | { type: "harnesses"; harnesses: HarnessInfo[] }
+    | { type: "sources"; sources: SourceInfo[] }
+    /** That one doesn't answer without a key, and only the user should have that in their hands. */
+    | { type: "wants-key"; id: string }
     /** How the program is that was started ahead, for the next thing that's asked. Null: there's none any more. why: it ended by itself. */
     | { type: "ahead"; harness: string; live: Live | null; why?: string }
     | { type: "guests"; guests: Guest[] }

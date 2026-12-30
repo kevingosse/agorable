@@ -15,9 +15,13 @@ import { guide } from "../src/core/drawing.ts";
 import { Terminals } from "../src/core/terminals.ts";
 import type { FromHost, Port } from "../src/core/terminals.ts";
 import type { Harness } from "../src/core/harness.ts";
+import type { Keys } from "../src/core/sources.ts";
 import type { News } from "../src/shared/types.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
+/** Nothing on this computer runs models: no test asks what whoever runs this has, or starts it. */
+export const nobody = { AGORABLE_OLLAMA_AT: "http://127.0.0.1:9", AGORABLE_LMSTUDIO_AT: "http://127.0.0.1:9", AGORABLE_OLLAMA: path.join(ROOT, "no-such-program"), AGORABLE_LMS: path.join(ROOT, "no-such-program") };
+Object.assign(process.env, nobody);
 
 /** electron: that process as it is in the app, run by Electron. Its memory isn't managed in the same way as Node's, so what breaks there isn't the same. */
 export function port(electron?: string): Port & { pid: number } {
@@ -89,10 +93,10 @@ export async function until<T>(what: () => T, ms = 12_000): Promise<Truthy<T>> {
 
 export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; alwaysLoad?: boolean; cwd?: string; instructions?: string; config?: string | null; signed?: boolean; env?: Record<string, string> }
 
-export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string>; on?: Harness[] } = {}) {
+export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string>; on?: Harness[]; keys?: Keys } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl");
     process.env.AGORABLE_CLAUDE = path.join(ROOT, "test/pretend-claude.mjs");
-    const a = new Agora({ home, harnesses: o.on ?? [claude], terminals: new Terminals(() => port()), resources: path.join(ROOT, "resources"), env: { PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", ...o.env } }), news: News[] = [];
+    const a = new Agora({ home, keys: o.keys, harnesses: o.on ?? [claude], terminals: new Terminals(() => port()), resources: path.join(ROOT, "resources"), env: { PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", ...o.env } }), news: News[] = [];
     a.on((n) => news.push(n));
     await a.start();
     const entries = (who?: string): Entry[] => (fs.existsSync(journal) ? fs.readFileSync(journal, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Entry).filter((e) => !who || e.who === who) : []);

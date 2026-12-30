@@ -8,13 +8,14 @@
 // Whether somebody's signed in there is only known once that program has started. So it's started at once, and it says so
 // itself if there's something to do first, in its own terminal, right here.
 
-import { fill, h, icon } from "./dom.ts";
+import { fill, h, icon, list } from "./dom.ts";
 import type { Page } from "./home.ts";
-import { installed, programOf } from "./runs.ts";
+import { about, installed, programOf, starter, WORKERS } from "./runs.ts";
 import type { Run } from "./runs.ts";
-import { ahead, ask, chats, harnesses, on, people, settings } from "./state.ts";
+import { ahead, ask, chats, harnesses, on, people, settings, sources } from "./state.ts";
 import { Shell } from "./term.ts";
-import { AHEAD } from "../shared/types.ts";
+import { AHEAD, lentOf } from "../shared/types.ts";
+import type { LentModel, SourceInfo } from "../shared/types.ts";
 
 /** Whether that has to be asked: with one that's there, there's nothing to choose. */
 export const asksFirst = (): boolean => !installed().length || (!settings.chatsOn && !people.size && !chats.size && installed().length > 1);
@@ -26,7 +27,16 @@ export const justAnswered = (): boolean => { const was = answered; answered = fa
 export function welcome(nest: HTMLElement, next: () => void): Page {
     const runs = h("div.runs"), missing = h("div.run-missing", { role: "status" });
     let want: string | null = null, looking = false;
-    const take = (id: string): void => { answered = true; ask.set({ chatsOn: id, chatsModel: "default" }); };
+    const take = (id: string, model = "default"): void => { answered = true; ask.set({ chatsOn: id, chatsModel: model }); };
+    // (some have models of their own, that cost nothing and that nobody else hears. One of the programs does the work for those too)
+    const HERE = "here", own = (): SourceInfo[] => sources.filter((s) => s.here && !s.added && (s.on ? s.models.some((m) => m.tools && !m.away) : s.starts));
+    const all = (): { s: SourceInfo; m: LentModel }[] => own().flatMap((s) => (s.on ? s.models.filter((m) => m.tools && !m.away).map((m) => ({ s, m })) : [])), takeThat = ({ s, m }: { s: SourceInfo; m: LentModel }): void => take(s.by[0]!, `${m.id}@${s.id}`);
+    const lookAgain = (): HTMLElement => h("button.btn.small", { disabled: looking, onclick: () => void again() }, looking ? "Looking…" : "Look again");
+    const ownModels = (): (Node | null)[] => {
+        const off = own().filter((s) => !s.on).map((s) => starter(s)), can = all(), workers = harnesses.filter((x) => WORKERS.includes(x.id));
+        if (!own().some((s) => s.by.length)) return [h("p", `One of these does the work, and only asks that model. ${list(workers.map((x) => x.program))} cost nothing for that.`), h("div.chips", workers.map((x) => h("a.btn.small", { href: x.site, target: "_blank" }, `Get ${x.program}`)), lookAgain())];
+        return [h("p", can.length ? "Which model?" : `${list(own().map((s) => s.name))} isn't running.`), h("div.chips", can.map((x) => h("button.btn.small", { title: `${x.s.name}${about(x.m) ? `, ${about(x.m)}` : ""}`, onclick: () => takeThat(x) }, x.m.name)), off)];
+    };
     const pick = (id: string): void => { want = id; if (installed().some((x) => x.id === id)) take(id); else refresh(); };
     const again = async (): Promise<void> => {
         if (looking || !want) return;
@@ -37,12 +47,15 @@ export function welcome(nest: HTMLElement, next: () => void): Page {
         if (el.isConnected) refresh();
     };
     const refresh = (): void => {
-        if (!asksFirst()) return next();
+        // (with one of the programs there by now, which model is still to be said)
+        if (want === HERE ? lentOf(settings.chatsModel) : !asksFirst()) return next();
+        const [only, more] = all();
+        if (want === HERE && only?.s.by.length && !more && !answered) takeThat(only);
         const x = harnesses.find((y) => y.id === want);
         // (it has come since)
         if (x && x.version !== null && !answered) take(x.id);
-        fill(runs, harnesses.map((y) => h("button.run", { type: "button", class: y.id === want ? "on" : "", "aria-pressed": String(y.id === want), data: { id: y.id }, onclick: () => pick(y.id) }, h("b", y.name), h("small", y.plan))));
-        fill(missing, x && x.version === null ? [h("p", `That goes through ${x.program}, and it isn't on this computer yet.`), h("div.chips", h("a.btn.small.main", { href: x.site, target: "_blank" }, `Get ${x.program}`), h("button.btn.small", { disabled: looking, onclick: () => void again() }, looking ? "Looking…" : "Look again"))] : null);
+        fill(runs, harnesses.map((y) => h("button.run", { type: "button", class: y.id === want ? "on" : "", "aria-pressed": String(y.id === want), data: { id: y.id }, onclick: () => pick(y.id) }, h("b", y.name), h("small", y.plan))), own().length ? h("button.run", { type: "button", class: want === HERE ? "on" : "", "aria-pressed": String(want === HERE), data: { id: HERE }, onclick: () => pick(HERE) }, h("b", "On this computer"), h("small", list(own().map((s) => s.name)))) : null);
+        fill(missing, want === HERE ? ownModels() : x && x.version === null ? [h("p", `That goes through ${x.program}, and it isn't on this computer yet.`), h("div.chips", h("a.btn.small.main", { href: x.site, target: "_blank" }, `Get ${x.program}`), lookAgain())] : null);
     };
     const el = h("div.begin.welcome", h("div.begin-in", nest, h("h2", "Which one do you already use?"), runs, missing, h("p.dim", "Agorable is free. It runs on what you already pay for.")));
     // (they went to get it, and here they are again)

@@ -43,7 +43,10 @@ export interface Doors {
     changed(): void;
     /** A turn is over. last: what it wrote at the end. owed: the user wrote to it, and it didn't say anything to them. */
     done(last: string, did: string[], owed: boolean): void;
-    failed(why: string): void;
+    /** starts: what has to be started first, when that's all there is to it. */
+    failed(why: string, starts?: string | null): void;
+    /** What's in the way of the model it asks, when that one isn't on its program's own plan: the program doesn't know who that is. */
+    trouble?(): { text: string; starts: string | null } | null;
     data(data: string, whole: boolean): void;
     /** Those have been read. */
     got(ids: string[]): void;
@@ -112,6 +115,8 @@ export class Session {
     private out = false;
     private fresh = true;
     private missed: Letter[] = [];
+    /** What its model couldn't answer, because nothing runs that. */
+    private unheard: Letter[] = [];
     private turn: Letter[] = [];
     private doing = "";
     private push: ((text: string) => Promise<void>) | null = null;
@@ -271,6 +276,13 @@ export class Session {
         }), 400);
     }
     /** Somebody has signed in. What couldn't be answered before that can be now. */
+    /** What its model needed runs now: it's told once more what came to nothing. */
+    retry(): void {
+        if (!this.unheard.length || this.busy) return;
+        this.why = "";
+        this.letters.unshift(...this.unheard.splice(0));
+        void this.pump();
+    }
     private isIn(): void { this.out = false; this.why = ""; this.letters.unshift(...this.missed.splice(0)); }
     /** Begins to sign in, where the program does that: in its terminal, with the user. */
     async signIn(): Promise<void> {
@@ -657,8 +669,15 @@ export class Session {
         this.tools.clear();
         this.may.clear();
         this.asks = this.asks.filter((a) => a.ask.kind !== "tool");
-        if (r.is === "failed") { this.why = r.why; this.out = !!r.out; if (r.out) this.missed.push(...turn.map((l) => ({ ...l, twice: false }))); this.doors.failed(r.why); }
-        if (r.is === "done") this.doors.done(last, did, owed);
+        const trouble = r.is === "failed" ? this.doors.trouble?.() : null;
+        if (r.is === "failed") {
+            const lost = turn.map((l) => ({ ...l, twice: false }));
+            this.why = trouble?.text ?? r.why;
+            this.out = !!r.out && !trouble;
+            if (this.out) this.missed.push(...lost); else if (trouble?.starts) this.unheard.push(...lost);
+            this.doors.failed(this.why, trouble?.starts);
+        }
+        if (r.is === "done") { this.unheard = []; this.doors.done(last, did, owed); }
         if (r.is === "stopped") this.doors.stopped?.();
         // (one that has asked for something hears what the user says first)
         if (this.sleepy && !this.wondering) this.stop(true);

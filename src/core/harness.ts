@@ -10,6 +10,7 @@
 // some have a server that Agorable joins, where everything is said and told (see Served).
 
 import type { Ask, HarnessInfo, Permissions } from "../shared/types.ts";
+import type { Lent, Speech } from "./sources.ts";
 
 export interface Launch {
     file: string;
@@ -22,6 +23,8 @@ export interface Start {
     /** What it's called. Null: the program finds words of its own for what this is about. */
     name: string | null;
     model: string;
+    /** The model comes from somewhere else than the user's plan: that's where the program asks it. */
+    lent?: Lent | null;
     /** The user reads what it writes, as it comes. If not, it's heard through its tools and nothing else. */
     chat: boolean;
     /** Its own folder, and the one it works in. */
@@ -135,6 +138,8 @@ export interface Link {
     close(): void;
 }
 
+/** One task, and nothing else. lent: as in Start, with the key for it. */
+export interface Task { cwd: string; model: string; lent?: (Lent & { key: string }) | null; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }
 /** How one task is given to a program, and what it made of it. */
 export type Once = Launch & {
     /** What it answered, out of all that it printed. */
@@ -147,6 +152,8 @@ export type Once = Launch & {
 
 export interface Harness {
     info: Omit<HarnessInfo, "version">;
+    /** The ways it can ask a model something that isn't on its own plan, the best first. None: it only runs on its own. */
+    asks?: Speech[];
     /** Its version, or null when it isn't there. */
     find(): Promise<string | null>;
     launch(start: Start): Launch & { served?: Served };
@@ -168,7 +175,7 @@ export interface Harness {
     knows?(folder: string): { dir: string; about: string } | null;
     /** For one task and nothing else: it's given on its standard input, and the program ends once it's done. read: what it
      *  answered, out of all that it printed. plain: it only has that to read and to answer, and nothing that it could do. */
-    once(o: { cwd: string; model: string; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }): Once;
+    once(o: Task): Once;
     /** What one of its hooks means. */
     report(event: string, body: Record<string, unknown>): Report;
     gate(screen: string): Gate | null;

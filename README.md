@@ -6,6 +6,7 @@ its own, and a face.
 **This is a first version, for trying things out.** So far:
 
 - It runs on what you already have: [Claude Code](https://claude.com/claude-code) with a Claude plan, [Codex](https://learn.chatgpt.com/docs/codex/cli) with a ChatGPT plan, [Antigravity CLI](https://antigravity.google/docs/install?tab=cli) with a Google AI plan, or [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) with a Copilot plan. That's your own program, unmodified, and signed in by you. Each assistant and each chat can have another one, or another model.
+- Or on a model of your own, with no plan at all: one that [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) runs on this computer, and then nothing that's said leaves it; or one of a service with an address and a key, such as [OpenRouter](https://openrouter.ai). Claude Code, Codex or GitHub Copilot CLI still does the work, and only asks that model. How far that goes depends on the model: one of 8 billion parameters does small jobs, and gets lost in bigger ones.
 - Chats, for what you ask in passing: a box, and what's answered is read while it's written (on Antigravity and GitHub Copilot, a message at a time). They're in the list for the day, and found again after that.
 - A chat that you've told things you'd have to say again the next time offers to go on as an assistant. You see what it would be and what it would remember, correct that, and it hatches.
 - Assistants. Each one is awake or asleep, and starts from its memory when it wakes up.
@@ -24,7 +25,7 @@ its own, and a face.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
 
-Not there yet: Grok, and models on your own computer. Codex is there, but it still has to be tried with a real plan. [The backlog](BACKLOG.md) has the details.
+Not there yet: Grok. Codex is there, but it still has to be tried with a real plan. [The backlog](BACKLOG.md) has the details.
 
 ## Try it
 

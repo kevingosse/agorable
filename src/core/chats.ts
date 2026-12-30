@@ -212,7 +212,7 @@ export class Chats {
             got: () => {},
             stopped: () => { this.add(whose.id, { from: "app", text: "You stopped it there" }); },
             refused: (what) => a.note(where(), refused(what)),
-            failed: (why) => { this.add(whose.id, { from: "app", text: why }); },
+            failed: (why, starts) => { this.add(whose.id, { from: "app", text: why, ...(starts ? { starts } : {}) }); },
             blocked: (what, detail, why) => { this.add(whose.id, { from: "app", text: why, asked: { what, detail, answer: "blocked" } }); },
             over: (why, left, again, back) => {
                 const ahead = this.ahead?.s === s;

@@ -21,7 +21,9 @@ import * as path from "node:path";
 import type { HarnessInfo, Permissions } from "../shared/types.ts";
 import type { Harness, Report, Seen } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
-import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, locate, mayIt, menu, printed, runWith, short, str, there, withEnv } from "./running.ts";
+import { isSmall } from "./sources.ts";
+import type { Lent } from "./sources.ts";
+import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, locate, mayIt, menu, printed, runWith, short, str, there, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
 const NAME = "GitHub Copilot CLI";
@@ -141,6 +143,13 @@ function asked(method: string, ms = 20_000): Promise<Json> {
     });
 }
 
+/** What it can do that a small model doesn't need, and that takes a lot of words to say. */
+const MANY = ["run_dynamic_workflow", "dynamic_workflows_manage", "session_store_sql", "sql", "task", "read_agent", "list_agents", "write_agent", "fetch_copilot_cli_documentation", "skill"];
+/** A model from somewhere else, in a name that has nothing in it that it could take for something else. */
+const called = (l: Lent): string => l.name.replace(/[^\w.]+/g, "-");
+/** With one on this computer, nobody else is told anything. Nobody has to be signed in then either. */
+const alone = (l: Lent): Record<string, string> => (l.here ? { COPILOT_OFFLINE: "true" } : {});
+
 export const copilot: Harness = {
     info: { id: "copilot", name: "GitHub Copilot", program: NAME, plan: "Your Copilot plan", site: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli", config: "COPILOT_HOME", models: [{ id: "default", name: "Your usual model" }, { id: "auto", name: "Auto" }] },
 
@@ -156,8 +165,9 @@ export const copilot: Harness = {
         return its.length ? [this.info.models[0]!, ...its] : this.info.models;
     },
 
-    launch({ name, model, permissions, options, env, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
-        const file = there(program, NAME), plugin = path.join(run, "plugin"), told = path.join(run, "told"), mcp = path.join(run, "mcp.json");
+    asks: ["responses", "chat/completions"],
+    launch({ name, model, lent, permissions, options, env, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
+        const file = there(program, NAME), from = path.join(run, "models.json"), plugin = path.join(run, "plugin"), told = path.join(run, "told"), mcp = path.join(run, "mcp.json");
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer ${AGORABLE_KEY}" };
         writeJson(path.join(plugin, "plugin.json"), { name: "agorable", version: "1.0.0", description: "What this session does is seen in Agorable.", hooks: "hooks.json" });
@@ -168,6 +178,12 @@ export const copilot: Harness = {
         write(path.join(told, "agorable.instructions.md"), instructions);
         // (it doesn't start with a folder that isn't there, and those are Agorable's own)
         for (const d of reads) fs.mkdirSync(d, { recursive: true });
+        if (lent) writeJson(from, {
+            providers: [{ name: "agorable", type: "openai", baseUrl: `${lent.url}/v1`, wireApi: lent.asks === "responses" ? "responses" : "completions", apiKeyCommand: WINDOWS ? "echo %AGORABLE_KEY%" : 'echo "$AGORABLE_KEY"' }],
+            models: [{ id: called(lent), provider: "agorable", name: lent.name, maxPromptTokens: Math.round(lent.room * 0.85), maxOutputTokens: Math.min(32_000, Math.round(lent.room / 8)), maxContextWindowTokens: lent.room }],
+        });
+        // (it has one memory for all of the user's sessions, at GitHub)
+        const without = [...(ownMemory ? [] : ["store_memory", "vote_memory"]), ...(lent && isSmall(lent) ? MANY : [])];
         const args = [
             "--plugin-dir", plugin, "--additional-mcp-config", `@${mcp}`,
             // (it asks its questions in its own words, where the user is)
@@ -175,13 +191,12 @@ export const copilot: Harness = {
             ...(cwd === own ? [] : ["--add-dir", own]), ...reads.flatMap((d) => ["--add-dir", d]),
             "--allow-tool=agorable", `--allow-tool=${rule("write", own, true)}`, ...level(permissions, cwd),
             ...guarded.map((f) => `--deny-tool=${rule("write", f)}`), ...hidden.flatMap((f) => [`--deny-tool=${rule("read", f)}`, `--deny-tool=${rule("read", f, true)}`]),
-            // (it has one memory for all of the user's sessions, at GitHub)
-            ...(ownMemory ? [] : ["--excluded-tools=store_memory,vote_memory"]),
+            ...(without.length ? [`--excluded-tools=${without.join(",")}`] : []), ...(lent && isSmall(lent) ? ["--disable-builtin-mcps"] : []),
             ...(resume ? [`--resume=${resume}`] : name ? ["--name", name] : []),
-            ...(model === "default" ? [] : ["--model", model]), ...options,
+            ...(lent ? ["--model", `agorable/${called(lent)}`] : model === "default" ? [] : ["--model", model]), ...options,
         ];
         const all = around(env, { bin, url, key });
-        return { ...runWith(file, args), cwd, env: { ...all,
+        return { ...runWith(file, args), cwd, env: { ...all, ...(lent ? { COPILOT_PROVIDERS_CONFIG: from, ...alone(lent) } : {}),
             COPILOT_CUSTOM_INSTRUCTIONS_DIRS: [all.COPILOT_CUSTOM_INSTRUCTIONS_DIRS, told].filter(Boolean).join(","),
             // (a hook has to be on this computer or behind https, and it has to be told that this one may be)
             COPILOT_HOOK_ALLOW_LOCALHOST: "1", COPILOT_HOOK_ALLOW_HTTP_AUTH_HOOKS: "1",
@@ -203,10 +218,11 @@ export const copilot: Harness = {
     },
 
     reads: ["AGENTS.md", ".github/copilot-instructions.md", "CLAUDE.md", ".claude/CLAUDE.md", "GEMINI.md"],
-    once({ cwd, model, permissions, options, env, plain }) {
+    once({ cwd, model, lent, permissions, options, env, plain }) {
         const may = plain ? ["--available-tools=none", "--no-custom-instructions", "--disable-builtin-mcps"] : permissions === "auto" ? ["--assisted-approval"] : level(permissions, cwd);
         return {
-            ...runWith(there(program, NAME), ["--output-format", "json", "--no-ask-user", ...may, ...(model === "default" ? [] : ["--model", model]), ...options]), cwd, env: withEnv(cleanEnv(), env),
+            ...runWith(there(program, NAME), ["--output-format", "json", "--no-ask-user", ...may, ...(lent || model === "default" ? [] : ["--model", model]), ...options]), cwd,
+            env: { ...withEnv(cleanEnv(), env), ...(lent ? { COPILOT_PROVIDER_BASE_URL: `${lent.url}/v1`, COPILOT_PROVIDER_TYPE: "openai", COPILOT_PROVIDER_WIRE_API: lent.asks === "responses" ? "responses" : "completions", COPILOT_PROVIDER_API_KEY: lent.key, COPILOT_MODEL: called(lent), ...alone(lent) } : {}) },
             read(out) {
                 let text = "", wrong = "";
                 for (const line of out.split("\n")) {

@@ -66,6 +66,11 @@ export const WINDOW: Record<string, Way> = {
     // Agorable itself
     set: { by: "change" },
     look: { by: "look_up", tells: true },
+    lookAround: { by: "look_up", tells: true },
+    sourceAt: { only: "It's asked with the user's key, and that's for nobody else.", tells: true },
+    keepSource: { by: "change", tells: true },
+    dropSource: { by: "change" },
+    startSource: { only: "An assistant can start a program by itself.", tells: true },
     turnExtension: { by: "change" },
     againExtension: { by: "change" },
     apartExtension: { by: "change" },

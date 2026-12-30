@@ -10,17 +10,20 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { args, input, journal, option, pretend, wait } from "./pretending.mjs";
+import { args, input, journal, model, option, options, pretend, wait } from "./pretending.mjs";
 
 if (args.includes("--version")) { console.log("codex-cli 0.178.0"); process.exit(0); }
-if (args[0] === "features") { console.log("hooks                                    stable             true\nprefer_mxc                               under development  false"); process.exit(0); }
+if (args[0] === "features") { console.log("hooks                                    stable             true\nprefer_mxc                               under development  false\ngoals                                    stable             true\nplugins                                  stable             true\napps                                     stable             true"); process.exit(0); }
+/** Where it asks its model, when it was told that: as options for its settings. */
+const set = Object.fromEntries(options("-c").map((c) => [c.slice(0, c.indexOf("=")), c.slice(c.indexOf("=") + 1)])), its_ = `model_providers.${set.model_provider}`;
+const from = (name) => ({ at: set[`${its_}.base_url`], key: process.env[set[`${its_}.env_key`]], way: set[`${its_}.wire_api`], name });
 if (args[0] === "exec") {
-    const text = await input(), say = (what) => console.log(JSON.stringify(what));
+    const text = await input(), say = (what) => console.log(JSON.stringify(what)), asks = /^!ask (.*)$/m.exec(text)?.[1], said = asks ? await model({ ...from(option("--model")), words: asks }) : null;
     journal({ task: text, args, cwd: process.cwd() });
     say({ type: "thread.started", thread_id: randomUUID() });
     say({ type: "turn.started" });
-    if (text.startsWith("!broken")) say({ type: "turn.failed", error: { message: "It broke" } });
-    else { say({ type: "item.completed", item: { id: "item_0", type: "agent_message", text: `Done: ${text.split("\n").at(-1)}` } }); say({ type: "turn.completed", usage: {} }); }
+    if (said?.wrong || text.startsWith("!broken")) say({ type: "turn.failed", error: { message: said?.wrong ?? "It broke" } });
+    else { say({ type: "item.completed", item: { id: "item_0", type: "agent_message", text: said?.text ?? `Done: ${text.split("\n").at(-1)}` } }); say({ type: "turn.completed", usage: {} }); }
     // (and then it takes its time to go, sometimes)
     await wait(30_000);
     process.exit(0);
@@ -94,11 +97,12 @@ function ask(method, params) {
 const item = (over, what) => tell(over ? "item/completed" : "item/started", { turnId: turn, item: what });
 const tool = (x, status) => (x.ours ? { type: "mcpToolCall", id: x.id, server: "agorable", tool: x.name, arguments: x.input, status } : x.run !== undefined ? { type: "commandExecution", id: x.id, command: `/bin/zsh -lc '${x.run}'`, cwd: process.cwd(), commandActions: [{ type: "unknown", command: x.run }], status } : { type: "fileChange", id: x.id, status, changes: [{ path: path.resolve(x.write), kind: { type: "add" }, diff: `${x.text}\n` }] });
 const over = (status, error = null) => { const id = turn; turn = null; tell("turn/completed", { turn: { id, status, error, items: [] } }); };
-let mcp = null, named = false, first = true;
+let mcp = null, named = false, first = true, runsOn = null;
 
 const make = () => pretend({
     get server() { return { url: mcp.url, headers: { Authorization: `Bearer ${process.env[mcp.bearer_token_env_var]}` } }; },
     get chat() { return !named; },
+    model: () => from(runsOn),
     joins: true, together: true,
     async hook(what, x = {}) {
         if (what === "step") { const all = others.splice(0); for (const t of all) item(false, { type: "functionCallOutput", id: randomUUID(), name: "agorable_message", namespace: null, output: t }); return all; }
@@ -151,6 +155,7 @@ async function answer(who, { id, method, params: p, result }) {
         if (method === "thread/resume" && !known()[p.threadId]) return no(`no rollout found for thread id ${p.threadId}`);
         thread = p.threadId ?? randomUUID();
         mcp = p.config.mcp_servers.agorable;
+        runsOn = p.model;
         named = !!known()[thread]?.name;
         first = method === "thread/start";
         journal({ started: true, args: [method, ...(p.threadId ? [p.threadId] : [])], options: args, params: p, cwd: process.cwd(), env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|CODEX_|AGORABLE_DOOR)/.test(k))) });

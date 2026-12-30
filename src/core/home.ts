@@ -77,13 +77,13 @@ export class Home {
 
     /** What no assistant may read: what others are started with, the way in for programs, and the folder with what each one's program
      *  needs, where the key that it speaks with may be (not all of them take that from their environment). */
-    get hidden(): string[] { return [...["allowed.json", "door.json"].map((f) => path.join(this.root, f)), this.run]; }
+    get hidden(): string[] { return [...["allowed.json", "door.json", "keys.json"].map((f) => path.join(this.root, f)), this.run]; }
     saveDoor(door: { url: string; key: string } | null): void {
         const file = path.join(this.root, "door.json");
         if (door) fs.writeFileSync(file, JSON.stringify(door), { mode: 0o600 }); else fs.rmSync(file, { force: true });
     }
     /** The files that no assistant may write in, wherever it works. */
-    get guarded(): string[] { return ["agorable.json", "allowed.json", "seen.json", "looked.json", "awake.json", "door.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
+    get guarded(): string[] { return ["agorable.json", "keys.json", "allowed.json", "seen.json", "looked.json", "awake.json", "door.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
     private allowed(): Record<string, Allowed> { return readJson<Record<string, Allowed>>(path.join(this.root, "allowed.json")) ?? {}; }
     private allow(id: string, what: Allowed | null): void {
         const { [id]: was, ...others } = this.allowed();
@@ -95,7 +95,7 @@ export class Home {
     trusts(folder: string): boolean { return (readJson<string[]>(path.join(this.root, "trusted.json")) ?? []).includes(path.resolve(folder)); }
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
-    settings(): Settings { return { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", offers: true, size: 3, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings { return { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", sources: [], room: 32_768, offers: true, size: 3, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
 
     up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }

@@ -7,6 +7,7 @@
 
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Speech } from "./sources.ts";
 
 export interface Tool {
     name: string;
@@ -22,6 +23,8 @@ export interface Caller {
     hook?(event: string, body: Record<string, unknown>, gone: AbortSignal): unknown;
     /** What the "agorable" command asks for. */
     do(command: string, args: Record<string, unknown>): Result | Promise<Result>;
+    /** What a program asks its model, when that one comes from somewhere else than its own plan (see sources.ts). */
+    asks?(way: Speech, body: Record<string, unknown>, headers: http.IncomingHttpHeaders, res: http.ServerResponse): Promise<void>;
     /** Tells what happens as it happens, until whoever asked is gone. */
     follow?(args: Record<string, unknown>, hear: (event: unknown) => void, gone: AbortSignal): void;
 }
@@ -54,13 +57,16 @@ export class Server {
         const caller = this.who(/^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "");
         if (!caller) return end(401);
         if (req.method !== "POST") return end(405);
+        // (a conversation has all of its pictures in it, each time)
+        const url = req.url ?? "", way = /^\/to\/v1\/(messages|responses|chat\/completions)(?:\?|$)/.exec(url)?.[1] as Speech | undefined, most = way ? 5 * MOST : MOST;
         let size = 0;
         const pieces: Buffer[] = [];
-        for await (const p of req as AsyncIterable<Buffer>) { size += p.length; if (size > MOST) return end(413); pieces.push(p); }
+        for await (const p of req as AsyncIterable<Buffer>) { size += p.length; if (size > most) return end(413); pieces.push(p); }
         let body: Record<string, unknown>;
         try { body = JSON.parse(Buffer.concat(pieces).toString("utf8") || "{}") as Record<string, unknown>; } catch { return end(400); }
 
-        const url = req.url ?? "", event = /^\/hook\/(\w+)$/.exec(url)?.[1];
+        if (way && caller.asks) return caller.asks(way, body, req.headers, res);
+        const event = /^\/hook\/(\w+)$/.exec(url)?.[1];
         if (event) {
             const gone = new AbortController();
             res.on("close", () => { if (!res.writableEnded) gone.abort(); });

@@ -504,7 +504,7 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .field > .seg.seg { width: fit-content; }
 .under { width: 100%; min-height: 40px; padding-top: 10px; } .first-ideas { padding-top: 12px; } .runs-on { display: contents; }
 /* what it runs on isn't here, or has something for the user to do first */
-.run-missing:not(:empty) { display: grid; justify-items: center; gap: 10px; margin-top: 18px; } .run-missing p { margin: 0; } .run-missing .main { color: var(--on-btn); text-decoration: none; }
+.run-missing:not(:empty) { display: grid; justify-items: center; gap: 10px; margin-top: 18px; } .run-missing p { margin: 0; }
 .needs-first:not(:empty) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 4px 0 14px; font-size: 13px; } .needs-first b { flex: 1; font-weight: 500; color: #9A6408; } [data-look="dark"] .needs-first b { color: #F2C766; }
 .first-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; } .shell-top { display: flex; align-items: center; gap: 12px; padding-right: 14px; background: var(--a-soft); } .shell-top .shell-why { flex: 1; background: none; } .shell-top .btn { flex: none; }
 .face { object-fit: contain; } .tile .face { object-position: bottom; }
@@ -628,3 +628,15 @@ body.carrying, body.carrying * { cursor: grabbing !important; }
 .row-end .is-out { color: var(--t3); }
 .is-away { position: absolute; inset: auto 0 14px; display: grid; justify-items: center; gap: 3px; margin: 0; color: var(--t3); }
 .btn.keys.on { background: var(--a-soft); box-shadow: inset 0 0 0 1.5px var(--a-line); }
+/* Another service, and which of its models one wants to choose from. */
+.source .field input[type="search"] { margin-bottom: 2px; }
+.its-models { max-height: 216px; overflow-y: auto; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); padding: 4px; }
+.its-models > .dim { margin: 8px 10px; }
+.its-model { display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 7px; cursor: pointer; }
+.its-model:hover { background: var(--hover); }
+.its-model.cant { opacity: .55; cursor: default; }
+.its-model input { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--a, var(--t1)); box-shadow: none; }
+.its-model span { min-width: 0; }
+.its-model b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.its-model small { display: block; color: var(--t3); font-size: 12.5px; }
+.its-model small:empty { display: none; }

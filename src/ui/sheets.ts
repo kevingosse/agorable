@@ -15,14 +15,15 @@ import type { Idea } from "./ideas.ts";
 import { freshColor } from "../shared/looks.ts";
 import { OWLS } from "../shared/owl.ts";
 import { accentOf, anyBody, brought as places, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
-import { installed, installedNames, missingNames, modelChip, toGet, usual } from "./runs.ts";
-import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings } from "./state.ts";
+import { installed, installedNames, missingNames, modelChip, starter, toGet, usual } from "./runs.ts";
+import { sourceSheet } from "./source.ts";
+import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, Brought, Chat, ExtensionInfo, Permissions, RoomInfo, Settings, Time } from "../shared/types.ts";
+import type { Assistant, Brought, Chat, ExtensionInfo, Permissions, RoomInfo, Settings, SourceInfo, Time } from "../shared/types.ts";
 import { pressed, written } from "../shared/keys.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
-import { roomKey } from "../shared/types.ts";
+import { checks, lentOf, roomKey } from "../shared/types.ts";
 
 // ---------- a dialog ----------
 
@@ -106,11 +107,12 @@ export const PERMISSIONS: Record<Permissions, { name: string; note: string }> = 
     ask: { name: "Asks first", note: "Before it changes a file or runs a command" },
     never: { name: "Never asks", note: "Nothing is checked. What it breaks stays broken" },
 };
-export function permissionsChip(now: Permissions | null, change: (p: Permissions | null) => void, usual: Permissions | null = null): HTMLElement {
-    return h("button.chip.permissions", { type: "button", title: PERMISSIONS[now ?? usual ?? "auto"].note, onclick: (e: MouseEvent) => menu([
-        usual ? { label: "As in the settings", note: PERMISSIONS[usual].name, check: now === null, act: () => change(null) } : null, usual ? "-" : null,
-        ...(Object.keys(PERMISSIONS) as Permissions[]).map((p) => ({ label: PERMISSIONS[p].name, note: PERMISSIONS[p].note, check: now === p, danger: p === "never", act: () => change(p) }))], near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.5, right: true })) },
-        PERMISSIONS[now ?? usual ?? "auto"].name, icon("down", 12));
+export function permissionsChip(now: Permissions | null, change: (p: Permissions | null) => void, usual: Permissions | null = null, model = ""): HTMLElement {
+    const is = checks(now ?? usual ?? "auto", model);
+    return h("button.chip.permissions", { type: "button", title: PERMISSIONS[is].note, onclick: (e: MouseEvent) => menu([
+        usual ? { label: "As in the settings", note: PERMISSIONS[checks(usual, model)].name, check: now === null, act: () => change(null) } : null, usual ? "-" : null,
+        ...(Object.keys(PERMISSIONS) as Permissions[]).filter((p) => checks(p, model) === p).map((p) => ({ label: PERMISSIONS[p].name, note: PERMISSIONS[p].note, check: now === p || now !== null && is === p, danger: p === "never", act: () => change(p) }))], near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.5, right: true })) },
+        PERMISSIONS[is].name, icon("down", 12));
 }
 
 // ---------- somebody new; or another name and body for somebody who's there ----------
@@ -138,7 +140,7 @@ export function toneField(is: () => string, set: (to: string) => void, enter: ()
 export function agent(who: Person | null = null, idea: Idea | null = null, brought: Brought | null = null): void {
     const runs = usual() ?? { harness: harnesses[0]!.id, model: "default" }, program = brought?.harness ?? runs.harness;
     const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : anyBody(program));
-    const d = { species: look.species, coat: look.coat, name: who?.name ?? (brought?.name || freshName()), harness: who?.harness ?? program, model: who?.model ?? "default", job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: brought?.folder ?? null as string | null, ownMemory: !!brought };
+    const d = { species: look.species, coat: look.coat, name: who?.name ?? (brought?.name || freshName()), harness: who?.harness ?? program, model: who?.model ?? (!brought?.harness && lentOf(runs.model) ? runs.model : "default"), job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: brought?.folder ?? null as string | null, ownMemory: !!brought };
     const into = new Set<string>();
 
     const go = h("button.btn.main", { onclick: () => (who ? save() : void create()) }) as HTMLButtonElement;
@@ -339,6 +341,16 @@ function keysField(): HTMLElement {
     return el;
 }
 
+/** Models that don't come with one of those programs. */
+function models(row: (name: string, note: string | null, end: Node | null) => HTMLElement): (HTMLElement | null)[] {
+    const here = sources.filter((s) => s.here && !s.added), added = sources.filter((s) => s.added), many = (s: SourceInfo): string => { const n = s.models.filter((m) => m.tools && !m.away).length; return `${s.name} ${s.on ? `has ${n || "no"} model${n === 1 ? "" : "s"} that can use tools` : "isn't running"}`; };
+    return [
+        here.length ? row("On this computer", `${list(here.map(many))}. What's said to those goes nowhere else`, h("div.chips", here.filter((s) => !s.on && s.starts).map((s) => starter(s)))) : null,
+        here.some((s) => s.models.length) ? row("What those keep in mind", "Of a conversation, in tokens. More takes more memory, and is slower", choice<number>([[16_384, "16,000"], [32_768, "32,000"], [65_536, "64,000"], [131_072, "128,000"]], settings.room, (room) => ask.set({ room }))) : null,
+        row("Other services", added.length ? null : "With an address and a key: models that are paid by the word, or on another computer", h("div.chips", added.map((s) => h("button.btn.small", { title: s.at, onclick: () => sourceSheet(s, settingsSheet) }, s.speaks.length ? null : icon("warn", 13), s.name)), h("button.btn.small", { onclick: () => sourceSheet(null, settingsSheet) }, icon("plus", 13), "Add"))),
+    ];
+}
+
 declare const VERSION: string, HOMEPAGE: string;   // (see build.mjs)
 let next: { home: string; title: string; owl: string }[] = [];
 let starts: boolean | null = null, within: boolean | null = null;
@@ -347,7 +359,8 @@ export function settingsSheet(): void {
     const draw = (): void => fill(body,
         row("Look", null, choice<Settings["look"]>([["system", "As the system"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
         row(installed().length ? "Assistants and chats run on" : "Something to run on", installedNames() || missingNames(), missingNames() ? h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, installed().length ? "Something else" : "Where to get it") : null),
-        installed().length > 1 ? row("New chats run on", "New assistants run on the same program. Each one can have another", modelChip(usual()!, (x) => ask.set({ chatsOn: x.harness, chatsModel: x.model }))) : null,
+        ...models(row),
+        installed().length > 1 || sources.some((s) => s.by.length) ? row("New chats run on", "New assistants run on the same program. Each one can have another", modelChip(usual()!, (x) => ask.set({ chatsOn: x.harness, chatsModel: x.model }))) : null,
         row("Before they do something", "For the assistants that have nothing else on their card", permissionsChip(settings.permissions, (p) => ask.set({ permissions: p ?? "auto" }))),
         row("A chat can offer to become an assistant", "Once, when you've told it things that you'd have to say again", choice<boolean>([[true, "Yes"], [false, "No"]], settings.offers, (offers) => ask.set({ offers }))),
         row("Tell me", "When the window isn't in front", choice<Settings["tell"]>([["mine", "What's for me"], ["all", "Everything"], ["nothing", "Nothing"]], settings.tell, (tell) => ask.set({ tell }))),
@@ -364,6 +377,7 @@ export function settingsSheet(): void {
         ...extensions.rows(),
         h("p.version", `Agorable ${VERSION}. It's free, and so is its `, h("a", { href: HOMEPAGE, target: "_blank" }, "source code"), "."));
     draw();
+    void ask.lookAround().catch(() => {});
     void bridge.starts().then((is) => { starts = is; draw(); });
     void bridge.others().then((all) => { next = all; draw(); });
     void bridge.within().then((is) => { within = is; draw(); }, () => {});
