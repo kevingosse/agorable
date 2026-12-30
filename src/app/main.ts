@@ -20,7 +20,7 @@ import { harnesses } from "../core/harnesses.ts";
 import { Terminals } from "../core/terminals.ts";
 import type { FromHost, Port } from "../core/terminals.ts";
 import { SPOTS } from "../shared/types.ts";
-import type { Line, Spot } from "../shared/types.ts";
+import type { ExtensionInfo, Line, Spot } from "../shared/types.ts";
 import { Apart } from "./apart.ts";
 import { badge, SIZE } from "./badge.ts";
 import { Clocks } from "./clock.ts";
@@ -156,17 +156,44 @@ async function picture(a: Agora, { id, place, dark, width, height, file, data }:
     if (x.wrong) throw new Error(x.wrong);
     if (!size) throw new Error(`There's no place called "${place}". There are: ${SPOTS.join(", ")}.`);
     if (place !== "mascot" && place !== "scene") if (place === "answer" ? !file || !inside(a.extensions.folder(id)!.dir, file) : !x[place as Spot]) throw new Error(place === "answer" ? `It has no file "${file ?? ""}".` : `It has no ${place}.`);
+    posing.push(id);
     const v = new BrowserWindow({ show: false, frame: false, useContentSize: true, width: sized(width, size[0], 120), height: sized(height, size[1], 30), webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: true } });
     try {
         await v.loadURL(`${ORIGIN}/picture.html?${new URLSearchParams({ id, place, look: dark ? "dark" : "light", ...(file ? { file } : {}) })}`);
         await v.webContents.executeJavaScript(`window.shows(${JSON.stringify(data ?? null)})`);
         return a.home.keep(`${id}-${place === "mascot" || place === "scene" ? path.basename(file!, ".json") : place}${dark ? "-dark" : ""}.png`, (await v.webContents.capturePage()).toPNG());
-    } finally { v.destroy(); }   // (and nothing more: the same process may run its pages in the window that the user has)
+    } finally { posing.splice(posing.indexOf(id), 1); v.destroy(); }   // (and nothing more: the same process may run its pages in the window that the user has)
 }
-/** Ends what runs an extension's pages: for one that never comes back to itself. The window goes on. */
-function endFrames(c: Electron.WebContents, id: string): void {
-    const mine = c.mainFrame.osProcessId;
-    for (const pid of new Set(c.mainFrame.framesInSubtree.filter((f) => f.url.startsWith(`extension://${id}/`)).map((f) => f.osProcessId))) if (pid && pid !== mine) try { process.kill(pid); } catch { /* it ended meanwhile */ }
+// ---------- what runs the pages of extensions ----------
+
+/** Those that are being ended, and what the windows know of each: its version, and whether it's on. */
+const ending = new Map<string, Promise<void>>(), known = new Map<string, string>(), posing: string[] = [];
+/** (what has died already only throws) */
+const framesOf = (id: string): Electron.WebFrameMain[] => BrowserWindow.getAllWindows().flatMap((w) => { try { return w.webContents.mainFrame.framesInSubtree.filter((f) => { try { return f.url.startsWith(`extension://${id}/`); } catch { return false; } }); } catch { return []; } });
+/** Ends what runs an extension's pages, once no window shows them any more: that's one process for all of them. It may be in the
+ *  middle of something that never ends, and whatever is shown next would be put into the same one: so that waits for this. */
+function endPages(id: string): Promise<void> {
+    const now = ending.get(id);
+    if (now) return now;
+    const pids = framesOf(id).filter((f) => f.osProcessId && f.osProcessId !== f.top?.osProcessId).map((f) => f.osProcessId);
+    if (!pids.length) return Promise.resolve();
+    const soon = async (is: () => boolean): Promise<void> => { for (const end = Date.now() + 1500; !is() && Date.now() < end;) await new Promise((r) => setTimeout(r, 5)); };
+    // (only while it's known to be one of ours: its number can be somebody else's right after it has ended)
+    const ours = (): number[] => app.getAppMetrics().map((m) => m.pid).filter((pid) => pids.includes(pid));
+    const over = (async () => {
+        await soon(() => !framesOf(id).length);
+        for (const pid of ours()) try { process.kill(pid, "SIGKILL"); } catch { /* it ended meanwhile */ }
+        await soon(() => !ours().length);
+    })().finally(() => ending.delete(id));
+    ending.set(id, over);
+    return over;
+}
+/** What's new in an extension begins anew. (Not while a picture is taken of it: that would be one of nothing) */
+function renewed(list: ExtensionInfo[]): void {
+    const now = new Map(list.map((x) => [x.id, `${x.version} ${x.on}`]));
+    for (const [id, is] of known) if (now.get(id) !== is && !posing.includes(id)) void endPages(id);
+    known.clear();
+    for (const [id, is] of now) known.set(id, is);
 }
 
 /** A full path on this computer: only looking at one that's on another would tell that one who's here. */
@@ -313,7 +340,8 @@ function listen(a: Agora): void {
     ipcMain.handle("keys", (e, suspend?: boolean) => { mine(e); if (suspend !== undefined) desktop?.suspend(suspend); return desktop?.keys ?? "none"; });
     ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory" | "extension", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "extension" ? a.extensions.folder(id!)?.dir ?? a.extensions.dir : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
     ipcMain.handle("within", (e, on?: boolean) => { mine(e); return ASIDE ? false : within(path.join(a.home.root, "bin"), on); });
-    ipcMain.handle("end-frames", (e, id: string) => { mine(e); endFrames(e.sender, id); });
+    ipcMain.handle("end-pages", (e, id: string) => { mine(e); if (!ending.has(id)) for (const w of BrowserWindow.getAllWindows()) if (w.webContents !== e.sender) w.webContents.send("ended", id); void endPages(id); });
+    ipcMain.handle("may-begin", (e, id: string) => { mine(e); return ending.get(id); });
     ipcMain.handle("others", (e) => { mine(e); return others(NEAR, home); });
     ipcMain.handle("another", (e, title: string, coat: string) => {
         mine(e);
@@ -330,6 +358,7 @@ function listen(a: Agora): void {
     ipcMain.handle("front", (e, { page, where, text, by = null }: { page?: string; where?: string; text?: string; by?: string | null }) => { mine(e); if (page) apart?.front(page); else front(where, text ? { text, files: [], by } : undefined); });
     const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id), chat: (id) => (a.chats.has(id) ? a.chats.get(id) : null) }));
     a.on((n) => {
+        if (n.type === "extensions") renewed(n.extensions);
         win?.webContents.send("news", n);
         desktop?.hears(n);
         apart?.hears(n);
@@ -394,6 +423,7 @@ else {
         apart = new Apart({ pages: { origin: ORIGIN, preferences }, file: path.join(app.getPath("userData"), "apart.json"), window: () => win, icon: () => owl(64, false, a.settings.owl), back: (id) => { if (!down) a.apartExtension(id, false); }, aside: ASIDE });
         clocks = new Clocks({ pages: { origin: ORIGIN, preferences }, front: () => front(), off: (id) => a.turnExtension(id, false), aside: ASIDE });
         await a.start();
+        renewed(a.extensions.list());
         for (const x of [apart, clocks]) x.follow(a.extensions.list());
         agora = a;
         if (ASIDE) Object.assign(globalThis, { picture: (o: Picture) => picture(a, o), desktop, clocks });

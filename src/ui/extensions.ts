@@ -213,6 +213,7 @@ export class Offer {
             f.el.inert = true;
             if (shows === "glance") { i.style.width = `${WIDE}px`; f.onfit = (w) => { i.style.width = `${Math.min(WIDE, w)}px`; }; }
             if (["line", "card", "attach", "clock"].includes(shows)) f.onfit = (_, high) => { i.style.height = `${Math.max(24, Math.min(270, high))}px`; };
+            f.onstuck = () => fill(f.el, h("p.x-gone", icon("warn", 14), "It doesn't answer any more."));
         }
         if (look && !x.wrong) this.parade = new Parade(x.id);
         fill(this.el, h("header", mark(x, 18), h("b", x.name), where.length ? h("span.dim", `Adds ${list(where)}`) : null), x.what ? h("p", x.what) : null, this.frame ? h("div.x-preview", { data: { place: shows! } }, this.frame.el) : null, this.parade?.el ?? null,

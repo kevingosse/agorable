@@ -35,8 +35,10 @@ contextBridge.exposeInMainWorld("agorable", {
     go(fn: (where: string | null, draft?: Begun) => void) { ipcRenderer.on("go", (_, where: string | null, draft?: Begun) => fn(where, draft)); },
     problem(fn: (text: string) => void) { ipcRenderer.on("problem", (_, text: string) => fn(text)); },
     openFolder(which: string, id?: string) { void ipcRenderer.invoke("open-folder", which, id); },
-    /** An extension's pages don't answer any more: what runs them is ended. */
-    endFrames: (id: string) => ipcRenderer.invoke("end-frames", id),
+    /** An extension's pages don't answer any more: what runs them is ended. And another window may have found that out. */
+    endPages(id: string) { void ipcRenderer.invoke("end-pages", id); },
+    onEnded(fn: (id: string) => void) { ipcRenderer.on("ended", (_, id: string) => fn(id)); },
+    mayBegin: (id: string) => ipcRenderer.invoke("may-begin", id),
     within: (on?: boolean) => ipcRenderer.invoke("within", on),
     others: () => ipcRenderer.invoke("others"),
     another: (title: string, owl: string) => ipcRenderer.invoke("another", title, owl),

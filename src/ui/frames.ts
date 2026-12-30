@@ -67,7 +67,8 @@ export class Frame {
         this.version = x.version;
         this.ready = new Promise((r) => { this.isReady = r; });
         const src = `extension://${id}/${(file ?? x[place as "page"] ?? "").split(/[\\/]/).map(encodeURIComponent).join("/")}?v=${x.version}`;
-        this.frame = h("iframe", { title: x.name, sandbox: "allow-scripts allow-same-origin allow-forms", src, onload: () => { this.loaded = true; } }) as HTMLIFrameElement;
+        const f = this.frame = h("iframe", { title: x.name, sandbox: "allow-scripts allow-same-origin allow-forms" }) as HTMLIFrameElement;
+        void bridge.mayBegin(id).then(() => { f.onload = () => { this.loaded = true; }; f.src = src; });
         this.el = h(`div.x-frame.x-${place}`, { data: { ext: id } }, this.frame);
         all.add(this);
         this.timer = setInterval(() => this.check(), EVERY);
@@ -88,11 +89,12 @@ export class Frame {
         this.post({ ping: 1 });
     }
     private stuck(): void {
-        clearInterval(this.timer);
-        void bridge.endFrames(this.id);
+        bridge.endPages(this.id);
         void bridge.call("extensionDoes", this.id, "log", { text: `Its ${this.place} didn't answer any more, and was ended.` }).catch(() => {});
-        this.onstuck?.();
+        Frame.gone(this.id);
     }
+    /** All that an extension shows goes at once, in every window: one process runs it. */
+    static gone(id: string): void { for (const f of [...all]) if (f.id === id) { clearInterval(f.timer); f.onstuck?.(); } }
 
     async heard(m: Record<string, unknown>): Promise<void> {
         if (m.pong) { this.owed = 0; return; }
@@ -133,3 +135,4 @@ window.addEventListener("message", (e) => {
 });
 says.add((id, what, data) => { for (const f of all) if (f.id === id) f.event(what, data); });
 on("look", (look) => { for (const f of all) f.event("look", look); });
+bridge.onEnded(Frame.gone);

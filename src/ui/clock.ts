@@ -73,7 +73,8 @@ function dress(): void {
         const f = frame = new Frame(id, "clock"), i = f.el.firstElementChild as HTMLElement;
         f.onfit = (_, high) => { i.style.height = `${high}px`; desk("high", { high }); };
         f.onclose = () => desk("shut");
-        f.onstuck = () => desk("shut");
+        // (the next time that somebody wants to see it, it begins again)
+        f.onstuck = () => { f.dispose(); frame = null; desk("shut"); };
         fill(document.body, f.el);
     }
     void icon(x);

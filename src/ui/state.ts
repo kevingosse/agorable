@@ -27,8 +27,12 @@ export interface Bridge {
     go(fn: (where: string | null, draft?: { text: string; files: string[]; by: string | null }) => void): void;
     problem(fn: (text: string) => void): void;
     openFolder(which: "home" | "assistant" | "memory" | "extension", id?: string): void;
-    /** Ends what runs the pages of an extension. */
-    endFrames(id: string): Promise<void>;
+    /** Ends what runs the pages of an extension, once they're gone from every window. */
+    endPages(id: string): void;
+    /** That, asked for by another window. */
+    onEnded(fn: (id: string) => void): void;
+    /** Over once a page of that extension can begin: it would go with what's being ended otherwise. */
+    mayBegin(id: string): Promise<void>;
     frame(dark: boolean): void;
     /** Brings another window to the front: the one that a page has for itself, or Agorable's own, on a conversation and with
      *  something in its box. */

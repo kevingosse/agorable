@@ -65,6 +65,7 @@ export class Clocks {
         const x = this.all.get(id);
         if (!x) return;
         if (x.win.isVisible() || Date.now() - x.hid < 300) return this.hide(x);
+        x.win.webContents.send("desk", "look", this.look());
         this.place(x, at);
         if (this.o.aside) return x.win.showInactive();
         x.win.show();

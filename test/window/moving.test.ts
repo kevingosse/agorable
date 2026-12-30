@@ -110,9 +110,12 @@ suite("Moving in", { concurrency: 3 }, () => {
         }
         // (and one that got so many letters since it was last talked with that what the user said is far back)
         fs.writeFileSync(path.join(home, "assistants/helper-3/talk.jsonl"), [{ at: day, from: "you", text: "Long ago" }, ...Array.from({ length: 300 }, (_, i) => ({ at: day + (i + 1) * 1000, from: "app", letter: "helper 4", text: `Letter ${i}` })), { at: day + 400_000, from: "app", turn: "down", text: "Went to sleep" }].map((l) => JSON.stringify(l)).join("\n") + "\n");
-        const from = Date.now(), t = await start({ home }), opened = Date.now() - from, { page } = t;
+        // (next to one that has nothing in it: a computer with a lot to do is slow with both)
+        const opens = async (o: Parameters<typeof start>[0]) => { const from = Date.now(), t = await start(o); return { t, took: Date.now() - from }; }, none = await opens({});
+        await none.t.close();
+        const { t, took: opened } = await opens({ home }), { page } = t;
         try {
-            assert.ok(opened < 6000, `it took ${opened} ms to open`);
+            assert.ok(opened < none.took * 2 + 1000, `it took ${opened} ms to open, and ${none.took} with nothing in it`);
             // (each of them is timed in the window itself, until it's drawn)
             const took = (what: string): Promise<number> => page.evaluate(async (sel) => { const at = performance.now(); document.querySelector<HTMLElement>(sel)!.click(); await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); return performance.now() - at; }, what);
             const show = [await took('.row[data-id="room:room-0"]'), await took('.row[data-id="room:room-1"]'), await took('.row[data-id="room:room-0"]')];

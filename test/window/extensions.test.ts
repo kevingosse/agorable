@@ -616,7 +616,8 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         const t = await start();
         try {
             const boo = await t.call<string>("hatch", { name: "Boo" }), obol = await t.call<string>("hatch", { name: "Obol" });
-            extension(t.home, "loop", { "extension.json": { name: "Loop", page: "page.html" }, "page.html": `${HEAD}<h1>Loop</h1><button id="go">Go</button><script>document.getElementById("go").onclick = () => { for (;;); };</script>` });
+            const ends = (word: string) => `${HEAD}<h1>${word}</h1><button id="go">Go</button><script>document.getElementById("go").onclick = () => { for (;;); };</script>`;
+            extension(t.home, "loop", { "extension.json": { name: "Loop", page: "page.html", glance: "glance.html", clock: "clock.html" }, "page.html": ends("Loop"), "glance.html": `${HEAD}<b>Round</b>`, "clock.html": `${HEAD}<h2>Later</h2>` });
             extension(t.home, "beside", { "extension.json": { name: "Beside", panel: "panel.html" }, "panel.html": `${HEAD}<p id="is"></p><button class="btn" id="go">Draft</button><script type="module">await agorable.ready; const show = (w) => { document.getElementById("is").textContent = "Here: " + w; }; show(agorable.me.where); agorable.on("where", show); document.getElementById("go").onclick = () => agorable.draft("${obol}", "Look at this");</script>` });
             await on(t, "loop");
             await on(t, "beside");
@@ -629,6 +630,11 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await beside.locator("#go").click();
             await t.page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.value === "Look at this");
             await t.page.click('.top-tab[data-tab="loop"]');
+            const glance = t.page.frameLocator(".x-glance.fits iframe").locator("b"), clock = t.app.windows().find((x) => x.url().includes("clock.html"))!, later = clock.frameLocator(".x-clock iframe");
+            const shown = () => t.app.evaluate(() => (globalThis as any).clocks.icons[0].shown as boolean), click = () => t.app.evaluate(() => (globalThis as any).clocks.click("loop")), till = async (is: boolean) => { for (const end = Date.now() + 25_000; (await shown()) !== is;) { assert.ok(Date.now() < end, `shown: ${!is}`); await t.page.waitForTimeout(40); } };
+            await glance.waitFor();
+            await click();
+            await till(true);
             // (the click itself never comes back)
             void page(t, "loop").locator("#go").click().catch(() => {});
             await t.page.waitForTimeout(600);
@@ -638,8 +644,25 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             assert.ok(Date.now() - from < 1500, "the window goes on");
             await t.page.click('.top-tab[data-tab="loop"]');
             await t.page.locator(".x-wreck", { hasText: "doesn't answer any more" }).waitFor({ timeout: 25_000 });
+            // what it has elsewhere goes with it, as one process runs all of that; and all of it comes back, also at once
+            assert.equal(await t.page.locator(`.x-glance button[title^="Loop doesn't answer any more"]`).count(), 1);
             await t.page.click('.x-wreck button:text("Load it again")');
             await page(t, "loop").locator("h1").waitFor();
+            await glance.waitFor();
+            // over the clock too, once it's asked for again
+            await till(false);
+            await t.page.waitForTimeout(400);
+            await click();
+            await till(true);
+            await later.locator("h2").waitFor();
+            // a better one, saved before anybody has noticed that this one never ends, is there at once
+            void page(t, "loop").locator("#go").click().catch(() => {});
+            await t.page.waitForTimeout(600);
+            const saved = Date.now();
+            extension(t.home, "loop", { "page.html": `${HEAD}<h1>Mended</h1>` });
+            await page(t, "loop").locator("h1", { hasText: "Mended" }).waitFor();
+            assert.ok(Date.now() - saved < 6000, `it took ${Date.now() - saved} ms`);
+            assert.deepEqual(t.errors, []);
         } finally { await t.close(); }
     });
 

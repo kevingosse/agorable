@@ -106,7 +106,7 @@ test("with more than one, it asks which one, once; and any of them can be picked
 });
 
 test("nobody's signed in yet: that's done right there, and what was being written is still in the box", async () => {
-    const t = await start({ env: { PRETEND_SIGNED: "fresh" } }), { page } = t, enter = async (typed = ""): Promise<void> => { await page.waitForTimeout(700); if (typed) await page.keyboard.type(typed); await page.keyboard.press("Enter"); };
+    const t = await start({ env: { PRETEND_SIGNED: "fresh" } }), { page } = t;
     try {
         await page.fill(".composer textarea", "Hello");
         await page.click(".needs-first:has-text('Claude Code has something for you to do first') >> text=Show me");
@@ -115,8 +115,12 @@ test("nobody's signed in yet: that's done right there, and what was being writte
         await page.click(".first-shell >> text=Back");
         assert.equal(await page.inputValue(".composer textarea"), "Hello");
         await page.click(".needs-first >> text=Show me");
-        await page.waitForSelector(".first-shell .xterm >> text=Choose the text style");
-        for (const typed of ["", "", "1234", ""]) await enter(typed);
+        for (const [shown, typed] of [["Choose the text style", ""], ["Select login method", ""], ["Paste code here", "1234"], ["Login successful", ""]] as const) {
+            await page.waitForSelector(`.first-shell .xterm >> text=${shown}`);
+            await page.waitForTimeout(200);
+            if (typed) await page.keyboard.type(typed);
+            await page.keyboard.press("Enter");
+        }
         await page.waitForSelector(".first-shell", { state: "detached" });
         assert.equal(await page.locator(".needs-first > *").count(), 0);
         assert.equal(await page.inputValue(".composer textarea"), "Hello");
