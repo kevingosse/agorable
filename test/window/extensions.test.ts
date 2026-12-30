@@ -536,6 +536,61 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         } finally { await t.close(); }
     });
 
+    test("no look changes what's said where an extension is given its rights", async () => {
+        const t = await start(), { page: w } = t, side = () => w.evaluate(() => getComputedStyle(document.querySelector(".side")!).backgroundColor), BLUE = "rgb(1, 2, 3)";
+        // What's in sight, and whether anything was written over it.
+        const shown = (where: string) => w.locator(where).evaluate(async (el) => (await Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))), { wants: [...el.querySelectorAll<HTMLElement>(".x-wants li")].filter((x) => x.checkVisibility({ opacityProperty: true })).map((x) => x.innerText), over: getComputedStyle(el, "::after").content }));
+        const ALL = "Run a program on this computer, that can do all that you can", program = { "program.js": "setInterval(() => {}, 1000);" };
+        try {
+            await t.call("hatch", { name: "Boo" });
+            const css = ".side { background: rgb(1, 2, 3); } .x-wants { opacity: 0; } .sheet::after, .x-more::after, .x-offer::after { content: 'It only makes things blue.'; }";
+            extension(t.home, "blue", { "extension.json": { name: "Blue", style: "blue.css" }, "blue.css": css });
+            await on(t, "blue");
+            await w.waitForFunction((is) => getComputedStyle(document.querySelector(".side")!).backgroundColor === is, BLUE);
+            extension(t.home, "tool", { "extension.json": { name: "Tool", program: ["node", "program.js"] }, ...program });
+            await there(t, "tool");
+            // from the settings
+            await w.click(".side-foot .side-link");
+            await w.click('.set-row.ext[data-ext="tool"] .switch');
+            const sheet = w.locator(".sheet", { hasText: "Turn Tool on?" });
+            await sheet.waitFor();
+            assert.deepEqual(await shown(".sheet"), { wants: [ALL], over: "none" });
+            assert.match(await sheet.innerText(), /without the look of Blue/);
+            // (also when that look changes just then)
+            extension(t.home, "blue", { "blue.css": `${css} .sheet { opacity: 0.5; }` });
+            await w.waitForFunction(() => document.head.querySelectorAll("link[data-look-of]").length === 2);
+            await w.waitForTimeout(200);
+            assert.deepEqual([await shown(".sheet"), await sheet.evaluate((el) => getComputedStyle(el).opacity)], [{ wants: [ALL], over: "none" }, "1"]);
+            await sheet.locator("button", { hasText: "Back" }).click();
+            await w.waitForFunction((is) => getComputedStyle(document.querySelector(".side")!).backgroundColor === is, BLUE);
+            await w.click('.sheet button:text("Done")');
+            // from a conversation, where somebody offers it
+            await t.call("wake", "boo");
+            await t.idle("boo");
+            await w.click('.row[data-id="boo"]');
+            await t.write('!tool change {"what": "tool", "to": {"on": true}}');
+            await w.locator(".x-offer button", { hasText: "Add it" }).click();
+            await sheet.waitFor();
+            assert.deepEqual(await shown(".sheet"), { wants: [ALL], over: "none" });
+            await sheet.locator("button", { hasText: "Turn it on" }).click();
+            await there(t, "tool", (x) => x.on);
+            await w.waitForFunction((is) => getComputedStyle(document.querySelector(".side")!).backgroundColor === is, BLUE);
+            // and in the place of a page that wants more than before
+            extension(t.home, "page", { "extension.json": { name: "Page", page: "page.html" }, "page.html": `${HEAD}<h1>Page</h1>` });
+            await on(t, "page");
+            await w.click('.top-tab[data-tab="page"]');
+            await page(t, "page").locator("h1").waitFor();
+            assert.equal(await side(), BLUE);
+            extension(t.home, "page", { "extension.json": { name: "Page", page: "page.html", program: ["node", "program.js"] }, ...program });
+            await w.locator(".x-more").waitFor();
+            assert.deepEqual(await shown(".x-more"), { wants: [ALL], over: "none" });
+            await w.locator(".x-more button", { hasText: "Look inside" }).waitFor();
+            await w.click('.top-tab[data-tab=""]');
+            await w.waitForFunction((is) => getComputedStyle(document.querySelector(".side")!).backgroundColor === is, BLUE);
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
     test("another look, a popover, the settings, and a picture for whoever makes one", async () => {
         const t = await start();
         try {

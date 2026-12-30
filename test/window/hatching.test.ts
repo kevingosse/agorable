@@ -44,13 +44,15 @@ test("a chat offers to stay, what it would keep is corrected, and somebody hatch
         await page.click(".row.chat");
         assert.equal(await field("Its name").inputValue(), "Boo");
         assert.deepEqual(await page.locator(".keep-notes li:not(.off) > span").allTextContents(), ["Ana is allergic to nuts and to eggs.", "There are four of you."]);
+        // (what's still in the field was meant to be kept as well)
+        await field("Something else to remember").fill("Fish on Fridays.");
         await go.click();
         await page.waitForSelector(".born:text('Boo')");
         await page.waitForSelector(".card");
         assert.equal(await page.textContent(".row.here .row-name"), "Boo");
         const dir = path.join(t.home, "assistants", "boo"), kept = (await t.call("snapshot")).assistants[0];
         assert.deepEqual([kept.job, kept.role, kept.personality, kept.species], [DRAFT.job, DRAFT.role, "Kind and patient. Asks how it went.", "boo"]);
-        assert.match(fs.readFileSync(path.join(dir, "memory", "from-the-chat.md"), "utf8"), /:\n\n- Ana is allergic to nuts and to eggs\.\n- There are four of you\.\n$/);
+        assert.match(fs.readFileSync(path.join(dir, "memory", "from-the-chat.md"), "utf8"), /:\n\n- Ana is allergic to nuts and to eggs\.\n- There are four of you\.\n- Fish on Fridays\.\n$/);
         // The chat stays as it was, and says who came out of it.
         await page.click(".row.chat");
         await page.waitForSelector(".note >> text=Boo hatched from this chat");

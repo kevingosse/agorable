@@ -142,7 +142,7 @@ Three reviews went over all of it: what a program or an assistant could do witho
 - What stays as it is, and is good to know:
   - What's said about files holds for the tools that write them. A command can write anywhere: that's why commands are asked about, or judged
   - A task (what an extension has done by an AI, with nobody there) can't ask. So it isn't allowed to do what it would have to ask about
-  - An extension's program can do all that the user can, and a look (its style sheet) can change everything in the window, questions included. Both are said before they're turned on
+  - An extension's program can do all that the user can, and a look (its style sheet) can change everything in the window, what an assistant asks included. Both are said before they're turned on, and that's always said without any look
 
 ## What takes something that isn't here
 

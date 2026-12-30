@@ -5,7 +5,7 @@
 // The right side of the window: a conversation, somebody who's asleep, everybody there is, or a box for something new; and
 // somebody's card next to it, if it's asked for.
 
-import { button, closeMenus, fill, h, hasIcon, icon, letter, list, menu, near, redraws } from "./dom.ts";
+import { arrows, button, closeMenus, fill, h, hasIcon, icon, letter, list, menu, near, redraws } from "./dom.ts";
 import type { Icon, Items } from "./dom.ts";
 import { stamp, tile } from "./look.ts";
 import { draft, tidy } from "./composer.ts";
@@ -225,7 +225,7 @@ function drawHead(): void {
         const there = members(r), up = there.filter(awake).length, listening = guests.filter((g) => g.rooms === "all" || g.rooms.includes(r.id));
         fill(head, h("button.title", { title: "Its settings", onclick: () => sheets.room(r) }, stamp(r.scene, r.color, 30), r.name), h("span.dim.about", r.about), h("span.grow"),
             h("button.who", { title: there.length ? `${up} of ${there.length} awake` : "Nobody's here", onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null, listening.length ? h("span.guests", { title: `${list(listening.map((g) => g.name))} ${listening.length > 1 ? "are" : "is"} listening` }, icon("prompt", 13), String(listening.length)) : null),
-            h("div.seg.shown-as", { role: "radiogroup", "aria-label": "Show it as" }, views.map(([v, name, title, pic]) => h("button", { type: "button", role: "radio", "aria-checked": String(as === v), class: as === v ? "on" : "", title, onclick: () => { ask.changeRoom(r.id, { view: v }); page?.focus?.(); } }, icon(pic, 15), h("span.label", name)))), panels,
+            h("div.seg.shown-as", { role: "radiogroup", "aria-label": "Show it as", onkeydown: arrows }, views.map(([v, name, title, pic]) => h("button", { type: "button", role: "radio", "aria-checked": String(as === v), tabindex: as === v ? "0" : "-1", class: as === v ? "on" : "", title, onclick: (e: MouseEvent) => { ask.changeRoom(r.id, { view: v }); if (e.detail) page?.focus?.(); } }, icon(pic, 15), h("span.label", name)))), panels,
             button("Settings: its name, who's here, its background", "gear", () => sheets.room(r)));
     } else if (c) {
         // (not while another title is being written there)

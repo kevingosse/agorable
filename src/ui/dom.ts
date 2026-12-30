@@ -36,15 +36,28 @@ export function fill(el: HTMLElement, ...children: Child[]): void {
     el.replaceChildren(...(children.flat(Infinity as 1) as Child[]).filter((c) => c != null && c !== false).map((c) => (c instanceof Node ? c : String(c))));
 }
 
+/** One of a few (a "radiogroup"): the arrow keys take the next one. Only the one that's taken is on the way of Tab. */
+export const arrows = (e: KeyboardEvent): void => {
+    const by = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[e.key], all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[role=radio]")], at = all.indexOf(document.activeElement as HTMLElement);
+    if (!by || at < 0) return;
+    e.preventDefault();
+    const next = all[(at + by + all.length) % all.length]!;
+    next.focus();
+    next.click();
+};
+
 /** Draws something in there again, and what had the keyboard has it still: the same row, or the same button. When what it belonged
  *  to is gone (data-id), nobody gets it: what looks the same may be the answer to something else. */
 export function redraws(el: HTMLElement, draw: () => void): void {
     const on = document.activeElement as HTMLElement | null, was = on && on !== el && el.contains(on) ? on : null;
     const id = was?.closest<HTMLElement>("[data-id]")?.dataset.id, same = (x: HTMLElement): boolean => (was!.dataset.id !== undefined ? x.dataset.id === id : [x.tagName, x.title, x.textContent].join() === [was!.tagName, was!.title, was!.textContent].join());
+    const all = (): HTMLElement[] => [...el.querySelectorAll<HTMLElement>("button, input, textarea, [tabindex]")], before = was ? all() : [];
     draw();
     if (!was || was.isConnected) return;
-    const at = id === undefined ? el : el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
-    if (at) [at, ...at.querySelectorAll<HTMLElement>("*")].find((x) => x !== el && same(x))?.focus({ preventScroll: true });
+    const at = id === undefined ? el : el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`), now = all(), there = now[before.indexOf(was)];
+    // (one that says what was chosen says something else now: it's still the one in that place, when nothing came or went)
+    const it = at && ([at, ...at.querySelectorAll<HTMLElement>("*")].find((x) => x !== el && same(x)) ?? (id === undefined && now.length === before.length && there?.className === was.className ? there : null));
+    it?.focus({ preventScroll: true });
 }
 
 // ---------- icons: 16 x 16 line drawings ----------

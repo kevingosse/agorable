@@ -77,7 +77,11 @@ export class Slot {
     private frame: Frame | null = null;
     private is = "";
     private stuck = 0;
-    constructor(id: string, place: "page" | "panel" | "view") { this.id = id; this.place = place; this.refresh(); }
+    private asks = false;
+    // (it's also told when it's shown, or put away behind something else)
+    private sight = new ResizeObserver(() => this.bare());
+    constructor(id: string, place: "page" | "panel" | "view") { this.id = id; this.place = place; this.refresh(); this.sight.observe(this.el); }
+    private bare(): void { undress(this, this.asks && this.el.checkVisibility()); }
     refresh(): void {
         const x = get(this.id);
         if (!x) return;
@@ -86,6 +90,8 @@ export class Slot {
         this.is = is;
         this.frame?.dispose();
         this.frame = null;
+        this.asks = x.more.length > 0;
+        this.bare();
         if (x.more.length) return fill(this.el, this.changed(x));
         if (x.wrong) return fill(this.el, this.wreck(x, `${x.name} has stopped working`, x.wrong));
         if (this.stuck === x.version) return fill(this.el, this.wreck(x, `${x.name} doesn't answer any more`, "Its page is in the middle of something that never ends."));
@@ -93,19 +99,30 @@ export class Slot {
         f.onstuck = () => { this.stuck = x.version; this.refresh(); };
         fill(this.el, f.el);
     }
-    dispose(): void { this.frame?.dispose(); this.el.remove(); }
+    dispose(): void { this.sight.disconnect(); undress(this, false); this.frame?.dispose(); this.el.remove(); }
     private wreck(x: ExtensionInfo, title: string, why: string): HTMLElement {
         return h("div.x-wreck", icon("warn", 24), h("b", title), h("p", "Everything else is fine. This is what it ran into:"), h("pre", h("code", why)),
             h("div.offers", fix(x, why, "main"), h("button.btn.small", { onclick: () => { this.stuck = 0; ask.againExtension(x.id); } }, "Load it again"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "Turn it off")));
     }
     private changed(x: ExtensionInfo): HTMLElement {
-        return h("div.x-wreck.x-more", mark(x, 24), h("b", `${x.name} has changed`), h("p", "It wants something more than before. It's off until you've said what you think of that."), wants(x.more),
+        return h("div.x-wreck.x-more", mark(x, 24), h("b", `${x.name} has changed`), h("p", "It wants something more than before. It's off until you've said what you think of that."), wants(x.more), undressed(),
             h("div.offers", h("button.btn.small.main", { onclick: () => ask.turnExtension(x.id, true, x.more) }, "All right"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No, leave it off")));
     }
 }
 
 // ---------- what they change in the look of a window ----------
 
+const asking = new Set<object>(), dressing = (): ExtensionInfo[] => extensions.filter((x) => x.on && x.style && !x.wrong);
+/** Whether any look is on that isn't Agorable's own. */
+export const dressed = (): boolean => dressing().length > 0;
+/** No look is on while somebody's asked what an extension may do: one could hide some of that, or write something else in its
+ *  place, and what's agreed to there may be able to do anything. who: what asks. */
+export function undress(who: object, is: boolean): void {
+    if (is) asking.add(who); else asking.delete(who);
+    for (const el of document.head.querySelectorAll<HTMLLinkElement>("link[data-look-of]")) el.disabled = asking.size > 0;
+}
+/** Why the window looks different for a moment. */
+export const undressed = (): HTMLElement | null => (dressed() ? h("p.dim", `This is without the look of ${list(dressing().map((x) => x.name))}, which could change what's said here.`) : null);
 /** Puts that on, or takes it off again, as they come, go, and change. */
 export function looks(): void {
     for (const x of extensions) look(x.id, x.on && x.style && !x.wrong ? x.version : null);
@@ -116,5 +133,5 @@ function look(id: string, version: number | null): void {
     if (was?.dataset.version === String(version ?? "")) return;
     if (version === null) return was?.remove();
     // (the one before stays until this one is there, so that nothing blinks)
-    document.head.append(h("link", { rel: "stylesheet", href: `/extension-style?id=${id}&v=${version}`, data: { lookOf: id, version: String(version) }, onload: () => was?.remove(), onerror: () => was?.remove() }));
+    document.head.append(h("link", { rel: "stylesheet", href: `/extension-style?id=${id}&v=${version}`, data: { lookOf: id, version: String(version) }, disabled: asking.size > 0, onload: () => was?.remove(), onerror: () => was?.remove() }));
 }

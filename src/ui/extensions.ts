@@ -16,7 +16,7 @@ import { know, owl, view } from "./look.ts";
 import * as home from "./home.ts";
 import * as map from "./map.ts";
 import * as sheets from "./sheets.ts";
-import { ails, get, itsMenu, lacking, mark, Slot, tell, wants } from "./slot.ts";
+import { ails, dressed, get, itsMenu, lacking, mark, Slot, tell, undressed, wants } from "./slot.ts";
 import { ask, bridge, extensions, isThere, looks, mac, on, people, settings, unread } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
 import { isPath } from "../shared/md.ts";
@@ -216,7 +216,7 @@ export class Offer {
         if (look && !x.wrong) this.parade = new Parade(x.id);
         fill(this.el, h("header", mark(x, 18), h("b", x.name), where.length ? h("span.dim", `Adds ${list(where)}`) : null), x.what ? h("p", x.what) : null, this.frame ? h("div.x-preview", { data: { place: shows! } }, this.frame.el) : null, this.parade?.el ?? null,
             x.wrong ? h("p.wrong", x.wrong) : [h("h4", x.more.length ? "It wants more than before" : "What it wants"), wants(x.more.length ? x.more : x.wants), lacking(x) ? h("p.x-lacks", icon("warn", 14), `${x.name} isn't on this computer yet. `, lacking(x)) : null],
-            h("div.offers", h("button.btn.small.main", { disabled: !!x.wrong, onclick: () => ask.turnExtension(x.id, true, x.more.length ? x.more : x.wants) }, "Add it"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No")));
+            h("div.offers", h("button.btn.small.main", { disabled: !!x.wrong, onclick: () => (dressed() ? sheets.turnOn(x) : ask.turnExtension(x.id, true, x.more.length ? x.more : x.wants)) }, "Add it"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No")));
     }
 }
 
@@ -296,6 +296,6 @@ export function rows(): HTMLElement[] {
     ];
 }
 /** What the user agrees to, when it's turned on from there. */
-export const agrees = (x: ExtensionInfo): HTMLElement => h("div", x.what ? h("p", x.what) : null, h("h4", "What it wants"), wants(x.wants), lacking(x) ? h("p.x-lacks", icon("warn", 14), `${x.name} isn't on this computer yet. `, lacking(x)) : null);
+export const agrees = (x: ExtensionInfo): HTMLElement => h("div", x.what ? h("p", x.what) : null, h("h4", "What it wants"), wants(x.wants), lacking(x) ? h("p.x-lacks", icon("warn", 14), `${x.name} isn't on this computer yet. `, lacking(x)) : null, undressed());
 // (they went to get it, and here they are again)
 window.addEventListener("focus", () => { if (extensions.some((x) => x.runsOn && !x.runsOn.there)) void ask.look().catch(() => {}); });

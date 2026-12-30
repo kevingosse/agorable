@@ -6,7 +6,7 @@
 // it is.
 
 import { Body } from "./bodies.ts";
-import { button, capital, fill, h, hour, icon, menu, near, paint, when } from "./dom.ts";
+import { arrows, button, capital, fill, h, hour, icon, menu, near, paint, redraws, when } from "./dom.ts";
 import { lifts } from "./drag.ts";
 import { onCard } from "./extensions.ts";
 import { accentOf, face } from "./look.ts";
@@ -56,7 +56,7 @@ export class Card {
         if (JSON.stringify(p.live.status) !== this.status) { this.status = JSON.stringify(p.live.status); void this.remember(); }
         this.shown = is;
         const y = this.el.scrollTop;
-        this.draw();
+        redraws(this.el, () => this.draw());
         this.el.scrollTop = y;
     }
     private status = "";
@@ -75,7 +75,7 @@ export class Card {
         if (!p) return;
         const vars = Object.keys(p.env).length, own = [p.config ? "Another config folder" : "", p.options ? "Its own options" : "", vars ? `${vars} ${vars > 1 ? "variables" : "variable"}` : ""].filter(Boolean);
         const { files, at } = this.memory, others = [...people.values()].filter((x) => x.id !== p.id), set = (patch: Partial<Person>): void => ask.change(p.id, patch);
-        const seg = h("div.seg", { role: "radiogroup", "aria-label": "Awake" }, ([[false, "When needed"], [true, "All the time"]] as const).map(([v, name]) => h("button", { role: "radio", "aria-checked": String(p.always === v), class: p.always === v ? "on" : "", onclick: () => { set({ always: v }); if (v && !awake(p)) ask.wake(p.id); } }, name)));
+        const seg = h("div.seg", { role: "radiogroup", "aria-label": "Awake", onkeydown: arrows }, ([[false, "When needed"], [true, "All the time"]] as const).map(([v, name]) => h("button", { role: "radio", "aria-checked": String(p.always === v), tabindex: p.always === v ? "0" : "-1", class: p.always === v ? "on" : "", onclick: () => { set({ always: v }); if (v && !awake(p)) ask.wake(p.id); } }, name)));
         paint(this.el, accentOf(p.species, p.coat));
         this.el.ariaLabel = p.name;
         const pic = h("div.card-pic");

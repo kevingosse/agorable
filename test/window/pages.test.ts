@@ -183,6 +183,20 @@ test("choices with the arrow keys, and what was typed in a form isn't thrown awa
         await page.keyboard.press("ArrowLeft");
         assert.deepEqual(await on(), was);
         await page.keyboard.press("Escape");
+        // (the same on somebody's card, and above a room, where each is drawn again once it's chosen)
+        await t.call("hatch", { name: "Boo" });
+        await t.call("open", { name: "Garden", members: ["boo"] });
+        for (const [row, open, group, from, to] of [["boo", true, "Awake", "When needed", "All the time"], ["room:garden", false, "Show it as", "Chat", "Place"]] as const) {
+            await page.click(`.row[data-id="${row}"]`);
+            if (open && !await page.locator(".card").count()) await page.click('.head [aria-label="About"], .head >> text=About');
+            const taken = page.locator(`[role="radiogroup"][aria-label="${group}"] [aria-checked="true"]`), has = (what: string) => page.waitForFunction(([g, w]) => { const el = document.querySelector(`[role="radiogroup"][aria-label="${g}"] [aria-checked="true"]`); return el?.textContent === w && document.activeElement === el; }, [group, what]);
+            await taken.focus();
+            await has(from);
+            await page.keyboard.press("ArrowRight");
+            await has(to);
+            await page.keyboard.press("ArrowLeft");
+            await has(from);
+        }
 
         await page.click('[aria-label="New assistant"]');
         await page.click(".sheet >> text=Something else");

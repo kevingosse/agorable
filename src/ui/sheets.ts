@@ -4,7 +4,7 @@
 
 // The few forms: somebody new, or another name and body; a room and its settings; letting somebody go; and the settings.
 
-import { ahead, fill, h, icon, list, menu, near, paint, redraws } from "./dom.ts";
+import { ahead, arrows, fill, h, icon, list, menu, near, paint, redraws } from "./dom.ts";
 import type { Items } from "./dom.ts";
 import * as easel from "./easel.ts";
 import * as extensions from "./extensions.ts";
@@ -17,6 +17,7 @@ import { OWLS } from "../shared/owl.ts";
 import { accentOf, anyBody, brought as places, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
 import { infoOf, installed, installedNames, missingNames, modelChip, programOf, starter, toGet, usual } from "./runs.ts";
 import { sourceSheet } from "./source.ts";
+import { undress } from "./slot.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
 import type { Assistant, Brought, Chat, ExtensionInfo, Permissions, RoomInfo, Settings, SourceInfo, Time } from "../shared/types.ts";
@@ -58,20 +59,13 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheet) {
 
 const field = (label: string, ...inside: (HTMLElement | null)[]): HTMLElement => h("div.field", h("span.field-label", label), inside);
 const cancel = (): HTMLElement => h("button.btn.cancels", { onclick: close }, "Cancel");
-/** One of a few: with the arrow keys too, as any choice of that kind. */
+/** One of a few. */
 function choice<T>(options: [T, string][], value: T, change: (v: T) => void): HTMLElement {
     const all = options.map(([v, name]) => h("button", { type: "button", role: "radio", onclick: () => take(v) }, name));
     const mark = (): void => { const at = options.findIndex(([v]) => v === value); all.forEach((b, i) => { b.classList.toggle("on", i === at); b.setAttribute("aria-checked", String(i === at)); b.tabIndex = i === Math.max(at, 0) ? 0 : -1; }); };
     const take = (v: T): void => { value = v; mark(); change(v); };
     mark();
-    return h("div.seg", { role: "radiogroup", onkeydown: (e: KeyboardEvent) => {
-        const by = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[e.key];
-        if (!by) return;
-        e.preventDefault();
-        const i = (all.indexOf(document.activeElement as HTMLElement) + by + all.length) % all.length;
-        all[i]!.focus();
-        take(options[i]![0]);
-    } }, all);
+    return h("div.seg", { role: "radiogroup", onkeydown: arrows }, all);
 }
 
 /** A path that fits on one line: how it begins, and above all how it ends. */
@@ -281,6 +275,8 @@ export function turnOn(x: ExtensionInfo, back?: () => void): void {
     if (x.wrong) { ask.againExtension(x.id); return; }
     const over = back ?? close;
     open(`Turn ${x.name} on?`, extensions.agrees(x), [h("button.btn", { onclick: over }, back ? "Back" : "Not now"), h("button.btn", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.main", { data: { first: "" }, onclick: () => { ask.turnExtension(x.id, true, x.wants); over(); } }, "Turn it on")], { width: 460 });
+    undress(turnOn, true);
+    whenClosed(() => undress(turnOn, false));
 }
 export function removeExtension(x: ExtensionInfo): void {
     open(`Remove ${x.name}?`, h("p", `Its folder goes to the ${mac ? "Trash" : "recycle bin"}, with all that it kept. If it's only in the way, turn it off.`),
