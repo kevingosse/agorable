@@ -7,6 +7,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { bare, isMeant } from "../shared/names.ts";
 import { isSaid, roomKey, SPOTS } from "../shared/types.ts";
 import type { Guest, Line, RoomInfo } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
@@ -53,11 +54,11 @@ export class Programs {
         return { who, from: l.letter ? "letter" : l.from, name: l.letter ?? (l.from === "you" ? "You" : l.name ?? this.a.name(l.from)), text: l.text, ...(l.files?.length ? { files: l.files } : {}), at: new Date(l.at).toISOString() };
     }
     private who(as: unknown): { id: string; name: string } {
-        const name = String(as ?? "").replace(/\s+/g, " ").trim(), low = name.toLowerCase();
+        const name = String(as ?? "").replace(/\s+/g, " ").trim();
         if (!name) throw new Error('Say who\'s speaking: --as "Build"');
         // (it goes in the line that says who wrote a message, and that line isn't for it to write)
         if (!/^[\p{L}\p{N}][\p{L}\p{N} ._'-]{0,39}$/u.test(name)) throw new Error(`"${name}" can't be a name: letters, digits and spaces, 40 at most.`);
-        if (["you", "user", "the user", "app", "agorable"].includes(low) || this.a.find(name)) throw new Error(`"${name}" is somebody else here. A program has a name of its own.`);
+        if (isMeant(name) || this.a.find(name) || this.a.people().some((p) => bare(p.name) === bare(name))) throw new Error(`"${name}" is somebody else here. A program has a name of its own.`);
         return { id: `program:${slug(name, () => false)}`, name };
     }
     private room(x: unknown): RoomInfo {

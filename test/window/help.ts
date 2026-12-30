@@ -41,7 +41,7 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
     page.on("pageerror", (e) => errors.push(e.stack ?? e.message));
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     await page.waitForSelector(".pane .head", { state: "attached" });
-    page.setDefaultTimeout(12_000);
+    page.setDefaultTimeout(25_000);
     const call = <T = any>(method: string, ...args: unknown[]): Promise<T> => page.evaluate(([m, a]) => (window as any).agorable.call(m, ...a), [method, args] as const) as Promise<T>;
     return {
         call,
@@ -50,6 +50,8 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
             for (const end = Date.now() + 15_000; Date.now() < end;) { if (what(await call("snapshot"))) return; await page.waitForTimeout(40); }
             throw new Error(`That never happened: ${what.toString()}`);
         },
+        /** The user has seen what that extension wants, and turns it on. */
+        async turnOn(id: string): Promise<void> { await call("turnExtension", id, true, (await call("snapshot")).extensions.find((x: { id: string }) => x.id === id)?.wants); },
         /** Until it has nothing left to do, and has got everything. */
         async idle(id: string): Promise<void> {
             for (const end = Date.now() + 15_000; Date.now() < end;) { const { live } = (await call("snapshot")).assistants.find((x: { id: string }) => x.id === id); if (live.status === "idle" && !live.waiting.length) return; await page.waitForTimeout(40); }

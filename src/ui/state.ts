@@ -125,7 +125,7 @@ export const ask = {
     /** key: null for the one it has. */
     keepSource: (s: Omit<Source, "id"> & { id: string | null }, key: string | null) => bridge.call("keepSource", s, key) as Promise<string>,
     dropSource: call("dropSource") as (id: string) => void,
-    turnExtension: call("turnExtension") as (id: string, on: boolean) => void,
+    turnExtension: call("turnExtension") as (id: string, on: boolean, shown?: string[]) => void,
     againExtension: call("againExtension") as (id: string) => void,
     /** Its page: in a window of its own, or back among the tabs. */
     apartExtension: call("apartExtension") as (id: string, apart: boolean) => void,

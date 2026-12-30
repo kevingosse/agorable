@@ -264,9 +264,11 @@ function remove(r: RoomInfo): void {
 
 // ---------- what was added ----------
 
-export function turnOn(x: ExtensionInfo): void {
+/** back: where that was asked for, when it's a sheet too. */
+export function turnOn(x: ExtensionInfo, back?: () => void): void {
     if (x.wrong) { ask.againExtension(x.id); return; }
-    open(`Turn ${x.name} on?`, extensions.agrees(x), [h("button.btn", { onclick: settingsSheet }, "Back"), h("button.btn", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.main", { data: { first: "" }, onclick: () => { ask.turnExtension(x.id, true); settingsSheet(); } }, "Turn it on")], { width: 460 });
+    const over = back ?? close;
+    open(`Turn ${x.name} on?`, extensions.agrees(x), [h("button.btn", { onclick: over }, back ? "Back" : "Not now"), h("button.btn", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.main", { data: { first: "" }, onclick: () => { ask.turnExtension(x.id, true, x.wants); over(); } }, "Turn it on")], { width: 460 });
 }
 export function removeExtension(x: ExtensionInfo): void {
     open(`Remove ${x.name}?`, h("p", `Its folder goes to the ${mac ? "Trash" : "recycle bin"}, with all that it kept. If it's only in the way, turn it off.`),

@@ -30,12 +30,13 @@ export function port(electron?: string): Port & { pid: number } {
     return { pid: child.pid!, post: (m) => { if (child.connected) child.send(structuredClone(m), () => { /* it may have ended just before */ }); }, listen: (fn) => { child.on("message", (m) => fn(m as FromHost)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
 }
 
+const LONG = 25_000;
 /** A small program in a terminal. */
 export function run(t: Terminals, id: string, js: string) {
     const it = {
         ended: false, why: "",
         at: t.start(id, { file: process.execPath, args: ["-e", js], cwd: ROOT, env: process.env as Record<string, string> }, { data: () => {}, title: () => {}, exit: (_, why) => { it.ended = true; it.why = why ?? ""; } }),
-        async shows(what: string): Promise<void> { for (const end = Date.now() + 12_000; !(await it.at.look()).includes(what); await new Promise((r) => setTimeout(r, 25))) if (Date.now() > end) throw new Error(`It never shows ${what}`); },
+        async shows(what: string): Promise<void> { for (const end = Date.now() + LONG; !(await it.at.look()).includes(what); await new Promise((r) => setTimeout(r, 25))) if (Date.now() > end) throw new Error(`It never shows ${what}`); },
     };
     return it;
 }
@@ -89,12 +90,13 @@ export function extension(home: string, id: string, files: Record<string, unknow
 }
 
 type Truthy<T> = Exclude<T, false | null | undefined | 0 | "">;
-export async function until<T>(what: () => T, ms = 12_000): Promise<Truthy<T>> {
+/** (when a lot goes on at once, Windows holds up whole programs for up to ten seconds) */
+export async function until<T>(what: () => T, ms = LONG): Promise<Truthy<T>> {
     for (const end = Date.now() + ms; Date.now() < end;) { const r = what(); if (r) return r as Truthy<T>; await new Promise((r) => setTimeout(r, 25)); }
     throw new Error(`That never happened: ${what.toString()}`);
 }
 
-export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; alwaysLoad?: boolean; cwd?: string; instructions?: string; config?: string | null; signed?: boolean; env?: Record<string, string> }
+export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; refused?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; alwaysLoad?: boolean; cwd?: string; instructions?: string; config?: string | null; signed?: boolean; env?: Record<string, string> }
 
 export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string>; on?: Harness[]; keys?: Keys } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl");
@@ -106,6 +108,8 @@ export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: 
     return {
         a, home, news, entries,
         lines: (where: string) => a.snapshot().lines[where] ?? [],
+        /** The user has seen what that extension wants, and turns it on. */
+        turnOn: (id: string) => a.turnExtension(id, true, a.extensions.list().find((x) => x.id === id)?.wants),
         idle: (id: string) => until(() => a.live(id).status === "idle" && !a.live(id).waiting.length),
         /** Closed as when the app quits, and opened again in the same folder. */
         async again(more: { env?: Record<string, string> } = {}) { await a.close(); return agora({ ...o, ...more, home }); },

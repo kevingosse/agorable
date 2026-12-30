@@ -49,7 +49,7 @@ const write = (update) => fs.appendFileSync(its("updates.jsonl"), `${JSON.string
 
 const asked = option("--permission-mode"), leaks = asked === "default" && process.env.PRETEND_MODE === "auto", permissionMode = leaks ? "auto" : asked, makesItAsk = new Set();
 const tell = (event, more = {}) => call(hooks[event], { hookEventName: event, sessionId: id, cwd: process.cwd(), permissionMode, ...(event === "SessionStart" ? {} : { transcriptPath: its("updates.jsonl") }), ...more });
-const tool = (x) => (x.ours ? { toolName: `agorable__${x.name}`, toolInput: { tool_name: `agorable__${x.name}`, tool_input: x.input } } : x.run !== undefined ? { toolName: "run_terminal_command", toolInput: { command: x.run, description: "" } } : { toolName: "write", toolInput: { file_path: x.write, content: x.text } });
+const tool = (x) => (x.ours ? { toolName: `agorable__${x.name}`, toolInput: { tool_name: `agorable__${x.name}`, tool_input: x.input } } : x.run !== undefined ? { toolName: "run_terminal_command", toolInput: { command: x.run, description: "Run something" } } : { toolName: "write", toolInput: { file_path: x.write, content: x.text } });
 const slashes = (f) => path.resolve(f).replaceAll("\\", "/"), rules = options("--allow").flatMap((r) => /^Edit\((.*)\*\*\)$/.exec(r)?.[1] ?? []), mayWrite = (f) => rules.some((r) => slashes(f).startsWith(r));
 /** Whether its user is asked about that. */
 const asks = (id, free = false) => makesItAsk.has(id) || (permissionMode === "default" && !free);

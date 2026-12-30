@@ -10,6 +10,7 @@
 //   !run <command>          asks first, on its screen
 //   !both <a> && <b>        two commands at once: it asks about one, then about the other
 //   !write <file> <text>    asks too
+//   !two {file, text, run}  that and a command at once: it asks about the file first
 //   !busy <ms>              a tool that takes that long, and that it doesn't ask about
 //   !text <text>            writes that (\n is a new line), and goes on
 //   !half <text>            writes that, and doesn't come to the end of it until it's stopped
@@ -34,6 +35,8 @@ export const options = (n) => args.flatMap((a, i) => (a === n ? [args[i + 1]] : 
 const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? "");
 /** How many lines of what it asks about fit on its screen. */
 export const SHOWN = 16;
+/** PRETEND_SLOW: for how long after it has started Enter does nothing, in ms. */
+const listens = Date.now() + Number(process.env.PRETEND_SLOW ?? 0);
 export const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify(what)}\n`); };
 export async function input() { let text = ""; for await (const d of process.stdin.setEncoding("utf8")) text += d; return text; }
 
@@ -98,6 +101,8 @@ export async function pretend(its) {
             keys = keys.slice(k.length);
             if (key) key(k);
             else if (its.shortcut?.(k, s)) { /* that was one of its own */ }
+            else if (k === "\x15") s.typed = "";
+            else if (k === "\r" && Date.now() < listens) { /* its box is there already, and doesn't hear that yet */ }
             else if (k === "\r") { const text = s.typed.replaceAll("\r", "\n"); s.typed = ""; s.list = false; if (text.trim()) got(text); }
             else if (k === its.stopKey) { if (s.list) s.list = false; else if (turn) turn.stop = true; }
             else if (k === "\x7f") { s.typed = s.typed.slice(0, -1); s.list &&= !!s.typed; }
@@ -199,6 +204,12 @@ export async function pretend(its) {
                 for (const { c, id } of two) await its.hook("tool", { id, run: c });
                 const one = async ({ c, id }) => { if (!over() && await asks(its.questions.run(c, id), c)) take(await its.hook("tool-over", { id, run: c })); };
                 if (its.together) await Promise.all(two.map(one)); else for (const x of two) await one(x);
+            }
+            if (order === "two") {
+                const { file, text, run } = JSON.parse(rest), f = { id: randomUUID(), write: file, text }, r = { id: randomUUID(), run };
+                await its.hook("tool", f); await its.hook("tool", r);
+                if (await asks(its.questions.write(file, text, f.id), file)) take(await its.hook("tool-over", f));
+                if (!over() && await asks(its.questions.run(run, r.id), run)) take(await its.hook("tool-over", r));
             }
             if (order === "write") await tool({ write: a, text: [b, ...more].join(" ") }, (id) => asks(its.questions.write(a, [b, ...more].join(" "), id), a));
             if (order === "busy") await tool({ run: "sleep" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });

@@ -42,7 +42,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         const x = await until(() => is(t, "errands"));
         assert.deepEqual([x.name, x.on, x.wrong, x.wants], ["Errands", false, null, ["tool:add", "tool:show", "finds", "program"]]);
         await assert.rejects(t.a.extensionAsk("errands", "list", null), /isn't running/);
-        t.a.turnExtension("errands", true);
+        t.turnOn("errands");
         await ready(t, "errands");
         assert.deepEqual(await t.a.extensionAsk("errands", "add", { what: "Eggs" }), ["Eggs"]);
         await until(() => is(t, "errands")!.count === 1);
@@ -65,7 +65,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         extension(t.home, "charts", { "extension.json": { name: "Charts", program: ["node", "program.js"], tools: [{ name: "draw", description: "Draws." }] }, "chart.html": "<h1>Chart</h1>",
             "program.js": 'const a = require(process.env.AGORABLE_LIB); a.tools({ draw: (x) => ({ text: "All of it", title: "  Spending\\n in May ", ...x, ...(x.long ? { data: "x".repeat(x.long) } : {}) }) });' });
         await until(() => is(t, "charts"));
-        t.a.turnExtension("charts", true);
+        t.turnOn("charts");
         await ready(t, "charts");
         const draw = (args: object, id = "boo") => t.a.extensions.tool("charts_draw", args as Record<string, unknown>, { id, name: "Boo" })!, boo = t.a.hatch({ name: "Boo" }), drawn = (where: string) => t.lines(where).filter((l) => l.shown).length;
         assert.match(await draw({ show: "chart.html", data: { a: [1, 2] } }), /^All of it \(The user sees it/);
@@ -89,7 +89,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         extension(t.home, "services", files);
         await until(() => is(t, "services"));
         assert.deepEqual([is(t, "services")!.rows, is(t, "services")!.wants], [{ title: "Services", all: [] }, ["program"]]);
-        t.a.turnExtension("services", true);
+        t.turnOn("services");
         const rows = () => is(t, "services")!.rows!.all;
         await until(() => rows().length === 2);
         assert.deepEqual(rows(), [{ id: "api", text: "The API", note: "Slow", icon: "warn", count: 1, busy: true, go: null }, { id: "site", text: "The site", note: "", icon: "", count: 0, busy: false, go: "room:garden" }]);
@@ -115,7 +115,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         await until(() => /it has none/.test(is(t, "services")?.wrong ?? ""));
         extension(t.home, "other", { "extension.json": { name: "Other", program: ["node", "program.js"] }, "program.js": files["program.js"] });
         await until(() => is(t, "other"));
-        t.a.turnExtension("other", true);
+        t.turnOn("other");
         await until(() => /takes "rows" in extension.json/.test(t.a.extensions.logged("other")));
     });
 
@@ -128,7 +128,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         const x = await until(() => is(t, "recipes"));
         assert.deepEqual([x.finds, x.wants], ["Recipes", ["finds", "program"]]);
         assert.deepEqual(await t.a.finds("leek"), [], "nothing as long as it's off");
-        t.a.turnExtension("recipes", true);
+        t.turnOn("recipes");
         await ready(t, "recipes");
         const row = { note: "20 minutes", icon: "book", count: 0, busy: false, go: null };
         assert.deepEqual(await t.a.finds(" leek "), [{ id: "recipes", title: "Recipes", all: [{ id: "Leek soup", text: "Leek soup", ...row }] }]);
@@ -155,7 +155,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         assert.deepEqual(x.wants, [], "being somewhere isn't seeing anything");
         t.a.write(boo, '!tool change {"what":"Garden","to":{"view":"x:board"}}');
         await until(() => t.entries("Boo").some((e) => e.failed && /view: it's one of these: chat, place\./.test(e.text ?? "")));
-        t.a.turnExtension("board", true);
+        t.turnOn("board");
         t.a.write(boo, '!tool change {"what":"Garden","to":{"view":"x:board"}}');
         await until(() => view() === "x:board");
         t.a.write(boo, '!tool look_up {"what":"Garden"}');
@@ -175,7 +175,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         extension(t.home, "other", { "extension.json": { name: "Other", page: "days.html" }, "days.html": "<p>" });
         await until(() => is(t, "days") && is(t, "other"));
         assert.equal(is(t, "days")!.shows, null);
-        for (const id of ["days", "other"]) t.a.turnExtension(id, true);
+        for (const id of ["days", "other"]) t.turnOn(id);
         await until(() => is(t, "days")!.shows);
         assert.deepEqual(is(t, "days")!.shows, { text: "12", level: 0.4, tone: "warn", tip: "Twelve days to go", image: "" });
         await t.a.extensionDoes("days", "clock", { level: 7 });
@@ -197,7 +197,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         extension(t.home, "maps", { "extension.json": { name: "Maps", page: "page.html" }, "page.html": "<p>" });
         extension(t.home, "looks", { "extension.json": { name: "Looks", style: "style.css" }, "style.css": "" });
         await until(() => t.a.extensions.has("maps") && t.a.extensions.has("looks"));
-        t.a.turnExtension("maps", true);
+        t.turnOn("maps");
         assert.equal(is(t, "maps")!.apart, false);
         t.a.write(boo, '!tool look_up {"what":"maps"}');
         assert.match((await until(() => t.entries("Boo").find((e) => e.tool === "look_up"))).text!, /- window \(.*\): false/);
@@ -218,7 +218,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         const garden = t.a.open({ name: "Garden" });
         await until(() => is(t, "echo"));
         await assert.rejects(t.a.extensionDoes("echo", "post", { room: "garden", text: "Too early" }), /isn't on/);
-        t.a.turnExtension("echo", true);
+        t.turnOn("echo");
         await ready(t, "echo");
         const does = (what: string, ...args: unknown[]): Promise<any> => t.a.extensionAsk("echo", "do", { what, args });
         await does("post", "garden", "All green", { as: "Somebody else" });
@@ -238,7 +238,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         await using t = await agora();
         for (const [id, needs] of [["echo", ["talks"]], ["deaf", ["read", "people"]]] as const) extension(t.home, id, { "program.js": ECHO, "extension.json": { name: id === "echo" ? "Echo" : "Deaf", program: ["node", "program.js"], needs } });
         await until(() => is(t, "echo") && is(t, "deaf"));
-        for (const id of ["echo", "deaf"]) { t.a.turnExtension(id, true); await ready(t, id); }
+        for (const id of ["echo", "deaf"]) { t.turnOn(id); await ready(t, id); }
         const boo = t.a.hatch({ name: "Boo" });
         t.a.write(boo, "!say Fine, thanks.");
         await until(() => heard(t, "echo").some((h) => h.said === "Fine, thanks."));
@@ -257,7 +257,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         await using t = await agora();
         extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"] } });
         await until(() => is(t, "echo"));
-        t.a.turnExtension("echo", true);
+        t.turnOn("echo");
         const { version } = await ready(t, "echo"), first = await t.a.extensionAsk("echo", "pid", null) as number;
         extension(t.home, "echo", { "program.js": `${ECHO}\na.answers({ echo: () => "new" });` });
         await until(() => is(t, "echo")!.version > version);
@@ -268,7 +268,10 @@ suite("Extensions", { concurrency: 4 }, () => {
         const x = await until(() => { const e = is(t, "echo")!; return e.more.length && e; });
         assert.deepEqual([x.on, x.more], [false, ["write"]]);
         await until(() => !is(t, "echo")!.runs);
-        t.a.turnExtension("echo", true);
+        // (somebody says yes to what they see, and it may have changed again since that was drawn)
+        for (const shown of [undefined, [], ["program"], ["tell"]]) assert.throws(() => t.a.turnExtension("echo", true, shown), /Echo wants more now than what you were shown/);
+        assert.deepEqual([is(t, "echo")!.on, is(t, "echo")!.more], [false, ["write"]]);
+        t.a.turnExtension("echo", true, ["write"]);
         await ready(t, "echo");
         assert.deepEqual([is(t, "echo")!.on, is(t, "echo")!.more], [true, []]);
         // a mistake in its first file: it's still there, to say so
@@ -279,13 +282,17 @@ suite("Extensions", { concurrency: 4 }, () => {
         extension(t.home, "echo", { "extension.json": { name: "Echo", program: ["node", "program.js"], needs: ["write"] } });
         await ready(t, "echo");
         assert.equal(is(t, "echo")!.wrong, null);
+        // what they've agreed to once needs no other look
+        t.a.turnExtension("echo", false);
+        t.a.turnExtension("echo", true);
+        await ready(t, "echo");
     });
 
     test("one that falls over is started again once, and all it started ends with it", async () => {
         await using t = await agora();
         extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"] } });
         await until(() => is(t, "echo"));
-        t.a.turnExtension("echo", true);
+        t.turnOn("echo");
         await ready(t, "echo");
         const slow = t.a.extensionAsk("echo", "slow", 5000);
         assert.equal(await t.a.extensionAsk("echo", "echo", "x"), "x", "one that takes long doesn't hold the others up");
@@ -316,14 +323,14 @@ a.answers({ pid: () => process.pid });
 a.on("stop", async () => { await new Promise((r) => setTimeout(r, 700)); await a.store.set("last", process.pid); });`;
             extension(t.home, "slow", { "program.js": SLOW, "extension.json": { name: "Slow", program: ["node", "program.js"] } });
             await until(() => is(t, "slow"));
-            t.a.turnExtension("slow", true);
+            t.turnOn("slow");
             const { version } = await ready(t, "slow"), first = await t.a.extensionAsk("slow", "pid", null);
             extension(t.home, "slow", { "program.js": `${SLOW}\n// changed` });
             await until(() => is(t, "slow")!.version > version);
             // (the first one is still finishing)
-            t.a.turnExtension("slow", true);
+            t.turnOn("slow");
             t.a.turnExtension("slow", false);
-            t.a.turnExtension("slow", true);
+            t.turnOn("slow");
             const second = await t.a.extensionAsk("slow", "pid", null);
             assert.equal(await t.a.extensions.does("slow", "store.get", { key: "last" }), first, "it had the time to save, before the next one began");
             await new Promise((r) => setTimeout(r, 1200));
@@ -339,7 +346,7 @@ a.on("stop", async () => { await new Promise((r) => setTimeout(r, 700)); await a
         await using t = await agora();
         extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"], needs: ["tasks"] } });
         await until(() => is(t, "echo"));
-        t.a.turnExtension("echo", true);
+        t.turnOn("echo");
         await ready(t, "echo");
         const does = (what: string, ...args: unknown[]): Promise<any> => t.a.extensionAsk("echo", "do", { what, args }), task = does("task", "!wait 600\nSum it up", { options: ["--effort", "low"] });
         await until(() => t.a.busy().includes("Echo"));
@@ -394,7 +401,7 @@ a.on("stop", async () => { await new Promise((r) => setTimeout(r, 700)); await a
         const t = await agora();
         fromGuide(t.home, "errands");
         await until(() => is(t, "errands"));
-        t.a.turnExtension("errands", true);
+        t.turnOn("errands");
         await ready(t, "errands");
         await t.a.extensionAsk("errands", "add", { what: "Eggs" });
         await using u = await t.again();

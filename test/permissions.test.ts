@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { suite, test } from "node:test";
 import { agora, folder, remove, until } from "./help.ts";
 import { claude } from "../src/core/claude.ts";
+import { isFree, setupIn, strays, WINDOWS } from "../src/core/running.ts";
 import { pace } from "../src/core/session.ts";
 
 suite("permissions", { concurrency: 4 }, () => {
@@ -30,6 +31,36 @@ test("all that a yes is about is shown", () => {
     assert.match(asked("mcp__mail__send_it", { text: "x".repeat(30_000) })[1]!, /x\n\(and \d{5} more characters\)$/, "and if that's too much, it says so");
 });
 
+test("what programs go by is never written without a question, wherever it may write", () => {
+    const own = fs.realpathSync.native(folder()), far = fs.realpathSync.native(folder()), at = (f: string): string => path.join(own, f);
+    fs.mkdirSync(at(".git/hooks"), { recursive: true });
+    fs.symlinkSync(far, at("out"), "junction");
+    fs.symlinkSync(at(".git"), at("in"), "junction");
+    for (const f of ["a.txt", "memory/a.md", "src/.gitignore", ".editorconfig", "a.b/c.d", "plan (1).md", "git"]) assert.deepEqual([isFree(at(f), [own]), strays(at(f), [own])], [true, false], f);
+    const set = [".git/hooks/pre-commit", ".codex/config.toml", ".mcp.json", "sub/.claude/settings.json", ".github/hooks/a.json", ".gitignore/a", "in/hooks/pre-commit", "in/config", ...(WINDOWS ? [".GIT/config", "CLAUDE~1/settings.json", "a.txt:b", ".mcp.json.", "sub./a"] : [])];
+    for (const f of [...set, "out/a.txt", ...setupIn("").map((f) => `${f}/a`)]) assert.deepEqual([isFree(at(f), [own]), strays(at(f), [own])], [false, true], f);
+    assert.deepEqual([isFree(path.join(far, "a"), [own]), strays(path.join(far, "a"), [own])], [false, false], "it asks about others by itself");
+    assert.ok(isFree(path.join(far, ".x", "a"), [own, path.join(far, ".x")]), "a folder may be hidden itself");
+});
+
+test("Claude Code doesn't know what the others go by, so it's told to ask about that", async () => {
+    await using t = await agora();
+    const work = path.join(t.home, "..", `${path.basename(t.home)}-work`);
+    fs.mkdirSync(work);
+    try {
+        const [asks, free] = (["edits", "never"] as const).map((permissions) => t.a.hatch({ name: permissions, permissions, folder: work })), its = async (id: string): Promise<string[]> => {
+            const file = path.join(t.home, "run", id, "settings.json");
+            t.a.wake(id);
+            await until(() => fs.existsSync(file));
+            return (JSON.parse(fs.readFileSync(file, "utf8")) as { permissions: { ask?: string[] } }).permissions.ask ?? [];
+        };
+        const all = await its(asks!);
+        for (const d of [work, t.a.home.folderOf(asks!)]) for (const f of [".codex/**", ".agents/**", ".github/mcp.json"]) assert.ok(all.some((r) => r.startsWith("Edit(//") && r.endsWith(`/${path.basename(d)}/${f})`)), `${d} ${f}`);
+        assert.ok(!all.some((r) => /\.(git|claude|vscode)\b/.test(r)), "its own judge looks at those");
+        assert.deepEqual(await its(free!), []);
+    } finally { await t.a.close(); remove(work); }
+});
+
 test("what others are started with, and the keys they speak with, are nothing to read for anybody", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" });
@@ -37,6 +68,8 @@ test("what others are started with, and the keys they speak with, are nothing to
     await t.idle(boo);
     const { permissions } = JSON.parse(fs.readFileSync(path.join(t.home, "run", boo, "settings.json"), "utf8")) as { permissions: { deny: string[] } };
     for (const what of ["allowed.json", "door.json", "run/**"]) assert.ok(permissions.deny.some((r) => r.startsWith("Read(//") && r.endsWith(`/${what})`)), what);
+    // (nor can it write who it is, or what was said to it)
+    for (const what of ["allowed.json", "boo/assistant.json", "boo/talk.jsonl", "boo/mail.json"]) assert.ok(permissions.deny.some((r) => r.startsWith("Edit(//") && r.endsWith(`/${what})`)), what);
 });
 
 test("a permission is asked in the window, and answered from there", async () => {

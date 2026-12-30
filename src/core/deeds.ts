@@ -13,6 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
 import { keysOf, written } from "../shared/keys.ts";
+import { bare } from "../shared/names.ts";
 import { arranged, partOf, PARTS } from "../shared/parts.ts";
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
@@ -43,6 +44,12 @@ export interface System {
 }
 
 type Args = Record<string, unknown>;
+/** What changes, line by line, for the user to read. What gives something away comes first, and what's long comes last: it could
+ *  have pushed the rest out of sight. */
+interface Row { key: string; before: string; after: string; late: number }
+const LONG = 200;
+/** (a text of several lines stands apart: none of them can pass for one of ours) */
+const named = (name: string, s: string): string => (s.includes("\n") ? `${name}:\n${s.split("\n").map((l) => `    ${l}`).join("\n")}` : `${name}: ${s}`);
 interface Field<T = unknown> {
     /** What it's for, in a few words. */
     about: string;
@@ -50,6 +57,8 @@ interface Field<T = unknown> {
     free?: true;
     /** Not asked when an assistant changes its own. */
     own?: true;
+    /** What a yes gives away: that's what the user reads first. */
+    much?: true;
     choices?: (x: { a: Agora; is: T }) => Record<string, string> | string[];
     /** Makes it out of what was given, or throws what's wrong with that. */
     as(v: unknown, x: { a: Agora; is: T }): unknown;
@@ -95,22 +104,22 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
     coat: { about: "the colour of its body", own: true, choices: ({ a, is }) => a.bodies[is.species]?.coats ?? [], as: (v, { a, is }) => one(a.bodies[is.species]?.coats ?? [], v) },
     pinned: { about: "whether it's in the list while it's asleep too", free: true, as: yes, show: truth("always", "while it's awake") },
     resumes: { about: "whether it goes on where it was when Agorable is closed and opened again, or begins again from its memory", own: true, as: yes, show: truth("goes on where it was", "begins again") },
-    always: { about: "whether it's awake all the time, from when Agorable starts. If not, it's awake when it's needed", as: yes, show: truth("all the time", "when needed") },
-    first: { about: "what it has to do when it starts with nobody writing to it. Empty: nothing", as: words(4000) },
-    folder: { about: "the folder it works on, as a full path. Empty: nothing in particular", as: folder },
+    always: { about: "whether it's awake all the time, from when Agorable starts. If not, it's awake when it's needed", much: true, as: yes, show: truth("all the time", "when needed") },
+    first: { about: "what it has to do when it starts with nobody writing to it. Empty: nothing", much: true, as: words(4000) },
+    folder: { about: "the folder it works on, as a full path. Empty: nothing in particular", much: true, as: folder },
     harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v) },
     model: { about: "the model it runs on", choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => one(models(a, is.harness), v) },
-    permissions: { about: "how much it asks before it does something. Empty: as in the settings. With a model that comes from somewhere else than its program's own plan, nobody can check what it does: auto is the same as edits then", choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: (v: keyof typeof HOW_MUCH | null) => (v ? HOW_MUCH[v] : "as in the settings") },
+    permissions: { about: "how much it asks before it does something. Empty: as in the settings. With a model that comes from somewhere else than its program's own plan, nobody can check what it does: auto is the same as edits then", much: true, choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: (v: keyof typeof HOW_MUCH | null) => (v ? HOW_MUCH[v] : "as in the settings") },
     wakes: {
-        about: 'whom it may wake up without asking: a list of ids, or "anybody"',
+        about: 'whom it may wake up without asking: a list of ids, or "anybody"', much: true,
         as: (v, { a, is }) => (v === "anybody" ? v : (Array.isArray(v) ? v : String(v ?? "").split(",").filter((x) => x.trim())).map((x) => { const who = a.find(x); if (!who || who.id === is.id) throw new Error(who ? "it can't be itself" : `there's no assistant called "${String(x)}"`); return who.id; })),
         show: (v: Assistant["wakes"], a) => (v === "anybody" ? "anybody" : v.map(a.name).join(", ")),
     },
     ownMemory: { about: "whether it remembers in a way of its own, from before it came here. If not, Agorable keeps its memory", as: yes, show: truth("its own way", "Agorable keeps it") },
-    config: { about: "another folder where the program it runs on has its settings and its sign-in, as a full path. Empty: the usual one. Few people need that", as: folder },
-    options: { about: "options for the program it runs on, as they'd be typed in a terminal. Few people need that", as: words(4000) },
+    config: { about: "another folder where the program it runs on has its settings and its sign-in, as a full path. Empty: the usual one. Few people need that", much: true, as: folder },
+    options: { about: "options for the program it runs on, as they'd be typed in a terminal. Few people need that", much: true, as: words(4000) },
     env: {
-        about: "variables for its environment, by name. Those you give are added; null takes one away. Few people need that",
+        about: "variables for its environment, by name. Those you give are added; null takes one away. Few people need that", much: true,
         as: (v, { is }) => {
             if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error('it\'s names and values: {"NAME": "value"}');
             const all: Record<string, string> = { ...is.env };
@@ -176,7 +185,7 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     sound: { about: "whether there's a sound when the user is told something", free: true, as: yes, show: truth("yes", "no") },
     visits: { about: "how the user is told: whoever has something for them comes out on their desktop, says it and goes back in, or it's a notification of the system", free: true, as: yes, show: truth("in person", "with a notification") },
     tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's for them", all: "Everything", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v) },
-    permissions: { about: "how much the assistants ask before they do something, when their card doesn't say", choices: () => HOW_MUCH, as: (v) => one(HOW_MUCH, v), show: (v: keyof typeof HOW_MUCH) => HOW_MUCH[v] },
+    permissions: { about: "how much the assistants ask before they do something, when their card doesn't say", much: true, choices: () => HOW_MUCH, as: (v) => one(HOW_MUCH, v), show: (v: keyof typeof HOW_MUCH) => HOW_MUCH[v] },
     stays: { about: "whether everybody stays at work when the window is closed. If not, that quits", as: yes, show: truth("everybody stays at work", "quit") },
     chatsOn: { about: "the program that new chats run on, and new assistants when nobody says which", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v), show: (v: string, a) => programs(a)[v] ?? "the first one that's there" },
     chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || a.usual), as: (v, { a, is }) => one(models(a, is.chatsOn || a.usual), v) },
@@ -301,8 +310,8 @@ export class Deeds {
     // ---------- something changes ----------
 
     /** What was given for those fields, made into what they hold. And how the user is shown the difference. */
-    private patch<T extends object>(from: Record<string, Field<T>>, is: T, to: Args, own: boolean, what: string, also: string[] = []): { patch: Partial<T>; before: string; after: string; free: boolean } {
-        const now = { ...is } as Record<string, unknown>, patch: Record<string, unknown> = {}, wrong: string[] = [], before: string[] = [], after: string[] = [];
+    private patch<T extends object>(from: Record<string, Field<T>>, is: T, to: Args, own: boolean, what: string, also: string[] = []): { patch: Partial<T>; before: string; after: string; rows: Row[]; free: boolean } {
+        const now = { ...is } as Record<string, unknown>, patch: Record<string, unknown> = {}, wrong: string[] = [], rows: Row[] = [];
         let free = true;
         for (const key of Object.keys(to)) if (!from[key]) throw new Error(`${what} has no "${key}". It has: ${[...Object.keys(from), ...also].join(", ")}.${key === "times" ? " For something at a set time, there's set_time." : ""}`);
         // (in the order of the table: a colour depends on the body, a model on the program)
@@ -313,12 +322,13 @@ export class Deeds {
             if (JSON.stringify(was) === JSON.stringify(now[key])) continue;
             const show = (v: unknown, given?: unknown): string => (f.show ? f.show(v as never, this.a, given) : v === null ? "" : String(v)) || "nothing";
             patch[key] = now[key];
-            before.push(`${called(key)}: ${show(was)}`);
-            after.push(`${called(key)}: ${show(now[key], to[key])}`);
+            const row = { key, before: named(called(key), show(was)), after: named(called(key), show(now[key], to[key])) };
+            rows.push({ ...row, late: (row.after.length > LONG || row.after.includes("\n") ? 2 : 0) + (f.much ? 0 : 1) });
             free &&= !!f.free || (!!f.own && own);
         }
+        rows.sort((x, y) => x.late - y.late);
         if (wrong.length) throw new Error(`Nothing was changed. ${wrong.join(". ")}.`);
-        return { patch: patch as Partial<T>, before: before.join("\n"), after: after.join("\n"), free };
+        return { patch: patch as Partial<T>, before: rows.map((r) => r.before).join("\n"), after: rows.map((r) => r.after).join("\n"), rows, free };
     }
 
     private async change(me: string, args: Args): Promise<Deed | string> {
@@ -343,9 +353,10 @@ export class Deeds {
             const r = a.room(m.id), { members, add, remove, draw, ...rest } = to as Args, asked = draw === undefined ? "" : drawn(draw, rest), c = this.patch(ROOM, r, rest, false, "A room (it also has draw, members, add and remove)"), who = (x: unknown): string[] => all(x).map((s) => this.someone(me, s).id);
             const next = [...new Set([...(members === undefined ? r.members : who(members)), ...who(add)])].filter((x) => !who(remove).includes(x)), come = next.filter((x) => !r.members.includes(x)), go = r.members.filter((x) => !next.includes(x)), there = (x: string[]): string => `Who's in it: ${x.map(a.name).join(", ") || "nobody"}`;
             // (the user is asked about that one when there's something to see)
-            const draws = (): string => { void a.drawFor(me, r.id, asked); return `It's being drawn, and that takes half a minute or so. ${a.live(me).permissions === "never" ? "It goes there by itself" : "The user sees it then, and says whether it goes there"}. You'll be told: don't wait for it in this turn.`; };
+            const draws = (): string => { void a.drawFor(me, r.id, asked); return `It's being drawn, and that takes half a minute or so. ${a.awake.get(me)?.free ? "It goes there by itself" : "The user sees it then, and says whether it goes there"}. You'll be told: don't wait for it in this turn.`; };
             if (!Object.keys(c.patch).length && !come.length && !go.length) return asked ? draws() : SAME;
             const moved = come.length || go.length;
+            if (c.patch.name && bare(c.patch.name) !== bare(r.name)) a.isFreeRoom(c.patch.name);
             return {
                 what: `Change the room ${r.name}`, detail: asked ? `And have another picture drawn for it, that you'll see first: ${asked}` : "", change: { before: [c.before, moved ? there(r.members) : ""].filter(Boolean).join("\n"), after: [c.after, moved ? there(next) : ""].filter(Boolean).join("\n") }, free: c.free && !moved,
                 act: () => { if (Object.keys(c.patch).length) a.changeRoom(r.id, c.patch); for (const x of come) a.join(r.id, x); for (const x of go) a.leave(r.id, x); return `It's done. ${a.room(r.id).name} (id: ${r.id}) has ${a.room(r.id).members.map(a.name).join(", ") || "nobody"} in it, and the user.${asked ? ` As for its picture: ${draws()}` : ""}`; },
@@ -414,10 +425,14 @@ export class Deeds {
         const c = this.patch(CARD, blank, given, false, "A card"), into = all(rooms).map((x) => { const r = a.roomNamed(x); if (!r) throw new Error(`There's no room called "${x}".`); return r; }), who = { ...blank, ...c.patch } as Assistant;
         a.check(who);
         if (notes.length && who.ownMemory) throw new Error("It remembers in a way of its own (ownMemory), so what it should know goes in there.");
-        const seen = c.after.split("\n").filter((l) => !/^(Name|Body|Colour): /.test(l)), known = who.folder && !who.ownMemory ? a.movesIn(who.folder).known : null;
-        if (known) seen.push(`Copied into its memory: what ${known.from} has learned there${known.many ? ` (${known.many} thing${known.many > 1 ? "s" : ""})` : ""}`);
+        const seen = c.rows.filter((r) => !["name", "species", "coat"].includes(r.key)), known = who.folder && !who.ownMemory ? a.movesIn(who.folder).known : null, long = (r: Row): boolean => r.late > 1;
+        const wakes = first ? named("Wakes up at once, with this to read", first) : "", learned = known ? `Copied into its memory: what ${known.from} has learned there${known.many ? ` (${known.many} thing${known.many > 1 ? "s" : ""})` : ""}` : "", short = wakes.length <= LONG;
         return {
-            what: `Hatch ${who.name}, a new assistant`, detail: [...seen, ...(notes.length ? ["What it knows from the start:", ...notes.map((n) => `- ${n}`)] : []), into.length ? `Rooms: ${into.map((r) => r.name).join(", ")}` : "", first ? `Wakes up at once, with this to read: ${first}` : ""].filter(Boolean).join("\n"), free: false,
+            what: `Hatch ${who.name}, a new assistant`, free: false,
+            detail: [
+                ...seen.filter((r) => !long(r)).map((r) => r.after), learned, into.length ? `Rooms: ${into.map((r) => r.name).join(", ")}` : "", short ? wakes : "",
+                ...(notes.length ? ["What it knows from the start:", ...notes.map((n) => `- ${n}`)] : []), short ? "" : wakes, ...seen.filter(long).map((r) => r.after),
+            ].filter(Boolean).join("\n"),
             act: () => {
                 const id = a.hatch(who, { notes, chat: me.startsWith("chat:") ? me.slice(5) : null });
                 for (const r of into) a.join(r.id, id);
@@ -431,7 +446,7 @@ export class Deeds {
     private makeRoom(me: string, args: Args): Deed {
         const { a } = this, { members, draw, ...rest } = args, asked = draw === undefined ? "" : drawn(draw, rest), blank: RoomInfo = { id: "", name: "", about: "", scene: "square", view: "chat", drawn: [], color: freshColor(a.allRooms()), members: [] };
         const c = this.patch(ROOM, blank, { ...rest, name: rest.name ?? "" }, false, "A room (it also has draw and members)"), inside = [...new Set(all(members).map((x) => this.someone(me, x).id))], r = { ...blank, ...c.patch, members: inside };
-        if (a.roomNamed(r.name)) throw new Error(`There's a room called "${r.name}" already.`);
+        a.isFreeRoom(r.name);
         return { what: `Make a room, ${r.name}`, detail: [inside.length ? `With ${list(["you", ...inside.map(a.name)])}` : "With nobody but you", r.about ? `What it's about: ${r.about}` : "", asked ? `What's behind it, once it's drawn: ${asked}` : ""].filter(Boolean).join("\n"), free: false, act: () => { const { id: _, ...is } = r, id = a.open(is); if (asked) void a.drawFor(me, id, asked, true); return `The room ${r.name} is there (id: ${id}).${asked ? " Its picture is being drawn, and will be there in half a minute or so." : ""}`; } };
     }
 

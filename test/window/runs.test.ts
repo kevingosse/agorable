@@ -69,6 +69,9 @@ test("one is agreed to, a chat runs on it, and when it's off that's said where i
         await runs.click();
         await page.waitForSelector(".menu-title:text-is(\"Nova isn't on\")");
         await page.click('.menu-item:has-text("Turn Nova on again")');
+        // (with what it wants, as anywhere else)
+        await page.waitForSelector('.sheet:has-text("Turn Nova on?") h4:text-is("What it wants")');
+        await page.click('.sheet button:text-is("Turn it on")');
         await page.waitForFunction(() => /^Nova 7\.1\.0$/.test(document.querySelector(".card .runs-with")?.getAttribute("title") ?? ""));
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
@@ -81,7 +84,7 @@ test("nobody's signed in to one that has no terminal: that's done where the firs
     try {
         // (with nothing else there, that's what new chats run on)
         await page.waitForSelector(".welcome");
-        await t.call("turnExtension", "nova", true);
+        await t.turnOn("nova");
         await page.waitForSelector('.chip.runs-with:text-is("Nova, your usual model")');
         await page.fill(".composer textarea", "Hello");
         await needs.locator("text=Nobody's signed in to Nova").waitFor();
@@ -113,7 +116,7 @@ test("somebody runs on one that isn't signed in: it's said in their conversation
     brings(home);
     const t = await start({ home, env: { PRETEND_SIGNED: "out", PRETEND_ACP: JSON.stringify({ ways: [{ id: "browser", name: "In the browser" }] }) } }), { page } = t;
     try {
-        await t.call("turnExtension", "nova", true);
+        await t.turnOn("nova");
         await t.has((s) => s.harnesses.some((h: { id: string }) => h.id === "nova"));
         const boo = await t.call<string>("hatch", { name: "Boo", harness: "nova" });
         await page.click(`.row[data-id="${boo}"]`);

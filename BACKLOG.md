@@ -126,6 +126,20 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] For who wants that, news comes in person instead of with a notification: whoever has something to say comes out, says it, and goes back in
 - [x] Ctrl+Space asks anything from anywhere; it can be another key, or none
 
+### 13. Made sure of, before anybody relies on it
+
+Three reviews went over all of it: what a program or an assistant could do without being asked, what could get lost, and the window.
+
+- [x] What's written is read, and only once: also when the computer goes off, when a program ends by itself or doesn't start, when nobody's signed in, when the disk is full, or when Agorable is closed at that very moment
+- [x] No two Agorables work in the same folder, and quitting always comes to an end
+- [x] Where an assistant may write without asking, it still asks before it changes what other programs go by (`.git`, `.claude`, `.vscode` and so on). And what's on its card isn't in a file that it could change
+- [x] A question begins with what a yes gives away, and long texts come last. A yes to an extension is a yes to what was shown. Nobody can be called like somebody else, or "You"
+- [x] No message can hold up the window, whatever it's made of
+- [ ] A question takes no answer before anybody could have read it, and what's typed stays where it was typed
+- What stays as it is, and is good to know:
+  - What's said about files holds for the tools that write them. A command can write anywhere: that's why commands are asked about, or judged
+  - A task (what an extension has done by an AI, with nobody there) can't ask. So it isn't allowed to do what it would have to ask about
+
 ## What takes something that isn't here
 
 - [ ] A Mac, by hand: everything there was written without one

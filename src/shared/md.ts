@@ -6,6 +6,9 @@
 // be on its way. Everything is escaped, so a message can't bring markup of its own. Only web addresses and files of this
 // computer become links, and only pictures that are here are shown: asking for one from somewhere else would tell that place
 // what's being read, or worse, whatever was put in its address.
+//
+// It's all read in one go, whatever is in there: a pattern that goes through the rest of a long line again and again would let one
+// message stop the whole window.
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -19,24 +22,54 @@ const file = (s: string, shown: string, cls = "path"): string => `<a class="${cl
 const site = (url: string, shown: string): string => `<a href="${esc(url)}" target="_blank">${shown}</a>`;
 /** "file:///C:/x%20y.png" and "<C:\x y.png>" are ways to write a path too. */
 const target = (s: string): string => {
-    const at = s.trim().replace(/^<(.*)>$/, "$1").replace(/\s+"[^"]*"$/, ""), local = /^file:\/\/\/?(.+)$/i.exec(at)?.[1];
+    const at = s.trim().replace(/^<(.*)>$/, "$1").replace(/\s"[^"]*"$/, "").trimEnd(), local = /^file:\/\/\/?(.+)$/i.exec(at)?.[1];
     if (!local) return at;
     try { const p = decodeURIComponent(local); return /^[A-Za-z]:/.test(p) ? p : `/${p.replace(/^\/+/, "")}`; } catch { return at; }
 };
-const TO = String.raw`\((<[^>\n]*>|[^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\)`;
+const TO = String.raw`\((<[^<>\n]*>|[^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\)`;
+
+/** The code in a line, between as many ` as it began with. */
+function codes(s: string, keep: (code: string) => string): string {
+    const runs = [...s.matchAll(/`+/g)], next: number[] = [], last = new Map<number, number>();
+    for (let i = runs.length - 1; i >= 0; i--) { const n = runs[i]![0].length; next[i] = last.get(n) ?? -1; last.set(n, i); }
+    let out = "", from = 0;
+    for (let i = 0; i < runs.length; i++) {
+        const to = next[i]!, a = runs[i]!;
+        if (to < 0) continue;
+        out += s.slice(from, a.index) + keep(s.slice(a.index + a[0].length, runs[to]!.index));
+        from = runs[to]!.index + a[0].length;
+        i = to;
+    }
+    return out + s.slice(from);
+}
+/** What stands between two of the same marks. apart: not in the middle of a word. */
+function between(s: string, mark: string, open: string, close: string, apart = false): string {
+    const free = (c: string | undefined): boolean => !apart || !c || !/[\p{L}\p{N}_]/u.test(c), solid = (c: string | undefined): boolean => !!c && /\S/.test(c), ends: number[] = [];
+    for (let i = s.indexOf(mark); i >= 0; i = s.indexOf(mark, i + 1)) if (solid(s[i - 1]) && free(s[i + mark.length])) ends.push(i);
+    let out = "", from = 0, e = 0;
+    for (let i = ends.length ? s.indexOf(mark) : -1; i >= 0;) {
+        const inside = i + mark.length;
+        if (!solid(s[inside]) || !free(s[i - 1])) { i = s.indexOf(mark, i + 1); continue; }
+        while (e < ends.length && ends[e]! <= inside) e++;
+        if (e === ends.length) break;
+        out += s.slice(from, i) + open + s.slice(inside, ends[e]) + close;
+        from = ends[e]! + mark.length;
+        i = s.indexOf(mark, from);
+    }
+    return out + s.slice(from);
+}
 
 /** What's inside of a line. */
 export function line(text: string): string {
     // (what's done is put aside, so that nothing that comes later finds something to change in it)
     const done: string[] = [], keep = (html: string): string => `\uE000${done.push(html) - 1}\uE001`;
-    const s = text.replace(/[\uE000\uE001]/g, "")
-        .replace(/(`+)(?!`)(.*?[^`])\1(?!`)/g, (_, __, c: string) => { const code = / .* /.test(c) && /^ .*[^ ].* $/.test(c) ? c.slice(1, -1) : c; return keep(`<code>${isPath(code) ? file(code, esc(code)) : esc(code)}</code>`); })
-        .replace(new RegExp(`!\\[([^\\]\n]*)\\]${TO}`, "g"), (_, alt: string, to: string) => {
+    const s = codes(text.replace(/[\uE000\uE001]/g, ""), (c) => { const code = c.startsWith(" ") && c.endsWith(" ") && c.trim() ? c.slice(1, -1) : c; return keep(`<code>${isPath(code) ? file(code, esc(code)) : esc(code)}</code>`); })
+        .replace(new RegExp(`!\\[([^[\\]\n]*)\\]${TO}`, "g"), (_, alt: string, to: string) => {
             const at = target(to);
             if (isPath(at) && PICTURE.test(at)) return keep(file(at, `<img src="/picture?path=${encodeURIComponent(at)}" alt="${esc(alt)}" draggable="false">`, "path picture"));
             return isPath(at) ? keep(file(at, esc(alt || at))) : /^https?:\/\//i.test(at) ? keep(site(at, esc(alt || at))) : alt;
         })
-        .replace(new RegExp(`\\[([^\\]\n]+)\\]${TO}`, "g"), (whole, name: string, to: string) => {
+        .replace(new RegExp(`\\[([^[\\]\n]+)\\]${TO}`, "g"), (whole, name: string, to: string) => {
             const at = target(to), shown = line(name);
             if (/^https?:\/\/\S+$/i.test(at)) return keep(site(at, shown));
             if (isPath(at)) return keep(file(at, shown));
@@ -47,20 +80,28 @@ export function line(text: string): string {
         .replace(/(^|[\s(])(https?:\/\/[^\s<]*[^\s<.,;:!?)*_])/g, (_, before: string, url: string) => before + keep(site(url, esc(url))))
         .replace(LOOSE, (_, before: string, at: string) => before + keep(file(at, esc(at))))
         .replace(/\\([\\`*_{}[\]()#+.!|>~-])/g, (_, c: string) => keep(esc(c)));
-    return esc(s)
-        .replace(/\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*/g, "<b><i>$1</i></b>")
-        .replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, "<b>$1</b>")
-        .replace(/(^|[^\p{L}\p{N}_])__(?=\S)(.+?)(?<=\S)__(?![\p{L}\p{N}_])/gu, "$1<b>$2</b>")
+    const loud = between(between(between(esc(s), "***", "<b><i>", "</i></b>"), "**", "<b>", "</b>"), "__", "<b>", "</b>", true);
+    return between(loud
         .replace(/(^|[^\p{L}\p{N}*])\*(?=[^\s*])([^*]*[^\s*])\*(?![\p{L}\p{N}*])/gu, "$1<i>$2</i>")
-        .replace(/(^|[^\p{L}\p{N}_])_(?=[^\s_])([^_]*[^\s_])_(?![\p{L}\p{N}_])/gu, "$1<i>$2</i>")
-        .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "<s>$1</s>")
+        .replace(/(^|[^\p{L}\p{N}_])_(?=[^\s_])([^_]*[^\s_])_(?![\p{L}\p{N}_])/gu, "$1<i>$2</i>"), "~~", "<s>", "</s>")
         .replace(/\uE000(\d+)\uE001/g, (_, i: string) => done[Number(i)]!);
 }
 
-const FENCE = /^( *)(`{3,}|~{3,}) *([^\s`]*)[^`]*$/, TITLE = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/, RULE = /^ {0,3}([-*_])(?: *\1){2,} *$/, QUOTE = /^ {0,3}> ?/;
+const FENCE = /^( *)(`{3,}|~{3,}) *([^\s`]*)[^`]*$/, TITLE = /^ {0,3}(#{1,6})\s+(.*)$/, RULE = /^ {0,3}([-*_])(?: *\1){2,} *$/, QUOTE = /^ {0,3}> ?/;
 const ITEM = /^( *)([-*+•]|\d{1,9}[.)])(?: +(.*))?$/, DIVIDER = /^ *\|?(?: *:?-+:? *\|)+(?: *:?-+:?)? *\|? *$/;
 const indent = (l: string): number => l.search(/\S/);
 const begins = (l: string): boolean => FENCE.test(l) || TITLE.test(l) || RULE.test(l) || QUOTE.test(l) || ITEM.test(l);
+
+/** The words of a title. The # that may be after them too aren't among them. */
+function titled(s: string): string {
+    const t = s.trimEnd();
+    let end = t.length;
+    while (t[end - 1] === "#") end--;
+    return end && /\S/.test(t[end - 1]!) ? t : t.slice(0, end).trimEnd();
+}
+
+// (deeper than that, or with more columns, it's no longer something to read)
+const DEEP = 12, WIDE = 40;
 
 /** The cells of a row. A | in some code, or after a backslash, is only a |. */
 function cells(row: string): string[] {
@@ -72,25 +113,29 @@ function cells(row: string): string[] {
     return all.map((c) => c.trim());
 }
 
-function blocks(all: string[]): string[] {
+function blocks(all: string[], deep = 0): string[] {
+    if (deep > DEEP) return [`<p>${esc(all.join("\n"))}</p>`];
     const out: string[] = [];
     for (let i = 0; i < all.length;) {
         const l = all[i]!;
         let m: RegExpExecArray | null;
         if (!l.trim()) i++;
         else if ((m = FENCE.exec(l))) {
-            const [, pad = "", mark = "", lang = ""] = m, end = new RegExp(`^ *\\${mark.charAt(0)}{${mark.length},} *$`), over = all.findIndex((x, j) => j > i && end.test(x)), body = all.slice(i + 1, over < 0 ? undefined : over).map((x) => (x.slice(0, pad.length).trim() ? x.trimStart() : x.slice(pad.length)));
+            const [, pad = "", mark = "", lang = ""] = m, end = new RegExp(`^ *\\${mark.charAt(0)}{${mark.length},} *$`);
+            let over = i + 1;
+            while (over < all.length && !end.test(all[over]!)) over++;
+            const body = all.slice(i + 1, over).map((x) => (x.slice(0, pad.length).trim() ? x.trimStart() : x.slice(pad.length)));
             out.push(`<pre${lang ? ` data-lang="${esc(lang)}"` : ""}><button class="copy" type="button">Copy</button><code>${esc(body.join("\n"))}</code></pre>`);
-            i = over < 0 ? all.length : over + 1;
-        } else if ((m = TITLE.exec(l))) { out.push(`<p class="title t${Math.min(4, m[1]!.length)}"><b>${line(m[2]!)}</b></p>`); i++; }
+            i = over + 1;
+        } else if ((m = TITLE.exec(l))) { out.push(`<p class="title t${Math.min(4, m[1]!.length)}"><b>${line(titled(m[2]!))}</b></p>`); i++; }
         else if (RULE.test(l)) { out.push("<hr>"); i++; }
         else if (QUOTE.test(l)) {
             const inside: string[] = [];
             for (; i < all.length && all[i]!.trim() && (QUOTE.test(all[i]!) || !begins(all[i]!)); i++) inside.push(all[i]!.replace(QUOTE, ""));
-            out.push(`<blockquote>${blocks(inside).join("")}</blockquote>`);
-        } else if ((m = ITEM.exec(l)) && m[3] !== undefined) i = list(all, i, out);
-        else if (l.includes("|") && DIVIDER.test(all[i + 1] ?? "") && cells(l).length === cells(all[i + 1]!).length) {
-            const head = cells(l), side = cells(all[i + 1]!).map((c) => (/^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : "")), row = (r: string[], tag: string): string => `<tr>${head.map((_, c) => `<${tag}${side[c] ? ` class="${side[c]}"` : ""}>${line(r[c] ?? "")}</${tag}>`).join("")}</tr>`, rows: string[] = [];
+            out.push(`<blockquote>${blocks(inside, deep + 1).join("")}</blockquote>`);
+        } else if ((m = ITEM.exec(l)) && m[3] !== undefined) i = list(all, i, out, deep);
+        else if (isTable(l, all[i + 1])) {
+            const head = cells(l), side = cells(all[i + 1]!).map((c) => (/^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : "")), row = (r: string[], tag: string): string => `<tr>${r.slice(0, head.length).map((s, c) => `<${tag}${side[c] ? ` class="${side[c]}"` : ""}>${line(s)}</${tag}>`).join("")}${r.length < head.length ? `<${tag}${head.length - r.length > 1 ? ` colspan="${head.length - r.length}"` : ""}></${tag}>` : ""}</tr>`, rows: string[] = [];
             for (i += 2; i < all.length && all[i]!.includes("|") && all[i]!.trim(); i++) rows.push(row(cells(all[i]!), "td"));
             out.push(`<div class="table"><table><thead>${row(head, "th")}</thead><tbody>${rows.join("")}</tbody></table></div>`);
         } else {
@@ -102,8 +147,15 @@ function blocks(all: string[]): string[] {
     return out;
 }
 
+/** Whether a table begins there. */
+function isTable(l: string, under = ""): boolean {
+    if (!l.includes("|") || !DIVIDER.test(under)) return false;
+    const wide = cells(l).length;
+    return wide <= WIDE && wide === cells(under).length;
+}
+
 /** A list, and those that are in it. Models put two, three or four spaces before what's inside of an item: all of those will do. */
-function list(all: string[], from: number, out: string[]): number {
+function list(all: string[], from: number, out: string[], deep: number): number {
     const first = ITEM.exec(all[from]!)!, at = first[1]!.length, number = /\d/.test(first[2]!), items: string[] = [];
     let i = from;
     while (i < all.length) {
@@ -116,13 +168,15 @@ function list(all: string[], from: number, out: string[]): number {
                 // (an empty line only goes with it when something of it comes after)
                 let next = i;
                 while (next < all.length && !all[next]!.trim()) next++;
-                if (next < all.length && indent(all[next]!) > at + 1) { inside.push(""); continue; }
-                break;
+                if (next === all.length || indent(all[next]!) <= at + 1) break;
+                for (; i < next; i++) inside.push("");
+                i--;
+                continue;
             }
             if (indent(l) > at + 1 || (!begins(l) && inside.at(-1) !== "" && all[i - 1]!.trim())) inside.push(l); else break;
         }
-        const pad = Math.min(...inside.filter((l) => l.trim() && indent(l) > at + 1).map(indent)), task = /^\[([ xX])\] +(.*)$/.exec(m[3]);
-        const html = blocks([task ? `${task[1] === " " ? "☐" : "☑"} ${task[2]!}` : m[3], ...inside.map((l) => (indent(l) >= pad ? l.slice(pad) : l.trimStart()))]);
+        const pad = inside.reduce((least, l) => (l.trim() && indent(l) > at + 1 ? Math.min(least, indent(l)) : least), Infinity), task = /^\[([ xX])\] +(.*)$/.exec(m[3]);
+        const html = blocks([task ? `${task[1] === " " ? "☐" : "☑"} ${task[2]!}` : m[3], ...inside.map((l) => (indent(l) >= pad ? l.slice(pad) : l.trimStart()))], deep + 1);
         items.push(`<li>${html.join("").replace(/^<p>([\s\S]*?)<\/p>/, "$1")}</li>`);
         // (and between two items)
         let next = i;
@@ -135,7 +189,10 @@ function list(all: string[], from: number, out: string[]): number {
     return i;
 }
 
-export const md = (text: string): string => blocks(text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n")).join("");
+/** (whatever goes wrong with one message, the others can be read, and that one as it came) */
+export function md(text: string): string {
+    try { return blocks(text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n")).join(""); } catch { return `<pre><code>${esc(text)}</code></pre>`; }
+}
 /** What somebody is doing, where a command in it can't be drawn as one. Its stars are its own. */
 export const uncoded = (line: string): string => line.replaceAll("`", "");
 /** The same after a name and a colon. A file or a command in it stays as it's written. */

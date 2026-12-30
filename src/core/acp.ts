@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import type { HarnessInfo, Level, Permissions, Started } from "../shared/types.ts";
 import { readJson, writeJson } from "./files.ts";
 import type { Harness, Launch, Link, Report, Seen, Served, Start, Way } from "./harness.ts";
-import { around, asking, base, besides, byLine, cleanEnv, doing, endAll, isIn, isOrIn, locate, piped, reason, short, str, withEnv } from "./running.ts";
+import { around, asking, base, besides, byLine, cleanEnv, doing, endAll, isFree, isOrIn, locate, piped, reason, short, str, whenOver, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 import type { Tool } from "./server.ts";
 
@@ -107,7 +107,7 @@ export class Wire {
         this.ended = new Promise((r) => { over = r; });
         const ends = (why: string): void => { if (this.gone) return; this.gone = true; for (const w of this.waits.values()) w.fail(new Error(why)); this.waits.clear(); over(why); };
         child.on("error", (err) => ends(/ENOENT/.test(err.message) ? "it isn't on this computer." : err.message));
-        child.on("close", (code) => ends(reason(this.last) || `it ended by itself${code ? ` (code ${code})` : ""}.`));
+        whenOver(child, (code) => ends(reason(this.last) || `it ended by itself${code ? ` (code ${code})` : ""}.`));
         child.stdin!.on("error", () => {});
         const note = (l: string): void => { this.last = [...this.last, l].slice(-60); log(l); };
         byLine(child.stderr!, note);
@@ -362,7 +362,7 @@ export function isOurs(c: Pick<Call, "kind" | "titles" | "input">, options: Json
 }
 
 /** Where it works, and what it may do there. */
-type Around = Pick<Start, "own" | "cwd" | "permissions"> & Partial<Pick<Start, "reads" | "guarded" | "hidden">>;
+type Around = Pick<Start, "cwd" | "permissions"> & { own?: string } & Partial<Pick<Start, "reads" | "guarded" | "hidden">>;
 /** What it's answered without asking the user. Null: that's theirs to say. */
 export function decided(c: Pick<Call, "kind" | "input" | "files" | "diffs">, { own, cwd, permissions, reads = [], guarded = [], hidden = [] }: Around): "yes" | "no" | null {
     const { at, odd } = places(c as Call, cwd), writes = ["edit", "delete", "move"].includes(c.kind), looks = c.kind === "read" || c.kind === "search";
@@ -370,8 +370,8 @@ export function decided(c: Pick<Call, "kind" | "input" | "files" | "diffs">, { o
     if (permissions === "never") return "yes";
     if (odd || !at.length) return null;
     // (what it moves may go anywhere, and not all of them say where)
-    if (c.kind === "edit" || c.kind === "delete") return at.every((f) => isIn(f, own) || permissions !== "ask" && isIn(f, cwd)) ? "yes" : null;
-    return looks && at.every((f) => [own, cwd, ...reads].some((d) => isOrIn(f, d)) && !hidden.some((g) => isOrIn(g, f))) ? "yes" : null;
+    if (c.kind === "edit" || c.kind === "delete") return at.every((f) => isFree(f, [...(own ? [own] : []), ...(permissions !== "ask" ? [cwd] : [])])) ? "yes" : null;
+    return looks && at.every((f) => [...(own ? [own] : []), cwd, ...reads].some((d) => isOrIn(f, d)) && !hidden.some((g) => isOrIn(g, f))) ? "yes" : null;
 }
 /** Which of its answers is that. There may be several for "always": those that are kept for good are for the user to pick in that program,
  *  and of the others it's the one that's about the least. */
@@ -430,7 +430,7 @@ async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: 
         const { c, said, seen, options, always } = wonders(p, k, s), say = (yes: "yes" | "no" | "always"): void => wire.answer(id, answers(pick(options, yes)));
         if (!k.on) return wire.answer(id, answers(undefined));
         if (!c.told) for (const r of tells(c, k, options)) void ears.tell(r);
-        if (said === "no") { void ears.tell({ is: "blocked", id: c.id, ...seen, why: "That's one of the files that Agorable keeps for itself, and those aren't for assistants." }); return say("no"); }
+        if (said === "no") { void ears.tell({ is: "blocked", id: c.id, ...seen, why: "That's one of the files that Agorable keeps for itself, or one that would tell every chat what to do. Nobody else writes there." }); return say("no"); }
         if (said) return say(said);
         const gone = new AbortController();
         open.add(gone);
@@ -564,7 +564,7 @@ export function brought(its: Its): Runner {
                         if (m.method === "session/update") means(obj(m.params.update), k);
                         if (m.id === undefined) return;
                         // (there's nobody to ask: what isn't clear is a no)
-                        if (m.method === "session/request_permission") wire.answer(m.id, answers(pick(all(m.params.options), !plain && wonders(m.params, k, { own: cwd, cwd, permissions }).said === "yes" ? "yes" : "no"))); else wire.refuse(m.id);
+                        if (m.method === "session/request_permission") wire.answer(m.id, answers(pick(all(m.params.options), !plain && wonders(m.params, k, { cwd, permissions }).said === "yes" ? "yes" : "no"))); else wire.refuse(m.id);
                     }, log);
                     try {
                         const met = await meet(wire), talk = await talkWith(wire, met, null, { cwd, mcpServers: [] });

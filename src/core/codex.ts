@@ -15,6 +15,7 @@
 // the command line they'd be an error: there's nothing there that may go away.
 
 import { createHash, randomBytes } from "node:crypto";
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { HarnessInfo, Permissions } from "../shared/types.ts";
@@ -22,7 +23,7 @@ import type { Harness, Launch, Link, Report, Seen, Served, Start } from "./harne
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { around, asking, base, besides, changing, cleanEnv, doing, isIn, isOrIn, locate, piped, printed, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { around, asking, base, besides, changing, cleanEnv, doing, isFree, isOrIn, locate, piped, printed, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
 const NAME = "Codex";
@@ -229,10 +230,14 @@ function connect(at: string, door: string, hear: (m: Message) => void, lost: () 
     });
 }
 
+/** What it may only look at, unless somebody says yes. (Its sandbox can't hold on to something in a folder that isn't there, and on Linux
+ *  it would leave empty files behind for what isn't there itself) */
+const looksOnly = (...dirs: string[]): string[] => setupIn(...dirs).map((f) => (fs.existsSync(path.dirname(f)) ? f : path.dirname(f))).filter((f) => process.platform !== "linux" || fs.existsSync(f));
+
 async function join(at: string, door: string, s: Start, view: () => Launch, ears: Parameters<Served["join"]>[1]): Promise<Link> {
     const { own, cwd, chat, name, model, lent, permissions, guarded, hidden, resume } = s, k = fresh("", cwd), open = new Map<string, AbortController>(), level = LEVELS[permissions];
     // (where its own sandbox isn't there, it asks about each file: Agorable knows what the user has said about those)
-    const may = (all: Change[]): boolean => all.length > 0 && all.flatMap((c) => [c.path, ...(c.kind.move_path ? [c.kind.move_path] : [])]).every((f) => (isIn(f, own) || permissions === "edits" && isIn(f, cwd)) && ![...guarded, ...hidden].some((g) => isOrIn(f, g)));
+    const may = (all: Change[]): boolean => all.length > 0 && all.flatMap((c) => [c.path, ...(c.kind.move_path ? [c.kind.move_path] : [])]).every((f) => isFree(f, permissions === "edits" ? [own, cwd] : [own]) && ![...guarded, ...hidden].some((g) => isOrIn(f, g)));
     const wire = await connect(at, door, (m) => {
         const { id, method, params: p } = m;
         if (method === "serverRequest/resolved") { open.get(String(p.requestId))?.abort(); open.delete(String(p.requestId)); return; }
@@ -265,7 +270,7 @@ async function join(at: string, door: string, s: Start, view: () => Launch, ears
         // needn't be set up, unless they've chosen another)
         const strict = { ...always, config: {
             ...config, ...(boxed && (theirs.features as Json | null | undefined)?.prefer_mxc == null && !(theirs.windows as Json | null | undefined)?.sandbox ? { features: { prefer_mxc: true }, suppress_unstable_features_warning: true } : {}), default_permissions: "agorable",
-            permissions: { agorable: { extends: level.sandbox === "read-only" ? ":read-only" : ":workspace", filesystem: Object.fromEntries([[own, "write"], ...guarded.map((f) => [f, "read"]), ...hidden.map((f) => [f, "deny"])]) } },
+            permissions: { agorable: { extends: level.sandbox === "read-only" ? ":read-only" : ":workspace", filesystem: Object.fromEntries([[own, "write"], ...looksOnly(own, cwd).map((f) => [f, "read"]), ...guarded.map((f) => [f, "read"]), ...hidden.map((f) => [f, "deny"])]) } },
         } }, plain = { ...always, sandbox: level.sandbox, config: { ...config, sandbox_workspace_write: { writable_roots: [own] } } };
         const begin = (o: Json): Promise<Json> => (resume ? wire.ask("thread/resume", { threadId: resume, excludeTurns: true, ...o }) : wire.ask("thread/start", o));
         k.talk = str(((level.sandbox === "danger-full-access" ? await begin(plain) : await begin(strict).catch(() => begin(plain))).thread as Json).id);

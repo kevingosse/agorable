@@ -16,6 +16,8 @@ import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
 import { reading, transcript, understood } from "./hatching.ts";
 import type { KeptChat, Up } from "./home.ts";
+import { plain } from "./running.ts";
+import { isGone, ONCE_MORE } from "./session.ts";
 import type { Session } from "./session.ts";
 import { chatting, refused, withFiles } from "./words.ts";
 
@@ -50,10 +52,12 @@ export class Chats {
     }
     /** Those who were in the middle of an answer when Agorable was closed go on with it. */
     start(before: Record<string, Up>): void {
-        for (const c of this.all.values()) {
-            const cut = before[chatKey(c.id)]?.busy;
-            if (!c.left?.length && !cut) continue;
-            if (this.rise(c.id) && !c.left?.length) this.a.note(chatKey(c.id), "Agorable was closed while you were answering. Go on with that, if it still makes sense.");
+        for (const c of [...this.all.values()]) {
+            const where = chatKey(c.id), cut = before[where]?.busy;
+            if (c.left) { const { left, ...rest } = c; this.a.waits.add(where, left.map((l) => ({ ...l, proof: l.text, at: c.at, direct: true }))); this.keep(rest); }
+            const waits = this.a.waits.of(where).length;
+            if (!waits && !cut) continue;
+            if (this.rise(c.id) && !waits) this.a.note(where, "Agorable was closed while you were answering. Go on with that, if it still makes sense.");
         }
     }
 
@@ -105,9 +109,11 @@ export class Chats {
         return id;
     }
     write(id: string, text: string, files: string[] = []): void {
-        if (!text.trim() && !files.length) return;
-        const { text: words, id: mine } = this.add(id, { from: "you", text: text.trim(), id: randomUUID(), ...(files.length ? { files } : {}) }), whole = withFiles(words, files);
-        this.rise(id, mine)?.deliver({ id: mine!, text: whole, how: "type", proof: whole, direct: true });
+        const words = plain(text).trim();
+        if (!words && !files.length) return;
+        const line = this.add(id, { from: "you", text: words, id: randomUUID(), ...(files.length ? { files } : {}) });
+        this.a.gives(chatKey(id), { id: line.id!, text: withFiles(line.text, files), direct: true });
+        this.rise(id);
     }
 
     /** offer: null, for a no. */
@@ -146,6 +152,7 @@ export class Chats {
     /** What was said in it goes where it can still be found. */
     async drop(id: string): Promise<void> {
         const where = chatKey(this.get(id).id);
+        this.a.waits.over(where);
         this.a.awake.get(where)?.stop();
         for (let left = 80; left && this.a.awake.has(where); left--) await new Promise((r) => setTimeout(r, 50));
         await this.a.discard(this.a.home.chatOf(id));
@@ -177,11 +184,12 @@ export class Chats {
     }
     private saidAhead = "[null,null]";
 
-    /** Starts it, if it isn't there. mine: what the user has just written, which isn't part of what was said before. */
-    private rise(id: string, mine?: string): Session | null {
-        const c = this.get(id), where = chatKey(id), was = this.a.awake.get(where), x = this.ahead;
+    /** Starts it, if it isn't there, and gives it what hasn't been read yet: that isn't part of what was said before. tries: how many
+     *  times it couldn't go on where it was. anew: it can't, so it's told what was said, and goes on from there. */
+    private rise(id: string, { tries = 0, anew = false } = {}): Session | null {
+        const is = this.get(id), c = anew ? { ...is, talk: null } : is, where = chatKey(id), was = this.a.awake.get(where), x = this.ahead;
         if (was) return was;
-        const before = c.talk ? [] : this.a.log(where).lines.filter((l) => l.id !== mine && !c.left?.some((o) => o.id === l.id));
+        const waits = this.a.waits.of(where), before = c.talk ? [] : this.a.log(where).lines.filter((l) => !waits.some((w) => w.id === l.id));
         let s: Session;
         if (x && !c.talk && !before.length && x.harness === c.harness && x.model === c.model && x.permissions === this.a.settings.permissions && this.a.awake.get(AHEAD) === x.s) {
             this.ahead = null;
@@ -191,45 +199,52 @@ export class Chats {
             s.who.id = where;
             this.a.awake.delete(AHEAD);
             this.a.awake.set(where, s);
-        } else try { s = this.run({ id }, c, before); } catch (err) { this.a.add(where, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) }); this.changed(id); return null; }
-        if (c.left) { const { left, ...rest } = c; this.keep(rest); for (const l of left) s.deliver({ id: l.id, text: l.text, how: "type", proof: l.text, direct: true }); }
+        } else try { s = this.run({ id }, c, before, tries); } catch (err) { this.a.add(where, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) }); this.changed(id); return null; }
+        this.a.hands(where, s);
         this.changed(id);
         return s;
     }
-    private run(whose: Whose, { harness, model, talk }: Pick<KeptChat, "harness" | "model" | "talk">, before: Line[]): Session {
+    private run(whose: Whose, { harness, model, talk }: Pick<KeptChat, "harness" | "model" | "talk">, before: Line[], tries = 0): Session {
         const { a } = this, { home } = a, run = path.join(home.run, `chat.${whose.id || randomUUID().slice(0, 8)}`), where = (): string => chatKey(whose.id);
         fs.mkdirSync(home.scratch, { recursive: true });
         const s: Session = a.begin(where(), {
             called: "This chat", folder: null, config: null, harness, permissions: a.settings.permissions,
             start: { name: null, model, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before, path.join(a.extensions.dir, "GUIDE.md"), this.mayOffer(whose.id)) },
         }, {
-            changed: () => (whose.id ? this.changed(whose.id) : this.aheadIs()),
+            changed: () => { if (!whose.id) return this.aheadIs(); a.noteUp(); this.changed(whose.id); },
             data: (d, whole) => a.shows(where(), d, whole),
             writing: (w) => { this.saying.set(where(), { ...w }); a.tell({ type: "saying", where: where(), saying: { ...w } }); },
             wrote: ({ id, text, did, at }, more) => { this.saying.delete(where()); if (this.has(whose.id)) this.add(whose.id, { from: "it", id, text, ...(did.length ? { did } : {}), ...(more ? { onTheWay: true } : {}), ...((a.log(where()).lines.at(-1)?.at ?? 0) > at ? { began: at } : {}) }); },
             titled: (title) => { const c = this.all.get(whose.id); if (c && !c.named && c.title !== title) this.keep({ ...c, title }); },
             done: () => {},
-            got: () => {},
+            got: (ids) => a.hasRead(where(), ids),
+            missed: (letters) => a.hasMissed(where(), letters),
             stopped: () => { this.add(whose.id, { from: "app", text: "You stopped it there" }); },
             refused: (what) => a.note(where(), refused(what)),
             failed: (why, starts) => { if (!whose.id) return this.aheadIs(why); this.add(whose.id, { from: "app", text: why, ...(starts ? { starts } : {}) }); },
             blocked: (what, detail, why) => { this.add(whose.id, { from: "app", text: why, asked: { what, detail, answer: "blocked" } }); },
-            over: (why, left, again, back) => {
+            over: (why, _left, _again, back) => {
                 const ahead = this.ahead?.s === s;
                 if (ahead) this.ahead = null;
                 if (a.awake.get(where()) !== s) return;
                 a.awake.delete(where());
                 fs.rmSync(run, { recursive: true, force: true });
                 if (ahead) { if (back && !a.closing) this.ready({ harness, model }); else this.aheadIs(why ?? undefined); return; }
-                const c = this.all.get(whose.id), late = left.filter((l) => l.direct).map(({ id, text }) => ({ id, text }));
-                if (!c) return;
-                // (its session can't be found any more: it's told what was said, and goes on from there. Anything else that it
-                // hadn't read is given to it the next time)
-                const lost = !!talk && !s.listened && !!why && !a.closing;
-                this.keep({ ...c, ...(lost ? { talk: null } : {}), ...(late.length ? { left: late } : {}) });
-                if (lost || ((back || again && late.length) && !a.closing)) { this.rise(whose.id); return; }
-                if (why && !a.closing) this.add(whose.id, { from: "app", text: why });
-                this.changed(whose.id);
+                const { id } = whose;
+                if (!this.has(id)) return;
+                if (a.closing) return this.changed(id);
+                // (its session may be gone. But its program may also be in the middle of an update, so it's tried a few times before
+                // it's told what was said and goes on from there)
+                if (why && talk && !s.listened) {
+                    const later = isGone(why) ? undefined : ONCE_MORE[tries];
+                    if (later === undefined) this.rise(id, { anew: true }); else setTimeout(() => { if (!a.closing && this.has(id)) this.rise(id, { tries: tries + 1 }); }, later).unref();
+                    return this.changed(id);
+                }
+                if (why) this.add(id, { from: "app", text: why });
+                a.noteUp();
+                this.changed(id);
+                // (nobody puts a chat to sleep: when its program was ended just as the user wrote, there's another one for that)
+                if (!why && (back || a.waits.of(where()).length)) this.rise(id);
             },
         });
         return s;

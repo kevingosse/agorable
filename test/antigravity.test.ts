@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { antigravity as agy } from "../src/core/antigravity.ts";
 import type { Start } from "../src/core/harness.ts";
+import { setupIn } from "../src/core/running.ts";
 import { folder, until } from "./help.ts";
 import { begin, linesOf, screenOf, standIn, works } from "./others.ts";
 
@@ -85,19 +86,24 @@ test("how it's started: nothing is written where it works, nor in the user's set
     fs.writeFileSync(path.join(theirs, "settings.json"), JSON.stringify({ trustedWorkspaces: ["D:\\theirs"], permissions: { deny: ["command(rm)"] } }));
     const start: Start = { name: "Boo", model: "default", chat: false, own: path.join(dir, "own"), cwd: work, permissions: "ask", options: [], env: {}, reads: [path.join(dir, "files")], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "door.json")], run, trusted: false, keeps: dir, bin: "bin", resume: null, instructions: `${"Many words. ".repeat(80)}\n`.repeat(60), url: "http://127.0.0.1:1", key: "k", tools: () => [] };
     return agy.find().then(() => {
-        const settings = (o: Partial<Start> = {}) => { const { args } = agy.launch({ ...start, ...o }); return { args, s: JSON.parse(fs.readFileSync(path.join(run, "settings.json"), "utf8")) as { trustedWorkspaces: string[]; permissions: Record<string, string[]> } }; };
+        const setup = (...dirs: string[]): string[] => setupIn(...dirs).map((f) => `write_file(${f})`), settings = (o: Partial<Start> = {}) => { const { args } = agy.launch({ ...start, ...o }); return { args, s: JSON.parse(fs.readFileSync(path.join(run, "settings.json"), "utf8")) as { trustedWorkspaces: string[]; permissions: Record<string, string[]> } }; };
         const { args, s } = settings();
         assert.deepEqual(s.trustedWorkspaces, ["D:\\theirs", run], "whether it can work there is for the user to say");
-        assert.deepEqual(s.permissions, { allow: ["mcp(agorable/*)", `read_file(${start.own})`, `write_file(${start.own})`, `read_file(${start.reads[0]})`], ask: [`write_file(${work})`], deny: ["command(rm)", `write_file(${start.guarded[0]})`, `read_file(${start.hidden[0]})`] });
+        assert.deepEqual(s.permissions, { allow: ["mcp(agorable/*)", `read_file(${start.own})`, `write_file(${start.own})`, `read_file(${start.reads[0]})`], ask: [`write_file(${work})`, ...setup(start.own)], deny: ["command(rm)", `write_file(${start.guarded[0]})`, `read_file(${start.hidden[0]})`] });
         assert.ok(!args.includes("--conversation") && !args.includes("--model"));
         assert.deepEqual(settings({ trusted: true }).s.trustedWorkspaces, ["D:\\theirs", run, work]);
-        assert.deepEqual(settings({ permissions: "auto" }).s.permissions.ask, []);
+        assert.deepEqual([settings({ permissions: "auto" }).s.permissions.ask, settings({ permissions: "never" }).s.permissions.ask], [setup(start.own, work), []], "what programs go by is always asked about");
         assert.match(settings({ resume: "abc", model: "m" }).args.join(" "), /--model m --conversation abc$/);
         // (it only reads so much of one file)
         const all = [path.join(run, "AGENTS.md"), ...fs.readdirSync(path.join(run, ".agents/rules")).map((f) => path.join(run, ".agents/rules", f))].map((f) => fs.readFileSync(f, "utf8"));
         assert.ok(all.length > 2 && all.every((t) => Buffer.byteLength(t) < 24_000));
         assert.equal(all.join("\n").match(/Many words\./g)!.length, 80 * 60, "nothing of it is lost");
         assert.deepEqual(fs.readdirSync(work), []);
+        // (theirs may have a mark in front that Notepad puts there, and lines that only say something: it's read, and left alone)
+        const said = `\ufeff// mine\n${JSON.stringify({ permissions: { ask: ["command(git push)"] } })}`;
+        fs.writeFileSync(path.join(theirs, "settings.json"), said);
+        assert.equal(settings({ permissions: "never" }).s.permissions.ask![0], "command(git push)");
+        assert.deepEqual([fs.readdirSync(theirs), fs.readFileSync(path.join(theirs, "settings.json"), "utf8")], [["settings.json"], said]);
         assert.match(agy.refuses(["--settings=x"])!, /Agorable uses --settings itself/);
         assert.match(agy.refuses(["--mode"])!, /under “Permissions”/);
         assert.equal(agy.refuses(["--sandbox"]), null);

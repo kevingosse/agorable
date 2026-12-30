@@ -31,6 +31,8 @@ export function written(at: number): string {
     const d = new Date(at), two = (n: number): string => String(n).padStart(2, "0");
     return `, written on ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} at ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
+/** Something that had to wait for it to be there: it says so when that was long. (A command of the program's own is only that) */
+export const waited = (text: string, at: number): string => (written(at) && !/^[!/]/.test(text) ? `${text}\n\n(That was${written(at).slice(1)}, and only reaches you now.)` : text);
 
 /** What was written, with where to find the files that go with it. */
 export const withFiles = (text: string, files: string[] = []): string => (files.length ? `${text}${text ? "\n\n" : ""}${files.length > 1 ? "Files that go with it" : "A file that goes with it"}:\n${files.map((f) => `- ${f}`).join("\n")}` : text);

@@ -22,7 +22,7 @@ import type { Harness, Report, Seen } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
-import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, locate, mayIt, menu, piped, printed, settingsIn, short, str, there, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, freeIn, freeOf, locate, mayIt, menu, piped, printed, settingsIn, setupIn, short, str, strays, there, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
 const NAME = "GitHub Copilot CLI";
@@ -39,6 +39,7 @@ const EVENTS = ["sessionStart", "userPromptSubmitted", "preToolUse", "postToolUs
 /** A rule about a file, or about all that's in a folder (**). Some letters mean something else there, and it doesn't even start
  *  with a ")" in one: a "?" is any one letter. */
 const rule = (kind: "read" | "write", file: string, all = false): string => `${kind}(${file.replace(/[()[\]{}!*?]/g, "?")}${all ? `${path.sep}**` : ""})`;
+const mayNot = (files: string[]): string[] => files.flatMap((f) => [`--deny-tool=${rule("write", f)}`, `--deny-tool=${rule("write", f, true)}`]);
 /** What it's told when it starts, by level. The rest is said in its terminal: see prepare. */
 const level = (permissions: Permissions, cwd: string): string[] => (permissions === "edits" ? [`--allow-tool=${rule("write", cwd, true)}`] : permissions === "never" ? ["--allow-all"] : []);
 
@@ -78,12 +79,12 @@ function act(tool: string, a: Json): Act {
         default: return { does: "use", tool: tool.replaceAll("_", " "), input: a };
     }
 }
-/** The same: in a few words, and all that a yes would be about. */
-function tells(tool: string, args: unknown, cwd: string): { what: string | null; asks?: Seen } {
+/** The same: in a few words, all that a yes would be about, and the files it changes. */
+function tells(tool: string, args: unknown, cwd: string): { what: string | null; asks?: Seen; writes: string[] } {
     const patch = tool === "apply_patch" ? patched(typeof args === "string" ? args : str((args as Json | null)?.input), cwd) : [];
-    if (patch.length) return { what: patch.length > 1 ? `Writing in ${patch.length} files` : doing({ does: "write", file: patch[0]!.path }), asks: changing(patch) };
+    if (patch.length) return { what: patch.length > 1 ? `Writing in ${patch.length} files` : doing({ does: "write", file: patch[0]!.path }), asks: changing(patch), writes: patch.flatMap((c) => [c.path, ...(c.kind.move_path ? [c.kind.move_path] : [])]) };
     const a = act(tool, (args && typeof args === "object" ? args : typeof args === "string" ? { it: args } : {}) as Json);
-    return { what: doing(a), ...(a.does === "nothing" ? {} : { asks: asking(a) }) };
+    return { what: doing(a), writes: a.does === "write" ? [path.resolve(cwd, a.file)] : [], ...(a.does === "nothing" ? {} : { asks: asking(a) }) };
 }
 
 const WHY: Record<string, string> = {
@@ -170,7 +171,7 @@ export const copilot: Harness = {
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer ${AGORABLE_KEY}" };
         writeJson(path.join(plugin, "plugin.json"), { name: "agorable", version: "1.0.0", description: "What this session does is seen in Agorable.", hooks: "hooks.json" });
-        writeJson(path.join(plugin, "hooks.json"), { version: 1, hooks: Object.fromEntries(EVENTS.map((e) => [e, [{ type: "http", url: `${url}/hook/${e}`, headers, allowedEnvVars: ["AGORABLE_KEY"], timeoutSec: A_DAY }]])) });
+        writeJson(path.join(plugin, "hooks.json"), { version: 1, hooks: Object.fromEntries(EVENTS.map((e) => [e, [{ type: "http", url: `${url}/hook/${e}${e === "preToolUse" && permissions !== "never" ? `?${freeIn(permissions === "ask" ? [own] : [own, cwd])}` : ""}`, headers, allowedEnvVars: ["AGORABLE_KEY"], timeoutSec: A_DAY }]])) });
         // (or else it doesn't know those tools before it has searched for one)
         writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers, tools: ["*"], deferTools: "never" } } });
         // (in a folder that it's pointed to, only files with such a name are read)
@@ -189,7 +190,7 @@ export const copilot: Harness = {
             "--no-ask-user",
             ...(cwd === own ? [] : ["--add-dir", own]), ...reads.flatMap((d) => ["--add-dir", d]),
             "--allow-tool=agorable", `--allow-tool=${rule("write", own, true)}`, ...level(permissions, cwd),
-            ...guarded.map((f) => `--deny-tool=${rule("write", f)}`), ...hidden.flatMap((f) => [`--deny-tool=${rule("read", f)}`, `--deny-tool=${rule("read", f, true)}`]),
+            ...mayNot(guarded), ...hidden.flatMap((f) => [`--deny-tool=${rule("read", f)}`, `--deny-tool=${rule("read", f, true)}`]),
             ...(without.length ? [`--excluded-tools=${without.join(",")}`] : []), ...(lent && isSmall(lent) ? ["--disable-builtin-mcps"] : []),
             ...(resume ? [`--resume=${resume}`] : name ? ["--name", name] : []),
             ...(lent ? ["--model", `agorable/${called(lent)}`] : model === "default" ? [] : ["--model", model]), ...options,
@@ -249,7 +250,10 @@ export const copilot: Harness = {
             // (that only comes with the first message)
             case "sessionStart": return { is: "ready", push: null };
             case "userPromptSubmitted": return { is: "read", text: str(body.prompt) };
-            case "preToolUse": { const { what, asks } = tells(str(body.toolName), body.toolArgs, str(body.cwd)); return { is: "tool", id, what: helper ? null : what, ...(asks ? { asks } : {}) }; }
+            case "preToolUse": {
+                const { what, asks, writes } = tells(str(body.toolName), body.toolArgs, str(body.cwd)), first = writes.some((f) => strays(f, freeOf(body)));
+                return { is: "tool", id, what: helper ? null : what, ...(asks ? { asks } : {}), ...(first ? { answer: { permissionDecision: "ask", permissionDecisionReason: "In Agorable, it asks first." } } : {}) };
+            }
             case "postToolUse": case "postToolUseFailure": return { is: "tool-over", id, ...(helper ? {} : { give: (texts: string[]) => ({ additionalContext: texts.join("\n\n") }) }) };
             case "agentStop": return { is: "done", last: null };
             default: return { is: "nothing" };
@@ -294,12 +298,19 @@ export const copilot: Harness = {
     hurries: () => false,
     rests: (screen) => { const b = box(screen); return !!b && !b.inside.trim() && /\/ commands\b/.test(b.under); },
     async prepare({ look, write, wait }, permissions) {
-        const [mode, says] = MODES[permissions], set = async (): Promise<boolean> => says.test(box(await look())?.under ?? "");
-        if (await set()) return;
-        write(`\x1b[200~/permissions ${mode}\x1b[201~`);
-        for (let left = 20; left && !box(await look())?.inside.includes(mode); left--) await wait(100);
-        write("\r");
-        for (let left = 30; left && !await set(); left--) await wait(100);
+        // (until it says that it's so, it may do more than the user wants. And it may well show its box before it listens)
+        const [mode, says] = MODES[permissions], command = `/permissions ${mode}`, squeezed = (s: string): string => s.replace(/\s+/g, "");
+        const set = async (): Promise<boolean> => says.test(box(await look())?.under ?? ""), typed = async (): Promise<boolean> => squeezed(box(await look())?.inside ?? "") === squeezed(command);
+        for (let tries = 0; tries < 20; tries++) {
+            if (await set()) return null;
+            if (!await typed()) {
+                write(`${tries ? "\x15" : ""}\x1b[200~${command}\x1b[201~`);
+                for (let left = 20; left && !await typed(); left--) await wait(100);
+            }
+            if (await typed()) write("\r");
+            for (let left = 15; left && !await set(); left--) await wait(100);
+        }
+        return `${NAME} couldn't be told how much it has to ask, so nothing was given to it.`;
     },
     keys: { down: "\x1b[B", up: "\x1b[A", enter: "\r", stop: "\x03" },
 };

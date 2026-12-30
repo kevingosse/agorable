@@ -20,7 +20,7 @@ const is = (t: T, id: string) => t.a.extensions.list().find((x) => x.id === id);
 const uses = (t: T, id: string, tool: string, args: object): void => t.a.write(id, `!tool ${tool} ${JSON.stringify(args)}`);
 const told = (t: T, who: string, tool: string, n = 1) => until(() => t.entries(who).filter((e) => e.tool === tool)[n - 1]);
 /** It's there, and the user has said yes. */
-async function added(t: T, id: string): Promise<void> { fromGuide(t.home, id); const x = await until(() => is(t, id)); assert.equal(x.wrong, null); assert.deepEqual(x.wants, [], "there's nothing to agree to"); t.a.turnExtension(id, true); }
+async function added(t: T, id: string): Promise<void> { fromGuide(t.home, id); const x = await until(() => is(t, id)); assert.equal(x.wrong, null); assert.deepEqual(x.wants, [], "there's nothing to agree to"); t.turnOn(id); }
 /** The smallest there is. */
 const BLOB = { name: "Blob", colors: { B: "#6DB594" }, views: { front: { rows: [".BBBBBBBBBBBB.", ...Array.from({ length: 12 }, () => "BBBBBBBBBBBBBB"), ".BBBBBBBBBBBB."], eyes: [[4.5, 6], [9.5, 6]] } } };
 
@@ -33,7 +33,7 @@ test("the fox of the guide is worn when the user has said yes, and still theirs 
     await until(() => is(t, "woodland"));
     uses(t, boo, "change", { what: "you", to: { species: "Fox" } });
     assert.match((await told(t, "Boo", "change")).text!, /species.*(Cat|mochi)/s, "it isn't one of them yet");
-    t.a.turnExtension("woodland", true);
+    t.turnOn("woodland");
     // by what it's called, as the user would say it, and it comes in the first of its colours
     uses(t, boo, "change", { what: "you", to: { species: "fox" } });
     await until(() => t.a.get(boo).species === "x:woodland:fox");
@@ -49,7 +49,7 @@ test("the fox of the guide is worn when the user has said yes, and still theirs 
     await using again = await t.again();
     assert.deepEqual([boo, pip].map((id) => [again.a.get(id).species, again.a.get(id).coat]), [["x:woodland:fox", "arctic"], ["x:woodland:fox", "arctic"]]);
     assert.equal(again.a.snapshot().looks[0]!.on, false);
-    again.a.turnExtension("woodland", true);
+    again.turnOn("woodland");
     assert.deepEqual(again.a.snapshot().looks.map((l) => [l.of, l.on, l.mascots.map((m) => [m.id, m.name, Object.entries(m.coats).map(([k, c]) => [k, c.accent])])]), [["woodland", true, [["x:woodland:fox", "Fox", [["red", "#E07B39"], ["arctic", "#7F9BC0"]]]]]]);
 });
 
@@ -118,7 +118,7 @@ test("they're told when they change, and not each time something else does", asy
     assert.equal(order[0], "looks");
     extension(t.home, "tides", { "extension.json": { name: "Tides", page: "page.html" }, "page.html": "<h1>Tides</h1>" });
     await until(() => is(t, "tides"));
-    t.a.turnExtension("tides", true);
+    t.turnOn("tides");
     assert.equal(looks(), had);
     const file = path.join(t.home, "extensions/woodland/fox.json");
     fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('"name": "Fox"', '"name": "Vixen"'));

@@ -100,7 +100,7 @@ export class Slot {
     }
     private changed(x: ExtensionInfo): HTMLElement {
         return h("div.x-wreck.x-more", mark(x, 24), h("b", `${x.name} has changed`), h("p", "It wants something more than before. It's off until you've said what you think of that."), wants(x.more),
-            h("div.offers", h("button.btn.small.main", { onclick: () => ask.turnExtension(x.id, true) }, "All right"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No, leave it off")));
+            h("div.offers", h("button.btn.small.main", { onclick: () => ask.turnExtension(x.id, true, x.more) }, "All right"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No, leave it off")));
     }
 }
 

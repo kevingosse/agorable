@@ -66,12 +66,12 @@ export function host(send: (m: FromHost) => void): (m: ToHost) => void {
         let title = "";
         term.onTitleChange((t) => { const now = t.replace(/^[^\p{L}\p{N}]+/u, "").trim(); if (now && now !== title) send({ t: "title", id, title: title = now }); });
         p.onExit(async ({ exitCode }) => {
-            const code = await gone(p, exitCode);
+            const code = await gone(p, exitCode), last = await new Promise<string>((done) => term.write("", () => done(screen(term))));
             term.dispose();
             // (it may have been given up on, and started again under the same name)
             if (all.get(id) !== one) return;
             all.delete(id);
-            send({ t: "exit", id, code, ...(p.pid ? {} : { why: `It couldn't be started (error ${code}).` }) });
+            send({ t: "exit", id, code, last, ...(p.pid ? {} : { why: `It couldn't be started (error ${code}).` }) });
         });
     }
 

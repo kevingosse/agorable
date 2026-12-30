@@ -19,6 +19,10 @@ export class Log {
     private start = 0;
     private end = 0;
     private sizes: number[] = [];
+    /** What isn't in the file yet, because it couldn't be written, and why. */
+    private late: string[] = [];
+    private soon: NodeJS.Timeout | null = null;
+    wrong: string | null = null;
 
     constructor(file: string) {
         this.file = file;
@@ -31,15 +35,33 @@ export class Log {
         this.earlier();
     }
 
+    /** (When it can't be written, because the disk is full or somebody holds the file, what was said was still said: it's here, and
+     *  it's tried again until it's there too) */
     add(line: Line): Line {
-        const text = `${JSON.stringify(line)}\n`, size = Buffer.byteLength(text);
-        if (!this.end) fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        fs.appendFileSync(this.file, text);
-        this.end += size;
+        const text = `${JSON.stringify(line)}\n`;
+        this.late.push(text);
+        this.save();
         this.lines.push(line);
-        this.sizes.push(size);
+        this.sizes.push(Buffer.byteLength(text));
         while (this.lines.length > KEPT * 2) { this.lines.shift(); this.start += this.sizes.shift() ?? 0; }
         return line;
+    }
+
+    save(): void {
+        if (!this.late.length) return;
+        const text = this.late.join("");
+        try {
+            if (!this.end) fs.mkdirSync(path.dirname(this.file), { recursive: true });
+            fs.appendFileSync(this.file, text);
+            this.end += Buffer.byteLength(text);
+            this.late = [];
+            this.wrong = null;
+        } catch (err) {
+            this.wrong = err instanceof Error ? err.message : String(err);
+            // (a part of it may be there: what comes next would be on the same line)
+            try { if (fs.statSync(this.file).size > this.end) fs.truncateSync(this.file, this.end); } catch { /* it isn't there at all */ }
+            this.soon ??= setTimeout(() => { this.soon = null; this.save(); }, 2000).unref();
+        }
     }
 
     get whole(): boolean { return this.start === 0; }

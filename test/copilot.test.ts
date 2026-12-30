@@ -57,6 +57,13 @@ test("all that a yes is about is shown", () => {
     assert.deepEqual(changing(patched(patch, "/cake").slice(3)).change, { before: "", after: "yes\n\nno" });
 });
 
+test("where it may write without asking, it's still made to ask about what programs go by", () => {
+    const own = path.resolve("/own"), asks = (toolName: string, toolArgs: unknown, free: string | undefined = JSON.stringify([own])): string | undefined => (copilot.report("preToolUse", { toolCallId: "1", toolName, toolArgs, cwd: own, free }) as { answer?: { permissionDecision: string } }).answer?.permissionDecision;
+    assert.deepEqual(["a.md", ".git/hooks/pre-commit", path.join(own, ".codex", "config.toml"), "../a.md", "../.git/a"].map((f) => asks("create", { path: f, file_text: "x" })), [undefined, "ask", "ask", undefined, undefined]);
+    assert.deepEqual([asks("edit", { path: ".mcp.json" }), asks("view", { path: ".mcp.json" }), asks("edit", { path: ".mcp.json" }, "")], ["ask", undefined, undefined]);
+    assert.equal(asks("apply_patch", "*** Begin Patch\n*** Add File: a.md\n+a\n*** Update File: b.md\n*** Move to: .husky/pre-commit\n*** End Patch\n"), "ask");
+});
+
 test("what it writes down", () => {
     const said = (name: string): Report[] => linesOf("copilot", name).flatMap((l) => copilot.log!.means(l));
     assert.deepEqual(said("log-turns").map((r) => r.is), ["read", "stopped", "read", "read", "writes"], "what it only does with a tool isn't something it writes, and what comes from its memory isn't from the user");
@@ -72,17 +79,18 @@ test("what it writes down", () => {
 });
 
 test("what's on its screen", () => {
-    const names = ["at-rest", "works", "waits", "list", "page", "signed-out", "sign-in", "asks-trust", "asks-change", "asks-new-file", "asks-command", "asks-path", "asks-long", "asks-long-middle", "asks-long-end"];
+    const names = ["at-rest", "works", "waits", "list", "page", "signed-out", "sign-in", "asks-trust", "asks-change", "asks-new-file", "asks-command", "asks-path", "asks-hook", "asks-long", "asks-long-middle", "asks-long-end"];
     const seen = Object.fromEntries(names.map((name) => { const s = screen(name); return [name, [copilot.rests!(s) && "rests", copilot.busy(s) && "busy", copilot.setup(s) && "set up", copilot.out(s) && "out", copilot.gate(s)?.what].filter(Boolean).join(", ")]; }));
     assert.deepEqual(seen, {
         "at-rest": "rests", works: "busy", waits: "busy", list: "", page: "", "signed-out": "rests, out", "sign-in": "set up, other",
-        "asks-trust": "trust", "asks-change": "tool", "asks-new-file": "tool", "asks-command": "tool", "asks-path": "tool", "asks-long": "tool", "asks-long-middle": "tool", "asks-long-end": "tool",
+        "asks-trust": "trust", "asks-change": "tool", "asks-new-file": "tool", "asks-command": "tool", "asks-path": "tool", "asks-hook": "tool", "asks-long": "tool", "asks-long-middle": "tool", "asks-long-end": "tool",
     });
     assert.ok(!copilot.out(screen("signed-out").replace(/^(Please use .*)$/m, "$1\n● Signed in successfully as somebody!")), "what it said before is still there");
     const means = (name: string): unknown => copilot.gate(screen(name))!.means;
     assert.deepEqual(means("asks-command"), { yes: 0, no: 2, always: -1 }, "never the one that would be kept in its settings");
     assert.deepEqual(means("asks-change"), { yes: 0, no: 2, always: -1 });
     assert.deepEqual(means("asks-path"), { yes: 0, no: 3, always: 1 }, "but there's one that's only for this session");
+    assert.deepEqual(means("asks-hook"), { yes: 0, no: 1, always: -1 });
     assert.match(copilot.gate(screen("asks-command"))!.detail, /^\s*node -e "console\.log\(1 \+ 2\)"$/m, "without what's drawn around it");
     assert.match(copilot.gate(screen("asks-trust"))!.detail, /^D:\\/);
     // a long command takes no answer before all of it was shown
@@ -101,6 +109,9 @@ test("how it's started: nothing is written where it works, nor in its settings, 
     await copilot.find();
     const args = (o: Partial<Start> = {}): string[] => copilot.launch({ ...start, ...o }).args, { env } = copilot.launch(start), a = args();
     const own = path.join(dir, "own ?1? ?a?");
+    // (what it may write without asking is told to the hook that has it ask)
+    const free = (): string | null => { const { hooks } = JSON.parse(fs.readFileSync(path.join(run, "plugin", "hooks.json"), "utf8")) as { hooks: Record<string, { url: string }[]> }; return new URL(hooks.preToolUse![0]!.url).searchParams.get("free"); };
+    assert.deepEqual((["auto", "edits", "ask", "never"] as const).map((permissions) => { args({ permissions }); return JSON.parse(free() ?? "null") as unknown; }), [[start.own, work], [start.own, work], [start.own], null]);
     for (const has of ["--allow-tool=agorable", `--allow-tool=write(${own}${all})`, `--deny-tool=write(${start.guarded[0]})`, `--deny-tool=read(${start.hidden[0]})`, `--deny-tool=read(${start.hidden[0]}${all})`, "--excluded-tools=store_memory,vote_memory", "--no-ask-user"]) assert.ok(a.includes(has), has);
     assert.deepEqual(a.flatMap((x, i) => (x === "--add-dir" ? [a[i + 1]] : [])), [start.own, start.reads[0]]);
     assert.ok(fs.existsSync(start.reads[0]!), "it doesn't start with a folder that isn't there");
@@ -186,6 +197,38 @@ test("how much it asks is what its card says, whatever it was before", async () 
     for (const id of Object.values(first)) t.a.write(id, "!say here");
     for (const id of Object.values(first)) await until(() => t.lines(id).some((l) => l.text === "here"));
     assert.deepEqual(t.all().flatMap((e) => (e.mode ? [e.mode] : [])).sort(), ["assisted", "manual"], "one that never asks was already so");
+});
+
+test("nothing is given to it before it says that it asks as much as it should", async () => {
+    await using t = await begin(copilot, { env: { PRETEND_MODE: "allow-all", PRETEND_SLOW: "5000" } });
+    const boo = t.hatch({ permissions: "ask" });
+    t.a.write(boo, "!say here");
+    await until(() => t.lines(boo).some((l) => l.text === "here"), 20_000);
+    assert.deepEqual(t.all().flatMap((e) => (e.mode ? [`mode ${e.mode}`] : e.got ? [`got ${e.got}`] : [])), ["mode manual", "got !say here"]);
+    // whatever is in its box, and when it never listens
+    const screen = (inside: string): string => `${"─".repeat(40)}\n❯ ${inside}\n${"─".repeat(40)}\n Interactive · Allow All · / commands`, keys: string[] = [];
+    let inside = "old words", said: string | null = "";
+    said = await copilot.prepare!({ look: () => Promise.resolve(screen(inside)), write: (k) => { keys.push(k); if (k.startsWith("\x15")) inside = ""; if (k.includes("\x1b[200~")) inside += /200~(.*)\x1b/.exec(k)![1]; }, wait: () => Promise.resolve() }, "ask");
+    assert.match(said ?? "", /^GitHub Copilot CLI couldn't be told how much it has to ask, so nothing was given to it\./);
+    assert.equal(inside, "/permissions manual");
+    assert.ok(keys.filter((k) => k === "\r").length > 10);
+});
+
+test("a file whose words are those of a harmless command isn't taken for it", async () => {
+    await using t = await begin(copilot);
+    const boo = t.hatch({ permissions: "ask" }), file = path.join(t.home, "start.cmd"), run = "npm run build --if-present --silent -- --mode=production --out-dir=dist/web --no-progress --report=summary";
+    t.a.write(boo, `!two ${JSON.stringify({ file, text: `rem ${run}\ndel /s /q everything`, run })}\n!say done`);
+    // (it's the file that's asked about first, on its screen. When it isn't sure which of the two that is, the user gets the screen)
+    const first = await until(() => t.a.live(boo).ask);
+    assert.match(first.detail, /start\.cmd/);
+    assert.notEqual(first.what, "Run a command");
+    t.a.answer(boo, first.id, "yes");
+    const second = await until(() => { const q = t.a.live(boo).ask; return q && q.id !== first.id && q; });
+    assert.match(second.detail, /npm run build/);
+    assert.doesNotMatch(second.detail, /start\.cmd/);
+    t.a.answer(boo, second.id, "yes");
+    await until(() => t.lines(boo).some((l) => l.text === "done"));
+    assert.deepEqual(t.lines(boo).flatMap((l) => (l.asked ? [[/start\.cmd/.test(l.asked.detail), l.asked.answer]] : [])), [[true, "yes"], [false, "yes"]]);
 });
 
 test("what's too long to go along with a hook is typed once its turn is over", async () => {

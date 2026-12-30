@@ -7,6 +7,7 @@
 
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { app, shell } from "electron";
 import { slug } from "../core/files.ts";
@@ -37,7 +38,11 @@ export function another(near: string, title: string, coat: string): string {
     return dir;
 }
 
-const start = (dir: string): string[] => [...(app.isPackaged ? [] : [app.getAppPath()]), `--home=${dir}`];
+/** The folder of the first one, that's opened when nobody says which. */
+export const FIRST = path.join(os.homedir(), "agorable");
+/** (That one is the first one however it's opened: it has its window, its place and its name from there) */
+export const isFirst = (dir: string): boolean => path.relative(FIRST, path.resolve(dir)) === "";
+const start = (dir: string): string[] => [...(app.isPackaged ? [] : [app.getAppPath()]), ...(isFirst(dir) ? [] : [`--home=${dir}`])];
 export function openOther(dir: string): void {
     const { AGORABLE_HOME: _, ...env } = process.env;
     spawn(process.execPath, start(dir), { detached: true, stdio: "ignore", env }).unref();

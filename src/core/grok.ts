@@ -20,7 +20,7 @@ import * as path from "node:path";
 import type { HarnessInfo, Permissions } from "../shared/types.ts";
 import type { Gate, Harness, Mute, Report } from "./harness.ts";
 import { read, write } from "./files.ts";
-import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, locate, MANAGED, mayIt, printed, really, repository, settingsIn, short, str, there, withEnv, within } from "./running.ts";
+import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, freeIn, freeOf, isFree, locate, MANAGED, mayIt, printed, really, repository, settingsIn, setupIn, short, str, strays, there, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const NAME = "Grok Build";
@@ -57,6 +57,7 @@ const rule = (kind: "Read" | "Edit", file: string, all = false): string => `${ki
  *  rule has. (What's denied is, by any name) */
 const names = (dirs: string[]): string[] => [...new Set(dirs.flatMap((d) => [d, really(d) || d]))];
 const mayWrite = (dirs: string[]): string[] => names(dirs).flatMap((d) => ["--allow", rule("Edit", d, true)]);
+const mayNot = (files: string[]): string[] => files.flatMap((f) => ["--deny", rule("Edit", f), "--deny", rule("Edit", f, true)]);
 
 // ---------- what it does ----------
 
@@ -82,16 +83,12 @@ function act(tool: string, given: Json): Act {
         default: return { does: "use", tool: tool.replace(/_+/g, " "), input: a };
     }
 }
-/** Whether it has to be made to ask before it does that. judged: its own judge would decide instead (see the top). free: the folders
- *  where it may write without asking. What it does without that judge, like looking at files, it still does. */
-function asksFirst(a: Act, { free, cwd, judged }: { free: string; cwd: string; judged: boolean }): boolean {
+/** Whether it has to be made to ask before it does that. judged: its own judge would decide, and it shouldn't (see the top). free: the
+ *  folders where it may write without asking. What it does without that judge, like looking at files, it still does. */
+function asksFirst(a: Act, { free, cwd, judged }: { free: string[]; cwd: string; judged: boolean }): boolean {
     if (a.does !== "write") return judged && (a.does === "run" || a.does === "page" || a.does === "help" || a.does === "use");
-    let all: string[] = [];
-    try { all = JSON.parse(free) as string[]; } catch { /* nowhere */ }
-    const file = path.resolve(cwd, a.file), at = really(file);
-    if (at && all.some((d) => within(at, really(d) || d))) return false;
-    // (it goes by the name, and there may be a link in that folder that leads anywhere else)
-    return judged || names(all).some((d) => within(file, d));
+    const file = path.resolve(cwd, a.file);
+    return judged ? !isFree(file, free) : strays(file, free);
 }
 
 const WHY: Record<string, string> = {
@@ -167,7 +164,7 @@ You work in ${cwd}.
 The tools of the "agorable" server are used with use_tool, by names such as agorable__say. What each of them takes is in what search_tool says about "agorable": look for that once, before the first one.
 ${TO}`;
         // (its hooks can't have a header, but the key is filled in there. It isn't for a server: so it's in this file, which it can't read)
-        const hook = (event: string): string => `${url}/hook/${event}?key=\${AGORABLE_KEY}${event === "PreToolUse" && MODES[permissions] === "default" ? `&free=${encodeURIComponent(JSON.stringify(free))}` : ""}`;
+        const hook = (event: string): string => `${url}/hook/${event}?key=\${AGORABLE_KEY}${event === "PreToolUse" && permissions !== "never" ? `&${freeIn(permissions === "auto" ? [own, cwd] : free)}${permissions === "auto" ? "" : "&judge=no"}` : ""}`;
         write(agent, `---
 name: agorable
 description: Somebody who lives in Agorable
@@ -198,7 +195,7 @@ ${words}
             // (it asks its questions in its own words, where the user is. And its plans would be another kind of question)
             "--no-plan", "--disallowed-tools", "ask_user_question,enter_plan_mode,exit_plan_mode",
             "--allow", "MCPTool(agorable__*)", ...mayWrite(free),
-            ...guarded.flatMap((f) => ["--deny", rule("Edit", f)]), ...hidden.flatMap((f) => ["--deny", rule("Read", f), "--deny", rule("Read", f, true)]),
+            ...mayNot(guarded), ...hidden.flatMap((f) => ["--deny", rule("Read", f), "--deny", rule("Read", f, true)]),
             ...(ownMemory ? [] : ["--no-memory"]), ...options,
         ];
         const theirs = settingsOf(all.GROK_CONFIG ?? process.env.GROK_CONFIG);
@@ -235,7 +232,7 @@ ${words}
         // (nobody can be asked then: whatever it would have to ask about is a no, whoever would decide otherwise)
         const no = (...tools: string[]): string[] => tools.flatMap((t) => ["--deny", t]);
         const may = plain ? ["--no-memory", "--tools", "todo_write", "--disallowed-tools", "search_tool,use_tool"]
-            : ["--permission-mode", MODES[permissions], ...(permissions === "edits" ? [...mayWrite([cwd]), ...no("Bash", "WebFetch", "MCPTool")] : permissions === "ask" ? no("Edit", "Bash", "WebFetch", "MCPTool") : [])];
+            : ["--permission-mode", MODES[permissions], ...(permissions === "edits" ? [...mayWrite([cwd]), ...mayNot(setupIn(cwd)), ...no("Bash", "WebFetch", "MCPTool")] : permissions === "ask" ? no("Edit", "Bash", "WebFetch", "MCPTool") : [])];
         return {
             file: there(program, NAME), args: ["--output-format", "json", ...may, ...(model === "default" ? [] : ["--model", model]), ...options, "--single", "-"], cwd, env: withEnv(cleanEnv(), { ...env, GROK_SHARED_DAEMON: "0" }),
             read(out) {
@@ -253,7 +250,7 @@ ${words}
             case "SessionStart": return { is: "ready", push: null };
             case "UserPromptSubmit": return { is: "read", text: str(body.prompt) };
             case "PreToolUse": {
-                const a = act(tool, (body.toolInput ?? {}) as Json), first = !!body.free && asksFirst(a, { free: str(body.free), cwd: str(body.cwd), judged: body.permissionMode !== "default" });
+                const a = act(tool, (body.toolInput ?? {}) as Json), first = !!body.free && asksFirst(a, { free: freeOf(body), cwd: str(body.cwd), judged: body.judge === "no" && body.permissionMode !== "default" });
                 return { is: "tool", id, what: helper ? null : doing(a), ...(a.does === "nothing" ? {} : { asks: asking(a) }), ...(first ? { answer: { hookSpecificOutput: { hookEventName: event, permissionDecision: "ask", permissionDecisionReason: "In Agorable, it asks first." } } } : {}) };
             }
             case "PostToolUse": case "PostToolUseFailure": return { is: "tool-over", id, ...(helper ? {} : { give: (texts: string[]) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: texts.join("\n\n") } }) }) };

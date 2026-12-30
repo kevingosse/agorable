@@ -56,6 +56,25 @@ test("an Enter that comes before its box listens is pressed again, and nothing i
 });
 
 // (alone: those delays are for all the sessions there are)
+test("a program that was only slow has read it once, although it was sent twice", async () => {
+    Object.assign(pace, { look: 500, lost: 700 });
+    await using t = await agora();
+    const id = t.a.hatch({ name: "Pip" }), got = (): (string | undefined)[] => t.entries("Pip").flatMap((e) => (e.got && !e.got.startsWith("!") ? [e.got] : []));
+    t.a.write(id, "!freeze 3000");
+    await until(() => t.entries("Pip").some((e) => e.got));
+    await t.idle(id);
+    await new Promise((r) => setTimeout(r, 500));
+    t.a.write(id, "And now?\n!say two");
+    await until(() => t.lines(id).some((l) => l.text === "two"));
+    await until(() => t.entries("Pip").some((e) => e.refused));
+    await t.idle(id);
+    assert.deepEqual(got(), ["And now?\n!say two"]);
+    assert.equal(t.lines(id).filter((l) => l.text === "two").length, 1);
+    // (what they really say twice is said twice)
+    t.a.write(id, "And now?\n!say two");
+    await until(() => got().length === 2);
+});
+
 test("a message that the program took and lost is sent again by itself, once", async () => {
     Object.assign(pace, { look: 1000, lost: 1200 });
     await using t = await agora();

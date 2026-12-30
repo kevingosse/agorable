@@ -42,7 +42,8 @@ In an assistant's terminal, the user is asked before a room changes, or somebody
   --json             the answer as JSON
   --wait [seconds]   if Agorable doesn't run, waits until it does. With follow: also comes back after a restart
   --home <folder>    another Agorable than the usual one (or AGORABLE_HOME)
-  -                  instead of a text: it's read from the standard input
+  -                  instead of a text: it's read from the standard input. For whatever a script didn't write itself
+                     that's the only safe way: a terminal takes some signs in a text for commands of its own
   --                 what follows is text, even if it begins with a dash
 
 It ends with 0 when that's done, 1 when it isn't, 2 when the command makes no sense, and 3 when Agorable doesn't run.`;

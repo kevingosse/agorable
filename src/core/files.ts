@@ -23,7 +23,26 @@ export function write(file: string, text: string): void {
 
 export const writeJson = (file: string, what: unknown): void => write(file, `${JSON.stringify(what, null, 4)}\n`);
 
+/** What couldn't be written yet, by file. (null: that file isn't to be there) */
+const late = new Map<string, string | null>();
+let soon: NodeJS.Timeout | null = null;
+/** Notes something down that Agorable keeps by itself, or takes that file away. Nobody has asked for that, so nobody is told when it
+ *  can't be done, and what was going on goes on: the disk may be full, or somebody may hold that file. It's tried again until it's
+ *  there, and whoever reads that file meanwhile gets what should be in it. */
+export function note(file: string, what: unknown): void {
+    late.delete(file);
+    const text = what === null ? null : `${JSON.stringify(what, null, 4)}\n`;
+    try { if (text === null) fs.rmSync(file, { force: true }); else write(file, text); } catch (err) {
+        if (!late.size) console.error(err);
+        late.set(file, text);
+        soon ??= setTimeout(() => { soon = null; noteAll(); }, 2000).unref();
+    }
+}
+/** Tries again now. */
+export function noteAll(): void { for (const [file, text] of [...late]) note(file, text === null ? null : JSON.parse(text)); }
+
 export function read(file: string): string | null {
+    if (late.has(file)) return late.get(file)!;
     try { return fs.readFileSync(file, "utf8"); } catch (err) {
         if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw err;

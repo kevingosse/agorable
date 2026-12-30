@@ -89,8 +89,9 @@ const make = () => pretend({
         return [];
     },
     wrote({ user, text: words, half, title: name }) {
-        if (user !== undefined && !title) { title = true; setTimeout(() => update({ sessionUpdate: "session_info_update", title: user.split("\n")[0] }), 30); }
-        if (name !== undefined) update({ sessionUpdate: "session_info_update", title: name });
+        if (user !== undefined && !title) title = setTimeout(() => update({ sessionUpdate: "session_info_update", title: user.split("\n")[0] }), 30);
+        // (that's what it's called from then on, and not what it was told first)
+        if (name !== undefined) { clearTimeout(title); update({ sessionUpdate: "session_info_update", title: name }); }
         const said = words ?? half;
         if (said === undefined) return;
         update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Hm" } });

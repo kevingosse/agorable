@@ -109,6 +109,13 @@ export function reason(lines: string[]): string {
     return (at < 0 ? mine.slice(-6) : mine.slice(at, at + 5)).join("\n").trim();
 }
 /** Ends a program, and those it started. */
+/** Once a program has ended, and all that it wrote is here. (One that has left something running in the background never closes its
+ *  output: whoever waited for that would wait for as long as that runs) */
+export function whenOver(child: cp.ChildProcess, then: (code: number | null) => void): void {
+    let told = false;
+    const over = (code: number | null): void => { if (told) return; told = true; then(code); };
+    child.on("close", over).on("exit", (code) => { setTimeout(() => { if (!told) for (const s of [child.stdout, child.stderr]) s?.destroy(); over(code); }, 1000); });
+}
 export function endAll(pid: number): void {
     if (WINDOWS) { cp.spawn("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" }).on("error", () => {}); return; }
     try { process.kill(-pid, "SIGKILL"); } catch { /* it ended meanwhile */ }
@@ -228,12 +235,37 @@ export function menu(screen: string, cursor: string, foot: RegExp): Menu | null 
     return { text: text.slice(from + 1).join("\n").replace(/\n{3,}/g, "\n\n").trim(), options: whole.map((o) => o.replace(/^\d+[.)]\s+/, "")), at: at.indexOf(on) };
 }
 
+/** Text as it can be typed: without what a terminal takes for colours or for keys, which comes along when something was copied out of
+ *  one, and without halves of a character. */
+export const plain = (s: string): string => s.toWellFormed().replace(/\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(\x07|\x1b\\)|[()][0-9A-Z]|[=>78])?/g, "").replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
+
+/** What somebody has begun to type, after some more keys. (Where they are in it isn't followed: that would take the whole of its
+ *  box, and all that counts is whether anything is in there) */
+export function typing(was: string, keys: string): string {
+    let now = was;
+    for (const [key, pasted] of keys.matchAll(/\x1b\[200~([\s\S]*?)(?:\x1b\[201~|$)|\x1b\[[0-?]*[ -/]*[@-~]|\x1bO[\s\S]|\x1b[\s\S]|[\s\S]/gu)) {
+        if (pasted !== undefined) now += pasted;
+        else if (key === "\x1b\r" || key === "\x1b\n" || key === "\n") now += "\n";
+        else if (["\r", "\x03", "\x15", "\x1b"].includes(key)) now = "";
+        else if (key === "\x7f" || key === "\b") now = now.replace(/[\s\S]$/u, "");
+        else if (key === "\x17" || key === "\x1b\x7f") now = now.replace(/\S*\s*$/, "");
+        else if (key >= " " && !key.startsWith("\x1b")) now += key;
+    }
+    return now;
+}
+
+/** What programs write around what they ask about: whole lines, and what a line begins with. */
+const AROUND = /^(do you want to (run this command|allow this)\?|requesting permission for:|run this command\?|(allow creation of|accept) this file( edit)?\?|shift\+tab to .*|[↑↓] \d+ .*)$/i, BEFORE = /^(do you want to (create|update|edit|delete|move|rename|overwrite)|allow (edit|write|read|fetch)( to|:)?|start subagent) +/i;
+/** What it's about, line by line. (In a change, each line has its number and a sign in front. One with a number only is what's
+ *  around it in the file) */
+const aboutWhat = (text: string): string[] => text.split("\n").map((l) => l.trim()).filter((l) => !AROUND.test(l) && !/^\d+(\s+(?![+-]).*)?$/.test(l)).map((l) => l.replace(BEFORE, "").replace(/^\d+\s+[+-]\s{0,3}/, "").replace(/\s\+\d+ -\d+$/, "").replace(/[?…]+$/, "").replace(/^["“](.*)["”]$/, "$1").trim()).filter(Boolean);
+
 /** A menu that asks whether it may do something: which answer is yes, which is no, and which is yes until it goes to sleep. Some
  *  answers would be kept in the program's own settings: those are for the user to pick there, and Agorable doesn't. */
 export function mayIt({ text, options, at }: Menu): Gate {
     const find = (is: RegExp, not: RegExp): number => options.findIndex((o) => is.test(o) && !not.test(o)), more = /\b(always|never|again|remember|persist|session|conversation|allow edits)\b/i;
     const yes = find(/^yes\b/i, more), no = find(/^no\b/i, more), always = find(/^yes\b.*\bthis (session|conversation)\b/i, /persist|anything/i);
-    return yes >= 0 && no >= 0 ? { what: "tool", detail: text, options, at, means: { yes, no, always } } : { what: "other", detail: text, options, at };
+    return yes >= 0 && no >= 0 ? { what: "tool", detail: text, options, at, means: { yes, no, always }, about: aboutWhat(text) } : { what: "other", detail: text, options, at };
 }
 /** The folder that a question of trust is about. */
 export const folderIn = (text: string): string => text.split("\n").map((l) => l.trim()).find((l) => /^([A-Za-z]:[\\/]|[~/]|\\\\)/.test(l)) ?? "";
@@ -258,6 +290,28 @@ const itself = (folder: string): string => really(folder) || path.resolve(folder
 export const isIn = (file: string, folder: string): boolean => { const at = really(file); return !!at && within(at, itself(folder)); };
 /** Whether it's that one, or in there. */
 export const isOrIn = (file: string, folder: string): boolean => { const at = really(file); return !!at && (within(at, itself(folder)) || !path.relative(at, itself(folder))); };
+
+// What programs go by in the folder where they work: what they run by themselves, and what they may do. Whoever can write that can do
+// anything the next time, so writing in a folder without asking never means those. Where a program has to be told by name, it's
+// these. Where Agorable is asked each time, it's anything that's hidden there: there are always more of them.
+const SETUP = [".git", ".mcp.json", ".claude", ".codex", ".agents", ".gemini", ".grok", ".copilot", ".cursor", ".vscode", ".idea", ".husky", ".envrc", ".github/hooks", ".github/mcp.json", ".github/copilot"];
+export const setupIn = (...dirs: string[]): string[] => [...new Set(dirs)].flatMap((d) => SETUP.map((f) => path.join(d, f)));
+const HARMLESS = /^\.(git(ignore|keep|attributes)|(docker|npm|eslint|prettier)ignore|editorconfig|keep|nojekyll)$/i;
+function setsUp(file: string, folder: string): boolean {
+    const parts = path.relative(itself(folder), really(file) || path.resolve(file)).split(path.sep);
+    // (on Windows, one file has more names than the one that shows)
+    return parts.some((p, i) => (p.startsWith(".") && !(i === parts.length - 1 && HARMLESS.test(p))) || /~\d|:|[. ]$/.test(p));
+}
+/** Whether it may write there without asking. */
+export const isFree = (file: string, folders: string[]): boolean => folders.some((d) => isIn(file, d) && !setsUp(file, d));
+/** The same, for a hook that has it ask. A program goes by the name of a folder where it may write, and in there may be a link that
+ *  leads anywhere else, or what other programs go by. */
+export const strays = (file: string, folders: string[]): boolean => !isFree(file, folders) && folders.some((d) => within(file, d) || within(file, itself(d)));
+/** Those folders, in the address of a hook, and out of what it gets. */
+export const freeIn = (folders: string[]): string => `free=${encodeURIComponent(JSON.stringify(folders))}`;
+export function freeOf(body: Record<string, unknown>): string[] {
+    try { const all: unknown = JSON.parse(str(body.free)); return Array.isArray(all) ? all.map(String) : []; } catch { return []; }
+}
 
 /** The repository that a folder is in, whichever of its worktrees that is, or the folder itself. */
 export function repository(folder: string): string {

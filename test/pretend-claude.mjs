@@ -167,10 +167,11 @@ async function writes(text, { whole = true, on = false } = {}) {
 const TOOLS = ["say", "post", "tool", "sh", "busy", "block", "run", "write", "hurry"];
 async function run() {
     turn = {};
-    let last = chat ? "" : ".";
+    let last = chat ? "" : ".", read = 0;
     while (queue.length && !turn.stop) {
         const text = queue.shift();
-        await hook("UserPromptSubmit", { prompt: text });
+        if ((await hook("UserPromptSubmit", { prompt: text })).decision === "block") { journal({ refused: text }); continue; }
+        read++;
         journal({ got: text });
         print(`> ${text}`);
         if (!signed) { turn = null; print("Not logged in · run /login"); await hook("StopFailure", { error: "authentication_failed" }); if (queue.length) void run(); return; }
@@ -186,6 +187,8 @@ async function run() {
             if (order === "half") { await writes(`${rest.replaceAll("\\n", "\n")}\n`, { whole: false }); while (!turn.stop) await wait(30); }
             if (order === "title") process.stdout.write(`\x1b]0;◐ ${rest}\x07`);
             if (order === "deaf") deaf = true;
+            // (as a whole program is when the computer has far too much to do)
+            if (order === "freeze") setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, +a), 300);
             if (order === "last") last = rest;
             if (order === "busy") await tool("Bash", { command: "sleep", description: "Wait a little" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });
             if (order === "block") {
@@ -222,6 +225,8 @@ async function run() {
     await told;
     const stopped = turn.stop;
     turn = null;
+    // (nothing began then, so nothing ends)
+    if (!read && !stopped) { if (queue.length) void run(); return; }
     if (stopped) await hook("Interrupt", { source: "user" }); else { if (!chat) print(last); await hook("Stop", { last_assistant_message: last }); }
     if (menu) { const all = menu; menu = null; void choose("Which one?\n", all.map((o, i) => `${i + 1}. ${o}`)).then((chose) => journal({ chose })); }
     if (queue.length) void run();

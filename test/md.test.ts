@@ -31,7 +31,7 @@ test("lists, with whatever is in them", () => {
 });
 
 test("tables", () => {
-    is("| Sea | Salt |\n|:--|--:|\n| Red | 41 `a|b` |\n| Dead |\n\nend", '<div class="table"><table><thead><tr><th>Sea</th><th class="right">Salt</th></tr></thead><tbody><tr><td>Red</td><td class="right">41 <code>a|b</code></td></tr><tr><td>Dead</td><td class="right"></td></tr></tbody></table></div><p>end</p>');
+    is("| Sea | Salt |\n|:--|--:|\n| Red | 41 `a|b` |\n| Dead |\n\nend", '<div class="table"><table><thead><tr><th>Sea</th><th class="right">Salt</th></tr></thead><tbody><tr><td>Red</td><td class="right">41 <code>a|b</code></td></tr><tr><td>Dead</td><td></td></tr></tbody></table></div><p>end</p>');
     is("a | b\n--- | ---\n1 | 2", '<div class="table"><table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></div>');
     is("this | that", "<p>this | that</p>");
 });
@@ -58,4 +58,33 @@ test("nothing in a message is markup", () => {
     is('```"><script>\nx\n```', '<pre data-lang="&quot;&gt;&lt;script&gt;"><button class="copy" type="button">Copy</button><code>x</code></pre>');
     is("\uE0000\uE001 **\uE0005\uE001**", "<p>0 <b>5</b></p>");
     assert.equal(plain("## Title\n**It** is [here](https://x.org) `now`\n```js\na\n```"), "Title It is here now a");
+});
+
+test("marks are read as they're meant, and one that isn't closed is only a mark", () => {
+    assert.equal(line("**a** and **b, __c__ d__e__ ~~f~~ ***g*** 2 ** 3"), "<b>a</b> and **b, <b>c</b> d__e__ <s>f</s> <b><i>g</i></b> 2 ** 3");
+    assert.equal(line("[ and [1] and [a [b](https://x.org)"), '[ and [1] and [a <a href="https://x.org" target="_blank">b</a>');
+    assert.equal(line("`` a`b `` and ` a ` and `x"), "<code>a`b</code> and <code>a</code> and `x");
+    is("# Title ##", '<p class="title t1"><b>Title</b></p>');
+    is("## C#", '<p class="title t2"><b>C#</b></p>');
+    is("## # ", '<p class="title t2"><b></b></p>');
+});
+
+test("no message can stop the window, whatever it's made of", () => {
+    const n = 100_000, rep = (s: string): string => s.repeat(Math.ceil(n / s.length)), rows = Math.sqrt(n) | 0;
+    const odd: Record<string, string> = {
+        quotes: rep("> "), brackets: rep("["), pictures: rep("!["), links: rep("[a]("), "links in <": rep("[a](<"), "a link and spaces": `[a](x${rep(" ")}y)`, "code of all lengths": Array.from({ length: rows }, (_, i) => "`".repeat(i + 1)).join(" "), "a long code": `\` a ${rep("b")}\``,
+        bold: rep("**a "), "bold and italic": rep("***a "), underlined: rep("__a "), struck: rep("~~a "), italic: rep(" *a"), "a title of spaces": `# a${rep(" ")}b`, titles: rep("# a #\n"),
+        fences: rep("```\na\n```\n"), "a wide table": `${"|a".repeat(5000)}|\n${"|-".repeat(5000)}|\n${rep("|\n")}`, "a long table": `${"|a".repeat(40)}|\n${"|-".repeat(40)}|\n${rep("|\n")}`,
+        "a list with nothing in it": `- a\n${rep("\n")}    b`, "lists in lists": `${rep("- ")}a`, "a deep list": Array.from({ length: rows }, (_, i) => `${" ".repeat(i * 2)}- a`).join("\n"), "a long item": `- a\n${rep("  b\n").repeat(5)}`, mixed: rep("*_`[(<~|>#-"), "mixed lines": rep("> - *a* __b `c | d\n"),
+    };
+    for (const [name, s] of Object.entries(odd)) {
+        const at = performance.now(), html = md(s), took = performance.now() - at;
+        assert.ok(took < 1500, `${name}: ${took.toFixed(0)} ms`);
+        assert.ok(html.length < 25 * s.length, `${name}: ${html.length} characters out of ${s.length}`);
+        assert.ok(!html.startsWith("<pre><code>"), `${name}: gave up`);
+    }
+    // (deeper than anybody reads, the words are there still)
+    assert.match(md(`${"> ".repeat(40)}deep`), /(&gt; )+deep/);
+    const table = (wide: number): string => md(`${"|a".repeat(wide)}|\n${"|-".repeat(wide)}|`);
+    assert.deepEqual([table(40).includes("<table>"), table(41).includes("<table>")], [true, false]);
 });

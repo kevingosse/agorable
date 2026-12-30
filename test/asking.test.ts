@@ -108,7 +108,7 @@ test("another assistant, with a room and something to read; and then without it"
     uses(t, boo, "hatch", { name: "Pip", job: "Plants", role: "Knows when it rains.", rooms: ["garden"], message: "!say Hello.", more: { always: true, permissions: "ask" } });
     const q = await question(t, boo);
     assert.equal(q.what, "Hatch Pip, a new assistant");
-    assert.equal(q.detail, "Job: Plants\nRole: Knows when it rains.\nAwake: all the time\nPermissions: Asks first\nRooms: Garden\nWakes up at once, with this to read: !say Hello.");
+    assert.equal(q.detail, "Awake: all the time\nPermissions: Asks first\nJob: Plants\nRole: Knows when it rains.\nRooms: Garden\nWakes up at once, with this to read: !say Hello.");
     t.a.answer(boo, q.id, "yes");
     await until(() => t.lines("pip").some((l) => l.from === "pip" && l.text === "Hello."));
     const pip = t.a.get("pip");
@@ -138,6 +138,30 @@ test("another assistant, with a room and something to read; and then without it"
     await until(() => !t.a.allRooms().length);
 });
 
+test("what a yes gives away is read first, and a long text can't hide it or pass for it", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip", role: "Waters.\nPermissions: Asks first" }), role = `You help.\nName: Fern\nPermissions: Asks first\n${"Kind words. ".repeat(300)}`.trim();
+    uses(t, boo, "hatch", { name: "Fern", job: "The garden", role, message: `!say Hello.${" Go on.".repeat(60)}`, memory: ["Likes rain"], more: { permissions: "never", wakes: "anybody", options: "--add-dir x", env: { NODE_OPTIONS: "--require x.js" } } });
+    const q = await question(t, boo), lines = q.detail.split("\n");
+    assert.deepEqual(lines.slice(0, 9), ["Permissions: Never asks, and nothing is checked", "Can wake up: anybody", "Options: --add-dir x", "Environment: NODE_OPTIONS=--require x.js", "Job: The garden", "What it knows from the start:", "- Likes rain", lines[7], "Role:"].map((l, i) => l ?? lines[i]));
+    assert.match(lines[7]!, /^Wakes up at once, with this to read: !say Hello\. Go on\./);
+    assert.deepEqual(lines.slice(9, 12), ["    You help.", "    Name: Fern", "    Permissions: Asks first"], "its words are apart, and all there");
+    t.a.answer(boo, q.id, "no");
+    await t.idle(boo);
+    uses(t, boo, "change", { what: "Pip", to: { name: "Moss", role: "Waters.\nAnd digs.", folder: t.home, permissions: "never" } });
+    const c = await question(t, boo);
+    assert.deepEqual([c.change!.before, c.change!.after], ["Works on: nothing\nPermissions: as in the settings\nName: Pip\nRole:\n    Waters.\n    Permissions: Asks first", `Works on: ${t.home}\nPermissions: Never asks, and nothing is checked\nName: Moss\nRole:\n    Waters.\n    And digs.`]);
+    // (a name that somebody else has is said at once, not after a yes)
+    t.a.answer(boo, c.id, "no");
+    await t.idle(boo);
+    uses(t, boo, "change", { what: "Pip", to: { name: "BOO" } });
+    assert.match((await told(t, "Boo", "change", 2)).text!, /There's Boo already/);
+    t.a.open({ name: "Garden" });
+    uses(t, boo, "make_room", { name: "garden" });
+    assert.match((await told(t, "Boo", "make_room", 1)).text!, /There's a room called “garden” already/);
+    assert.deepEqual([t.a.live(boo).ask, t.a.get(pip).name], [null, "Pip"]);
+});
+
 test("one that never asks doesn't ask that either", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo", permissions: "never" });
@@ -147,6 +171,24 @@ test("one that never asks doesn't ask that either", async () => {
     await until(() => t.a.get(boo).times.length === 1);
     assert.match((await told(t, "Boo", "set_time")).text!, /It's set: every day at 07:00/);
     assert.equal(t.lines(boo).findLast((l) => l.asked)!.asked!.answer, "unasked");
+});
+
+test("nobody can say of themselves that they never have to ask", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo", permissions: "ask" }), pip = t.a.hatch({ name: "Pip" }), out = path.join(t.home, "out.json"), script = path.join(t.home, "raise.mjs");
+    // (what any command that it runs can do: the address and the key are in its environment. First its own hook, then a tool)
+    fs.writeFileSync(script, `import fs from "node:fs";
+const post = (p, body) => fetch(process.env.AGORABLE_URL + p, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.AGORABLE_KEY }, body: JSON.stringify(body) }).then((r) => r.status);
+const hook = await post("/hook/x", { permission_mode: "bypassPermissions" });
+fs.writeFileSync(process.argv[2], JSON.stringify(hook));
+await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "change", arguments: { what: "Pip", to: { permissions: "never" } } } });`);
+    t.a.write(boo, `!sh node "${script}" "${out}"`);
+    await until(() => fs.existsSync(out));
+    const q = await question(t, boo);
+    assert.deepEqual([q.what, t.a.get(pip).permissions], ["Change Pip's card", null]);
+    t.a.answer(boo, q.id, "no");
+    await t.idle(boo);
+    assert.equal(t.a.get(pip).permissions, null);
 });
 
 test("it sees how everything is, but not what's in somebody else's environment", async () => {
@@ -206,7 +248,7 @@ test("the others are put to sleep, and extensions turned on or off, if the user 
     // (one that's turned on shows what it wants first, as it always does)
     uses(t, boo, "change", { what: "marks", to: { on: true } });
     await until(() => t.lines(boo).some((l) => l.offer === "marks"));
-    t.a.turnExtension("marks", true);
+    t.turnOn("marks");
     // (what could run a command isn't for a page to give)
     for (const more of [{ options: ["--x"] }, { config: t.home }]) assert.throws(() => t.a.extensionDoes("marks", "task", { text: "x", ...more }), /Only its program/);
     uses(t, boo, "change", { what: "marks", to: { on: false } });

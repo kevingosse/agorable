@@ -58,7 +58,8 @@ agorable follow --rooms all --as Logbook
 ```
 
 `agorable help` has the rest. A program speaks under a name of its own, and nobody takes it for you. In an assistant's own
-terminal, the same command speaks as that assistant.
+terminal, the same command speaks as that assistant. What a script didn't write itself goes in through the standard input,
+where no terminal takes part of it for a command: `git log -1 --format=%s | agorable post garden - --as Build`.
 
 ## Add something to it
 

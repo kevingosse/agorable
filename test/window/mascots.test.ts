@@ -86,7 +86,7 @@ test("they're seen alive before one says yes, and chosen after; and when it's of
         await p.fill('.sheet input[aria-label="Name"]', "Boot");
         await p.click('.sheet button:text-is("Save")');
         await until(t, async () => (await t.call("snapshot")).assistants[0].name === "Boot", "its new name");
-        await t.call("turnExtension", "woodland", true);
+        await t.turnOn("woodland");
         await shows(p, row, ARCTIC);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
@@ -167,7 +167,7 @@ test("it's the same one out on the desktop; and another one is asked for where o
     try {
         fromGuide(t.home, "woodland");
         await known(t, "woodland");
-        await t.call("turnExtension", "woodland", true);
+        await t.turnOn("woodland");
         await t.call("hatch", { name: "Rusty", species: "x:woodland:fox", coat: "red" });
         await t.call("takeOut", "rusty");
         const out = await until(t, async () => t.app.windows().find((w) => w.url().includes("out.html?who=rusty")), "out on the desktop");
@@ -175,7 +175,7 @@ test("it's the same one out on the desktop; and another one is asked for where o
         await shows(out, ".body canvas", ORANGE);
         await t.call("turnExtension", "woodland", false);
         await hides(out, ".body canvas", ORANGE);
-        await t.call("turnExtension", "woodland", true);
+        await t.turnOn("woodland");
         await shows(out, ".body canvas", ORANGE);
         await t.call("callBack", "rusty");
         // of whoever wears it, or of a chat when there's nobody yet to ask

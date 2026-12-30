@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, session, shell, Tray, utilityProcess } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { Agora } from "../core/agora.ts";
+import { alone } from "../core/alone.ts";
 import type { Picture } from "../core/agora.ts";
 import { readJson, writeJson } from "../core/files.ts";
 import { harnesses } from "../core/harnesses.ts";
@@ -27,7 +28,7 @@ import { Desktop } from "./desktop.ts";
 import { owl } from "./icon.ts";
 import { notices } from "./notices.ts";
 import type { Notice } from "./notices.ts";
-import { another, idOf, openOther, others, shortcut } from "./others.ts";
+import { another, FIRST, idOf, isFirst, openOther, others, shortcut } from "./others.ts";
 import { within, writeCommand } from "./reach.ts";
 import { bare, MAC, now, steady, there, tint } from "./windows.ts";
 import type { Was } from "./windows.ts";
@@ -39,8 +40,8 @@ import { locked } from "./keys.ts";
 const ORIGIN = "app://agorable";
 
 // Another folder is another Agorable: it can run next to the first one, and neither knows about the other.
-const asked = process.argv.find((a) => a.startsWith("--home="))?.slice(7) || process.env.AGORABLE_HOME;
-const home = path.resolve(asked || path.join(os.homedir(), "agorable"));
+const named = process.argv.find((a) => a.startsWith("--home="))?.slice(7) || process.env.AGORABLE_HOME, asked = named && !isFirst(named);
+const home = path.resolve(asked ? named : FIRST);
 if (asked) app.setPath("userData", path.join(home, ".window"));
 if (process.platform === "win32" && app.isPackaged) app.setAppUserModelId(idOf(asked ? home : null));
 
@@ -178,7 +179,8 @@ function show(): void {
     w.on("focus", () => { w.flashFrame(false); for (const n of shown.values()) n.close(); });
     counted = -1;
     if (agora) count(agora);
-    if (process.platform === "win32") w.on("session-end", () => { down = true; });
+    // (nothing else says so on Windows, and there are only a few seconds)
+    if (process.platform === "win32") w.on("session-end", () => { down = true; void agora?.close(); });
     steady(w);
     w.once("ready-to-show", () => { if (ASIDE) w.showInactive(); else w.show(); apart?.begin(); });
     w.on("close", (e) => {
@@ -363,6 +365,8 @@ else {
         void agora.close().finally(() => { closed = true; app.quit(); });
     });
     void app.whenReady().then(async () => {
+        // (another one may be in the same folder, started some other way: then that one is what the user wants to see)
+        if (!await alone(home, () => front())) return app.exit();
         if (!MAC) Menu.setApplicationMenu(null);
         session.defaultSession.setPermissionRequestHandler((_, what, done, { requestingUrl }) => done(what === "clipboard-sanitized-write" && requestingUrl.startsWith(`${ORIGIN}/`)));
         serve();

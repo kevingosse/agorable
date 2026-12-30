@@ -14,7 +14,7 @@
     "start": "node build.mjs && electron .",
     "check": "tsc --noEmit",
     "test": "node --test \"test/*.test.ts\"",
-    "test:window": "node build.mjs && node --test \"test/window/*.test.ts\"",
+    "test:window": "node build.mjs && node -p \"require('electron')\" && node --test \"test/window/*.test.ts\"",
     "package": "node build.mjs && electron-builder --config package.yml"
   },
   "engines": {

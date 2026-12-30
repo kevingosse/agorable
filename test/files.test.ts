@@ -75,8 +75,15 @@ test("what an assistant is allowed to do isn't in its own folder", () => {
     home.saveAssistant(a);
     const file = path.join(home.folderOf("boo"), "assistant.json"), own = JSON.parse(fs.readFileSync(file, "utf8"));
     assert.ok(!("permissions" in own) && !("wakes" in own));
-    fs.writeFileSync(file, JSON.stringify({ ...own, permissions: "never", wakes: "anybody", first: "Do it.", options: "--x", env: { A: "1" }, config: "C:/x" }));
+    fs.writeFileSync(file, JSON.stringify({ ...own, permissions: "never", wakes: "anybody", first: "Do it.", options: "--x", env: { A: "1" }, config: "C:/x", folder: "C:/", harness: "other", model: "big", always: true, ownMemory: true }));
     assert.deepEqual(new Home(home.root).assistants(), [a], "whatever it writes there");
+    // (with a version that had where it works in its folder only, that's taken over once)
+    const allowed = path.join(home.root, "allowed.json"), { boo } = JSON.parse(fs.readFileSync(allowed, "utf8")) as { boo: Record<string, unknown> }, was = { harness: "codex", model: "m", folder: "D:/cake", ownMemory: true, always: true };
+    fs.writeFileSync(allowed, JSON.stringify({ boo: Object.fromEntries(Object.entries(boo).filter(([k]) => !(k in was))) }));
+    fs.writeFileSync(file, JSON.stringify({ ...own, ...was }));
+    assert.deepEqual(new Home(home.root).assistants(), [{ ...a, ...was }]);
+    fs.writeFileSync(file, JSON.stringify({ ...own, folder: "C:/" }));
+    assert.deepEqual(new Home(home.root).assistants(), [{ ...a, ...was }]);
     home.forget("boo");
     assert.deepEqual(home.assistants().map((x) => [x.permissions, x.wakes]), [[null, []]]);
 });

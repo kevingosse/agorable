@@ -54,7 +54,7 @@ fs.mkdirSync(path.dirname(log), { recursive: true });
 const write = (type, data) => fs.appendFileSync(log, `${JSON.stringify({ type, data, id: randomUUID(), timestamp: new Date().toISOString(), parentId: null })}\n`);
 write(resumed ? "session.resume" : "session.start", { sessionId: id });
 const tell = async (event, more = {}) => { let said = {}; for (const h of hooks[event] ?? []) said = await call(h, { sessionId: id, timestamp: Date.now(), cwd: process.cwd(), ...more }); return said; };
-const its = (x) => (x.ours ? { toolName: `agorable-${x.name}`, toolArgs: x.input } : x.run !== undefined ? { toolName: "powershell", toolArgs: { command: x.run, shellId: "1", mode: "sync", initial_wait: 30 } } : { toolName: "create", toolArgs: { path: x.write, file_text: x.text } });
+const its = (x) => (x.ours ? { toolName: `agorable-${x.name}`, toolArgs: x.input } : x.run !== undefined ? { toolName: "powershell", toolArgs: { command: x.run, description: "Run something", shellId: "1", mode: "sync", initial_wait: 30 } } : { toolName: "create", toolArgs: { path: x.write, file_text: x.text } });
 
 const signed = () => process.env.PRETEND_SIGNED !== "out" || fs.existsSync(signedOut), wasOut = !signed();
 const MODES = { manual: "Manual Approval", assisted: "Assisted Permissions", "allow-all": "Allow All" };

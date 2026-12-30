@@ -48,7 +48,7 @@ const room = () => roomAt(at);
 const chat = () => chatAt(at);
 
 export function build(root: HTMLElement): void {
-    there.is({ view, show, terminal, card, personMenu, lifts, room: sheets.room, modelChip: sheets.modelChip, source: (s) => sourceSheet(s), program: another, offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
+    there.is({ view, show, terminal, card, personMenu, lifts, room: sheets.room, modelChip: sheets.modelChip, source: (s) => sourceSheet(s), program: another, turnsOn: (x) => sheets.turnOn(x), offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
     head = h("header.head", { data: { drag: "" } });
     main = h("main.pane");
     app = h("div.app", side.build(), main);

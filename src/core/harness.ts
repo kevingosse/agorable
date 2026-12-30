@@ -75,8 +75,8 @@ export type Seen = Pick<Ask, "what" | "detail" | "change">;
 export type Report = Told & { answer?: unknown; give?(texts: string[]): unknown };
 type Told =
     | { is: "ready"; push: ((text: string) => Promise<void>) | null }
-    /** It got something: the text as the model has it. */
-    | { is: "read"; text: string }
+    /** It got something: the text as the model has it. refuse: what this hook is answered for its model not to get that. */
+    | { is: "read"; text: string; refuse?: unknown }
     /** It asks its model for something more, in the same turn: whatever it looked like, that isn't over. */
     | { is: "goes-on" }
     /** It's about to do something. what: in a few words, or null when that's nobody's business. asks: what its question would be
@@ -118,6 +118,8 @@ export interface Gate {
     keys?: string[];
     /** About a tool: which of them is yes, which is no, and which is yes until it goes to sleep (-1: there's none). */
     means?: { yes: number; no: number; always: number };
+    /** What that tool was given, as far as it's on the screen, line by line: without what the program itself says around that. */
+    about?: string[];
     /** What it's about is longer than its screen. moved: that isn't its beginning any more. more: the key that shows what comes
      *  next, as long as there's something, for a program that takes no answer before all of it was shown. */
     long?: { moved: boolean; more: string | null };
@@ -221,8 +223,9 @@ export interface Harness {
     /** Whether its screen shows that it waits for the user, and does nothing else. Only for those whose hooks don't always tell that
      *  they've started, that they were stopped, or that something went wrong. */
     rests?(screen: string): boolean;
-    /** What has to be done in its terminal once it's there, before anybody writes to it. */
-    prepare?(terminal: { look(): Promise<string>; write(keys: string): void; wait(ms: number): Promise<void> }, permissions: Permissions): Promise<void>;
+    /** What has to be done in its terminal once it's there, before anybody writes to it. If that can't be done, it can't start: then
+     *  it's what's wrong. */
+    prepare?(terminal: { look(): Promise<string>; write(keys: string): void; wait(ms: number): Promise<void> }, permissions: Permissions): Promise<string | null>;
     /** When it asks whether it can trust a folder, a yes isn't remembered as it should be. So Agorable remembers it. once: it only
      *  counts until the program ends, and it asks again the next time. told: it would go to the user's own settings, together
      *  with folders that are none of their business. So it isn't answered there: the program is started again, and told. */

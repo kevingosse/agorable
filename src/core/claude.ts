@@ -15,7 +15,7 @@ import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, MANAGED, menu, repository, settingsIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, MANAGED, menu, repository, settingsIn, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
@@ -36,6 +36,9 @@ const push = (address: string, token: string) => (text: string): Promise<void> =
     });
     s.on("error", fail);
 });
+
+/** What it asks about in any folder, or has its judge look at, whatever else is said. (What the other programs go by, it doesn't know) */
+const PROTECTS = /[\\/]\.(git|claude|vscode|idea|husky|envrc|mcp\.json)$/;
 
 /** What it does with a tool, in Agorable's words. */
 function act(tool: string, input: Record<string, unknown>): Act {
@@ -117,7 +120,7 @@ export const claude: Harness = {
             crossSessionInbound: "accept",
             // (what it remembers is in its own folder, whatever it runs on. One that came with a way of its own keeps it)
             ...(ownMemory ? {} : { autoMemoryEnabled: false }),
-            permissions: { allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: [...guarded.map((f) => `Edit(${place(f)})`), ...hidden.flatMap((f) => [`Read(${place(f)})`, `Read(${rule(f)})`])] },
+            permissions: { ...(permissions === "never" ? {} : { ask: setupIn(own, cwd).filter((f) => !PROTECTS.test(f)).flatMap((f) => [`Edit(${place(f)})`, `Edit(${rule(f)})`]) }), allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: [...guarded.flatMap((f) => [`Edit(${place(f)})`, `Edit(${rule(f)})`]), ...hidden.flatMap((f) => [`Read(${place(f)})`, `Read(${rule(f)})`])] },
         });
         // (a chat seldom needs those tools: it looks for them when it does)
         writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, ...(chat ? {} : { alwaysLoad: true }) } } });
@@ -174,7 +177,7 @@ export const claude: Harness = {
         const tool = str(body.tool_name), input = (body.tool_input ?? {}) as Record<string, unknown>;
         switch (event) {
             case "SessionStart": return { is: "ready", push: body.inbox && body.token ? push(str(body.inbox), str(body.token)) : null };
-            case "UserPromptSubmit": return { is: "read", text: str(body.prompt) };
+            case "UserPromptSubmit": return { is: "read", text: str(body.prompt), refuse: { decision: "block", reason: "That was only sent a second time, and it has been read." } };
             // (what a helper of its own does isn't its own doing)
             case "PreToolUse": return { is: "tool", id: str(body.tool_use_id), what: body.agent_id ? null : doing(act(tool, input)) };
             case "PostToolUse": case "PostToolUseFailure": return { is: "tool-over", id: str(body.tool_use_id) };

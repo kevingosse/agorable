@@ -16,6 +16,7 @@
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { bare, isMeant } from "../shared/names.ts";
 import { isSaid, SPOTS } from "../shared/types.ts";
 import type { ExtensionInfo, Found, Looks, Row, Shows, Spot } from "../shared/types.ts";
 import type { Bodies } from "../shared/looks.ts";
@@ -27,7 +28,7 @@ import { guide } from "./drawing.ts";
 import { readJson, writeJson } from "./files.ts";
 import { mascot, place } from "./mascots.ts";
 import type { Programs } from "./programs.ts";
-import { byLine, endAll, locate, piped, reason } from "./running.ts";
+import { byLine, endAll, locate, piped, reason, whenOver } from "./running.ts";
 import type { Tool } from "./server.ts";
 
 /** What it can need, one word each. (ui/extensions.ts has what the user reads about them.) */
@@ -233,8 +234,8 @@ export class Extensions {
             if (!isId(id)) throw new Error(`Its folder is called "${id}". It has to be small letters, digits and dashes, 40 at most, and begin with a letter.`);
             x.is = manifest(dir);
             x.name = x.is.name;
-            if (["you", "user", "the user", "app", "agorable"].includes(x.name.toLowerCase())) throw new Error(`extension.json: "${x.name}" is somebody else here.`);
-            if (this.a.find(x.is.name)) throw new Error(`extension.json: an assistant is called "${x.is.name}" already.`);
+            if (isMeant(x.name)) throw new Error(`extension.json: "${x.name}" is somebody else here.`);
+            if (this.a.people().some((p) => bare(p.name) === bare(x.name))) throw new Error(`extension.json: an assistant is called "${x.is.name}" already.`);
             if (x.is.program && x.loads.length > 12) throw new Error("It changes the files in its own folder all the time, and is loaded again each time. What it keeps goes in its data folder.");
             const { mascots, places } = x.is, bodies = mascots.map((f) => mascot(dir, id, f)), twice = bodies.find((m, i) => bodies.findIndex((o) => o.id === m.id) !== i);
             if (twice) throw new Error(`extension.json: two of "mascots" are called "${path.basename(twice.file)}".`);
@@ -314,10 +315,12 @@ export class Extensions {
     /** For the window: where its files are, and which sites its pages may use. */
     folder(id: string): { dir: string; sites: string[] } | null { const x = this.all.get(id); return x ? { dir: path.join(this.dir, id), sites: this.isOn(x) ? x.is!.sites : [] } : null; }
 
-    /** The user says yes to what it wants now, or turns it off. */
-    turn(id: string, on: boolean): void {
-        const x = this.all.get(id);
+    /** The user says yes to what it wants, or turns it off. shown: what they saw that it wants, beyond what they've agreed to before.
+     *  Its files may have changed since then, and nobody says yes to what they haven't seen. */
+    turn(id: string, on: boolean, shown: string[] = []): void {
+        const x = this.all.get(id), seen = [...(this.kept[id]?.agreed ?? []), ...shown];
         if (!x || (on && !x.is)) return;
+        if (on && !wants(x.is!).every((w) => seen.includes(w))) throw new Error(`${x.name} wants more now than what you were shown. Have another look at it.`);
         this.keep(id, { on, no: !on, ...(on ? { agreed: wants(x.is!) } : {}) });
         if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.rows = []; x.shows = null; x.busy = null; this.a.without(id); }
         this.changed();
@@ -499,7 +502,7 @@ class Program {
         this.ended = new Promise((r) => { over = r; });
         const end = (why: string): void => { over(); for (const w of this.waiting.values()) { clearTimeout(w.late); w.fail(new Error("Its program ended.")); } this.waiting.clear(); on.over(why); };
         this.child.on("error", (err) => end(/ENOENT/.test(err.message) ? `there's no program called "${file}" on this computer` : err.message));
-        this.child.on("close", (code) => end(reason(this.last) || `code ${code}`));
+        whenOver(this.child, (code) => end(reason(this.last) || `code ${code}`));
         this.child.stdin!.on("error", () => {});
         const note = (l: string): void => { this.last = [...this.last, l].slice(-60); on.log(l); };
         byLine(this.child.stderr!, note);

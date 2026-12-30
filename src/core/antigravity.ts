@@ -13,9 +13,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Permissions } from "../shared/types.ts";
 import type { Harness, Report } from "./harness.ts";
-import { readJson, write, writeJson } from "./files.ts";
+import { write, writeJson } from "./files.ts";
 import { TOOLS } from "./tools.ts";
-import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, printed, short, str, there, versionOf, withEnv } from "./running.ts";
+import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, printed, settingsIn, setupIn, short, str, there, versionOf, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const NAME = "Antigravity CLI";
@@ -26,8 +26,8 @@ const MODES: Record<Permissions, string[]> = { auto: ["--mode", "auto"], edits: 
 /** What the user has set for themselves. What's given for one session takes the place of that, so theirs has to be in it too. */
 type Rules = Record<"allow" | "ask" | "deny", string[]>;
 function theirs(): { workspaces: string[]; rules: Rules } {
-    const s = readJson<{ trustedWorkspaces?: string[]; permissions?: Partial<Rules> }>(path.join(os.homedir(), ".gemini", "antigravity-cli", "settings.json")), list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
-    return { workspaces: list(s?.trustedWorkspaces), rules: { allow: list(s?.permissions?.allow), ask: list(s?.permissions?.ask), deny: list(s?.permissions?.deny) } };
+    const s = settingsIn(path.join(os.homedir(), ".gemini", "antigravity-cli", "settings.json")) as { trustedWorkspaces?: string[]; permissions?: Partial<Rules> }, list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+    return { workspaces: list(s.trustedWorkspaces), rules: { allow: list(s.permissions?.allow), ask: list(s.permissions?.ask), deny: list(s.permissions?.deny) } };
 }
 
 /** It only reads the beginning of a long file of instructions, so those go in more than one. */
@@ -108,7 +108,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
             permissions: {
                 allow: [...rules.allow, "mcp(agorable/*)", `read_file(${own})`, `write_file(${own})`, ...reads.map((d) => `read_file(${d})`)],
                 // (it wouldn't ask about files in its workspace)
-                ask: [...rules.ask, ...(permissions === "ask" && !mine ? [`write_file(${cwd})`] : [])],
+                ask: [...rules.ask, ...(permissions === "never" ? [] : permissions === "ask" && !mine ? [cwd, ...setupIn(own)] : setupIn(own, cwd)).map((f) => `write_file(${f})`)],
                 deny: [...rules.deny, ...guarded.map((f) => `write_file(${f})`), ...hidden.map((f) => `read_file(${f})`)],
             },
         });
@@ -132,7 +132,9 @@ The "agorable" command isn't for you, only the tools of its server: from the san
     reads: ["AGENTS.md", "GEMINI.md", ".agents/AGENTS.md"],
     once({ cwd, model, permissions, options, env, plain }) {
         const file = there(program, NAME), { rules } = theirs();
-        const settings = plain ? { permissions: { allow: [], ask: [], deny: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"] } } : { agentMode: { auto: "auto", edits: "accept-edits", ask: "", never: "" }[permissions], permissions: rules };
+        // (nobody can be asked then: what it would ask about is a no)
+        const asks = permissions === "ask" ? [cwd] : permissions === "edits" ? setupIn(cwd) : [];
+        const settings = plain ? { permissions: { allow: [], ask: [], deny: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"] } } : { agentMode: { auto: "auto", edits: "accept-edits", ask: "", never: "" }[permissions], permissions: { ...rules, ask: [...rules.ask, ...asks.map((f) => `write_file(${f})`)] } };
         // (it only takes what it's asked on its standard input in this form, and as an option it could be too long)
         const args = ["--input-format", "stream-json", "--output-format", "stream-json", "--settings", JSON.stringify(settings), ...(plain ? [] : MODES[permissions]), ...(model === "default" ? [] : ["--model", model]), ...options];
         return {
@@ -213,6 +215,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
         for (let left = 20; left && !this.rests!(await look()); left--) await wait(100);
         // (whatever happened, nothing of that is to stay in its box)
         if (/^\s*\/mcp/.test(box(await look())?.inside ?? "")) write("\x7f".repeat(4));
+        return null;
     },
     // (while a message waits to be read, what's under its box is about that)
     rests: (screen) => /^\? for shortcuts/.test(box(screen)?.under ?? ""),

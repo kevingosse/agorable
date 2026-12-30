@@ -19,7 +19,7 @@ async function there(t: T, id: string, what: (x: any) => unknown = (x) => x): Pr
     for (const end = Date.now() + 12_000; Date.now() < end;) { const x = await list(t, id); if (x && what(x)) return x; await t.page.waitForTimeout(40); }
     throw new Error(`${id} never got there: ${JSON.stringify(await list(t, id))}`);
 }
-const on = async (t: T, id: string): Promise<void> => { await there(t, id); await t.call("turnExtension", id, true); };
+const on = async (t: T, id: string): Promise<void> => { await there(t, id); await t.turnOn(id); };
 const page = (t: T, id: string): FrameLocator => t.page.frameLocator(`.x-pages .x-page[data-ext="${id}"] iframe`);
 const HEAD = '<!DOCTYPE html><meta charset="utf-8"><link rel="stylesheet" href="agorable.css"><script src="agorable.js"></script>';
 
@@ -119,7 +119,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             assert.equal(await p.locator(".x-frame").count(), 0);
             await t.write("!say Hello");
             await t.idle("boo");
-            await t.call("turnExtension", "board", true);
+            await t.turnOn("board");
             await near(".x-line").locator("#is", { hasText: "Tests: 3 of 12" }).waitFor();
             const box = async (el: string) => (await p.locator(el).boundingBox())!, line = await box(".x-line"), below = await box(".talk .composer");
             assert.ok(line.height >= 28 && line.height < 40 && line.y + line.height <= below.y, JSON.stringify([line, below]));
@@ -167,7 +167,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await p.waitForSelector('.talk[data-mode="chat"]');
             assert.equal(await p.locator('.shown-as [aria-checked="true"]').innerText(), "Chat");
             assert.ok(await p.locator(".talk-log >> text=Good morning").isVisible());
-            await t.call("turnExtension", "board", true);
+            await t.turnOn("board");
             await near(".talk-shown").locator("#is", { hasText: "Shown in" }).waitFor();
             await p.click(".head .shown-as >> text=Place");
             await p.waitForSelector('.talk[data-mode="place"]');
@@ -208,7 +208,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             const again = t.app.windows().find((x) => x.url().includes("apart.html")) ?? await t.app.waitForEvent("window", (x) => x.url().includes("apart.html"));
             await own(again).locator("#is", { hasText: "page null" }).waitFor();
             await Promise.all([again.waitForEvent("close"), t.call("turnExtension", "maps", false)]);
-            const back = await opens(() => t.call("turnExtension", "maps", true));
+            const back = await opens(() => t.turnOn("maps"));
             // whatever is wrong with it is said there
             fs.writeFileSync(path.join(t.home, "extensions", "maps", "extension.json"), "{");
             await back.waitForSelector(".x-wreck >> text=Maps has stopped working");
@@ -493,7 +493,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             // a site it says it needs, once that's agreed to
             extension(t.home, "nosy", { "extension.json": { name: "Nosy", page: "page.html", sites: [at] } });
             await there(t, "nosy", (x) => x.more.length);
-            await t.call("turnExtension", "nosy", true);
+            await t.turnOn("nosy");
             await nosy.locator("#out", { hasText: '"site":"hello"' }).waitFor();
         } finally { site.close(); await t.close(); }
     });

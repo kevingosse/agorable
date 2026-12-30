@@ -31,6 +31,9 @@ test("what the user asks goes to a program as it is, and what it writes is the a
     assert.match(start!.instructions!, /^You're in a chat in Agorable/);
     assert.ok(start!.instructions!.length < 1500, "every chat pays for that");
     assert.deepEqual(t.entries("chat").filter((e) => e.got).map((e) => e.got), ["why is the sea salty?"]);
+    // (they all work in that folder: none of them can write there what the others would go by)
+    const run = path.join(t.home, "run"), { permissions } = JSON.parse(fs.readFileSync(path.join(run, fs.readdirSync(run).find((d) => d.startsWith("chat."))!, "settings.json"), "utf8")) as { permissions: { deny: string[] } };
+    for (const what of ["CLAUDE.md", ".claude", ".codex/**", ".mcp.json"]) assert.ok(permissions.deny.some((r) => r.startsWith("Edit(//") && r.endsWith(`/scratch/${what})`)), what);
 
     // The program finds a better title, until the user does.
     t.a.write(where, "!title Salt in the sea");

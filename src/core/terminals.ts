@@ -21,7 +21,8 @@ export type FromHost =
     | { t: "data"; id: string; data: string; whole?: boolean }
     | { t: "title"; id: string; title: string }
     | { t: "seen"; id: string; q: number; text: string }
-    | { t: "exit"; id: string; code: number; why?: string };
+    /** last: what was on its screen then. */
+    | { t: "exit"; id: string; code: number; why?: string; last?: string };
 
 /** The way to that process, whoever started it. */
 export interface Port {
@@ -40,7 +41,7 @@ export interface Terminal {
     watch(on: boolean): void;
     kill(): void;
 }
-export interface Ears { data(data: string, whole: boolean): void; /** It gave its terminal another title. */ title(title: string): void; exit(code: number, why?: string): void }
+export interface Ears { data(data: string, whole: boolean): void; /** It gave its terminal another title. */ title(title: string): void; exit(code: number, why?: string, last?: string): void }
 
 export class Terminals {
     private make: () => Port;
@@ -61,7 +62,7 @@ export class Terminals {
             const ears = this.open.get(m.id);
             if (m.t === "data") ears?.data(m.data, m.whole ?? false);
             else if (m.t === "title") ears?.title(m.title);
-            else { this.open.delete(m.id); ears?.exit(m.code, m.why); }
+            else { this.open.delete(m.id); ears?.exit(m.code, m.why, m.last); }
         });
         port.lost(() => {
             this.port = null;

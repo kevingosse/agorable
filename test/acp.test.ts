@@ -27,7 +27,7 @@ async function begin({ runsOn = {}, acp = {}, env = {}, ...o }: { runsOn?: objec
     const home = folder();
     extension(home, "nova", { "extension.json": { ...NOVA, runsOn: { ...NOVA.runsOn, ...runsOn } } });
     const t = await agora({ on: [], home, env: { PRETEND_ACP: JSON.stringify(acp), ...env }, ...o });
-    t.a.turnExtension("nova", true);
+    t.turnOn("nova");
     await until(() => t.a.harnesses.some((h) => h.id === "nova"));
     return { ...t, all: () => t.entries() as unknown as Entry[], hatch: (more: object = {}) => t.a.hatch({ name: "Boo", ...more }), chat: (text: string) => `chat:${t.a.begins(text, [], { harness: "nova" })}`, [Symbol.asyncDispose]: () => t[Symbol.asyncDispose]() };
 }
@@ -136,6 +136,9 @@ test("what's a yes or a no without asking", () => {
     // (what's changed is also said in what it gives its tool)
     assert.equal(decided({ kind: "edit", input: { file_path: far }, files: [there], diffs: [] }, { own, cwd, permissions: "edits" }), null);
     assert.equal(decided({ kind: "edit", input: { file_path: "a", content: "x" }, files: [], diffs: [] }, { own, cwd, permissions: "edits" }), "yes");
+    // (what programs go by, and a task that asks first: there's no folder of its own then)
+    assert.deepEqual([[own, "auto"], [cwd, "edits"]].map(([d, permissions]) => says("edit", permissions as Permissions, path.join(d!, ".git", "config"))), [null, null]);
+    assert.deepEqual((["ask", "edits"] as const).map((permissions) => decided({ kind: "edit", input: {}, files: [path.join(cwd, "a")], diffs: [] }, { cwd, permissions })), [null, "yes"]);
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -297,14 +300,14 @@ test("the example of the guide, and what's wrong in the levels that aren't tried
         fromGuide(t.home, "goose");
         const goose = await until(() => t.a.extensions.list().find((x) => x.id === "goose"));
         assert.deepEqual([goose.wrong, goose.runsOn], [null, { command: "goose acp", there: true, site: "https://goose-docs.ai" }]);
-        t.a.turnExtension("goose", true);
+        t.turnOn("goose");
         await until(() => t.a.harnesses.some((h) => h.id === "goose" && h.models.length > 1));
         const tried = (t.entries() as unknown as Entry[]).find((e) => e.tried)!;
         assert.deepEqual([tried.options, tried.env.GOOSE_MODE], [["acp"], "approve"], "with what makes it ask");
         assert.match(t.a.extensions.logged("goose"), /^\S+ \S+  nova: it's cold in here$/, "nothing's wrong with it");
         extension(t.home, "goose", { "extension.json": { ...NOVA, name: "Goose", runsOn: { ...NOVA.runsOn, levels: { ask: {}, edits: { set: { mode: "edit" } }, never: { set: { yolo: true } } } } } });
         await until(() => t.a.extensions.list().find((x) => x.id === "goose")!.more.length);
-        t.a.turnExtension("goose", true);
+        t.turnOn("goose");
         await until(() => /"edits": it has no "edit" for "mode"\. It has: careful, quick, https:.*[\s\S]*"never": it has nothing called "yolo" to set\. It has: how, model, loud\./.test(t.a.extensions.logged("goose")));
         assert.equal(t.a.extensions.list().find((x) => x.id === "goose")!.wrong, null, "the others work");
     } finally { delete process.env.AGORABLE_GOOSE; }
@@ -442,7 +445,7 @@ test("what was learned about it is still known the next time, until it's started
     const [more] = await until(() => { const e = u.a.extensions.list()[0]!; return e.more.length && e.more; });
     assert.match(more!, /^runs:\{"command":\["node",.*"--new"\]/);
     await until(() => !u.a.harnesses.length);
-    u.a.turnExtension("nova", true);
+    u.turnOn("nova");
     await until(() => tried() === 2);
     // (and one that asks about less does too)
     fs.writeFileSync(file, JSON.stringify({ ...is, runsOn: { ...is.runsOn, command: [...is.runsOn.command, "--new"], levels: {} } }));
@@ -458,7 +461,7 @@ test("turned off or taken away: whoever runs on it goes to sleep, and is told wh
     await until(() => !t.a.awake.size && !t.a.harnesses.length);
     t.a.write(boo, "!say two");
     await until(() => t.lines(boo).some((l) => l.text === "Boo runs on “Nova”, an extension that isn't on. Turn it on again, or pick something else to run on."));
-    t.a.turnExtension("nova", true);
+    t.turnOn("nova");
     await until(() => t.a.harnesses.length);
     t.a.write(boo, "!say three");
     await says(t, boo, "three");
@@ -474,7 +477,7 @@ test("one that isn't on this computer is offered all the same, and there as soon
     process.env.AGORABLE_NOVA = stand;
     try {
         await using t = await agora({ home });
-        t.a.turnExtension("nova", true);
+        t.turnOn("nova");
         const nova = await until(() => t.a.harnesses.find((h) => h.id === "nova")), e = () => t.a.extensions.list()[0]!;
         assert.deepEqual([nova.version, e().runsOn], [null, { command: "nova-that-nobody-has acp", there: false, site: "https://example.com/nova" }]);
         const boo = t.a.hatch({ name: "Boo", harness: "nova" });

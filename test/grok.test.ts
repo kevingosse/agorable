@@ -63,7 +63,7 @@ test("all that a yes is about is shown", () => {
 });
 
 test("its own judge doesn't decide when the user wants to be asked", () => {
-    const own = path.resolve("/own"), judged = { toolUseId: "1", permissionMode: "auto", free: JSON.stringify([own]) };
+    const own = path.resolve("/own"), judged = { toolUseId: "1", permissionMode: "auto", free: JSON.stringify([own]), judge: "no" };
     const asksFirst = (toolName: string, toolInput: unknown, more: object = {}): boolean => { const { answer } = grok.report("PreToolUse", { ...judged, toolName, toolInput, ...more }) as { answer?: { hookSpecificOutput: { permissionDecision: string } } }; return answer?.hookSpecificOutput.permissionDecision === "ask"; };
     const writes = (file: string): boolean => asksFirst("write", { file_path: file, content: "" });
     assert.ok(asksFirst("run_terminal_command", { command: "ls" }) && asksFirst("web_fetch", { url: "https://example.com" }) && asksFirst("spawn_subagent", {}) && asksFirst("shop__buy", {}));
@@ -71,11 +71,13 @@ test("its own judge doesn't decide when the user wants to be asked", () => {
     assert.deepEqual([path.join(own, "memory", "a.md"), path.join(own, "..", "other", "a.md"), path.resolve("/own-not/a.md"), path.join(own, "..", "own", "a.md"), "a.md"].map(writes), [false, true, true, false, true]);
     assert.ok(asksFirst("write", { file_path: "/a" }, { subagentType: "general-purpose" }), "nor for those that help it");
     assert.ok(!asksFirst("run_terminal_command", { command: "ls" }, { permissionMode: "default" }), "when it asks by itself, it doesn't have to be told");
-    assert.ok(!asksFirst("run_terminal_command", { command: "ls" }, { free: undefined }), "nor when it may decide");
+    // when it may decide, it's still asked about what programs go by
+    const decides = (toolName: string, toolInput: unknown): boolean => asksFirst(toolName, toolInput, { judge: undefined });
+    assert.deepEqual([decides("run_terminal_command", { command: "ls" }), ...["a.md", ".git/config", ".agents/hooks.json", "../a"].map((f) => decides("write", { file_path: path.join(own, f), content: "" }))], [false, false, true, true, false]);
 });
 
 test("it's asked about a change by where that really is, whatever links lead there", () => {
-    const { real, link } = linked(), asked = (free: string, file: string, permissionMode: string, cwd = real): boolean => !!(grok.report("PreToolUse", { toolUseId: "1", permissionMode, free: JSON.stringify([free]), cwd, toolName: "write", toolInput: { file_path: file, content: "" } }) as { answer?: unknown }).answer;
+    const { real, link } = linked(), asked = (free: string, file: string, permissionMode: string, cwd = real): boolean => !!(grok.report("PreToolUse", { toolUseId: "1", permissionMode, free: JSON.stringify([free]), judge: "no", cwd, toolName: "write", toolInput: { file_path: file, content: "" } }) as { answer?: unknown }).answer;
     for (const mode of ["auto", "default"]) for (const [free, other] of [[real, link], [link, real]] as const) {
         assert.deepEqual([path.join(free, "a"), path.join(other, "new", "a"), "a", path.join("new", "a")].map((f) => asked(free, f, mode)), [false, false, false, false], mode);
         assert.deepEqual([path.join(free, "out", "a"), path.join("out", "a"), path.join(free, "nowhere"), path.join(free, "nowhere", "a")].map((f) => asked(free, f, mode, free)), Array(4).fill(true), mode);
@@ -124,19 +126,19 @@ test("how it's started: nothing is written where it works, nor in its settings",
     const go = (o: Partial<Start> = {}): ReturnType<typeof grok.launch> => grok.launch({ ...start, ...o }), args = (o: Partial<Start> = {}): string[] => go(o).args, all = (a: string[], n: string): string[] => a.flatMap((x, i) => (x === n ? [a[i + 1]!] : []));
     const at = (f: string): string => f.replaceAll("\\", "/"), own = `Edit(${at(dir)}/own ?1? ?a?/**)`, a = args(), file = (): string => fs.readFileSync(path.join(run, "agorable.md"), "utf8");
     assert.deepEqual([all(a, "--agent"), all(a, "--permission-mode"), all(a, "--allow")], [[path.join(run, "agorable.md")], ["auto"], ["MCPTool(agorable__*)", own]]);
-    assert.deepEqual(all(a, "--deny"), [`Edit(${at(start.guarded[0]!)})`, `Read(${at(start.hidden[0]!)})`, `Read(${at(start.hidden[0]!)}/**)`]);
+    assert.deepEqual(all(a, "--deny"), [`Edit(${at(start.guarded[0]!)})`, `Edit(${at(start.guarded[0]!)}/**)`, `Read(${at(start.hidden[0]!)})`, `Read(${at(start.hidden[0]!)}/**)`]);
     assert.ok(a.includes("--no-memory") && !args({ ownMemory: true }).includes("--no-memory"));
-    assert.ok(!file().includes("free="), "it may decide by itself then");
     // its instructions are as they are, whatever is in them, and the hooks don't have the key in them
     assert.ok(file().includes(`\n<agorable>\n${start.instructions}\n`));
     assert.equal(file().split("s3cret").length, 2, "only for its tools, where it isn't filled in");
     assert.ok(file().includes('url: "http://127.0.0.1:1/hook/Stop?key=${AGORABLE_KEY}"'));
     // how much it asks
-    const free = (): string[] | undefined => { const u = /url: "(.*PreToolUse[^"]*)"/.exec(file())![1]!; return JSON.parse(new URL(u).searchParams.get("free") ?? "null") as string[]; };
-    assert.deepEqual([all(args({ permissions: "ask" }), "--permission-mode"), free()], [["default"], [start.own]]);
-    assert.deepEqual([all(args({ permissions: "edits" }), "--permission-mode"), free()], [["default"], [start.own, work]]);
+    const free = (): unknown[] => { const { searchParams: u } = new URL(/url: "(.*PreToolUse[^"]*)"/.exec(file())![1]!); return [JSON.parse(u.get("free") ?? "null"), u.get("judge")]; };
+    assert.deepEqual([all(args({ permissions: "ask" }), "--permission-mode"), ...free()], [["default"], [start.own], "no"]);
+    assert.deepEqual([all(args({ permissions: "edits" }), "--permission-mode"), ...free()], [["default"], [start.own, work], "no"]);
+    assert.deepEqual([all(args({ permissions: "auto" }), "--permission-mode"), ...free()], [["auto"], [start.own, work], null]);
     assert.deepEqual(all(args({ permissions: "edits" }), "--allow"), ["MCPTool(agorable__*)", own, `Edit(${at(work)}/**)`]);
-    assert.deepEqual(all(args({ permissions: "never" }), "--permission-mode"), ["bypassPermissions"]);
+    assert.deepEqual([all(args({ permissions: "never" }), "--permission-mode"), ...free()], [["bypassPermissions"], null, null]);
     // its model, without a word of it in the user's settings
     assert.ok(!args({ model: "grok-4.6" }).some((x) => /^(-m|--model)$/.test(x)));
     assert.equal(go().env.GROK_CONFIG, undefined);
