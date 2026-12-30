@@ -94,7 +94,7 @@ test("a question is answered over its head. What can't be read there is read in 
         await t.call("write", "boo", "!run rm *.log");
         await page.waitForSelector(".bubble.typed code:text-is('rm *.log')");
         assert.equal(await page.locator(".ask-bar").count(), 0);
-        await page.click(".bubble >> text=Go ahead");
+        await page.click(".bubble >> text=Allow");
         await page.waitForSelector(".bubble", { state: "detached" });
         await t.idle("boo");
         assert.deepEqual(t.entries("Boo").filter((e) => e.behavior).map((e) => e.behavior), ["allow"]);
@@ -109,8 +109,8 @@ test("a question is answered over its head. What can't be read there is read in 
         await page.click(".bubble >> text=No");
         // too long for a few words
         await t.call("write", "clip", `!run echo ${"one more word ".repeat(20)}`);
-        await page.waitForSelector(".bubble:has-text('I need your OK for something.')");
-        assert.equal(await page.locator(".bubble >> text=Go ahead").count(), 0);
+        await page.waitForSelector(".bubble:has-text('Run a command?') >> text=See");
+        assert.equal(await page.locator(".bubble >> text=Allow").count(), 0);
         await page.click(".bubble >> text=See");
         await page.waitForSelector(".ask-card code:has-text('one more word')");
         assert.deepEqual(t.errors, []);

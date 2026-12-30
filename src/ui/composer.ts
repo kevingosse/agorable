@@ -62,7 +62,7 @@ export function composer({ id, placeholder, chips = [], send }: { id: string; pl
         if (nothing) { by = null; seen = true; }
         go.disabled = nothing || soon;
         from.hidden = !by;
-        if (by) fill(from, icon("puzzle", 13), h("span", h("b", by), " has put this here. Read it, then send it, or not."));
+        if (by) fill(from, icon("puzzle", 13), h("span", "From ", h("b", by)));
         return !nothing;
     };
     const changed = (): void => { if (!still) keep(id, dress() ? { text: text.value, files: [...tray.files], to, by } : null); };
@@ -78,7 +78,7 @@ export function composer({ id, placeholder, chips = [], send }: { id: string; pl
     });
     text.addEventListener("paste", (e) => { if (e.clipboardData?.files.length && !e.clipboardData.getData("text/plain")) { e.preventDefault(); void tray.from(e.clipboardData); } });
     const pick = (): void => void bridge.pickFiles().then((f) => { tray.add(f); text.focus(); });
-    const adds = button("Add a picture or a file", "clip", (e) => { const more = there.brings?.(adds, box) ?? []; if (more.length) menu([{ label: "A picture or a file…", icon: "clip", act: pick }, ...more], near(e, { up: true })); else pick(); }, "add-file");
+    const adds = button("Add files", "clip", (e) => { const more = there.brings?.(adds, box) ?? []; if (more.length) menu([{ label: "Files…", icon: "clip", act: pick }, ...more], near(e, { up: true })); else pick(); }, "add-file");
     const el = h("form.composer", { onsubmit: (e: Event) => { e.preventDefault(); submit(); } }, from, tray.el, text, h("div.composer-row", adds, chips, h("span.grow"), go));
     el.querySelector(".add-file")!.setAttribute("type", "button");
     el.addEventListener("click", (e) => { if (e.target === el || (e.target as Element).classList.contains("composer-row")) text.focus(); });

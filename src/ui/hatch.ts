@@ -67,7 +67,7 @@ async function read(id: string): Promise<void> {
     for (const e of ends) if (e.id === id) e.dress();
 }
 
-const offered = ({ told, next }: Offered): string => `${told ? `You've told me ${told}. ` : ""}I'm only a chat: the next time${next ? ` ${next}` : ""}, you'd have to say it all again. An assistant has a role, a personality, and a memory that lasts.`;
+const offered = ({ told }: Offered): string => `I'd remember ${told || "what you've told me"}.`;
 
 /** What's at the end of a chat: nothing most of the time, or what it offers, or somebody about to hatch. */
 export class End {
@@ -96,8 +96,8 @@ export class End {
     // ---------- what it offers ----------
     private offer(c: Asked): HTMLElement {
         const nest = h("div.offer-nest"), body = this.body = new Body({ species: "egg", coat: c.shell }), el = h("section.offer", { "aria-label": "Hatch into an assistant" }, nest,
-            h("div", h("h3", "I could hatch into an assistant"), h("p", offered(c.offer!)),
-                h("div.offer-go", h("button.btn.small.main", { onclick: () => start(c.id) }, icon("hatch", 14), "Hatch an assistant…"), h("button.btn.small", { onclick: () => ask.changeChat(c.id, { offer: null }) }, "No, thanks"))));
+            h("div", h("h3", "I could become an assistant"), h("p", offered(c.offer!)),
+                h("div.offer-go", h("button.btn.small.main", { onclick: () => start(c.id) }, icon("hatch", 14), "Hatch…"), h("button.btn.small", { onclick: () => ask.changeChat(c.id, { offer: null }) }, "No thanks"))));
         paint(el, accentOf("egg", c.shell));
         body.is("attentive");
         body.stand(nest, "50%", "calc(100% - 5px)", 3);
@@ -107,25 +107,24 @@ export class End {
     }
 
     // ---------- who it's going to be ----------
-    // The egg on one side, and on the other the three things that make an assistant. Each says what it's for: that's how one
-    // learns what an assistant is.
+    // The egg on one side, and on the other the three things that make an assistant.
     private panel(c: Asked, m: Making): HTMLElement {
         const body = this.body = new Body({ species: "egg", coat: c.shell }), stage = h("div.keep-stage"), list = h("ul.keep-notes"), status = h("div.keep-status"), looks = h("div.keep-looks"), tones = h("div"), size = (under = 16): number => body.fits((stage.clientHeight || 172) - under);
         const go = h("button.btn.main", { onclick: () => void hatch() }) as HTMLButtonElement;
         const name = h("input", { type: "text", maxlength: "18", spellcheck: "false", "aria-label": "Its name", value: m.name, oninput: () => { m.name = name.value.trim(); label(); } }) as HTMLInputElement;
-        const job = h("input", { type: "text", maxlength: "60", spellcheck: "false", "aria-label": "Its role", placeholder: "Buys things for you", oninput: () => { m.job = job.value.trim(); label(); } }) as HTMLInputElement;
-        const role = h("textarea", { rows: "2", spellcheck: "false", "aria-label": "What it does, and what it never does", placeholder: "What it does, and what it never does", oninput: () => { m.role = role.value.trim(); } }) as HTMLTextAreaElement;
-        const other = h("input", { type: "text", placeholder: "Something else…", "aria-label": "Something else to remember", onkeydown: (e: KeyboardEvent) => { if (e.key !== "Enter" || !other.value.trim()) return; e.preventDefault(); m.notes.push({ text: other.value.trim(), on: true }); other.value = ""; this.noted(); } }) as HTMLInputElement;
+        const job = h("input", { type: "text", maxlength: "60", spellcheck: "false", "aria-label": "Role", placeholder: "Role", oninput: () => { m.job = job.value.trim(); label(); } }) as HTMLInputElement;
+        const role = h("textarea", { rows: "2", spellcheck: "false", "aria-label": "Instructions", placeholder: "Instructions", oninput: () => { m.role = role.value.trim(); } }) as HTMLTextAreaElement;
+        const other = h("input", { type: "text", placeholder: "Add…", "aria-label": "Something to remember", onkeydown: (e: KeyboardEvent) => { if (e.key !== "Enter" || !other.value.trim()) return; e.preventDefault(); m.notes.push({ text: other.value.trim(), on: true }); other.value = ""; this.noted(); } }) as HTMLInputElement;
         // (not before everything that it would keep has been seen)
-        const label = (): void => { fill(go, icon("hatch", 15), `Hatch ${m.name || "it"}`); go.disabled = !m.name || !m.job || m.is === "reading"; go.title = m.is === "reading" || m.job ? "" : "What's its role?"; };
-        const part = (title: string, why: string, ...fields: (Node | null)[]): HTMLElement => h("section.part", h("h4", title, h("small", why)), fields);
+        const label = (): void => { fill(go, icon("hatch", 15), `Hatch ${m.name || "it"}`); go.disabled = !m.name || !m.job || m.is === "reading"; go.title = m.is === "reading" || m.job ? "" : "It needs a role"; };
+        const part = (title: string, ...fields: (Node | null)[]): HTMLElement => h("section.part", h("h4", title), fields);
         const el = h("section.keep", { "aria-label": "Hatch into an assistant" },
             h("div.keep-side", stage, h("div.keep-name", name, button("Another name", "dice", () => { m.name = name.value = freshName(); label(); body.boop(); })), looks),
-            h("div.keep-main", h("h3", "Hatch into an assistant"),
-                part("Role", "What you'll go to it for.", job, role),
-                part("Personality", "How it talks to you.", tones),
-                part("Memory", "What it starts with. It adds what it learns, and still knows it the next time.", list, h("label.keep-add", icon("plus", 13), other), status)),
-            h("footer", h("span.dim", "This chat stays as it is."), h("button.btn", { onclick: () => stop(c.id) }, "Not now"), go));
+            h("div.keep-main", h("h3", "New assistant"),
+                part("Role", job, role),
+                part("Personality", tones),
+                part("Memory", list, h("label.keep-add", icon("plus", 13), other), status)),
+            h("footer", h("button.btn", { onclick: () => stop(c.id) }, "Cancel"), go));
 
         const row = (n: Making["notes"][number]): HTMLElement => {
             const text = h("span", { contenteditable: "plaintext-only", spellcheck: "false", role: "textbox", "aria-label": "What to keep" }, n.text);
@@ -152,7 +151,7 @@ export class End {
             // (what's being written in one of them is the user's)
             for (const [box, k] of [[job, "job"], [role, "role"]] as const) if (document.activeElement !== box) box.value = m[k];
             fill(tones, toneField(() => m.personality, (x) => { m.personality = x; }));
-            fill(status, m.is === "reading" ? [h("i.dots3"), "Reading the chat back"] : m.is === "failed" ? [h("span", `The chat couldn't be read back. ${m.why} You can fill this in yourself.`), h("button.inline", { onclick: () => { void read(c.id); this.dress(); } }, "Try again")] : m.left ? `Not kept: ${m.left}.` : m.notes.length ? null : "Nothing about you came up in this chat. What should it know?");
+            fill(status, m.is === "reading" ? [h("i.dots3"), "Reading the chat"] : m.is === "failed" ? [h("span", `Couldn't read the chat. ${m.why}`), h("button.inline", { onclick: () => { void read(c.id); this.dress(); } }, "Try again")] : m.left ? `Not kept: ${m.left}` : null);
             body.is(m.is === "reading" ? "thinking" : "attentive");
             label();
         };

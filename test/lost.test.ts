@@ -111,7 +111,7 @@ describe("what's written is read once", { concurrency: true }, () => {
         t.a.speak(room, "Boo, don't forget the bread.");
         t.a.answer(boo, q.id, "no");
         // (the user sees that it hasn't, and may want to wake it up for that)
-        await until(() => t.a.live(boo).status === "asleep" && t.lines(`room:${room}`).some((l) => l.wake?.includes(boo) && l.text === "Boo went to sleep, and hasn't read your last message."));
+        await until(() => t.a.live(boo).status === "asleep" && t.lines(`room:${room}`).some((l) => l.wake?.includes(boo) && l.text === "Boo went to sleep without reading your last message"));
         assert.equal(read(t, "bread").length, 0);
         t.a.callIn(room, boo);
         await until(() => read(t, "bread").length);

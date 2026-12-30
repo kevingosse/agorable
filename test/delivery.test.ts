@@ -111,7 +111,7 @@ test("a question that nobody here knows, in the middle of a turn: the user is to
         const boo = t.a.hatch({ name: "Boo" });
         t.a.write(boo, "!odd Shall I go on like that? (y/n)\n!say done");
         await until(() => t.a.live(boo).needs === "look");
-        assert.deepEqual([t.a.live(boo).status, t.a.live(boo).line], ["asking", "May need you in its terminal"]);
+        assert.deepEqual([t.a.live(boo).status, t.a.live(boo).line], ["asking", "May need an answer"]);
         t.a.write(boo, "!say more");
         await new Promise((r) => setTimeout(r, 900));
         assert.equal(t.a.live(boo).waiting.length, 1);
@@ -164,7 +164,7 @@ test("a message that the program took and lost is sent again by itself, once", a
     await until(() => t.entries("Pip").some((e) => e.got?.startsWith("Once more")));
     await t.idle(id);
     t.a.write(id, "!npm publish");
-    await until(() => t.lines(id).some((l) => /^What begins with “!” is run as a command, in Claude Code's own shell/.test(l.text)), 14_000);
+    await until(() => t.lines(id).some((l) => /^Run as a command/.test(l.text)), 14_000);
     await new Promise((r) => setTimeout(r, 2500));
     assert.deepEqual([t.entries("Pip").filter((e) => e.lost).length, t.entries("Pip").filter((e) => e.got?.includes("publish")).length, t.a.live(id).waiting.length, t.a.live(id).stuck], [2, 0, 0, false]);
 });

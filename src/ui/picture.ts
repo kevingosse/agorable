@@ -18,9 +18,11 @@ document.documentElement.dataset.look = at.get("look") ?? "light";
 document.documentElement.dataset.os = bridge.platform === "darwin" ? "mac" : "windows";
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** What's there by now is on the screen as well: on a busy computer that takes longer than any wait. */
+const painted = async (): Promise<void> => { for (let i = 0; i < 3; i++) await Promise.race([new Promise((r) => requestAnimationFrame(r)), wait(2000)]); };
 (window as unknown as { shows(data: unknown): Promise<void> }).shows = async (data) => {
     only((await bridge.call("snapshot")) as Snapshot);
-    if (place === "mascot" || place === "scene") return void (await (place === "mascot" ? model(id, at.get("file")!) : sight(id, at.get("file")!)));
+    if (place === "mascot" || place === "scene") { await (place === "mascot" ? model(id, at.get("file")!) : sight(id, at.get("file")!)); return painted(); }
     const f = new Frame(id, place, { ...(at.has("file") ? { file: at.get("file")! } : {}), data });
     // (most are as high as what's in them)
     if (["answer", "line", "card", "attach", "clock"].includes(place)) f.onfit = (_, high) => { f.el.style.height = `${high}px`; };
@@ -28,4 +30,5 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
     // (what it asks for first has to come back, and be drawn)
     await Promise.race([f.ready, wait(8000)]);
     await wait(900);
+    await painted();
 };

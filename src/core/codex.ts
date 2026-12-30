@@ -115,7 +115,7 @@ const WHY: Record<string, string> = {
 };
 function failed(error: Json | null, account: boolean): Report {
     const info = error?.codexErrorInfo, kind = typeof info === "string" ? info : "", status = info && typeof info === "object" ? (Object.values(info)[0] as Json | null)?.httpStatusCode : 0;
-    if (account && (kind === "unauthorized" || status === 401)) return { is: "failed", why: "Nobody's signed in to Codex.", out: true };
+    if (account && (kind === "unauthorized" || status === 401)) return { is: "failed", why: "Not signed in to Codex.", out: true };
     return { is: "failed", why: WHY[kind] ?? (short(str(error?.message), 240) || "Something went wrong.") };
 }
 

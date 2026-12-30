@@ -33,7 +33,7 @@ export function notices(known: () => Known): (n: News) => Notice | null {
         if (n.type === "assistant" || n.type === "chat") {
             const { id, name, live: { ask, needs } } = n.type === "chat" ? { id: chatKey(n.chat.id), name: `“${n.chat.title}”`, live: n.chat.live } : n.assistant, there = `terminal:${id}`;
             if (needs !== "terminal" && needs !== "look") asked.delete(there);
-            else if (!asked.has(there)) { asked.add(there); return tell === "nothing" ? null : { where: id, ...(needs === "look" ? { title: `${name} may need you`, body: "Nothing moves any more in the program it runs on. It may be asking you something." } : { title: `${name} needs you`, body: "The program it runs on has something for you to do before it can go on." }), mine: true }; }
+            else if (!asked.has(there)) { asked.add(there); return tell === "nothing" ? null : { where: id, ...(needs === "look" ? { title: `${name} may need an answer`, body: "" } : { title: `${name} needs an answer`, body: "" }), mine: true }; }
             if (!ask || asked.has(ask.id)) return null;
             asked.add(ask.id);
             return tell === "nothing" ? null : { where: id, title: `${name} needs your OK`, body: short(`${ask.what}: ${plain(ask.detail)}`), mine: true };

@@ -163,11 +163,11 @@ test("it's stopped halfway, and stays there", async () => {
     await until(() => t.a.live(chat).status === "thinking");
     await pause(600);
     t.a.interrupt(chat);
-    await until(() => t.lines(chat).some((l) => l.text === "You stopped it there"));
+    await until(() => t.lines(chat).some((l) => l.text === "Stopped"));
     await t.idle(chat);
     t.a.write(chat, "!text And then?");
     await until(() => t.lines(chat).some((l) => l.from === "it" && l.text === "And then?"));
-    const stops = (): number => t.lines(chat).filter((l) => l.text === "You stopped it there").length;
+    const stops = (): number => t.lines(chat).filter((l) => l.text === "Stopped").length;
     assert.equal(stops(), 1);
     await t.idle(chat);
     t.a.write(chat, "!busy 60000");
@@ -189,7 +189,7 @@ if (screen) test("a key that only closed something in its terminal didn't stop i
     t.a.input(chat, "\x7f");
     await until(() => t.lines(chat).some((l) => l.from === "it" && l.text === "One."));
     await t.idle(chat);
-    assert.ok(!t.lines(chat).some((l) => l.text === "You stopped it there"));
+    assert.ok(!t.lines(chat).some((l) => l.text === "Stopped"));
 });
 
 test("a chat shows what it writes, on the way and at the end, and goes on after its program ended", async () => {
@@ -274,8 +274,10 @@ test("one that goes on where it was still does, when its new folder has to be tr
 });
 
 if (leaves) test("what it has left going in the background isn't cut off, and it's told when that had to be", async () => {
-    const t = await start(on), one = t.chat("!later 0 count the cakes\n!text I'll tell you."), two = t.chat("!later 2600 bake\n!text It bakes."), left = (id: string): string[] => t.a.live(id).behind;
-    await until(() => left(one).length && t.a.live(one).status === "idle" && left(two).length);
+    const t = await start(on), one = t.chat("!later 0 count the cakes\n!text I'll tell you."), two = t.chat("!later 6000 bake\n!text It bakes."), left = (id: string): string[] => t.a.live(id).behind;
+    // (that one's is over soon: it may be before the other one has said what it had to)
+    await until(() => left(two).length);
+    await until(() => left(one).length && t.a.live(one).status === "idle");
     assert.match(left(one).join(), /^`count the cakes`$|^a command$/);
     await until(() => !left(two).length && t.a.live(two).status === "idle");
     t.a.clock(Date.now() + QUIET + 5000);

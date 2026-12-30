@@ -27,10 +27,8 @@ test("a chat runs on a model of this computer, and so does whoever's hatched aft
     const t = await start({ home, env: { AGORABLE_OLLAMA_AT: o.at, AGORABLE_OLLAMA: program } }), { page } = t;
     try {
         await page.click(".chip.runs-with");
-        const item = page.locator(".menu-item", { hasText: "Ollama" });
-        assert.match(await item.textContent() ?? "", /On this computer/);
-        await item.click();
-        assert.match(await page.locator(".menu").textContent() ?? "", /Ollama, on this computer.*cake:8b.*5\.0 GB.*Can't use tools, so nobody can work on this one: tiny:1b/);
+        await page.click('.menu-item:has-text("Ollama")');
+        assert.match(await page.locator(".menu").textContent() ?? "", /^Ollama.*cake:8b.*5\.0 GB(?!.*tiny)/);
         await page.click('.menu-item:has-text("cake:8b")');
         await chosen(page, "cake:8b, on this computer");
         await t.write("!ask Is there cake?");
@@ -41,8 +39,8 @@ test("a chat runs on a model of this computer, and so does whoever's hatched aft
         await chosen(page, "cake:8b, on this computer");
         // What it keeps in mind is in the settings, and what's there is counted.
         await page.click("text=Settings");
-        await page.waitForSelector("text=Ollama has 1 model that can use tools. What's said to those goes nowhere else");
-        await page.click('.set-row:has-text("What those keep in mind") button:has-text("64,000")');
+        await page.waitForSelector('.set-row:has-text("Ollama"):has-text("1 model")');
+        await page.click('.set-row:has-text("Context of local models") button:has-text("64k")');
         await t.has((s) => s.settings.room === 65_536);
         await page.keyboard.press("Escape");
         // An assistant that's hatched now has the same.
@@ -53,7 +51,7 @@ test("a chat runs on a model of this computer, and so does whoever's hatched aft
         // It has ended in the meantime. That's said where it matters, it's started from there, and then what was asked is answered.
         o.off = true;
         await page.click(".chip.runs-with");
-        await page.waitForSelector(`.menu-item:has-text("Ollama"):has-text("It isn't running")`);
+        await page.waitForSelector(`.menu-item:has-text("Ollama"):has-text("Not running")`);
         await page.keyboard.press("Escape");
         await t.write("!ask Still there?");
         await page.waitForSelector(".msg.note:has-text(\"Ollama isn't running on this computer.\")");
@@ -70,22 +68,22 @@ test("a service with a key is added, and the key can't be read anywhere", async 
     const t = await start(), { page } = t;
     try {
         await page.click(".chip.runs-with");
-        await page.click('.menu-item:has-text("Another service…")');
+        await page.click('.menu-item:has-text("New service…")');
         await page.fill('input[aria-label="Address"]', `${p.at}/api/v1/`);
         await page.press('input[aria-label="Address"]', "Enter");
         await page.waitForSelector('.source .wrong:text-is("It wants a key.")');
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Key");
         await page.keyboard.type(KEY);
-        await page.click(".sheet-foot >> text=See its models");
+        await page.click(".sheet-foot >> text=Next");
         await page.waitForSelector(".its-model >> nth=2");
-        assert.deepEqual(await page.locator(".its-model").allTextContents(), ["Sweet: Cake 4$0.30 read, $1.20 written, for a million tokens", "Sweet: NothingFree", "Sweet: TalkerCan't use tools, so nobody can work on it"]);
+        assert.deepEqual(await page.locator(".its-model").allTextContents(), ["Sweet: Cake 4$0.30 in, $1.20 out", "Sweet: NothingFree", "Sweet: TalkerNo tools"]);
         assert.equal(await page.locator('.its-model:has-text("Talker") input').isDisabled(), true);
-        assert.equal(await page.locator('.sheet-foot >> text="Add it"').isDisabled(), true);
-        await page.fill('input[aria-label="Look for a model"]', "cake");
+        assert.equal(await page.locator('.sheet-foot >> text="Add"').isDisabled(), true);
+        await page.fill('input[aria-label="Search models"]', "cake");
         await page.waitForFunction(() => document.querySelectorAll(".its-model").length === 1);
         await page.click(".its-model");
         await page.fill('input[aria-label="Name"]', "Sweets");
-        await page.click('.sheet-foot >> text="Add it"');
+        await page.click('.sheet-foot >> text="Add"');
         await page.waitForSelector(".sheet", { state: "detached" });
         await page.click(".chip.runs-with");
         await page.click('.menu-item:has-text("Sweets")');
@@ -113,8 +111,8 @@ test("a service with a key is added, and the key can't be read anywhere", async 
         await again.page.waitForSelector(".its-model >> nth=2");
         assert.equal(await again.page.locator('.its-model:has-text("Cake 4") input').isChecked(), true);
         assert.equal(await again.page.inputValue('input[aria-label="Key"]'), "");
-        await again.page.click("text=Take it away");
-        await again.page.waitForSelector('.set-row:has-text("Other services"):has-text("With an address and a key")');
+        await again.page.click(".sheet-foot >> text=Remove");
+        await again.page.waitForSelector('.set-row:has-text("Other services"):not(:has-text("Sweets"))');
         assert.equal(fs.readFileSync(path.join(t.home, "keys.json"), "utf8").trim(), "{}");
         assert.deepEqual([...t.errors, ...again.errors], []);
     } finally { await again.close(); }
@@ -129,7 +127,7 @@ test("an assistant adds a service, and the user is asked for the key, in the win
         await t.write(`!tool change ${JSON.stringify({ what: "settings", to: { sources: { Sweets: { at: `${p.at}/api/v1`, models: ["sweet/cake-4"] } } } })}`);
         // (all that's said to its models goes there, so that isn't done just like that)
         await page.waitForSelector(".ask-card .ask-change .in >> text=/Other services: Sweets \\(http.*, with sweet\\/cake-4/");
-        await page.click(".ask-card >> text=Go ahead");
+        await page.click(".ask-card >> text=Allow");
         await page.waitForSelector(".sheet h2:text-is('Sweets')");
         await page.fill('input[aria-label="Key"]', KEY);
         await page.press('input[aria-label="Key"]', "Enter");
@@ -148,7 +146,7 @@ test("with a model on this computer and no program yet, it says what's missing, 
     const home = folder(), t = await start({ home, on: [], env: { USERPROFILE: home, HOME: home, AGORABLE_OLLAMA_AT: o.at } }), { page } = t;
     try {
         await page.click('.run[data-id="here"]');
-        assert.match(await page.textContent(".run-missing") ?? "", /One of these does the work, and only asks that model\. Claude Code, .*Codex.* cost nothing for that\./);
+        assert.match(await page.textContent(".run-missing") ?? "", /One of these is needed too:.*Claude Code.*Codex/);
         pretend(nowhere(home), "claude");
         // (there's only one that could be meant)
         await page.click(".run-missing >> text=Look again");

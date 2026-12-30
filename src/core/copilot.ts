@@ -96,7 +96,7 @@ const WHY: Record<string, string> = {
 /** Something went wrong, in the log that it keeps. (Some of that has nothing to do with what it was asked) */
 function failed(d: Json): Report[] {
     const kind = str(d.errorType);
-    if (kind === "authentication") return [{ is: "failed", why: `Nobody's signed in to ${NAME}.`, out: true }];
+    if (kind === "authentication") return [{ is: "failed", why: `Not signed in to ${NAME}.`, out: true }];
     return /trust|plugin|mcp|hook/i.test(kind) ? [] : [{ is: "failed", why: WHY[kind] ?? (short(str(d.message), 240) || "Something went wrong.") }];
 }
 
@@ -107,8 +107,8 @@ const lines = (screen: string): string[] => screen.split("\n").map((l) => l.repl
 /** Its box is between the last two lines that go all across, and under it there's one with hints. */
 function box(screen: string): { inside: string; under: string } | null {
     const all = screen.split("\n").map((l) => l.trimEnd()), rules = all.flatMap((l, i) => (/^─{20,}$/.test(l) ? [i] : [])), [from, to] = rules.slice(-2);
-    if (from === undefined || to === undefined || !/^\s*❯/.test(all[from + 1] ?? "")) return null;
-    return { inside: all.slice(from + 1, to).join(" ").replace(/^\s*❯/, ""), under: all.slice(to + 1).join(" ").trim() };
+    if (from === undefined || to === undefined || !/^\s*[❯>]/.test(all[from + 1] ?? "")) return null;
+    return { inside: all.slice(from + 1, to).join(" ").replace(/^\s*[❯>]/, ""), under: all.slice(to + 1).join(" ").trim() };
 }
 
 /** What its last line says when its turn is over, and something isn't. */
@@ -284,7 +284,7 @@ export const copilot: Harness = {
     },
 
     gate(screen) {
-        const m = menu(lines(screen).join("\n"), "❯", /↑\/↓ (to )?navigate.*enter (to )?select/i);
+        const m = menu(lines(screen).join("\n"), "❯>", /↑\/↓ (to )?navigate.*enter (to )?select/i);
         if (!m) return null;
         if (/do you trust the files in this folder/i.test(m.text)) return { what: "trust", detail: folderIn(m.text), options: m.options, at: m.at };
         // (Page Down shows sixteen more. A long file can be answered from its beginning, a long command only from its end)

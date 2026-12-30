@@ -47,7 +47,7 @@ test("a question isn't answered by the click, or the key, that answered the one 
             await t.idle("boo");
             await t.call("change", "pip", { job: "Dinner", permissions: null });
         }
-        await page.waitForSelector(".ask-card >> text=Never asks");
+        await page.waitForSelector(".ask-card >> text=Never ask");
         await page.waitForTimeout(400);
         assert.deepEqual([(await pip(t)).job, (await pip(t)).permissions], ["Tides", null]);
         // (and nobody has to wait for long)
@@ -63,7 +63,7 @@ test("a question isn't answered by the click, or the key, that answered the one 
         for (let i = 0; i < 12; i++) { await page.waitForTimeout(80); await page.keyboard.down("Enter"); }
         await page.keyboard.up("Enter");
         assert.deepEqual([(await pip(t)).job, (await pip(t)).permissions], ["Supper", null]);
-        assert.match(await card(t), /Never asks/);
+        assert.match(await card(t), /Never ask/);
         assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
         await page.click('.ask-card >> text="No"');
         await t.idle("boo");
@@ -79,7 +79,7 @@ test("a long question is read to its end before there's a yes, and stays as it i
         await page.click('.row[data-id="boo"]');
         await t.write(`!run node -e "${long}${long}${long}${long}"`);
         await page.waitForSelector(".ask-card >> text=Read on");
-        assert.equal(await page.locator(".ask-card >> text=Go ahead").count(), 0);
+        assert.equal(await page.locator(".ask-card >> text=Allow").count(), 0);
         await page.click(".ask-card >> text=Read on");
         await t.until(async () => await code.evaluate((e) => e.scrollTop) > 100);
         await page.waitForTimeout(500);
@@ -90,7 +90,7 @@ test("a long question is read to its end before there's a yes, and stays as it i
         assert.equal(await code.evaluate((e) => e.scrollTop), at);
         for (let i = 0; i < 12 && await page.locator(".ask-card >> text=Read on").count(); i++) { await page.click(".ask-card >> text=Read on"); await page.waitForTimeout(400); }
         assert.ok(await code.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight) < 6);
-        await page.click(".ask-card >> text=Go ahead");
+        await page.click(".ask-card >> text=Allow");
         await t.idle("boo");
         assert.deepEqual(t.entries("Boo").filter((e) => e.behavior).map((e) => e.behavior), ["allow"]);
 
@@ -138,7 +138,7 @@ test("what's half typed is still there when the window has been closed, with who
         await page.fill(BOX, "Dear Boo, here is what I have been writing for ten minutes");
         await page.click(".row.channel");
         await page.click(".chip.to");
-        await page.click('.menu-item:has-text("The job of Inky")');
+        await page.click('.menu-item:has-text("Inky")');
         await page.fill(BOX, "Only you, Inky: throw the drafts away");
         await page.click('.row[data-id="boo"]');
         assert.equal(await page.inputValue(BOX), "Dear Boo, here is what I have been writing for ten minutes");
@@ -225,8 +225,8 @@ test("what's typed on a card, or in the box that finds, stays there when somebod
         await page.click('.row[data-id="boo"]');
         await page.waitForSelector(".begin.asleep");
         await page.click(".head >> text=About");
-        await page.click('.card [aria-label="Role"]');
-        await typing('.card [aria-label="Role"]');
+        await page.click('.card [aria-label="Instructions"]');
+        await typing('.card [aria-label="Instructions"]');
         await page.click('.card [aria-label="Close"]');
         await t.idle("boo");
         await t.call("stop", "boo");

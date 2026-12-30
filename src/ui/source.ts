@@ -31,9 +31,9 @@ export function sourceSheet(s: SourceInfo | null = null, then: () => void = clos
     const input = (props: Record<string, unknown>): HTMLInputElement => h("input", { spellcheck: "false", autocomplete: "off", ...props }) as HTMLInputElement;
     const enter = (e: KeyboardEvent): void => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); void look(); } };
     const at = input({ type: "text", "aria-label": "Address", placeholder: ROUTER.at, value: s?.at ?? "", ...(s ? {} : { data: { first: "" } }), oninput: () => { found = null; draw(); }, onkeydown: enter });
-    const key = input({ type: "password", "aria-label": "Key", placeholder: s?.key ? "It has one. Type another one to change it" : "Only if it wants one", ...(s ? { data: { first: "" } } : {}), oninput: () => { found = null; draw(); }, onkeydown: enter });
+    const key = input({ type: "password", "aria-label": "Key", placeholder: s?.key ? "••••••••" : "", ...(s ? { data: { first: "" } } : {}), oninput: () => { found = null; draw(); }, onkeydown: enter });
     const name = input({ type: "text", maxlength: "40", "aria-label": "Name", value: s?.name ?? "", oninput: () => draw() });
-    const filter = input({ type: "search", "aria-label": "Look for a model", placeholder: "Look for a model", oninput: () => { words = filter.value.trim(); models(); } });
+    const filter = input({ type: "search", "aria-label": "Search models", placeholder: "Search", oninput: () => { words = filter.value.trim(); models(); } });
     const wrong = h("p.wrong", { role: "alert" }), quick = h("div.chips"), rows = h("div.its-models.scrolls", { role: "group", "aria-label": "Models" }), after = h("div"), foot = h("footer.sheet-foot");
 
     async function look(): Promise<void> {
@@ -58,31 +58,28 @@ export function sourceSheet(s: SourceInfo | null = null, then: () => void = clos
         const all = found?.models ?? [], low = words.toLowerCase(), those = [...all.filter((m) => picked.has(m.id)), ...all.filter((m) => !picked.has(m.id))].filter((m) => !low || `${m.id} ${m.name}`.toLowerCase().includes(low)), typed = words && !all.some((m) => m.id === words) ? { id: words, name: words, room: null, tools: true } : null;
         const row = (m: LentModel): HTMLElement => {
             const box = input({ type: "checkbox", checked: picked.has(m.id), disabled: !m.tools, onchange: () => { if (box.checked) picked.set(m.id, m); else picked.delete(m.id); draw(false); } });
-            return h("label.its-model", { class: m.tools ? "" : "cant", title: m.id }, box, h("span", h("b", m.name), h("small", m.tools ? about(m) || (m.room ? `${Math.round(m.room / 1000)},000 tokens` : "") : "Can't use tools, so nobody can work on it")));
+            return h("label.its-model", { class: m.tools ? "" : "cant", title: m.id }, box, h("span", h("b", m.name), h("small", m.tools ? about(m) || (m.room ? `${Math.round(m.room / 1000)},000 tokens` : "") : "No tools")));
         };
         // (not all of them say what they have)
-        fill(rows, those.slice(0, MOST).map(row), typed && !those.length ? row(typed) : null, those.length > MOST ? h("p.dim", `And ${those.length - MOST} more: look for the one you want.`) : null, !those.length && !typed ? h("p.dim", "It doesn't say which models it has. Type the name of one.") : null);
+        fill(rows, those.slice(0, MOST).map(row), typed && !those.length ? row(typed) : null, those.length > MOST ? h("p.dim", `${those.length - MOST} more`) : null, !those.length && !typed ? h("p.dim", "Type a model's name") : null);
     }
     function draw(list = true): void {
-        fill(quick, !at.value.trim() ? h("button.btn.small", { type: "button", onclick: () => { at.value = ROUTER.at; found = null; draw(); key.focus(); } }, ROUTER.name) : null, at.value.startsWith(new URL(ROUTER.at).origin) && !s?.key ? h("a.btn.small", { href: ROUTER.keys, target: "_blank" }, icon("out", 13), "Get a key there") : null);
+        fill(quick, !at.value.trim() ? h("button.btn.small", { type: "button", onclick: () => { at.value = ROUTER.at; found = null; draw(); key.focus(); } }, ROUTER.name) : null, at.value.startsWith(new URL(ROUTER.at).origin) && !s?.key ? h("a.btn.small", { href: ROUTER.keys, target: "_blank" }, icon("out", 13), "Get a key") : null);
         if (list) models();
-        // (with that list, there's little room for more. And whoever got that far has read it)
         after.hidden = !found;
-        lead.hidden = safe.hidden = !!found;
         const ready = !!found && picked.size > 0 && !!name.value.trim();
-        fill(foot, s ? h("button.btn.quiet-danger", { onclick: () => { ask.dropSource(s.id); then(); } }, icon("trash", 14), "Take it away") : null, h("span.grow"), h("button.btn", { onclick: then }, "Cancel"),
-            found ? h("button.btn.main", { disabled: !ready, onclick: () => void save() }, s ? "Save" : "Add it") : h("button.btn.main", { disabled: looking || !at.value.trim(), onclick: () => void look() }, looking ? "Looking…" : "See its models"));
+        fill(foot, s ? h("button.btn.quiet-danger", { onclick: () => { ask.dropSource(s.id); then(); } }, icon("trash", 14), "Remove") : null, h("span.grow"), h("button.btn", { onclick: then }, "Cancel"),
+            found ? h("button.btn.main", { disabled: !ready, onclick: () => void save() }, s ? "Save" : "Add") : h("button.btn.main", { disabled: looking || !at.value.trim(), onclick: () => void look() }, looking ? "Looking…" : "Next"));
     }
     async function save(): Promise<void> {
         try { await ask.keepSource({ id: s?.id ?? null, name: name.value.trim(), ...found!, models: [...picked.values()] }, key.value.trim() ? key.value.trim() : null); then(); } catch (err) { wrong.textContent = err instanceof Error ? err.message : String(err); }
     }
 
-    const lead = h("p.dim.lead", "A service that's paid by the word, or another computer of yours. One of the programs you have still does the work: it only asks another model."), safe = h("p.dim", "It's locked up on this computer, and only goes to that address. No assistant can see it.");
     const field = (label: string, ...inside: (HTMLElement | null)[]): HTMLElement => h("div.field", h("span.field-label", label), inside);
-    fill(after, field("Name", name), field("The models you want to choose from", filter, rows));
+    fill(after, field("Name", name), field("Models", filter, rows));
     draw();
-    const el = open(s ? s.name : "Another service", h("div.source",
-        lead, field("Address", at, quick), field("Key", key, safe), wrong, after), [], { width: 520 });
+    const el = open(s ? s.name : "New service", h("div.source",
+        field("Address", at, quick), field("Key", key), wrong, after), [], { width: 520 });
     el.querySelector(".sheet-foot")!.replaceWith(foot);
     if (s?.speaks.length) void look();
 }

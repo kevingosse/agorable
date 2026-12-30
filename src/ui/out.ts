@@ -108,7 +108,7 @@ function said(l: Line): void {
     const text = l.text.trim(), flat = plain(text), long = flat.length > LONG || !!l.files?.length || !!l.shown;
     const words = flat.length > LONG ? h("div", h("p", `${flat.slice(0, LONG).replace(/\s\S*$/, "")}…`)) : h("div", { html: md(text) });
     if (l.files?.length) words.append(h("p.with-files", icon("file", 14), l.files.length > 1 ? `${l.files.length} files` : "A file"));
-    const rest: Offer[] = long ? [{ label: l.files?.length || l.shown ? "Look" : "Read the rest", main: !isChat, act: l.shown ? () => desk("show", { where: who }) : talk }] : [];
+    const rest: Offer[] = long ? [{ label: l.files?.length || l.shown ? "Open" : "More", main: !isChat, act: l.shown ? () => desk("show", { where: who }) : talk }] : [];
     // (a chat is only there for an answer: it can go once that's read)
     say(words, "said", isChat ? { offers: [...rest, ...(long ? [] : [{ label: "Reply", act: talk }]), { label: "Done", main: !long, act: leave }], seconds: 60 } : { offers: rest, seconds: clamp(5 + 0.06 * Math.min(flat.length, LONG), 6, 24) });
 }
@@ -123,8 +123,8 @@ function waits(): void {
     if (q && q.id !== asked) { asked = q.id; const { words, ...its } = may(who, q, talk); say(words, "ask", its); }
     else if (!q && needs && needs !== needed) {
         needed = needs;
-        const program = programOf(x.harness, "The program I run on");
-        say(h("p", needs === "sign-in" ? `Nobody's signed in to ${program}. I can answer once you are.` : needs === "browser" ? `Sign in on the page that ${program} has opened, and I can answer.` : needs === "look" ? `Nothing moves in ${program} any more. It may be asking you something.` : `${program} has something for you to do before I can go on.`), "needs", { offers: [{ label: "Show me", main: true, act: () => desk("show", { where: who }) }] });
+        const program = programOf(x.harness);
+        say(h("p", needs === "sign-in" ? `Not signed in to ${program}` : needs === "browser" ? `Sign in to ${program} in your browser` : needs === "look" ? `${program} may need an answer` : `${program} needs an answer`), "needs", { offers: [{ label: "Show", main: true, act: () => desk("show", { where: who }) }] });
     }
 }
 on("line", (where, l) => {
@@ -151,11 +151,11 @@ const talk = (): void => desk("talk"), leave = (): void => { read(who); desk("ho
 // ---------- who it is, when it's pointed at ----------
 
 let tag: { el: HTMLElement; tell(): void } | null = null, soon = 0, late = 0;
-const line = (): string => { const { status, line: doing } = one()!.live; return status === "idle" ? (isChat ? "" : "hanging out") : status === "asleep" ? "asleep" : status === "asking" ? "has a question" : doing.toLowerCase().slice(0, 40); };
+const line = (): string => { const { status, line: doing } = one()!.live; return status === "idle" ? "" : status === "asleep" ? "asleep" : status === "asking" ? "has a question" : doing.toLowerCase().slice(0, 40); };
 function show(): void {
     if (tag || bubble || talking || carried || !one() || document.querySelector(".menu")) return;
     const small = (name: string, i: Icon, act: () => void): HTMLElement => h("button", { title: name, "aria-label": name, onclick: () => { untag(); act(); } }, icon(i, 15)), doing = h("span.tag-line"), tell = (): void => { doing.textContent = line(); doing.hidden = !doing.textContent; };
-    const el = h("div.tag", h("span.tag-name", called().length > 34 ? `${called().slice(0, 33)}…` : called()), doing, h("span.tag-buttons", small("Open in Agorable", "sidebar", () => desk("show", { where: who })), isChat ? small("Done with it", "check", leave) : small("Send home", "home", leave)));
+    const el = h("div.tag", h("span.tag-name", called().length > 34 ? `${called().slice(0, 33)}…` : called()), doing, h("span.tag-buttons", small("Open in Agorable", "sidebar", () => desk("show", { where: who })), isChat ? small("Done", "check", leave) : small("Back to the window", "home", leave)));
     tell();
     room.append(el);
     tag = { el, tell };
@@ -174,9 +174,9 @@ function options(): void {
         { label: isChat ? "Reply" : "Talk", icon: "chat", hint: "Click", act: talk },
         { label: "Open in Agorable", icon: "sidebar", hint: "Double-click", act: () => desk("show", { where: who }) },
         "-",
-        p ? (awake(p) ? { label: "That's all for now", icon: "moon", act: () => ask.rest(who) } : { label: "Wake it up", icon: "sun", act: () => ask.wake(who) }) : null,
-        visits() ? { label: "Stay out here", icon: "out", act: () => ask.takeOut(who) } : null,
-        isChat ? { label: "Done with it", icon: "check", act: leave } : { label: "Send home", icon: "home", act: leave },
+        p ? (awake(p) ? { label: "Put to sleep", icon: "moon", act: () => ask.rest(who) } : { label: "Wake up", icon: "sun", act: () => ask.wake(who) }) : null,
+        visits() ? { label: "Stay here", icon: "out", act: () => ask.takeOut(who) } : null,
+        isChat ? { label: "Done", icon: "check", act: leave } : { label: "Back to the window", icon: "home", act: leave },
     ], { x: f.x + body.half + 14, y: f.y, up: true });
     hot();
 }

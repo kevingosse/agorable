@@ -153,8 +153,8 @@ export const list = (names: string[]): string => (names.length < 2 ? names.join(
 
 // ---------- menus ----------
 
-/** more: it leads to another menu. */
-export interface Item { label: string; note?: string | null; icon?: Icon; face?: Node; check?: boolean; hint?: string; more?: boolean; danger?: boolean; act?: () => void }
+/** more: it leads to another menu. note: a fact to choose by, on the same line. tip: once it's pointed at. */
+export interface Item { label: string; note?: string | null; tip?: string; icon?: Icon; face?: Node; check?: boolean; hint?: string; more?: boolean; danger?: boolean; act?: () => void }
 export type Items = (Item | "-" | { title: string } | null | false)[];
 export interface Where { x: number; y: number; up?: boolean; right?: boolean }
 
@@ -183,9 +183,9 @@ export function menu(items: Items, where: Where): void {
         if (!it) return null;
         if (it === "-") return h("hr");
         if ("title" in it) return h("div.menu-title", it.title);
-        return h("button.menu-item", { role: "menuitem", class: `${it.danger ? "danger" : ""}${it.check ? " on" : ""}`, onclick: () => { closeMenus(); it.act?.(); } },
+        return h("button.menu-item", { role: "menuitem", title: it.tip, class: `${it.danger ? "danger" : ""}${it.check ? " on" : ""}`, onclick: () => { closeMenus(); it.act?.(); } },
             h("span.menu-mark", it.face ?? (it.check !== undefined ? (it.check ? icon("check", 14) : "") : it.icon ? icon(it.icon, 15) : "")),
-            h("span.menu-label", it.label, it.note ? h("small", it.note) : null), it.hint ? h("kbd", it.hint) : it.more ? h("span.menu-mark", icon("right", 12)) : null);
+            h("span.menu-label", it.label), it.note ? h("small", it.note) : null, it.hint ? h("kbd", it.hint) : it.more ? h("span.menu-mark", icon("right", 12)) : null);
     }));
     if (!layer.isConnected) document.body.append(layer);
     layer.replaceChildren(box);

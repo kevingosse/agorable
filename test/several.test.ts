@@ -71,7 +71,7 @@ test("one whose hooks are turned off would never be heard: that's known before i
     fs.writeFileSync(user, '{ "disableAllHooks": true }');
     const boo = t.a.hatch({ name: "Boo", folder: work });
     t.a.write(boo, "!say Here.");
-    await until(() => t.lines(boo).some((l) => l.from === "app" && l.text === `Boo can't start: Agorable wouldn't hear anything from it. Claude Code tells what it does through its hooks, and “disableAllHooks” turns those off, in ${user}. Take that out there, and try again.`));
+    await until(() => t.lines(boo).some((l) => l.from === "app" && l.text === `Agorable needs Claude Code's hooks, and “disableAllHooks” turns them off in ${user}.`));
     assert.equal(t.a.live(boo).status, "asleep");
     fs.writeFileSync(user, "{}");
     t.a.write(boo, "!say Here again.");

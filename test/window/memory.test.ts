@@ -21,8 +21,8 @@ test("looking inside: its files, what's new in them, and telling it what's wrong
         write("tea.md", "---\nname: tea\ndescription: How they like it\n---\n\n# Tea\n\n- Green\n- No sugar\n\n| When | How much |\n| --- | --- |\n| Morning | A lot |\n");
         write("MEMORY.md", "- [Tea](tea.md): how they like it\n- [[trips/rome]]\n- `trips/rome.md`\n- <script>window.bad = 1</script> and <img src=x onerror=\"window.bad = 2\">\n");
         await page.click('.row[data-id="boo"]');
-        // (from the page of somebody who's asleep, the last one that was written comes first)
-        await page.click('.begin.asleep >> text=its memory');
+        await page.click(".head >> text=About");
+        await page.click(".card .its-memory");
         await page.waitForSelector(".sheet .leaf");
         assert.deepEqual(await page.locator(".tree button, .tree b").allInnerTexts(), ["MEMORY.md", "tea.md", "trips", "rome.md"]);
         assert.match(await said(), /<script>window\.bad = 1<\/script>/);
@@ -54,15 +54,14 @@ test("looking inside: its files, what's new in them, and telling it what's wrong
 
         // what's picked in there is what's wrong. It does the writing: that goes in the box, for the user to send
         await page.locator(".leaf-body li", { hasText: "No sugar" }).evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el.firstChild!); getSelection()!.removeAllRanges(); getSelection()!.addRange(r); });
-        await page.click("text=Correct it…");
+        await page.click("text=Correct…");
         await page.waitForSelector(".sheet", { state: "detached" });
         assert.equal(await page.inputValue(".composer textarea"), "In tea.md, where it says “No sugar”: ");
         await page.keyboard.type("two, in the morning");
         await page.keyboard.press("Enter");
         await t.until(() => t.entries("Boo").some((e) => e.got === "In tea.md, where it says “No sugar”: two, in the morning"));
 
-        // from its card too
-        await page.click(".head >> text=About");
+        // (its card is still there)
         await page.waitForSelector(".its-memory >> text=3 files");
         await page.click(".its-memory");
         await page.waitForSelector('.leaf-head b:text-is("tea.md")');
@@ -79,14 +78,14 @@ test("one with nothing in it yet, and what can't be read", async () => {
         await page.click('.row[data-id="pip"]');
         await page.click(".head >> text=About");
         await page.click(".its-memory");
-        await page.waitForSelector(".tree >> text=Nothing yet");
+        await page.waitForSelector(".tree >> text=Empty");
         fs.writeFileSync(path.join(dir, "first.txt"), "One <b>line</b>\n\n  and another");
         fs.writeFileSync(path.join(dir, "x.bin"), Buffer.from([0, 1, 2]));
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await page.waitForSelector('.leaf-head b:text-is("first.txt")');
         assert.match(await page.locator(".leaf-body").innerText(), /One <b>line<\/b>\n\s*\n {2}and another/);
         await page.click('.tree >> text=x.bin');
-        await page.waitForSelector(".leaf-body >> text=It isn't text");
+        await page.waitForSelector(".leaf-body >> text=Not a text file");
         fs.rmSync(path.join(dir, "x.bin"));
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await page.waitForSelector('.leaf-head b:text-is("first.txt")');

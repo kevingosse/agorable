@@ -218,7 +218,7 @@ export class Session {
             data: (d, whole) => doors.data(d, whole),
             title: (t) => { const about = harness.title(t); if (about) doors.titled?.(about); },
             // (one that has never got as far as listening usually says why)
-            exit: (code, why, last) => { const end = !this.ready && short((last ?? "").split("\n").filter((l) => l.trim()).slice(-4).join(" "), 300); this.exit(why ?? `${harness.info.program} ended by itself${code ? ` (code ${code})` : ""}.${end ? ` This was the last thing in its terminal: ${end}` : ""}`); },
+            exit: (code, why, last) => { const end = !this.ready && short((last ?? "").split("\n").filter((l) => l.trim()).slice(-4).join(" "), 300); this.exit(why ?? `${harness.info.program} ended by itself${code ? ` (code ${code})` : ""}${end ? `: ${end}` : "."}`); },
         };
         this.env = how.env;
         this.cwd = how.cwd;
@@ -241,7 +241,7 @@ export class Session {
     get live(): Live {
         const ask = this.asks[0]?.ask ?? null;
         const status = ask || this.setting || this.elsewhere || this.frozen ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
-        const line = { asking: ask ? "Needs your OK" : this.setting ? "Needs you in its terminal" : this.frozen ? "May need you in its terminal" : "Waits until you've signed in", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
+        const line = { asking: ask ? "Needs your OK" : this.setting ? "Needs an answer" : this.frozen ? "May need an answer" : "Signing in", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
         return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, behind: this.behind.map((b) => b.what), needs: this.setting ? "terminal" : this.elsewhere ? "browser" : this.out ? "sign-in" : this.frozen ? "look" : null, terminal: this.screen || this.setting, permissions: this.permissions };
     }
     /** Something should have arrived by now, or it should have started. */
@@ -294,9 +294,9 @@ export class Session {
             if (g.what === "tool") { await this.permits(g); return true; }
             const yes = g.options.findIndex((o) => /^yes\b/i.test(o));
             let pick = yes;
-            if (g.what === "other" || yes < 0) pick = await this.wants({ kind: "choice", what: "A question from the program it runs on", detail: g.detail, always: false, options: g.options });
+            if (g.what === "other" || yes < 0) pick = await this.wants({ kind: "choice", what: `${this.harness.info.program} asks`, detail: g.detail, always: false, options: g.options });
             else if (g.what === "unchecked" || !this.trusted) {
-                const q = g.what === "trust" ? { what: "Work in this folder", detail: this.who.folder ?? g.detail } : { what: "Never ask", detail: "Nothing is asked, and nothing is checked" };
+                const q = g.what === "trust" ? { what: "Trust this folder", detail: this.who.folder ?? g.detail } : { what: "Never ask", detail: "Nothing will be checked" };
                 const said = await this.wants({ kind: g.what, ...q, always: false });
                 if (said > 0) this.stop();
                 if (said) return true;
@@ -361,7 +361,7 @@ export class Session {
         if (this.asked) return;
         // (what it had opened may be closed, and nobody would ever know)
         if (this.elsewhere) return this.begins();
-        if (!ways.length) return wrong(`${program} doesn't say how to sign in from here. Its own site does: ${site}`);
+        if (!ways.length) return wrong(`${program} can't sign in from here. See ${site}`);
         const n = ways.length < 2 ? 0 : await new Promise<Answer | number>((done) => this.ask({ kind: "choice", what: `Sign in to ${program}`, detail: "", always: false, options: [...ways.map((w) => (w.about ? `${w.name}\n${w.about}` : w.name)), "Not now"] }, done)), way = ways[Number(n)];
         if (!way || this.ended) return;
         if (way.run) {
@@ -371,11 +371,11 @@ export class Session {
             this.setting = false;
             this.half = "";
             if (!code) return this.begins();
-            wrong(`Nobody's signed in to ${program} yet.${last ? ` This was the last thing in its terminal: ${short(last.split("\n").filter((l) => l.trim()).slice(-3).join(" "), 300)}` : ""}`);
+            wrong(`Not signed in to ${program}${last ? `: ${short(last.split("\n").filter((l) => l.trim()).slice(-3).join(" "), 300)}` : ""}`);
         } else {
             this.elsewhere = true;
             this.doors.changed();
-            try { await way.go!(); this.elsewhere = false; if (this.ended) return; this.called = this.link!.talk || null; this.isIn(); void this.pump(); } catch (err) { this.elsewhere = false; wrong(`Nobody's signed in to ${program} yet: ${err instanceof Error ? err.message : String(err)}`); }
+            try { await way.go!(); this.elsewhere = false; if (this.ended) return; this.called = this.link!.talk || null; this.isIn(); void this.pump(); } catch (err) { this.elsewhere = false; wrong(`Not signed in to ${program}: ${err instanceof Error ? err.message : String(err)}`); }
         }
         this.doors.changed();
     }
@@ -491,13 +491,13 @@ export class Session {
             await null;
             // (nobody asks about the folder there, and it would begin to read in it at once)
             if (!this.trusted) {
-                const yes = await new Promise<Answer | number>((done) => this.ask({ kind: "trust", what: "Work in this folder", detail: this.who.folder ?? how.cwd, always: false }, done));
+                const yes = await new Promise<Answer | number>((done) => this.ask({ kind: "trust", what: "Trust this folder", detail: this.who.folder ?? how.cwd, always: false }, done));
                 if (yes !== "yes" && yes !== 0) return this.stop();
                 this.trusted = true;
                 this.trust();
             }
             // (the end of a server takes a moment to be told, and says more than that nobody answers there any more)
-            const lost = (why?: string): void => { this.ready = false; gone = why; if (!why) setTimeout(() => this.exit(`The connection to ${this.harness.info.program} is broken.`), 5000); else if (this.link) this.exit(why); };
+            const lost = (why?: string): void => { this.ready = false; gone = why; if (!why) setTimeout(() => this.exit(`Lost the connection to ${this.harness.info.program}.`), 5000); else if (this.link) this.exit(why); };
             let at: string | null = served.at ? null : "";
             while (at === null && !this.ended) if ((at = served.at!(said = (await server!.look()) || said)) === null) await wait(100);
             if (at === null || this.ended) return;
@@ -556,7 +556,7 @@ export class Session {
         if (run.length) {
             this.sent = this.sent.filter((l) => !forShell(l));
             this.doors.got(run.map((l) => l.id));
-            this.doors.failed(`What begins with “!” is run as a command, in ${this.harness.info.program}'s own shell. Its terminal shows what came of it.`);
+            this.doors.failed("Run as a command. The result is in the terminal.");
             if (!this.sent.length) return this.doors.changed();
         }
         this.sent = this.sent.map((l) => ({ ...l, twice: true }));

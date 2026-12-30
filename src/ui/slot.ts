@@ -21,22 +21,22 @@ export const ails = (x: ExtensionInfo): boolean => (x.on && !!x.wrong) || x.more
 // ---------- in words ----------
 
 const NEEDS: Record<string, string> = {
-    people: "See who's there, and what they're doing", read: "Read what's said in the rooms", talks: "Read what's said in private, between you and your assistants", post: "Speak in the rooms, under its own name", rooms: "Make rooms, and change who's in them",
-    write: "Write to your assistants", wake: "Wake them up, and put them to sleep", tasks: "Have tasks done by assistants of its own, on your plan", notify: "Tell you something when you're looking elsewhere",
-    finds: "See what you look for in the search box, and add what it finds", program: "Run a program on this computer, that can do all that you can", style: "Change how everything in Agorable looks, its questions too",
+    people: "See who's there, and what they're doing", read: "Read the rooms", talks: "Read your private conversations", post: "Write in the rooms", rooms: "Create and change rooms",
+    write: "Write to your assistants", wake: "Wake them, and put them to sleep", tasks: "Run tasks on your plan", notify: "Notify you",
+    finds: "See what you search for", program: "Run a program that can do anything you can", style: "Change how everything looks, questions too",
 };
-const WHEN: Record<Permissions, string> = { ask: "when it asks first", edits: "when it asks, except for files", auto: "when it decides by itself", never: "when it never asks" };
+const WHEN: Record<Permissions, string> = { ask: "for Ask first", edits: "for Accept edits", auto: "for Auto", never: "for Never ask" };
 /** The program it brings to run on, and all that it's started with: that's what decides whether it asks about anything. */
 function runs(json: string): HTMLElement {
     const { command, env, levels } = JSON.parse(json) as Started, pairs = (x: Record<string, string | boolean>, is: string): string[] => Object.entries(x).map(([k, v]) => `${k}${is}${v}`);
     const how = [pairs(env, "=").join(" "), ...(Object.keys(WHEN) as Permissions[]).map((p) => { const l = levels[p], its = l ? [...l.args, ...pairs(l.env, "="), ...pairs(l.set, ": ")].join(" ") : ""; return its && `${its} ${WHEN[p]}`; })].filter(Boolean);
-    return h("li.much", "Start ", h("code", command.join(" ")), " for your assistants and chats to run on. It can do all that you can on this computer, and what it asks you about first is up to it", how.length ? h("small", `With ${list(how)}`) : null);
+    return h("li.much", "Run ", h("code", command.join(" ")), ", which can do anything you can, and asks only when it wants to", how.length ? h("small", `With ${list(how)}`) : null);
 }
 /** What it wants, the way the user reads it. */
 export function wants(all: string[]): HTMLElement {
     const tools = all.filter((w) => w.startsWith("tool:")).map((w) => w.slice(5).replaceAll("_", " ")), sites = all.filter((w) => w.startsWith("site:")).map((w) => w.slice(5).replace(/^(https|wss):\/\//, ""));
-    const brings = all.filter((w) => w.startsWith("runs:")).map((w) => runs(w.slice(5))), said = [...all.flatMap((w) => NEEDS[w] ?? []), ...(sites.length ? [`Load things from ${list(sites)}`] : []), ...(tools.length ? [`Give your assistants something more they can do: ${list(tools)}`] : [])];
-    return said.length || brings.length ? h("ul.x-wants", brings, said.map((s) => h("li", { class: s === NEEDS.program ? "much" : "" }, s))) : h("p.dim", "It can't see anything of yours.");
+    const brings = all.filter((w) => w.startsWith("runs:")).map((w) => runs(w.slice(5))), said = [...all.flatMap((w) => NEEDS[w] ?? []), ...(sites.length ? [`Load from ${list(sites)}`] : []), ...(tools.length ? [`Give your assistants tools: ${list(tools)}`] : [])];
+    return said.length || brings.length ? h("ul.x-wants", brings, said.map((s) => h("li", { class: s === NEEDS.program ? "much" : "" }, s))) : h("p.dim", "Nothing");
 }
 
 // ---------- having one made, or changed ----------
@@ -47,27 +47,27 @@ export function tell(e: Event | HTMLElement | Where, by: string | null, text: st
     const go = (id: string): void => around.draft(id, text);
     if (by && isThere(by)) return go(by);
     if (!people.size) return go("new");
-    menu([{ title: "Ask" }, ...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, note: p.job, act: () => go(p.id) })), "-", { label: "Somebody new", note: "In a chat", icon: "chat", act: () => go("new") }], "x" in e ? e : near(e));
+    menu([{ title: "Ask" }, ...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, act: () => go(p.id) })), "-", { label: "New chat", icon: "chat", act: () => go("new") }], "x" in e ? e : near(e));
 }
 /** One of them is asked to make Agorable run on something more. */
 export const another = (at: Where): void => tell(at, null, "I'd like assistants to be able to run on ");
 /** What it brings to run on isn't there: where to get it. Null: it is, or it brings nothing like that. */
-export const lacking = (x: ExtensionInfo): HTMLElement | null => (x.runsOn && !x.runsOn.there ? h("button.inline", { type: "button", title: x.runsOn.site, onclick: () => { window.open(x.runsOn!.site, "_blank"); } }, "Where to get it") : null);
+export const lacking = (x: ExtensionInfo): HTMLElement | null => (x.runsOn && !x.runsOn.there ? h("button.inline", { type: "button", title: x.runsOn.site, onclick: () => { window.open(x.runsOn!.site, "_blank"); } }, "Get it") : null);
 const maker = (x: ExtensionInfo): string | null => { const c = x.by && chatAt(x.by); return c ? `“${c.title}”` : x.by ? people.get(x.by)?.name ?? null : null; };
-const fix = (x: ExtensionInfo, why: string, cls = ""): HTMLElement => h("button.btn.small", { class: cls, onclick: (e: MouseEvent) => tell(e, x.by, `“${x.name}” has stopped working. This is what it says:\n${why}`) }, maker(x) ? `Ask ${maker(x)} to fix it` : "Have it fixed");
+const fix = (x: ExtensionInfo, why: string, cls = ""): HTMLElement => h("button.btn.small", { class: cls, onclick: (e: MouseEvent) => tell(e, x.by, `“${x.name}” has stopped working. This is what it says:\n${why}`) }, maker(x) ? `Ask ${maker(x)} to fix it` : "Have it fixed…");
 /** Where its page is as well: in some rooms, beside what's said there. Picking one leads there, and it's shown with that page. */
-const itsRooms = (x: ExtensionInfo): Items => [{ title: `${x.name}, beside what's said in` }, ...[...rooms.values()].sort((a, b) => a.name.localeCompare(b.name)).map((r) => { const is = x.rooms.includes(r.id); return { label: r.name, check: is, act: () => { ask.pageInRoom(x.id, r.id, !is); if (!is) around.go(roomKey(r.id)); } }; })];
+const itsRooms = (x: ExtensionInfo): Items => [{ title: "Rooms" }, ...[...rooms.values()].sort((a, b) => a.name.localeCompare(b.name)).map((r) => { const is = x.rooms.includes(r.id); return { label: r.name, check: is, act: () => { ask.pageInRoom(x.id, r.id, !is); if (!is) around.go(roomKey(r.id)); } }; })];
 /** remove: asks whether it should be removed, where that can be asked. */
 export function itsMenu(x: ExtensionInfo, remove?: () => void): Items {
     return [
-        { label: "Ask for a change…", note: maker(x) ? `${maker(x)} made it` : people.size ? "Any of your assistants can do it" : "In a new chat", icon: "pencil", act: () => tell(document.querySelector<HTMLElement>(`[data-tab="${x.id}"]`) ?? document.body, x.by, `About “${x.name}”: `) },
-        x.page ? { label: x.apart ? "Back among the tabs" : "In a window of its own", note: x.apart ? null : "For another screen, for instance", icon: x.apart ? "home" : "out", act: () => ask.apartExtension(x.id, !x.apart) } : null,
-        x.page && !x.view && x.on && rooms.size ? { label: "In a room", note: x.rooms.length ? `Now in ${list(x.rooms.flatMap((r) => rooms.get(r)?.name ?? []))}` : "Beside what's said there", icon: "place", more: true, act: () => next(itsRooms(x)) } : null,
-        { label: "Load it again", icon: "again", act: () => ask.againExtension(x.id) },
-        { label: "Look inside", note: "Its files", icon: "folder", act: () => bridge.openFolder("extension", x.id) },
+        { label: "Ask for a change…", icon: "pencil", act: () => tell(document.querySelector<HTMLElement>(`[data-tab="${x.id}"]`) ?? document.body, x.by, `About “${x.name}”: `) },
+        x.page ? { label: x.apart ? "Back to the tabs" : "Open in a window", icon: x.apart ? "home" : "out", act: () => ask.apartExtension(x.id, !x.apart) } : null,
+        x.page && !x.view && x.on && rooms.size ? { label: "Show in rooms", icon: "place", more: true, act: () => next(itsRooms(x)) } : null,
+        { label: "Reload", icon: "again", act: () => ask.againExtension(x.id) },
+        { label: "Files", icon: "folder", act: () => bridge.openFolder("extension", x.id) },
         "-",
-        x.on || x.more.length ? { label: "Turn it off", icon: "close", act: () => ask.turnExtension(x.id, false) } : null,
-        remove ? { label: "Remove it…", icon: "trash", danger: true, act: remove } : null,
+        x.on || x.more.length ? { label: "Turn off", icon: "close", act: () => ask.turnExtension(x.id, false) } : null,
+        remove ? { label: "Remove…", icon: "trash", danger: true, act: remove } : null,
     ];
 }
 
@@ -99,19 +99,19 @@ export class Slot {
         this.bare();
         if (x.more.length) return fill(this.el, this.changed(x));
         if (x.wrong) return fill(this.el, this.wreck(x, `${x.name} has stopped working`, x.wrong));
-        if (this.stuck === x.version) return fill(this.el, this.wreck(x, `${x.name} doesn't answer any more`, "Its page is in the middle of something that never ends."));
+        if (this.stuck === x.version) return fill(this.el, this.wreck(x, `${x.name} doesn't answer any more`, "Its page hangs."));
         const f = this.frame = new Frame(x.id, this.place, { file });
         f.onstuck = () => { this.stuck = x.version; this.refresh(); };
         fill(this.el, f.el);
     }
     dispose(): void { this.sight.disconnect(); undress(this, false); this.frame?.dispose(); this.el.remove(); }
     private wreck(x: ExtensionInfo, title: string, why: string): HTMLElement {
-        return h("div.x-wreck", icon("warn", 24), h("b", title), h("p", "Everything else is fine. This is what it ran into:"), h("pre", h("code", why)),
-            h("div.offers", fix(x, why, "main"), h("button.btn.small", { onclick: () => { this.stuck = 0; ask.againExtension(x.id); } }, "Load it again"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "Turn it off")));
+        return h("div.x-wreck", icon("warn", 24), h("b", title), h("pre", h("code", why)),
+            h("div.offers", fix(x, why, "main"), h("button.btn.small", { onclick: () => { this.stuck = 0; ask.againExtension(x.id); } }, "Reload"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "Turn off")));
     }
     private changed(x: ExtensionInfo): HTMLElement {
-        return h("div.x-wreck.x-more", mark(x, 24), h("b", `${x.name} has changed`), h("p", "It wants something more than before. It's off until you've said what you think of that."), wants(x.more), undressed(),
-            h("div.offers", h("button.btn.small.main", { onclick: () => ask.turnExtension(x.id, true, x.more) }, "All right"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No, leave it off")));
+        return h("div.x-wreck.x-more", mark(x, 24), h("b", `${x.name} wants more`), wants(x.more), undressed(),
+            h("div.offers", h("button.btn.small.main", { onclick: () => ask.turnExtension(x.id, true, x.more) }, "Allow"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Files"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "Turn off")));
     }
 }
 
@@ -127,7 +127,7 @@ export function undress(who: object, is: boolean): void {
     for (const el of document.head.querySelectorAll<HTMLLinkElement>("link[data-look-of]")) el.disabled = asking.size > 0;
 }
 /** Why the window looks different for a moment. */
-export const undressed = (): HTMLElement | null => (dressed() ? h("p.dim", `This is without the look of ${list(dressing().map((x) => x.name))}, which could change what's said here.`) : null);
+export const undressed = (): HTMLElement | null => (dressed() ? h("p.dim", `Shown without the look of ${list(dressing().map((x) => x.name))}`) : null);
 /** Puts that on, or takes it off again, as they come, go, and change. */
 export function looks(): void {
     for (const x of extensions) look(x.id, x.on && x.style && !x.wrong ? x.version : null);

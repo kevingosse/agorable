@@ -16,9 +16,9 @@ test("the first assistant: from an idea to its first answer, to sleep, and back 
     try {
         await page.click('.idea:has-text("Taxes and papers")');
         await page.fill('input[aria-label="Name"]', "Obol");
-        await page.click("text=Say hello to Obol");
+        await page.click(".sheet >> text=Create");
         await page.waitForSelector(".begin.asleep h2:text('Obol')");
-        assert.equal(await page.getAttribute(".composer textarea", "placeholder"), "Write to Obol, and it wakes up");
+        assert.equal(await page.getAttribute(".composer textarea", "placeholder"), "Write to Obol");
 
         // What's said is shown as text: nothing in a message can become a part of the page, and only web links are links.
         await t.write("!say **Due** on the 15th <img src=x onerror=alert(1)> [here](https://example.com/a) [there](javascript:alert(1))");
@@ -49,8 +49,8 @@ test("the first assistant: from an idea to its first answer, to sleep, and back 
 test("with nothing to run on, it asks what you use already, and goes on once that's there", async () => {
     const home = folder(), t = await start({ home, on: [], env: { USERPROFILE: home, HOME: home } }), { page } = t;
     try {
-        await page.waitForSelector("text=Which one do you already use?");
-        assert.deepEqual((await page.locator(".run").allTextContents()).slice(0, 5), ["ClaudeYour Claude plan", "ChatGPTYour ChatGPT plan", "Google AIYour Google AI plan", "GitHub CopilotYour Copilot plan", "GrokYour Grok plan"]);
+        await page.waitForSelector("text=Which one do you use?");
+        assert.deepEqual((await page.locator(".run").allTextContents()).slice(0, 5), ["Claude", "ChatGPT", "Google AI", "GitHub Copilot", "Grok"]);
         await page.click('.run[data-id="claude"]');
         assert.equal(await page.getAttribute(".run-missing a", "href"), "https://claude.com/claude-code");
         // (somebody who's there already says why it can't start, after what it was told)
@@ -62,7 +62,7 @@ test("with nothing to run on, it asks what you use already, and goes on once tha
         assert.deepEqual((await t.call("snapshot")).lines[id].map((l: { from: string }) => l.from), ["you", "app"]);
         await page.click('[aria-label^="New chat"]');
         await page.click('.run[data-id="antigravity"]');
-        await page.waitForSelector("text=That goes through Antigravity CLI, and it isn't on this computer yet.");
+        await page.waitForSelector("text=Antigravity CLI isn't installed.");
         // they install it, and come back
         pretend(nowhere(home), "antigravity");
         await page.click("text=Look again");
@@ -81,12 +81,12 @@ test("with more than one, it asks which one, once; and any of them can be picked
         // (its models come once it has said which there are, and the strengths of one are together)
         while ((await t.call("snapshot")).harnesses.find((h: { id: string }) => h.id === "antigravity").models.length < 2) await page.waitForTimeout(50);
         await page.click(".chip.runs-with");
-        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude\nClaude Code", "Others\nChatGPT, GitHub Copilot and Grok", "Another service…\nWith its address and a key"]);
+        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude", "Others", "New service…"]);
         await page.click(".menu-item:has-text('Gemini Neon')");
         await page.click(".menu-item:has-text('Low')");
         await page.waitForSelector(".chip.runs-with:has-text('Google AI, Gemini Neon (Low)')");
         await page.click(".chip.runs-with");
-        await page.click(".menu-item:has-text('Claude Code')");
+        await page.click(".menu-item:has-text('Claude')");
         await page.click(".menu-item:has-text('Opus')");
         await page.waitForSelector(".chip.runs-with:has-text('Claude, Opus')");
         // (a new assistant runs on the same program, with its usual model)
@@ -94,8 +94,8 @@ test("with more than one, it asks which one, once; and any of them can be picked
         await page.waitForSelector(".sheet .chip.runs-with:has-text('Claude, your usual model')");
         await page.click(".sheet >> text=Cancel");
         await page.click("text=Settings");
-        await page.waitForSelector(".sheet .set-row:has-text('Assistants and chats run on'):has-text('Antigravity CLI')");
-        await page.waitForSelector(".sheet .set-row:has-text('New chats run on') .runs-with:has-text('Claude, Opus')");
+        await page.waitForSelector(".sheet .set-row:has-text('Programs'):has-text('Antigravity CLI')");
+        await page.waitForSelector(".sheet .set-row:has-text('New chats') .runs-with:has-text('Claude, Opus')");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(true); }
     const again = await start({ home, on, env });
@@ -109,12 +109,12 @@ test("nobody's signed in yet: that's done right there, and what was being writte
     const t = await start({ env: { PRETEND_SIGNED: "fresh" } }), { page } = t;
     try {
         await page.fill(".composer textarea", "Hello");
-        await page.click(".needs-first:has-text('Claude Code has something for you to do first') >> text=Show me");
+        await page.click(".needs-first:has-text('Claude Code needs an answer') >> text=Show");
         await page.waitForSelector(".first-shell .xterm >> text=Choose the text style");
         // it can be left, and come back to
         await page.click(".first-shell >> text=Back");
         assert.equal(await page.inputValue(".composer textarea"), "Hello");
-        await page.click(".needs-first >> text=Show me");
+        await page.click(".needs-first >> text=Show");
         for (const [shown, typed] of [["Choose the text style", ""], ["Select login method", ""], ["Paste code here", "1234"], ["Login successful", ""]] as const) {
             await page.waitForSelector(`.first-shell .xterm >> text=${shown}`);
             await page.waitForTimeout(200);
@@ -134,7 +134,7 @@ test("on one that loses what it's told while nobody's signed in: that's found ou
     const t = await start({ on: ["copilot"], env: { PRETEND_SIGNED: "out" } }), { page } = t;
     try {
         await page.fill(".composer textarea", "Hello");
-        await page.click(".needs-first:has-text(\"Nobody's signed in to GitHub Copilot CLI\") >> text=Sign in");
+        await page.click(".needs-first:has-text(\"Not signed in to GitHub Copilot CLI\") >> text=Sign in");
         await page.waitForSelector(".first-shell .xterm >> text=What account do you want to log into?");
         await page.waitForTimeout(300);
         await page.keyboard.type("1234");
@@ -144,7 +144,7 @@ test("on one that loses what it's told while nobody's signed in: that's found ou
         await page.press(".composer textarea", "Enter");
         await page.waitForSelector(".msg.it >> text=You said: Hello");
         await page.click("text=Settings");
-        await page.waitForSelector(".sheet .set-row:has-text('Assistants and chats run on'):has-text('GitHub Copilot CLI')");
+        await page.waitForSelector(".sheet .set-row:has-text('Programs'):has-text('GitHub Copilot CLI')");
         assert.ok(!fs.readFileSync(path.join(t.home, "journal.jsonl"), "utf8").includes('"dropped"'));
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
@@ -154,7 +154,7 @@ test("on one with a server of its own: its terminal is there to sign in, and to 
     const t = await start({ on: ["codex"], env: { PRETEND_SIGNED: "out" } }), { page } = t;
     try {
         await page.fill(".composer textarea", "Hello");
-        await page.click(".needs-first:has-text(\"Nobody's signed in to Codex\") >> text=Sign in");
+        await page.click(".needs-first:has-text(\"Not signed in to Codex\") >> text=Sign in");
         await page.waitForSelector(".first-shell .xterm >> text=Sign in with ChatGPT");
         await page.waitForTimeout(300);
         await page.keyboard.type("1234");
@@ -164,7 +164,7 @@ test("on one with a server of its own: its terminal is there to sign in, and to 
         await page.press(".composer textarea", "Enter");
         await page.waitForSelector(".msg.it >> text=You said: Hello");
         await page.click('.head [aria-label="More"]');
-        await page.click(".menu-item:has-text('terminal')");
+        await page.click(".menu-item:has-text('Terminal')");
         await page.waitForSelector(".xterm >> text=Ask Codex to do anything");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
@@ -178,11 +178,11 @@ test("the card: what's changed there is in its folder", async () => {
         await t.call("open", { name: "Garden" });
         await page.click('.row[data-id="boo"]');
         await page.click(".head >> text=About");
-        await page.fill('.card textarea[aria-label="Role"]', "Cooks.");
+        await page.fill('.card textarea[aria-label="Instructions"]', "Cooks.");
         await page.click('.card textarea[aria-label="Personality"]');
         await page.keyboard.type("Warm.");
         await page.click(".card .chip:text-is('Garden')");
-        await page.click(".card >> text=Add somebody");
+        await page.click('.card .wakes [aria-label="Add"]');
         await page.click(".menu-item:has-text('Inky')");
         await page.waitForSelector(".card .who-chip:has-text('Inky')");
         const dir = path.join(t.home, "assistants", "boo");
@@ -192,15 +192,15 @@ test("the card: what's changed there is in its folder", async () => {
         // how much it asks: as in the settings, until it has its own
         await page.click("text=Settings");
         await page.click(".sheet .permissions");
-        await page.click(".menu-item:has-text('Asks first')");
+        await page.click(".menu-item:has-text('Ask first')");
         await page.click(".sheet >> text=Done");
-        await page.waitForSelector(".card .permissions:has-text('Asks first')");
+        await page.waitForSelector(".card .permissions:has-text('Ask first')");
         await page.click(".card .permissions");
-        await page.click(".menu-item:has-text('except for files')");
-        await page.waitForSelector(".card .permissions:has-text('except for files')");
+        await page.click(".menu-item:has-text('Accept edits')");
+        await page.waitForSelector(".card .permissions:has-text('Accept edits')");
         assert.equal(JSON.parse(fs.readFileSync(path.join(t.home, "allowed.json"), "utf8")).boo.permissions, "edits");
         // another name and body: it's still the same one
-        await page.click('.card [aria-label="Another name, or another body"]');
+        await page.click('.card [aria-label="Edit"]');
         await page.fill('.sheet input[aria-label="Name"]', "Casper");
         await page.click(".sheet >> text=Save");
         await page.waitForSelector('.row[data-id="boo"] .row-name:text-is("Casper")');
@@ -235,7 +235,7 @@ test("something to do at a set time: set, changed and taken away on its card", a
         await go.click();
         await page.locator(".card .time-row", { hasText: "On Sunday" }).waitFor();
         await page.click(".card .time-row");
-        await page.click(".sheet >> text=Remove it");
+        await page.click(".sheet >> text=Delete");
         await page.waitForFunction(() => !document.querySelector(".time-row") && !document.querySelector(".when-next"));
         assert.deepEqual(await times(), []);
         assert.deepEqual(t.errors, []);

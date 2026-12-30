@@ -22,6 +22,8 @@ const ROOT = path.join(import.meta.dirname, "..");
 /** Nothing on this computer runs models: no test asks what whoever runs this has, or starts it. */
 export const nobody = { AGORABLE_OLLAMA_AT: "http://127.0.0.1:9", AGORABLE_LMSTUDIO_AT: "http://127.0.0.1:9", AGORABLE_OLLAMA: path.join(ROOT, "no-such-program"), AGORABLE_LMS: path.join(ROOT, "no-such-program") };
 Object.assign(process.env, nobody);
+// (as when it's started from the desktop: whatever terminal the tests run in doesn't count)
+for (const k of Object.keys(process.env)) if (/^(TERM|COLORTERM|TERM_PROGRAM|WT_SESSION|WAVETERM|VSCODE_)/i.test(k)) delete process.env[k];
 
 /** electron: that process as it is in the app, run by Electron. Its memory isn't managed in the same way as Node's, so what breaks there isn't the same. */
 export function port(electron?: string): Port & { pid: number } {

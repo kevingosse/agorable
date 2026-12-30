@@ -148,7 +148,7 @@ export class Chats {
         const c = this.get(id), log = this.a.log(chatKey(id)), said = transcript(log.page(log.size, 2000, true).lines), { harness, model } = this.a.harnesses.find((h) => h.id === c.harness && h.version !== null) ? c : this.usual({});
         if (!said) throw new Error("Nothing was said in there yet.");
         const d = understood(await this.a.think(reading(said), { harness, model, cwd: this.a.home.scratch }));
-        if (!d) throw new Error("What it made of it can't be read.");
+        if (!d) throw new Error("Its answer can't be used.");
         return d;
     }
     /** What was said in it goes where it can still be found. */
@@ -221,7 +221,7 @@ export class Chats {
             done: () => {},
             got: (ids) => a.hasRead(where(), ids),
             missed: (letters) => a.hasMissed(where(), letters),
-            stopped: () => { this.add(whose.id, { from: "app", text: "You stopped it there" }); },
+            stopped: () => { this.add(whose.id, { from: "app", text: "Stopped" }); },
             refused: (what) => a.note(where(), refused(what)),
             failed: (why, starts) => { if (!whose.id) return this.aheadIs(why); this.add(whose.id, { from: "app", text: why, ...(starts ? { starts } : {}) }); },
             blocked: (what, detail, why) => { this.add(whose.id, { from: "app", text: why, asked: { what, detail, answer: "blocked" } }); },

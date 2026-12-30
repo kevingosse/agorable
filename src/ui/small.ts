@@ -41,7 +41,7 @@ function line(): void {
     let to: To | null = null, pick: { found: To[]; i: number; cut: number; soft: boolean } | null = null, wait = 0, sent = false;
     const shell = freshShell([...chats.values()]), egg = new Body({ species: "egg", coat: shell }), perch = h("div.ask-perch"), list = h("div.ask-list"), why = h("div.ask-why", { hidden: true, role: "status" });
     const text = h("textarea", { rows: "1", "aria-label": "Ask anything", spellcheck: "false" }) as HTMLTextAreaElement, go = h("button.send", { type: "submit", title: "Send", "aria-label": "Send" }, icon("up")) as HTMLButtonElement;
-    const whom = h("button.chip.whom", { type: "button", title: "For nobody in particular", onclick: () => { aim(null); text.focus(); } }), hint = h("span.ask-hint", people.size ? [h("kbd", "@"), "somebody"] : null, rooms.size ? [h("kbd", "#"), "a room"] : null);
+    const whom = h("button.chip.whom", { type: "button", title: "Remove", onclick: () => { aim(null); text.focus(); } }), hint = h("span.ask-hint", people.size ? [h("kbd", "@"), "somebody"] : null, rooms.size ? [h("kbd", "#"), "a room"] : null);
     const tray = new Tray(() => { typed(); }), run = usual() ?? undefined, runs = h("span.runs-on");
     const chip = (): void => { if (run) fill(runs, modelChip(run, (x) => { Object.assign(run, x); ask.set({ chatsOn: x.harness, chatsModel: x.model }); chip(); text.focus(); }, { brief: true })); };
     const el = h("div.ask", { role: "dialog", "aria-label": "Ask anything" }, perch, h("form.ask-line", { onsubmit: (e: Event) => { e.preventDefault(); void send(); } }, whom, text, hint, runs, go), tray.el, list, why);
@@ -54,7 +54,7 @@ function line(): void {
         runs.hidden = !!x;
         perch.classList.toggle("down", !!x);
         paint(el, x ? (isRoom(x) ? x.color : accentOf(x.species, x.coat)) : accentOf("egg", shell));
-        text.placeholder = !x ? "Ask anything" : isRoom(x) ? `Write to everyone in ${x.name}` : `Ask ${x.name}`;
+        text.placeholder = !x ? "Ask anything" : isRoom(x) ? `Write in ${x.name}` : `Ask ${x.name}`;
         typed();
     }
     function typed(): void {
@@ -76,7 +76,7 @@ function line(): void {
             wait = window.setTimeout(() => void ask.suits(text.value).then((id) => {
                 const p = id && !to ? people.get(id) : null;
                 pick = p ? { found: [p], i: 0, cut: 0, soft: true } : null;
-                fill(list, p ? option(p, `That sounds like one for ${p.name}`, "Tab", false) : null);
+                fill(list, p ? option(p, p.job, "Tab", false) : null);
             }).catch(() => {}), 150);
             return;
         }
@@ -129,7 +129,7 @@ function line(): void {
     text.select();
     // (whoever has pressed those keys for something else has to know where that comes from)
     const times = Number(localStorage.getItem("asked") ?? 0);
-    if (settings.askKeys && times < 4) { localStorage.setItem("asked", String(times + 1)); tell(`${written(settings.askKeys, mac)} opens this from any program.`, false, h("button.inline", { onclick: () => desk("settings") }, "Other keys, or none")); }
+    if (settings.askKeys && times < 4) { localStorage.setItem("asked", String(times + 1)); tell(`Opened with ${written(settings.askKeys, mac)}`, false, h("button.inline", { onclick: () => desk("settings") }, "Change…")); }
     shown = { where: null, focus: () => text.focus(), dispose: () => { clearTimeout(wait); if (!sent) left = text.value.trim() || tray.files.length ? { text: text.value, files: tray.take(), to } : null; egg.leave(); } };
 }
 
@@ -140,8 +140,8 @@ function talk({ where, grows, files = [] }: { where: string; grows: "up" | "down
     shown = { where, focus: () => t.focus(), dispose: () => { off(); t.dispose(); } };
     const dress = (): void => { const p = people.get(where), c = chatAt(where); if (!p && !c) return desk("shut"); fill(title, p?.name ?? c!.title); fill(job, p?.job ?? ""); if (p) paint(el, accentOf(p.species, p.coat)); };
     const el = h("section.small-talk", { class: grows }, h("header.small-head", title, job, h("span.grow"),
-        h("button.btn.small", { title: chat ? "It goes away. What was said stays in Agorable" : "It goes back into the window", onclick: () => desk("home", { where }) }, chat ? "Done" : "Send home"),
-        button("Open in Agorable", "sidebar", () => desk("show", { where })), button("Close: a click anywhere else does the same", "close", () => desk("shut"))), t.el);
+        h("button.btn.small", { onclick: () => desk("home", { where }) }, chat ? "Done" : "Back to the window"),
+        button("Open in Agorable", "sidebar", () => desk("show", { where })), button("Close", "close", () => desk("shut"))), t.el);
     const off = on("cast person", (id) => { if (id === where) dress(); });
     dress();
     fill(document.body, el);

@@ -35,7 +35,7 @@ export function welcome(nest: HTMLElement, next: () => void): Page {
     const lookAgain = (): HTMLElement => h("button.btn.small", { disabled: looking, onclick: () => void again() }, looking ? "Looking…" : "Look again");
     const ownModels = (): (Node | null)[] => {
         const off = own().filter((s) => !s.on).map((s) => starter(s)), can = all(), workers = harnesses.filter((x) => WORKERS.includes(x.id));
-        if (!own().some((s) => s.by.length)) return [h("p", `One of these does the work, and only asks that model. ${list(workers.map((x) => x.program))} cost nothing for that.`), h("div.chips", workers.map((x) => h("a.btn.small", { href: x.site, target: "_blank" }, `Get ${x.program}`)), lookAgain())];
+        if (!own().some((s) => s.by.length)) return [h("p", "One of these is needed too:"), h("div.chips", workers.map((x) => h("a.btn.small", { href: x.site, target: "_blank" }, `Get ${x.program}`)), lookAgain())];
         return [h("p", can.length ? "Which model?" : `${list(own().map((s) => s.name))} isn't running.`), h("div.chips", can.map((x) => h("button.btn.small", { title: `${x.s.name}${about(x.m) ? `, ${about(x.m)}` : ""}`, onclick: () => takeThat(x) }, x.m.name)), off)];
     };
     const pick = (id: string): void => { want = id; if (installed().some((x) => x.id === id)) take(id); else refresh(); };
@@ -55,10 +55,10 @@ export function welcome(nest: HTMLElement, next: () => void): Page {
         const x = harnesses.find((y) => y.id === want);
         // (it has come since)
         if (x && x.version !== null && !answered) take(x.id);
-        fill(runs, harnesses.map((y) => h("button.run", { type: "button", class: y.id === want ? "on" : "", "aria-pressed": String(y.id === want), data: { id: y.id }, onclick: () => pick(y.id) }, h("b", y.name), h("small", y.plan))), own().length ? h("button.run", { type: "button", class: want === HERE ? "on" : "", "aria-pressed": String(want === HERE), data: { id: HERE }, onclick: () => pick(HERE) }, h("b", "On this computer"), h("small", list(own().map((s) => s.name)))) : null);
-        fill(missing, want === HERE ? ownModels() : x && x.version === null ? [h("p", `That goes through ${x.program}, and it isn't on this computer yet.`), h("div.chips", h("a.btn.small.main", { href: x.site, target: "_blank" }, `Get ${x.program}`), lookAgain())] : null);
+        fill(runs, harnesses.map((y) => h("button.run", { type: "button", class: y.id === want ? "on" : "", "aria-pressed": String(y.id === want), data: { id: y.id }, onclick: () => pick(y.id) }, h("b", y.name))), own().length ? h("button.run", { type: "button", class: want === HERE ? "on" : "", "aria-pressed": String(want === HERE), data: { id: HERE }, onclick: () => pick(HERE) }, h("b", list(own().map((s) => s.name)))) : null);
+        fill(missing, want === HERE ? ownModels() : x && x.version === null ? [h("p", `${x.program} isn't installed.`), h("div.chips", h("a.btn.small.main", { href: x.site, target: "_blank" }, `Get ${x.program}`), lookAgain())] : null);
     };
-    const el = h("div.begin.welcome", h("div.begin-in", nest, h("h2", "Which one do you already use?"), runs, missing, h("p.dim", "Agorable is free. It runs on what you already pay for.")));
+    const el = h("div.begin.welcome", h("div.begin-in", nest, h("h2", "Which one do you use?"), runs, missing));
     // (they went to get it, and here they are again)
     const back = (): void => void again();
     window.addEventListener("focus", back);
@@ -84,12 +84,12 @@ export function needs(page: HTMLElement, run: () => Run, back: () => void): { el
         if (shell && (!live?.terminal || !live.needs && !live.stuck)) { shut(); back(); }
         // (some only have a terminal for that, and only once it's known how. They've asked for it by then)
         if (signs && live?.needs === "terminal") { signs = false; open(); }
-        fill(why, h("b", `${program} has something for you to do first.`), " Answer it right here. After that, you can ask anything.");
+        fill(why, h("b", `${program} needs an answer`));
         const line = (words: string, button: string, act: () => void): Element[] => [icon("warn", 14), h("b", words), h("button.btn.small.main", { onclick: act }, button)];
         const q = live?.ask?.kind === "choice" ? live.ask : null, signIn = (): void => { signs = !live!.terminal; ask.signIn(AHEAD); if (!signs) open(); };
         fill(el, q ? [h("div.which", h("b", q.what), choices(AHEAD, q))]
-            : live?.needs === "sign-in" ? line(ended || `Nobody's signed in to ${program}`, "Sign in", signIn) : live?.needs === "browser" ? line(`Sign in on the page that ${program} has opened`, "Open it again", signIn)
-            : live?.needs ? line(`${program} has something for you to do first`, "Show me", open) : live?.stuck ? (live.terminal ? line(`${program} doesn't start`, "See why", open) : [h("b", `${program} takes long to start. The first time, some of it may have to be fetched`)]) : ended ? line(ended, "Try again", () => ask.getReady(run())) : null);
+            : live?.needs === "sign-in" ? line(ended || `Not signed in to ${program}`, "Sign in", signIn) : live?.needs === "browser" ? line(`Sign in to ${program} in your browser`, "Open again", signIn)
+            : live?.needs ? line(`${program} needs an answer`, "Show", open) : live?.stuck ? (live.terminal ? line(`${program} doesn't start`, "Terminal", open) : [h("b", `${program} takes long to start`)]) : ended ? line(ended, "Try again", () => ask.getReady(run())) : null);
     };
     const off = on("ahead", draw);
     draw();

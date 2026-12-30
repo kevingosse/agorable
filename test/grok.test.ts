@@ -302,8 +302,8 @@ test("whoever looks after this computer has turned its hooks off: it says so, in
     await using t = await begin(grok, { env: { GROK_HOME: home } });
     fs.writeFileSync(file, "[hooks]\n# nothing else\nallow_managed_hooks_only = true\n");
     const chat = t.chat("Hello"), last = (): string => t.lines(chat).at(-1)?.text ?? "";
-    await until(() => t.a.live(chat).status === "failed" || /can't start/.test(last()));
-    assert.equal(last(), `This chat can't start: Agorable wouldn't hear anything from it. Grok Build tells what it does through its hooks, and “allow_managed_hooks_only” turns those off, in ${file}. Whoever looks after this computer has set that.`);
+    await until(() => t.a.live(chat).status === "failed" || /needs Grok Build's hooks/.test(last()));
+    assert.equal(last(), `Agorable needs Grok Build's hooks, and “allow_managed_hooks_only” turns them off in ${file} (set by whoever manages this computer).`);
     assert.ok(!t.all().some((e) => e.started));
     fs.writeFileSync(file, "allow_managed_hooks_only = false\n");
     t.a.write(chat, "Hello again");

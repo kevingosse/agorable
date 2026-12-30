@@ -50,7 +50,7 @@ test("somebody comes out, says over its head what it has to say, and goes home",
     try {
         const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal", job: "Plants" }), pip = await t.call("hatch", { name: "Pip", job: "Dinner" });
         await t.page.click(`.row[data-id="${boo}"]`, { button: "right" });
-        await t.page.click(".menu-item >> text=Take out on the desktop");
+        await t.page.click(".menu-item >> text=Put on the desktop");
         const b = await d.stands(boo), at = (await d.out())[boo]!;
         assert.ok(at.x > SCREEN.x && at.x < SCREEN.x + SCREEN.width && at.y > 0 && at.y < SCREEN.height, JSON.stringify(at));
         await d.lands(boo);
@@ -72,7 +72,7 @@ test("somebody comes out, says over its head what it has to say, and goes home",
         await d.eventually(async () => !(await t.call("snapshot")).unread[boo], "it's read");
         // What's long is cut, and the rest is one click away.
         await t.call("write", boo, `!say ${"All of the plants on the balcony want something else. ".repeat(12)}`);
-        await b.waitForSelector(".bubble >> text=Read the rest");
+        await b.waitForSelector(".bubble >> text=More");
         assert.ok((await b.textContent(".bubble-text p"))!.length < 290);
         const inside = await b.evaluate(() => { const r = document.querySelector(".bubble")!.getBoundingClientRect(), a = document.querySelector(".out-room")!.getBoundingClientRect(); return r.left >= a.left && r.top >= a.top && r.right <= a.right && r.bottom <= a.bottom; });
         assert.ok(inside, "on its screen");
@@ -128,12 +128,12 @@ test("the mouse goes through where there's nothing; who it is, and a small conve
         // Its menu.
         await d.point(b, FEET.x, FEET.y - 40);
         await b.mouse.click(FEET.x, FEET.y - 40, { button: "right" });
-        assert.deepEqual(await b.locator(".menu-label").allTextContents(), ["Talk", "Open in Agorable", "That's all for now", "Send home"]);
+        assert.deepEqual(await b.locator(".menu-label").allTextContents(), ["Talk", "Open in Agorable", "Put to sleep", "Back to the window"]);
         // (nobody says that the user has clicked elsewhere: it goes away once the mouse has)
         await d.point(b, 40, 40);
         await b.waitForSelector(".menu", { state: "detached" });
         await d.point(b, FEET.x, FEET.y - 40);
-        await b.click(".tag [aria-label='Send home']");
+        await b.click(".tag [aria-label='Back to the window']");
         await d.gone(boo);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
@@ -148,10 +148,10 @@ test("a question stays over its head until it's answered; and what nobody was th
         await t.call("takeOut", boo);
         const b = await d.stands(boo);
         await t.call("write", boo, "!run npm test");
-        await b.waitForSelector(".bubble-buttons >> text=Go ahead");
-        assert.match((await b.textContent(".bubble-text"))!, /^May I\? .*npm test/);
+        await b.waitForSelector(".bubble-buttons >> text=Allow");
+        assert.match((await b.textContent(".bubble-text"))!, /^Run a command\?.*npm test/);
         assert.equal((await d.said()).length, 0);
-        await b.click(".bubble-buttons >> text=Go ahead");
+        await b.click(".bubble-buttons >> text=Allow");
         await b.waitForSelector(".bubble-buttons", { state: "detached" });
         await d.eventually(() => t.entries("Boo").some((e) => e.ran === "npm test" || e.behavior === "allow"), "it was answered");
         await t.idle(boo);
@@ -204,8 +204,8 @@ test("whoever has something to say comes out for that, if that's how the user wa
         await t.page.click(".starters .box");
         await t.page.keyboard.press("Escape");
         await t.page.click(".side-foot >> text=Settings");
-        await t.page.click(".set-row:has-text(\"How I'm told\") >> text=In person");
-        await t.page.waitForSelector(".set-row >> text=They come out near the clock");
+        await t.page.click(".set-row[data-id='Shown by'] >> text=The mascots");
+        await t.has((s) => s.settings.visits === true);
         await t.page.click(".sheet .btn.main");
 
         await t.call("write", boo, "!say The **basil** needs water.");
@@ -229,9 +229,9 @@ test("whoever has something to say comes out for that, if that's how the user wa
         // A question stays till it's answered.
         await t.call("write", boo, "!run npm test");
         const q = await d.stands(boo);
-        await q.waitForSelector(".bubble-buttons >> text=Go ahead");
+        await q.waitForSelector(".bubble-buttons >> text=Allow");
         await q.waitForTimeout(1800);
-        await q.click(".bubble-buttons >> text=Go ahead");
+        await q.click(".bubble-buttons >> text=Allow");
         await d.gone(boo);
         await t.idle(boo);
         await d.gone(boo);
@@ -268,10 +268,10 @@ test("whoever has something to say comes out for that, if that's how the user wa
         await d.lands(first!);
         await d.point(p, FEET.x, FEET.y - 40);
         await p.mouse.click(FEET.x, FEET.y - 40, { button: "right" });
-        await p.click(".menu-item >> text=Stay out here");
+        await p.click(".menu-item >> text=Stay here");
         await d.eventually(async () => { const x = (await d.out())[first!] as { visit?: true } | null; return x && !x.visit; }, "it stays");
         await d.point(p, 40, 40);
-        await p.click(".bubble-buttons >> text=Go ahead");
+        await p.click(".bubble-buttons >> text=Allow");
         await t.idle(first!);
         await wait(1800);
         assert.ok(await d.bounds(d.own(first!)));
@@ -441,7 +441,7 @@ test("the line: a question becomes a chat that's out there, and what's begun is 
         // (once it has come up from behind the line)
         await s.waitForTimeout(400);
         assert.deepEqual(await s.evaluate(cut), []);
-        assert.match((await s.textContent(".ask-why"))!, /^Ctrl Space opens this from any program/);
+        assert.match((await s.textContent(".ask-why"))!, /^Opened with Ctrl\+?\s?Space/);
         await box.fill("How long do eggs");
         await s.keyboard.press("Escape");
         await d.eventually(async () => !(await d.bounds("small.html"))!.visible, "it's shut");

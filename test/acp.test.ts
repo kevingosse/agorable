@@ -326,9 +326,9 @@ test("nobody's signed in: they pick how, in a terminal or where it opens that, a
     // in the browser, and it doesn't work out
     t.a.answer(boo, (await signs()).id, 1);
     await until(() => t.a.live(boo).needs === "browser");
-    assert.deepEqual([t.a.live(boo).status, t.a.live(boo).line, t.a.live(boo).stuck], ["asking", "Waits until you've signed in", false]);
+    assert.deepEqual([t.a.live(boo).status, t.a.live(boo).line, t.a.live(boo).stuck], ["asking", "Signing in", false]);
     fs.writeFileSync(path.join(t.home, "journal.jsonl.signed.page"), "no");
-    await until(() => t.lines(boo).some((l) => l.text === "Nobody's signed in to Nova yet: They closed the page"));
+    await until(() => t.lines(boo).some((l) => l.text === "Not signed in to Nova: They closed the page"));
     assert.equal(t.a.live(boo).needs, "sign-in");
     // in its terminal: first with a code that's too old, then as it should be
     const enter = async (key: string): Promise<void> => {
@@ -340,7 +340,7 @@ test("nobody's signed in: they pick how, in a terminal or where it opens that, a
         t.a.input(boo, key);
     };
     await enter("x");
-    await until(() => t.lines(boo).some((l) => /^Nobody's signed in to Nova yet\. This was the last thing in its terminal: .*That code is too old$/.test(l.text)));
+    await until(() => t.lines(boo).some((l) => /^Not signed in to Nova: .*That code is too old$/.test(l.text)));
     await until(() => t.a.live(boo).needs === "sign-in");
     await enter("\r");
     await says(t, boo, "Hello.");
@@ -366,9 +366,9 @@ test("signed out in the middle: that's said, and nothing is lost", async () => {
     const boo = t.hatch();
     t.a.write(boo, "!say Hello.");
     await until(() => t.a.live(boo).needs === "sign-in");
-    assert.ok(t.lines(boo).some((l) => l.text === "Nobody's signed in to Nova."));
+    assert.ok(t.lines(boo).some((l) => l.text === "Not signed in to Nova."));
     t.a.signIn(boo);
-    await until(() => t.lines(boo).some((l) => l.text === "Nova doesn't say how to sign in from here. Its own site does: https://example.com/nova"));
+    await until(() => t.lines(boo).some((l) => l.text === "Nova can't sign in from here. See https://example.com/nova"));
 });
 
 test("what it did goes with what it says next, however soon that comes", async () => {
@@ -460,7 +460,7 @@ test("turned off or taken away: whoever runs on it goes to sleep, and is told wh
     t.a.turnExtension("nova", false);
     await until(() => !t.a.awake.size && !t.a.harnesses.length);
     t.a.write(boo, "!say two");
-    await until(() => t.lines(boo).some((l) => l.text === "Boo runs on “Nova”, an extension that isn't on. Turn it on again, or pick something else to run on."));
+    await until(() => t.lines(boo).some((l) => l.text === "The extension “Nova” is off."));
     t.turnOn("nova");
     await until(() => t.a.harnesses.length);
     t.a.write(boo, "!say three");
@@ -468,7 +468,7 @@ test("turned off or taken away: whoever runs on it goes to sleep, and is told wh
     await t.a.removeExtension("nova");
     await until(() => !t.a.awake.size);
     t.a.wake(boo);
-    await until(() => t.lines(boo).some((l) => l.text === "Boo runs on “nova”, an extension that isn't there any more. Put it back, or pick something else to run on."));
+    await until(() => t.lines(boo).some((l) => l.text === "The extension “nova” is gone."));
 });
 
 test("one that isn't on this computer is offered all the same, and there as soon as it is", async () => {
@@ -482,7 +482,7 @@ test("one that isn't on this computer is offered all the same, and there as soon
         assert.deepEqual([nova.version, e().runsOn], [null, { command: "nova-that-nobody-has acp", there: false, site: "https://example.com/nova" }]);
         const boo = t.a.hatch({ name: "Boo", harness: "nova" });
         t.a.wake(boo);
-        await until(() => t.lines(boo).some((l) => l.text === "Boo runs on Nova, and that isn't on this computer."));
+        await until(() => t.lines(boo).some((l) => l.text === "Nova isn't on this computer."));
         fs.copyFileSync(standIn("acp"), stand);
         fs.copyFileSync(path.join(import.meta.dirname, "pretending.mjs"), path.join(home, "pretending.mjs"));
         await t.a.look();

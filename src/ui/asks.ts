@@ -79,10 +79,10 @@ export function choices(who: string, q: Ask, text?: HTMLElement): HTMLElement {
 
 /** As it says it, with the buttons to answer. see: goes to where it can be read. ask: which question that answers. */
 export function may(who: string, q: Ask, see: () => void): { words: HTMLElement; offers: Offer[]; ask?: string } {
-    if (!isShort(q)) return { words: h("p", "I need your OK for something."), offers: [{ label: "See", main: true, act: see }] };
+    if (!isShort(q)) return { words: h("p", `${q.what}?`), offers: [{ label: "See", main: true, act: see }] };
     return {
         ask: q.id,
-        words: h("p", h("b", "May I? "), `${q.what}${q.detail ? ": " : "?"}`, brief(q)),
-        offers: [{ label: q.kind === "trust" ? "I trust it" : "Go ahead", main: true, act: () => ask.answer(who, q.id, "yes") }, { label: "No", act: () => ask.answer(who, q.id, "no") }],
+        words: h("p", h("b", `${q.kind === "trust" ? "Trust this folder" : q.what}? `), brief(q)),
+        offers: [{ label: q.kind === "trust" ? "Trust" : "Allow", main: true, act: () => ask.answer(who, q.id, "yes") }, { label: "No", act: () => ask.answer(who, q.id, "no") }],
     };
 }

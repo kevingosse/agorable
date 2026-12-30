@@ -83,15 +83,20 @@ export function withEnv(env: Record<string, string>, more: Record<string, string
     const names = new Set(Object.keys(more).map((k) => k.toUpperCase()));
     return { ...(WINDOWS ? Object.fromEntries(Object.entries(env).filter(([k]) => !names.has(k.toUpperCase()))) : env), ...more };
 }
-/** What a program is started with. If Agorable was itself started from a Claude Code session, that session left things about
- *  itself there, which would be wrong for another one. What the user set on purpose stays. */
+/** What terminals leave about themselves, for what's started in them. */
+const TERMINALS = /^(TERM|COLORTERM|TERM_(PROGRAM|SESSION|FEATURES).*|WT_(SESSION|PROFILE_ID)|CONEMU.*|VSCODE_.*|WAVETERM.*|KITTY_.*|ITERM_.*|WEZTERM_.*|ALACRITTY_.*|GHOSTTY_.*|ZED_TERM|TMUX.*|STY|LC_TERMINAL.*|TERMINAL_EMULATOR|TERMINUS_SUBLIME)$/i;
+/** What Agorable's own say. (Started from the desktop there would be nothing, and some programs draw other signs then than those that
+ *  are looked for on their screens) */
+export const OURS_IS = { TERM: "xterm-256color", COLORTERM: "truecolor" };
+/** What a program is started with. If Agorable was itself started from a Claude Code session, or in a terminal, those left things
+ *  about themselves there, which would be wrong for another one. What the user set on purpose stays. */
 export function cleanEnv(from: NodeJS.ProcessEnv = process.env): Record<string, string> {
     const theirs = (k: string): boolean => /^(CLAUDE_CODE_|CLAUDE_AGENT|CLAUDECODE$|CLAUDE_PID$|CLAUDE_EFFORT$|CLAUDE_AFK_|AI_AGENT)/i.test(k) && !/^CLAUDE_CODE_(USE_|SKIP_|OAUTH_TOKEN$|GIT_BASH_PATH$)/i.test(k);
-    return Object.fromEntries(Object.entries(from).filter((e): e is [string, string] => e[1] !== undefined && e[0] !== "ELECTRON_RUN_AS_NODE" && !(from.CLAUDECODE && theirs(e[0]))));
+    return Object.fromEntries(Object.entries(from).filter((e): e is [string, string] => e[1] !== undefined && e[0] !== "ELECTRON_RUN_AS_NODE" && !TERMINALS.test(e[0]) && !(from.CLAUDECODE && theirs(e[0]))));
 }
 /** All that one finds around it in a terminal of Agorable's: the "agorable" command, and the way back to here. */
 export function around(more: Record<string, string>, { bin, url, key }: { bin: string; url: string; key: string }): Record<string, string> {
-    const env = withEnv(cleanEnv(), more), PATH = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+    const env = withEnv({ ...cleanEnv(), ...OURS_IS }, more), PATH = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
     env[PATH] = `${bin}${path.delimiter}${env[PATH] ?? ""}`;
     return { ...env, AGORABLE_URL: url, AGORABLE_KEY: key, AGORABLE_NODE: process.execPath };
 }
@@ -220,15 +225,16 @@ export function changing(all: Change[]): Seen {
 
 export interface Menu { text: string; options: string[]; at: number }
 
-/** A menu on its screen: what's above it, its options, and where the cursor is. foot: what's written under a menu, and nowhere else. */
+/** A menu on its screen: what's above it, its options, and where the cursor is. cursor: the signs that one can be. foot: what's written
+ *  under a menu, and nowhere else. */
 export function menu(screen: string, cursor: string, foot: RegExp): Menu | null {
-    const lines = screen.split("\n").map((l) => l.replace(/[│┃|]\s*$/, "").replace(/^\s*[│┃|](?= )/, " ").trimEnd()), first = new RegExp(`^\\s*${cursor} +(?=\\S)`);
+    const lines = screen.split("\n").map((l) => l.replace(/[│┃|]\s*$/, "").replace(/^\s*[│┃|](?= )/, " ").trimEnd()), first = new RegExp(`^\\s*[${cursor}] +(?=\\S)`), sign = new RegExp(`^(\\s*)[${cursor}](?= )`);
     const end = lines.findLastIndex((l) => foot.test(l));
     // (a real one is the last thing there: a menu in what was said has the box under it)
     if (end < 0 || lines.slice(end + 1).filter((l) => l.replace(/[\s─╰╯━]/g, "")).length > 1) return null;
     const on = lines.findLastIndex((l, i) => i < end && first.test(l));
     if (on < 0) return null;
-    const bare = (l: string): string => l.replace(cursor, " "), col = first.exec(lines[on]!)![0].length, option = (l: string): boolean => bare(l).search(/\S/) === col, inside = (l: string): boolean => !l || bare(l).search(/\S/) >= col;
+    const bare = (l: string): string => l.replace(sign, "$1 "), col = first.exec(lines[on]!)![0].length, option = (l: string): boolean => bare(l).search(/\S/) === col, inside = (l: string): boolean => !l || bare(l).search(/\S/) >= col;
     let top = on, last = on, at: number[] = [];
     const numbers = lines.map((l) => (option(l) ? Number(/^\s*(\d+)[.)] /.exec(bare(l))?.[1] ?? 0) : 0)), its = numbers[on]!;
     if (its) {

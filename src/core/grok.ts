@@ -93,7 +93,7 @@ function asksFirst(a: Act, { free, cwd, judged }: { free: string[]; cwd: string;
 
 const WHY: Record<string, string> = {
     rate_limit: "Your plan's limit is reached for now, or Grok has too much to do. Try again later.",
-    authentication_failed: `Nobody's signed in to ${NAME}.`,
+    authentication_failed: `Not signed in to ${NAME}.`,
     max_output_tokens: "Its answer was too long, and was cut.",
 };
 

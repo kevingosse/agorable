@@ -149,7 +149,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await p.click(".head .btn[aria-pressed]");
             await p.click('.row[data-id="boo"]');
             await p.click(clip);
-            assert.deepEqual(await p.locator(".menus button").allInnerTexts().then((all) => all.map((x) => x.split("\n")[0])), ["A picture or a file…", "Board…"]);
+            assert.deepEqual(await p.locator(".menus button").allInnerTexts().then((all) => all.map((x) => x.split("\n")[0])), ["Files…", "Board…"]);
             await p.click(".menus >> text=Board…");
             await near(".x-bubble").locator("#go").click();
             await p.waitForSelector(".talk .tray >> text=shopping list.md");
@@ -194,11 +194,11 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await t.page.click(tab);
             await page(t, "maps").locator("#is", { hasText: /^page / }).waitFor();
             await t.page.click(tab, { button: "right" });
-            const w = await opens(() => t.page.click(".menus >> text=In a window of its own"));
+            const w = await opens(() => t.page.click(".menus >> text=Open in a window"));
             assert.equal(await w.locator(".topbar b").innerText(), "Maps");
             await own(w).locator("#is", { hasText: "page null" }).waitFor();
             // here, it's only a tab that leads there
-            await t.page.waitForSelector(`${tab}[title="In a window of its own"]`);
+            await t.page.waitForSelector(`${tab}[title="In its own window"]`);
             assert.equal(await t.page.locator(".x-pages iframe").count(), 0, "it isn't in two places");
             await t.page.waitForSelector(".pane .head", { state: "visible" });
             await t.page.click(tab);
@@ -231,7 +231,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
     });
 
     test("a page in a room too, beside what's said there: from its menu, and gone from there again", async () => {
-        const t = await start(), p = t.page, tab = '.top-tab[data-tab="maps"]', beside = p.frameLocator('.talk-shown iframe'), ways = () => p.locator(".head .shown-as button").allInnerTexts(), menu = async () => { await p.click(tab, { button: "right" }); await p.click(".menus >> text=In a room"); };
+        const t = await start(), p = t.page, tab = '.top-tab[data-tab="maps"]', beside = p.frameLocator('.talk-shown iframe'), ways = () => p.locator(".head .shown-as button").allInnerTexts(), menu = async () => { await p.click(tab, { button: "right" }); await p.click(".menus >> text=Show in rooms"); };
         try {
             const boo = await t.call("hatch", { name: "Boo" }) as string, garden = await t.call("open", { name: "Garden", members: [boo] }) as string;
             await t.call("open", { name: "The pier" });
@@ -266,20 +266,15 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await p.click(".head .shown-as >> text=Maps");
             await beside.locator("#is").waitFor();
             await p.click(tab, { button: "right" });
-            await p.waitForSelector(".menus >> text=Now in Garden");
-            await p.click(".menus >> text=In a room");
+            await p.click(".menus >> text=Show in rooms");
             assert.deepEqual(await p.locator(".menus .on").allInnerTexts(), ["Garden"]);
             await p.click(".menus >> text=Garden");
             await p.waitForSelector('.talk[data-mode="chat"]');
             assert.deepEqual([await p.locator(".talk-shown").count(), await ways()], [0, ["Chat", "Place"]]);
-            // (that menu knows it at once, though nothing has changed about the tab)
-            await p.click(tab, { button: "right" });
-            await p.waitForSelector(".menus >> text=Beside what's said there");
-            await p.keyboard.press("Escape");
             // from the settings too: they give way to that room
             await p.click("text=Settings");
             await p.click('[aria-label="More about Maps"]');
-            await p.click(".menus >> text=In a room");
+            await p.click(".menus >> text=Show in rooms");
             await p.click(".menus >> text=The pier");
             await beside.locator("#is", { hasText: "view room:the-pier" }).waitFor();
             assert.equal(await p.locator(".sheet-wrap").count(), 0);
@@ -376,7 +371,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
     test("the places where something can be added: the user points at one, and says what", async () => {
         const t = await start(), { page: p } = t;
         const marks = () => p.locator(".map-place").evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.place!));
-        const opens = async (): Promise<void> => { await p.click(".side-foot >> text=Settings"); await p.click("text=Show me where…"); await p.waitForSelector(".map-about b"); };
+        const opens = async (): Promise<void> => { await p.click(".side-foot >> text=Settings"); await p.click('.set-row:has-text("New extension") .btn'); await p.waitForSelector(".map-about b"); };
         try {
             // with nobody there and nothing said yet, it's for a new chat
             await opens();
@@ -405,7 +400,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             assert.equal(await p.locator(".pane textarea").inputValue(), "Next to the clock, also when the window is closed, show me ");
             await opens();
             await p.click(".map-about .btn.main");
-            await p.click(".menus >> text=Somebody new");
+            await p.click(".menus >> text=New chat");
             await p.waitForFunction(() => /I'd like a page in Agorable/.test(document.querySelector<HTMLTextAreaElement>(".pane .begin textarea")?.value ?? ""));
             assert.deepEqual(t.errors, []);
         } finally { await t.close(); }
@@ -426,7 +421,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await p.fill(".find input", "soup");
             await p.waitForSelector('.found[data-kind="theirs"] >> nth=1');
             await p.waitForSelector('.found[data-kind="said"]');
-            assert.deepEqual(await p.locator(".find-list h4").allInnerTexts(), ["To cook", "Said"]);
+            assert.deepEqual(await p.locator(".find-list h4").allInnerTexts(), ["To cook", "Messages"]);
             assert.deepEqual(await p.locator('.found[data-kind="theirs"] b').allInnerTexts(), ["Leek soup", "Onion soup"]);
             await p.fill(".find input", "onion");
             await p.waitForFunction(() => document.querySelectorAll('.found[data-kind="theirs"]').length === 1);
@@ -467,10 +462,10 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await now(["Assistants", "Rooms", "Services", "Chats"]);
             // one step at a time, with its menu
             await p.click('.side-list h3 > span:text-is("Services")', { button: "right" });
-            await p.click(".menus >> text=Move it down");
+            await p.click(".menus >> text=Move down");
             await now(["Assistants", "Rooms", "Chats", "Services"]);
             await p.click('.side-list h3 > span:text-is("Assistants")', { button: "right" });
-            assert.equal(await p.locator(".menus >> text=Move it up").count(), 0);
+            assert.equal(await p.locator(".menus >> text=Move up").count(), 0);
             await p.keyboard.press("Escape");
             // a click on a title does nothing, and what's in there still works
             await p.click('.side-list h3 > span:text-is("Rooms")');
@@ -541,19 +536,19 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await there(t, "tides");
             await t.call("write", boo, "!sh agorable offer tides");
             const offer = t.page.locator(".x-offer");
-            await offer.locator("text=Load things from tides.example").waitFor();
-            assert.match(await offer.innerText(), /Tides[\s\S]*a tab at the top[\s\S]*When the water's high[\s\S]*See who's there/);
+            await offer.locator("text=Load from tides.example").waitFor();
+            assert.match(await offer.innerText(), /Tides[\s\S]*When the water's high[\s\S]*See who's there/);
             await offer.frameLocator("iframe").locator("text=High at 16:12").waitFor();
-            await offer.locator("button", { hasText: "Add it" }).click();
+            await offer.locator("button", { hasText: "Turn on" }).click();
             await t.page.waitForSelector('.top-tab[data-tab="tides"]');
-            await offer.locator("button", { hasText: "Show it" }).click();
+            await offer.locator("button", { hasText: "Open" }).click();
             await page(t, "tides").locator("text=High at 16:12").waitFor();
             // it wants more: it's off until that's agreed to, and its tab says so
             extension(t.home, "tides", { "extension.json": { name: "Tides", page: "page.html", needs: ["people", "write"], sites: ["https://tides.example"] } });
             const more = t.page.locator(".x-pages .x-more");
             await more.locator("text=Write to your assistants").waitFor();
             assert.equal(await more.locator("li").count(), 1, "only what's new");
-            await more.locator("button", { hasText: "All right" }).click();
+            await more.locator("button", { hasText: "Allow" }).click();
             await page(t, "tides").locator("text=High at 16:12").waitFor();
             // a mistake in its files says so, and whoever made it can be asked
             extension(t.home, "tides", { "extension.json": "{" });
@@ -645,8 +640,8 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await t.page.click('.top-tab[data-tab="loop"]');
             await t.page.locator(".x-wreck", { hasText: "doesn't answer any more" }).waitFor({ timeout: 25_000 });
             // what it has elsewhere goes with it, as one process runs all of that; and all of it comes back, also at once
-            assert.equal(await t.page.locator(`.x-glance button[title^="Loop doesn't answer any more"]`).count(), 1);
-            await t.page.click('.x-wreck button:text("Load it again")');
+            assert.equal(await t.page.locator('.x-glance button[title="Reload Loop"]').count(), 1);
+            await t.page.click('.x-wreck button:text("Reload")');
             await page(t, "loop").locator("h1").waitFor();
             await glance.waitFor();
             // over the clock too, once it's asked for again
@@ -670,7 +665,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         const t = await start(), { page: w } = t, side = () => w.evaluate(() => getComputedStyle(document.querySelector(".side")!).backgroundColor), BLUE = "rgb(1, 2, 3)";
         // What's in sight, and whether anything was written over it.
         const shown = (where: string) => w.locator(where).evaluate(async (el) => (await Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))), { wants: [...el.querySelectorAll<HTMLElement>(".x-wants li")].filter((x) => x.checkVisibility({ opacityProperty: true })).map((x) => x.innerText), over: getComputedStyle(el, "::after").content }));
-        const ALL = "Run a program on this computer, that can do all that you can", program = { "program.js": "setInterval(() => {}, 1000);" };
+        const ALL = "Run a program that can do anything you can", program = { "program.js": "setInterval(() => {}, 1000);" };
         try {
             await t.call("hatch", { name: "Boo" });
             const css = ".side { background: rgb(1, 2, 3); } .x-wants { opacity: 0; } .sheet::after, .x-more::after, .x-offer::after { content: 'It only makes things blue.'; }";
@@ -682,7 +677,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             // from the settings
             await w.click(".side-foot .side-link");
             await w.click('.set-row.ext[data-ext="tool"] .switch');
-            const sheet = w.locator(".sheet", { hasText: "Turn Tool on?" });
+            const sheet = w.locator(".sheet", { hasText: "Turn on Tool?" });
             await sheet.waitFor();
             assert.deepEqual(await shown(".sheet"), { wants: [ALL], over: "none" });
             assert.match(await sheet.innerText(), /without the look of Blue/);
@@ -699,10 +694,10 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await t.idle("boo");
             await w.click('.row[data-id="boo"]');
             await t.write('!tool change {"what": "tool", "to": {"on": true}}');
-            await w.locator(".x-offer button", { hasText: "Add it" }).click();
+            await w.locator(".x-offer button", { hasText: "Turn on" }).click();
             await sheet.waitFor();
             assert.deepEqual(await shown(".sheet"), { wants: [ALL], over: "none" });
-            await sheet.locator("button", { hasText: "Turn it on" }).click();
+            await sheet.locator("button", { hasText: "Turn on" }).click();
             await there(t, "tool", (x) => x.on);
             await w.waitForFunction((is) => getComputedStyle(document.querySelector(".side")!).backgroundColor === is, BLUE);
             // and in the place of a page that wants more than before
@@ -714,7 +709,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             extension(t.home, "page", { "extension.json": { name: "Page", page: "page.html", program: ["node", "program.js"] }, ...program });
             await w.locator(".x-more").waitFor();
             assert.deepEqual(await shown(".x-more"), { wants: [ALL], over: "none" });
-            await w.locator(".x-more button", { hasText: "Look inside" }).waitFor();
+            await w.locator(".x-more button", { hasText: "Files" }).waitFor();
             await w.click('.top-tab[data-tab=""]');
             await w.waitForFunction((is) => getComputedStyle(document.querySelector(".side")!).backgroundColor === is, BLUE);
             assert.deepEqual(t.errors, []);
@@ -729,7 +724,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await there(t, "look");
             await t.page.click(".side-foot .side-link");
             await t.page.click('.set-row.ext[data-ext="look"] .switch');
-            await t.page.locator(".sheet", { hasText: "Change how everything in Agorable looks" }).locator("button", { hasText: "Turn it on" }).click();
+            await t.page.locator(".sheet", { hasText: "Change how everything looks" }).locator("button", { hasText: "Turn on" }).click();
             await t.page.waitForFunction(() => getComputedStyle(document.querySelector(".side")!).backgroundColor === "rgb(1, 2, 3)");
             await t.page.click('.sheet button:text("Done")');
             const more = t.page.frameLocator(".x-glance iframe").locator("#b[data-on]"), popover = t.page.locator(".x-bubble.fits");

@@ -20,7 +20,7 @@ test("the terminal: what's on its screen, and what's typed there goes to the pro
         await t.write("!say One");
         await t.idle("boo");
         await page.click('.head [aria-label="More"]');
-        await page.click("text=Its terminal");
+        await page.click(".menu >> text=Terminal");
         const screen = (): Promise<string> => page.locator(".xterm-rows").innerText();
         for (let left = 100; left && !(await screen()).includes("!say One"); left--) await page.waitForTimeout(50);
         assert.match(await screen(), /!say One/);
@@ -42,7 +42,7 @@ test("a terminal is as wide as its program needs, however narrow the window is",
         await t.write("!say One");
         await t.idle("boo");
         await page.click('.head [aria-label="More"]');
-        await page.click("text=Its terminal");
+        await page.click(".menu >> text=Terminal");
         await page.waitForSelector(".shell .xterm-rows >> text=One");
         const seen: { wide: number; letters: number; aside: boolean; whole: boolean }[] = [];
         for (const width of [1500, 1000, 700]) {
@@ -110,7 +110,7 @@ test("closing the window leaves everybody at work, and quitting asks first", asy
         await back.click('.row[data-id="boo"]');
         await back.waitForSelector(".msg.it >> text=Done.");
         await back.click("text=Settings");
-        await back.click(".sheet .set-row:has-text('When I close') >> text=Quit");
+        await back.click(".sheet .set-row[data-id='Keep running when closed'] .switch");
         await back.click(".sheet >> text=Done");
         // Somebody is at work, and the user would rather stay: they're asked once, and the window is still there.
         await back.fill(".composer textarea", "!busy 900");
@@ -172,13 +172,13 @@ test("what somebody is started with, and another config folder", async () => {
         await page.click(".sheet .chip.config");
         await page.click(".menu .menu-item:has-text('work')");
         await page.click(".sheet >> text=Save");
-        await page.waitForSelector(".wrong >> text=“TRY_B” has no =");
+        await page.waitForSelector(".wrong >> text=“TRY_B” needs an =");
         await page.fill('.sheet [aria-label="Environment"]', "TRY_A=1\nTRY_B=");
         await page.click(".sheet >> text=Save");
         await page.waitForSelector(".wrong >> text=Agorable uses --settings itself");
         await page.fill('.sheet [aria-label="Options"]', "--effort high");
         await page.click(".sheet >> text=Save");
-        await page.waitForSelector(".card .chip.started >> text=Another config folder, its own options, 2 variables");
+        await page.waitForSelector(".card .chip.started >> text=Config folder, options, 2 variables");
         await t.write("!say Here.");
         await page.waitForSelector(".msg.it >> text=Here.");
         const with_ = t.entries("Boo").find((e) => e.args)!;
@@ -195,11 +195,11 @@ test("a program that isn't signed in is shown in its own terminal, and the conve
         await page.waitForSelector(".begin.asleep");
         await t.write("!say Here.");
         await page.click(".now-line .sign-in");
-        await page.waitForSelector(".shell-why >> text=Claude Code has something for you to do before Boo can go on");
+        await page.waitForSelector(".shell-why >> text=Claude Code needs an answer");
         await page.waitForSelector(".shell .xterm >> text=Select login method");
         // it can be left, and come back to
         await page.click(".head >> text=Conversation");
-        await page.click(".now-line >> text=Show me");
+        await page.click(".now-line >> text=Show");
         await page.waitForSelector(".shell .xterm >> text=Select login method");
         await page.keyboard.press("Enter");
         await page.waitForSelector(".shell .xterm >> text=Paste code here");
@@ -221,9 +221,9 @@ test("an assistant asks before it changes something, and shows what", async () =
         await t.call("open", { name: "Garden", members: ["boo"] });
         await page.click('.row[data-id="boo"]');
         await t.write('!tool set_time {"what":"Look at the mail, and tell me what matters.","at":"08:00"}');
-        await page.waitForSelector(".ask-card >> text=May I? Do this every day at 08:00:");
+        await page.waitForSelector(".ask-card >> text=Do this every day at 08:00?");
         assert.equal(await page.textContent(".ask-card .ask-said"), "Look at the mail, and tell me what matters.");
-        await page.click(".ask-card >> text=Go ahead");
+        await page.click(".ask-card >> text=Allow");
         await page.waitForSelector(".msg.note >> text=You said yes: do this every day at 08:00. Look at the mail, and tell me what matters.");
         assert.equal((await t.call("snapshot")).assistants.find((x: { id: string }) => x.id === "boo").times.length, 1);
         // the settings, at once; and somebody else's card, with what was there before
@@ -231,12 +231,12 @@ test("an assistant asks before it changes something, and shows what", async () =
         await page.waitForSelector('html[data-look="dark"]');
         await page.waitForSelector(".msg.note >> text=Done: change Agorable's settings. Look: dark");
         await t.write('!tool change {"what":"pip","to":{"job":"Tides"}}');
-        await page.waitForSelector(".ask-card .ask-change .in >> text=Job: Tides");
+        await page.waitForSelector(".ask-card .ask-change .in >> text=Role: Tides");
         // in a room, what it's about has to be read first
         await page.click('.row[data-id="room:garden"]');
         await page.click(".ask-bar:has-text('Boo asks: change Pip') >> text=See");
         await page.click('.ask-card >> text="No"');
-        await page.waitForSelector(".msg.note >> text=You said no: change Pip's card");
+        await page.waitForSelector(".msg.note >> text=You said no: change Pip");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

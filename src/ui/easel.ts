@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// "Draw me one…", in a room's settings. A few words say what should be behind it, and what the user's assistants run on draws it.
+// "Draw one…", in a room's settings. A few words say what should be behind it, and what the user's assistants run on draws it.
 // That takes a while, so it goes on when the settings are closed meanwhile; and what was drawn stays among the pictures to choose
 // from for as long as the window is there. What's chosen is kept with the room (sheets.ts).
 
@@ -48,9 +48,8 @@ async function draw(s: Sketches, words: string, was: Drawing | null): Promise<vo
         s.tried = [...s.tried.filter((x) => x.id !== d.id), d];
     } catch (err) { s.wrong = err instanceof Error ? err.message : String(err); }
     s.busy = false;
-    const r = rooms.get(s.room);
-    if (tell(s.room) || (s.room && !r)) return;
-    home.toast(s.last ? `“${s.last.name}” is drawn. It's among the pictures ${r ? `of ${r.name}, in its settings` : "for a new room"}.` : `What you wanted ${r ? `behind ${r.name}` : "for a new room"} couldn't be drawn. ${s.wrong}`);
+    if (tell(s.room) || (s.room && !rooms.has(s.room))) return;
+    home.toast(s.last ? `“${s.last.name}” is drawn` : `The background couldn't be drawn. ${s.wrong}`);
 }
 
 const IDEAS = ["A library with a fireplace", "A beach at sunset", "The far side of the moon", "Kyoto, with cherry blossoms"];
@@ -86,8 +85,8 @@ export class Easel {
         if (!s.busy && !s.wrong) Object.assign(s, { words: "", last: null });
         this.box = h("input", { type: "text", maxlength: "300", spellcheck: "false", "aria-label": "What should it look like?", placeholder: "A greenhouse at night, with rain", value: s.words,
             oninput: () => { this.label(); const at = caretOf(this.box); this.egg.look(at.x, at.y); }, onkeydown: (e: KeyboardEvent) => { if (e.key !== "Enter" || e.isComposing) return; e.preventDefault(); this.start(); } }) as HTMLInputElement;
-        this.go = h("button.btn", { type: "button", onclick: () => this.start() }, "Draw it") as HTMLButtonElement;
-        this.use = h("button.btn.main", { type: "button", onclick: () => { if (this.shown) use(this.shown); } }, "Use it") as HTMLButtonElement;
+        this.go = h("button.btn", { type: "button", onclick: () => this.start() }, "Draw") as HTMLButtonElement;
+        this.use = h("button.btn.main", { type: "button", onclick: () => { if (this.shown) use(this.shown); } }, "Use") as HTMLButtonElement;
         this.ideas = h("div.chips", IDEAS.map((x) => h("button.chip", { type: "button", onclick: () => { this.box.value = x; this.start(); } }, x)));
         this.stage.append(this.hint);
         this.el = h("div.atelier", this.stage, h("div.atelier-line", this.box, this.go), this.ideas);
@@ -108,16 +107,16 @@ export class Easel {
     private label(): void {
         const { s } = this;
         this.go.disabled = s.busy || !this.box.value.trim();
-        this.go.textContent = s.last || s.wrong || this.shown ? "Draw it again" : "Draw it";
+        this.go.textContent = s.last || s.wrong || this.shown ? "Draw again" : "Draw";
         // (what's on the easel can be had while another one is drawn)
         this.use.disabled = !this.shown;
         for (const b of this.ideas.children) (b as HTMLButtonElement).disabled = s.busy;
     }
     private refresh(): void {
         const { s, egg } = this;
-        this.hint.textContent = s.busy ? `“${s.words}”` : "Where is it, what time, what's the weather like?";
+        this.hint.textContent = s.busy ? `“${s.words}”` : "";
         egg.is(s.busy ? "working" : s.wrong ? "failed" : this.shown || s.last ? "idle" : "attentive");
-        fill(this.state, s.busy ? [h("i.dots3"), "Drawing it. That takes about half a minute."] : s.wrong ? [icon("warn", 14), h("span", s.wrong)] : s.last ? `“${s.last.name}”. Not quite? Change the words, or have it drawn again.` : null);
+        fill(this.state, s.busy ? [h("i.dots3"), "Drawing"] : s.wrong ? [icon("warn", 14), h("span", s.wrong)] : s.last ? s.last.name : null);
         this.state.classList.toggle("wrong", !!s.wrong && !s.busy);
         if (s.last && s.last !== this.shown) void this.unveil(s.last);
         this.label();

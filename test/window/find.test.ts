@@ -36,7 +36,7 @@ test("somebody, a room or a chat is found by a few letters, and what isn't found
         // Nobody's called that: it's a question.
         await page.keyboard.press(key("k"));
         await input.fill("Why is the sea salty?");
-        assert.equal(await on.textContent(), "Ask “Why is the sea salty?”in a new chat");
+        assert.equal(await on.textContent(), "Ask “Why is the sea salty?”");
         await input.press("Enter");
         await page.waitForSelector('.talk[data-kind="chat"] .msg.it:has-text("You said: Why is the sea salty?")');
 
@@ -50,7 +50,7 @@ test("somebody, a room or a chat is found by a few letters, and what isn't found
         // (also from where a chat begins)
         await page.keyboard.press(key("n"));
         await page.fill(".begin .composer textarea", "Is the tax on this right?");
-        await page.waitForSelector(".hint >> text=That sounds like one for Obol");
+        await page.waitForSelector(".hint >> text=Ask Obol instead");
         await page.fill(".begin .composer textarea", "Is this right?");
         await page.waitForSelector(".hint button", { state: "detached" });
         await page.fill(".begin .composer textarea", "Is the tax on this right?");

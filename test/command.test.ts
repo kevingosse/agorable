@@ -92,7 +92,7 @@ test("in an assistant's terminal it speaks as that assistant, and asks before it
     assert.ok(t.lines(boo).some((l) => l.from === boo && l.text === "From a script."));
     // (nothing to ask about one that's asleep already; the room and waking somebody up are asked, one after the other)
     const room = t.a.live(boo).ask!;
-    assert.deepEqual([room.kind, room.what, t.a.allRooms().length], ["change", "Make a room, Other", 1]);
+    assert.deepEqual([room.kind, room.what, t.a.allRooms().length], ["change", "Create the room Other", 1]);
     t.a.answer(boo, room.id, "yes");
     assert.equal(t.a.live(boo).ask?.kind, "wake", "the user is asked, as always");
     await until(() => t.a.allRooms().length === 2);

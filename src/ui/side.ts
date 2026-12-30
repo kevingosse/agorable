@@ -43,7 +43,7 @@ function draw(): void {
     side.classList.toggle("rail", rail);
     fill(side,
         h("header.side-top", { data: { drag: "" } }, h("div.app-mark", owl(), h("b", settings.title || "Agorable")), rail ? null : arrow),
-        h("div.starters", rail ? [arrow, button(`Search or ask (${cmd("K")})`, "search", () => find())] : h("button.box", { title: "An assistant, a room, a chat, something that was said, or a question", onclick: () => find() }, icon("search", 15), h("span", "Search or ask"), h("kbd", cmd("K")))),
+        h("div.starters", rail ? [arrow, button(`Search or ask (${cmd("K")})`, "search", () => find())] : h("button.box", { onclick: () => find() }, icon("search", 15), h("span", "Search or ask"), h("kbd", cmd("K")))),
         list = h("div.side-list", sections()),
         h("footer.side-foot", rail ? button("Settings", "gear", () => sheets.settingsSheet()) : h("button.side-link", { onclick: () => sheets.settingsSheet() }, icon("gear"), "Settings")));
     list.scrollTop = at;
@@ -51,7 +51,7 @@ function draw(): void {
 
 const recent = (): Asked[] => [...chats.values()].filter((c) => isRecent(c)).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at);
 let listed = "", rowsWere = "";
-const MOVES = "Drag it to put this part of the list somewhere else";
+const MOVES = "Drag to move";
 /** The extensions that have rows here, and those. */
 const theirs = (): [string, string, Row[]][] => extensions.flatMap((x) => (x.on && !x.wrong && x.rows?.all.length ? [[x.id, x.rows.title, x.rows.all]] : []));
 
@@ -61,15 +61,13 @@ function sections(): HTMLElement[] {
     const title = (name: string, add: string, i: Icon, act: () => void): HTMLElement => h("h3", h("span", { title: MOVES }, name), button(add, settings.side === "rail" ? "plus" : i, act));
     const parts: Record<string, HTMLElement> = {}, added = theirs(), mine = [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name));
     // (always there, even with nobody to put in one yet: how else would anybody know that there are rooms?)
-    parts.rooms = h("section.sec", { data: { sec: "channels" } }, title("Rooms", "New room", "plus", () => sheets.room()), mine.map(roomRow), mine.length ? null : h("p.none-yet", "None yet. That's where several assistants talk, and you with them."));
+    parts.rooms = h("section.sec", { data: { sec: "channels" } }, title("Rooms", "New room", "plus", () => sheets.room()), mine.map(roomRow));
     parts.assistants = h("section.sec", { data: { sec: "agents" } }, title("Assistants", "New assistant", "plus", () => sheets.ideas()),
-        pinned.map(personRow), pinned.length && up.length ? h("hr", { title: "Below: not pinned, but awake" }) : null, up.map(personRow),
-        rest ? h("button.row.others", { class: home.view() === "all" ? "here" : "", title: "All your assistants", onclick: () => home.show("all") }, icon("moon", 14), h("span", settings.side === "rail" ? String(rest) : `${rest}${pinned.length + up.length ? " more" : ""}, asleep`)) : null,
-        all.length ? null : h("p.none-yet", "Nobody yet. Each has a job, and remembers what goes with it."));
+        pinned.map(personRow), pinned.length && up.length ? h("hr") : null, up.map(personRow),
+        rest ? h("button.row.others", { class: home.view() === "all" ? "here" : "", title: "All assistants", onclick: () => home.show("all") }, icon("moon", 14), h("span", settings.side === "rail" ? String(rest) : `${rest} asleep`)) : null);
     const now = recent();
     listed = now.map((c) => c.id).join();
-    parts.chats = h("section.sec", { data: { sec: "chats" } }, title("Chats", `New chat (${cmd("N")})`, "plus", () => home.show("new")), now.map(chatRow),
-        chats.size ? null : h("p.none-yet", "What you ask in passing. It's in this list for the day, and can be found again after that."));
+    parts.chats = h("section.sec", { data: { sec: "chats" } }, title("Chats", `New chat (${cmd("N")})`, "plus", () => home.show("new")), now.map(chatRow));
     rowsWere = JSON.stringify(added);
     for (const [id, name, its] of added) parts[partOf(id)] = h("section.sec", { data: { sec: "added", ext: id } }, h("h3", h("span", { title: MOVES }, name)), its.map((r) => addedRow(id, r)));
     const order = arranged(settings.order, added.map(([id]) => partOf(id)));
@@ -78,7 +76,7 @@ function sections(): HTMLElement[] {
 /** A part of the list goes somewhere else in it, by its title. */
 function moves(sec: HTMLElement, order: string[], at: number): void {
     const title = sec.querySelector<HTMLElement>("h3")!, swap = (to: number): void => ask.set({ order: order.map((x, i) => (i === at ? order[to]! : i === to ? order[at]! : x)) });
-    title.addEventListener("contextmenu", (e) => { e.preventDefault(); const x = get(sec.dataset.ext ?? null); menu([at ? { label: "Move it up", icon: "up", act: () => swap(at - 1) } : null, at < order.length - 1 ? { label: "Move it down", icon: "down", act: () => swap(at + 1) } : null, ...(x ? ["-" as const, ...its(x)] : [])], { x: e.clientX, y: e.clientY }); });
+    title.addEventListener("contextmenu", (e) => { e.preventDefault(); const x = get(sec.dataset.ext ?? null); menu([at ? { label: "Move up", icon: "up", act: () => swap(at - 1) } : null, at < order.length - 1 ? { label: "Move down", icon: "down", act: () => swap(at + 1) } : null, ...(x ? ["-" as const, ...its(x)] : [])], { x: e.clientX, y: e.clientY }); });
     title.addEventListener("pointerdown", (down) => {
         if (down.button !== 0 || (down.target as Element).closest("button")) return;
         let held = false;
@@ -144,7 +142,7 @@ function addedRow(ext: string, r: Row): HTMLElement {
     return el;
 }
 function roomRow(r: RoomInfo): HTMLElement {
-    const id = roomKey(r.id), el = row(id, "channel", () => home.show(id), (e) => menu([{ label: "Settings…", icon: "gear", act: () => sheets.room(r) }, unread.has(id) ? { label: "Mark as read", icon: "check", act: () => read(id) } : null, { label: "Find what was said…", icon: "search", act: () => find(id) }, { label: "Clear what was said…", icon: "close", act: () => sheets.clear(id, r.name) }], { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(r.scene, r.color)), h("b.row-name", { dir: "auto" }, r.name), h("span.grow"), count(id));
+    const id = roomKey(r.id), el = row(id, "channel", () => home.show(id), (e) => menu([{ label: "Settings…", icon: "gear", act: () => sheets.room(r) }, unread.has(id) ? { label: "Mark as read", icon: "check", act: () => read(id) } : null, { label: "Find…", icon: "search", act: () => find(id) }, { label: "Clear…", icon: "close", act: () => sheets.clear(id, r.name) }], { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(r.scene, r.color)), h("b.row-name", { dir: "auto" }, r.name), h("span.grow"), count(id));
     el.title = settings.side === "rail" ? r.name : r.about;
     paint(el, r.color);
     return el;

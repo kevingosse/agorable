@@ -24,14 +24,14 @@ test("a room: made in the window, who's asleep in it, and what's not read yet", 
         await t.idle("obol");
 
         await t.write("Inky, what about Saturday?");
-        await page.click("text=Wake Inky up");
+        await page.click("text=Wake up");
         await t.until(() => t.entries("Inky").some((e) => e.got?.includes("what about Saturday?")));
         assert.equal(await page.locator(".wake").count(), 0);
         await t.idle("inky");
 
         // for one of them, who posts; the other one reads it all, and answers nobody
         await page.click(".chip.to");
-        await page.click('.menu-item:has-text("The job of Inky")');
+        await page.click('.menu-item:has-text("Inky")');
         const last = Math.max(...(await t.call("snapshot")).lines["room:garden"].map((l: { n?: number }) => l.n ?? 0));
         await t.write(`!post garden ${last + 1} It rains`);
         await page.waitForSelector(".msg.it >> text=It rains");
@@ -72,7 +72,7 @@ test("questions: answered in the conversation or in the room, and what was answe
         // (a second line isn't the end of a comment in the first one)
         assert.equal(await page.locator(".ask-card .ask-cmd code").evaluate((e) => { e.textContent = "ls # that's all\nrm -rf /"; return Math.round(e.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(e).lineHeight)); }), 2);
         await page.click(".row.channel");
-        await page.click(".ask-bar >> text=Go ahead");
+        await page.click(".ask-bar >> text=Allow");
         await t.idle("obol");
         assert.deepEqual(t.entries("Obol").filter((e) => e.behavior).map((e) => e.behavior), ["deny", "allow"]);
         assert.deepEqual(t.errors, []);
@@ -102,7 +102,7 @@ test("a file shows what would change, and what's blocked can be allowed in the u
         await t.write("!write list.txt milk <b>and</b> eggs");
         await page.waitForSelector(".ask-change .in");
         assert.equal(await page.textContent(".ask-change .in"), "milk <b>and</b> eggs");
-        await page.click(".ask-card >> text=Go ahead");
+        await page.click(".ask-card >> text=Allow");
         await t.idle("obol");
         await t.write("!block git push --force");
         await page.click(".msg.blocked >> text=Allow it");
@@ -122,10 +122,10 @@ test("a folder it doesn't know: the question is the user's, whatever is typed in
         await page.click('.row[data-id="inky"]');
         await page.waitForSelector(".begin.asleep");
         await t.write("!say Here");
-        await page.waitForSelector(".ask-card >> text=I trust it");
+        await page.waitForSelector(".ask-card >> text=Trust");
         assert.equal(await page.locator(".msg.it").count(), 0);
         assert.equal(await page.locator(".msg.you.waits").count(), 1);
-        await page.click("text=I trust it");
+        await page.click(".ask-buttons >> text=Trust");
         await page.waitForSelector(".msg.it >> text=Here");
         await t.idle("inky");
         assert.equal(await page.locator(".msg.you.waits").count(), 0);

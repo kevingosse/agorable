@@ -28,7 +28,7 @@ test("who was awake goes on with the same session, and who begins again only doe
     assert.equal(starts.length, 2);
     assert.equal(resumed(starts[0]!.args!), undefined);
     assert.match(resumed(starts[1]!.args!)!, /^[0-9a-f-]{36}$/);
-    assert.match(u.lines(ids.goes).at(-1)!.text, /goes on where it was/);
+    assert.equal(u.lines(ids.goes).at(-1)!.text, "Woke up");
     assert.deepEqual([u.a.live(ids.again).status, u.a.live(ids.asleep).status], ["asleep", "asleep"]);
     // the one that's always there has something to do right away, and it's new
     await until(() => u.lines(ids.always).some((l) => l.text === "Good morning."));

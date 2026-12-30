@@ -102,9 +102,9 @@ test("what's begun in the box stays there, what's unread too, and one is told ab
         await t.page.click('.row[data-id="room:garden"]');
         await t.page.waitForSelector(".msg.it >> text=Three");
         await t.page.click('.row[data-id="room:garden"]', { button: "right" });
-        await t.page.click("text=Clear what was said");
-        await t.page.click(".sheet >> text=Clear it");
-        await t.page.waitForSelector("text=What was said before was cleared");
+        await t.page.click("text=Clear…");
+        await t.page.click(".sheet .btn:has-text('Clear')");
+        await t.page.waitForSelector(".talk >> text=Cleared");
         assert.equal(await t.page.locator(".msg.it").count(), 0);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }

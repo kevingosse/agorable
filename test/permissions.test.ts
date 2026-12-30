@@ -160,7 +160,7 @@ test("no to its folder: it goes to sleep, says what wasn't read, and doesn't ask
     await until(() => t.a.live(id).status === "asleep");
     await new Promise((r) => setTimeout(r, 800));
     assert.equal(t.a.live(id).status, "asleep");
-    assert.deepEqual(t.lines(id).filter((l) => l.turn).map((l) => l.text), ["Woke up", "Went to sleep, and hasn't read your last message"]);
+    assert.deepEqual(t.lines(id).filter((l) => l.turn).map((l) => l.text), ["Woke up", "Went to sleep without reading your last message"]);
 });
 
 test("what auto mode blocks is said, and it goes on", async () => {

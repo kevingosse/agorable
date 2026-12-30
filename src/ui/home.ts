@@ -15,11 +15,12 @@ import { above, Bar, brings, Drawn, Offer, shown as asShown, tabs, ways } from "
 import { find, isOpen } from "./find.ts";
 import { around, moved } from "./frames.ts";
 import * as hatch from "./hatch.ts";
+import { programOf } from "./runs.ts";
 import * as sheets from "./sheets.ts";
 import { sourceSheet } from "./source.ts";
 import * as side from "./side.ts";
 import { another, get, looks, Slot } from "./slot.ts";
-import { ask, awake, bridge, chatAt, cmd, extensions, guests, harnesses, isThere, lines, mac, members, on, out, people, read, roomAt, sources, unread, whatIsRead } from "./state.ts";
+import { ask, awake, bridge, chatAt, cmd, extensions, guests, isThere, lines, mac, members, on, out, people, read, roomAt, sources, unread, whatIsRead } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
 import { chatKey } from "../shared/types.ts";
@@ -79,7 +80,7 @@ export function build(root: HTMLElement): void {
     on("look", () => { if (kind === "asleep" || kind === "other") open(at, undefined, false); else dressHead(); });
     on("error", (text) => toast(text));
     // (an assistant has added it, and the key is between that service and the user)
-    on("wants-key", (id) => { const s = sources.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name} wants a key. It goes in the settings, under “Other services”.`); else sourceSheet(s); });
+    on("wants-key", (id) => { const s = sources.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name} needs a key: Settings, Other services`); else sourceSheet(s); });
     on("day", () => page?.refresh?.());
     bridge.problem(toast);
     bridge.onDesk((what, data) => {
@@ -188,7 +189,7 @@ function open(id: string, as?: "talk" | "terminal" | "write", mine = true): void
     const shell = kind === "terminal" ? new Shell(id) : null;
     page = shell ?? (kind === "talk" ? new Talk(id) : kind === "asleep" ? asleep(p!, { read: () => open(id, "talk") }) : at === "all" ? everybody() : beginning());
     dressHead();
-    fill(main, head, shell && one!.live.needs === "terminal" ? h("p.shell-why", h("b", `${harnesses.find((x) => x.id === one!.harness)?.program ?? "The program it runs on"} has something for you to do before ${p?.name ?? "it"} can go on.`), " Answer it right here. Your conversation comes back by itself.") : null, page.el);
+    fill(main, head, shell && one!.live.needs === "terminal" ? h("p.shell-why", h("b", `${programOf(one!.harness)} needs an answer`)) : null, page.el);
     shell?.begin();
     if (page instanceof Talk) page.bottom();
     if (kind === "talk" && !front && document.hasFocus()) read(id);
@@ -221,62 +222,62 @@ function drawHead(): void {
     main.classList.toggle("in-place", kind === "talk" && room()?.view === "place");
     const p = person(), r = room(), c = chat(), panels = extensions.filter((x) => x.on && x.panel && !x.wrong).map((x) => { const on_ = beside?.slot.id === x.id; return h("button.icon-btn.to-panel", { title: x.name, "aria-label": x.name, "aria-pressed": String(on_), class: on_ ? "on" : "", onclick: () => panel(x.id) }, icon((hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)); });
     if (r) {
-        const views: [string, string, string, Icon][] = [["chat", "Chat", "As a chat", "chat"], ["place", "Place", "As a place, where they stand and speak in bubbles", "place"], ...ways(r).map((x): [string, string, string, Icon] => [partOf(x.id), x.name, x.what || x.name, (hasIcon(x.icon) ? x.icon : "puzzle") as Icon])], as = views.some(([v]) => v === r.view) ? r.view : "chat";
+        const views: [string, string, string, Icon][] = [["chat", "Chat", "Chat", "chat"], ["place", "Place", "Place", "place"], ...ways(r).map((x): [string, string, string, Icon] => [partOf(x.id), x.name, x.name, (hasIcon(x.icon) ? x.icon : "puzzle") as Icon])], as = views.some(([v]) => v === r.view) ? r.view : "chat";
         const there = members(r), up = there.filter(awake).length, listening = guests.filter((g) => g.rooms === "all" || g.rooms.includes(r.id));
-        fill(head, h("button.title", { title: "Its settings", onclick: () => sheets.room(r) }, stamp(r.scene, r.color, 30), r.name), h("span.dim.about", r.about), h("span.grow"),
-            h("button.who", { title: there.length ? `${up} of ${there.length} awake` : "Nobody's here", onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null, listening.length ? h("span.guests", { title: `${list(listening.map((g) => g.name))} ${listening.length > 1 ? "are" : "is"} listening` }, icon("prompt", 13), String(listening.length)) : null),
+        fill(head, h("button.title", { title: "Settings", onclick: () => sheets.room(r) }, stamp(r.scene, r.color, 30), r.name), h("span.dim.about", r.about), h("span.grow"),
+            h("button.who", { title: `${up} of ${there.length} awake`, onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null, listening.length ? h("span.guests", { title: `${list(listening.map((g) => g.name))} ${listening.length > 1 ? "are" : "is"} listening` }, icon("prompt", 13), String(listening.length)) : null),
             h("div.seg.shown-as", { role: "radiogroup", "aria-label": "Show it as", onkeydown: arrows }, views.map(([v, name, title, pic]) => h("button", { type: "button", role: "radio", "aria-checked": String(as === v), tabindex: as === v ? "0" : "-1", class: as === v ? "on" : "", title, onclick: (e: MouseEvent) => { ask.changeRoom(r.id, { view: v }); if (e.detail) page?.focus?.(); } }, icon(pic, 15), h("span.label", name)))), panels,
-            button("Settings: its name, who's here, its background", "gear", () => sheets.room(r)));
+            button("Settings", "gear", () => sheets.room(r)));
     } else if (c) {
         // (not while another title is being written there)
         if (head.querySelector("input.title")) return;
-        fill(head, h("button.title", { title: "Another title", dir: "auto", onclick: () => rename(c) }, c.title), h("span.grow"),
+        fill(head, h("button.title", { title: "Rename", dir: "auto", onclick: () => rename(c) }, c.title), h("span.grow"),
             kind === "terminal" ? h("button.btn.small.main", { onclick: () => terminal(at, false) }, icon("chat", 14), h("span.label", "Conversation")) : null, outOrBack(at),
             button("More", "dots", (e) => menu(chatMenu(c), near(e, { right: true }))));
     } else if (p) {
-        const whose = h("button.whose", { title: "Its role, its personality, its memory", onclick: () => card() }, tile(p, 30, awake(p) ? "idle" : "asleep"), h("b", p.name), h("span.dim", p.job));
+        const whose = h("button.whose", { title: "About", onclick: () => card() }, tile(p, 30, awake(p) ? "idle" : "asleep"), h("b", p.name), h("span.dim", p.job));
         lifts(whose, p.id, () => people.get(p.id) ?? p);
         fill(head, kind === "asleep" ? null : whose, h("span.grow"),
             kind === "terminal" ? h("button.btn.small.main", { onclick: () => terminal(p.id, false) }, icon("chat", 14), h("span.label", "Conversation")) : null,
             panels, outOrBack(p.id),
-            h("button.btn.small", { class: about ? "on" : "", "aria-pressed": String(!!about), title: "Its role, its personality, its memory", onclick: () => card() }, icon("card", 15), h("span.label", "About")),
+            h("button.btn.small", { class: about ? "on" : "", "aria-pressed": String(!!about), title: "About", onclick: () => card() }, icon("card", 15), h("span.label", "About")),
             button("More", "dots", (e) => menu(personMenu(p), near(e, { right: true }))));
-    } else fill(head, at === "all" ? h("b.title", "All your assistants") : null);
+    } else fill(head, at === "all" ? h("b.title", "Assistants") : null);
 }
 
 /** Out on the desktop, or back. */
-const outOrBack = (who: string): HTMLElement => (who in out ? button("Call back into the window", "home", () => ask.callBack(who), "to-out on") : button("Take out on the desktop", "out", () => ask.takeOut(who), "to-out"));
-const outItem = (who: string): Items[number] => (who in out ? { label: "Call back into the window", icon: "home", act: () => ask.callBack(who) } : { label: "Take out on the desktop", icon: "out", act: () => ask.takeOut(who) });
+const outOrBack = (who: string): HTMLElement => (who in out ? button("Back to the window", "home", () => ask.callBack(who), "to-out on") : button("Put on the desktop", "out", () => ask.takeOut(who), "to-out"));
+const outItem = (who: string): Items[number] => (who in out ? { label: "Back to the window", icon: "home", act: () => ask.callBack(who) } : { label: "Put on the desktop", icon: "out", act: () => ask.takeOut(who) });
 export function personMenu(p: Person): Items {
     const up = awake(p), here = at === p.id;
     return [
         here ? null : { label: "Open", icon: "chat", act: () => show(p.id) },
-        { label: "About it", icon: "card", act: () => { show(p.id); card(true); } },
-        { label: "Its folder", icon: "folder", act: () => bridge.openFolder("assistant", p.id) },
-        p.live.terminal && !(here && kind === "terminal") ? { label: "Its terminal", note: "What it runs on, as it is", icon: "prompt", act: () => terminal(p.id) } : null,
-        here && kind === "terminal" ? { label: "Back to the conversation", icon: "chat", act: () => terminal(p.id, false) } : null,
+        { label: "About", icon: "card", act: () => { show(p.id); card(true); } },
+        { label: "Open folder", icon: "folder", act: () => bridge.openFolder("assistant", p.id) },
+        p.live.terminal && !(here && kind === "terminal") ? { label: "Terminal", icon: "prompt", act: () => terminal(p.id) } : null,
+        here && kind === "terminal" ? { label: "Conversation", icon: "chat", act: () => terminal(p.id, false) } : null,
         outItem(p.id),
         "-",
-        up ? { label: "That's all for now", note: "It writes down what it'll need, and goes to sleep", icon: "moon", act: () => ask.rest(p.id) } : { label: "Wake it up", icon: "sun", act: () => ask.wake(p.id) },
-        up ? { label: "Stop it now", note: "Whatever it's doing", icon: "stop", act: () => ask.stop(p.id) } : null,
-        { label: p.pinned ? "Unpin" : "Pin", note: p.pinned ? "It's only in the list while it's awake" : "It stays in the list, awake or not", icon: "pin", act: () => ask.change(p.id, { pinned: !p.pinned }) },
-        lines.get(p.id)?.some((l) => !l.cleared) ? { label: "Find what was said…", icon: "search", hint: here ? cmd("F") : undefined, act: () => find(p.id) } : null,
-        lines.get(p.id)?.some((l) => !l.cleared) ? { label: "Clear what was said…", icon: "close", act: () => sheets.clear(p.id, p.name) } : null,
+        up ? { label: "Put to sleep", icon: "moon", act: () => ask.rest(p.id) } : { label: "Wake up", icon: "sun", act: () => ask.wake(p.id) },
+        up ? { label: "Stop now", icon: "stop", act: () => ask.stop(p.id) } : null,
+        { label: p.pinned ? "Unpin" : "Pin", icon: "pin", act: () => ask.change(p.id, { pinned: !p.pinned }) },
+        lines.get(p.id)?.some((l) => !l.cleared) ? { label: "Find…", icon: "search", hint: here ? cmd("F") : undefined, act: () => find(p.id) } : null,
+        lines.get(p.id)?.some((l) => !l.cleared) ? { label: "Clear…", icon: "close", act: () => sheets.clear(p.id, p.name) } : null,
         "-",
-        { label: "Let it go…", icon: "trash", danger: true, act: () => sheets.letGo(p) },
+        { label: "Delete…", icon: "trash", danger: true, act: () => sheets.letGo(p) },
     ];
 }
 export function chatMenu(c: Asked): Items {
     const id = chatKey(c.id), here = at === id;
     return [
         here ? null : { label: "Open", icon: "chat", act: () => show(id) },
-        { label: "Hatch an assistant…", note: "It'd know what you've told this chat", icon: "hatch", act: () => hatch.start(c.id) },
+        { label: "Hatch an assistant…", icon: "hatch", act: () => hatch.start(c.id) },
         outItem(id),
-        { label: "Another title…", icon: "pencil", act: () => { show(id); rename(c); } },
-        { label: c.pinned ? "Unpin" : "Pin", note: c.pinned ? "It's in the list for the day only" : "It stays in the list, and not only for the day", icon: "pin", act: () => ask.changeChat(c.id, { pinned: !c.pinned }) },
-        { label: "Find what was said…", icon: "search", hint: here ? cmd("F") : undefined, act: () => find(id) },
-        c.live.terminal && !(here && kind === "terminal") ? { label: "Its terminal", note: "What it runs on, as it is", icon: "prompt", act: () => terminal(id) } : null,
-        here && kind === "terminal" ? { label: "Back to the conversation", icon: "chat", act: () => terminal(id, false) } : null,
+        { label: "Rename…", icon: "pencil", act: () => { show(id); rename(c); } },
+        { label: c.pinned ? "Unpin" : "Pin", icon: "pin", act: () => ask.changeChat(c.id, { pinned: !c.pinned }) },
+        { label: "Find…", icon: "search", hint: here ? cmd("F") : undefined, act: () => find(id) },
+        c.live.terminal && !(here && kind === "terminal") ? { label: "Terminal", icon: "prompt", act: () => terminal(id) } : null,
+        here && kind === "terminal" ? { label: "Conversation", icon: "chat", act: () => terminal(id, false) } : null,
         "-",
         { label: "Delete…", icon: "trash", danger: true, act: () => sheets.dropChat(c) },
     ];

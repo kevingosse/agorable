@@ -18,7 +18,7 @@ import { isSlug, slug } from "../src/core/files.ts";
 import { Home, NOTHING, parts } from "../src/core/home.ts";
 import { Log } from "../src/core/log.ts";
 import { claude, rule } from "../src/core/claude.ts";
-import { cleanEnv } from "../src/core/running.ts";
+import { around, cleanEnv } from "../src/core/running.ts";
 import { folder } from "./help.ts";
 
 const dir = folder();
@@ -94,6 +94,9 @@ test("Claude Code: rules, and the question about a folder", () => {
     const asks = (at: string) => ` Trust this folder?\n C:\\x\n\n ${at === "no" ? "❯" : " "} No, exit\n ${at === "yes" ? "❯" : " "} Yes, I trust this folder\n\n enter to confirm`;
     assert.deepEqual(claude.gate(asks("no")), { what: "trust", detail: "C:\\x", options: ["No, exit", "Yes, I trust this folder"], at: 0 });
     assert.deepEqual(claude.gate(asks("yes")), { what: "trust", detail: "C:\\x", options: ["No, exit", "Yes, I trust this folder"], at: 1 });
+    // (with the signs of a terminal that doesn't say what it is)
+    assert.deepEqual(claude.gate(asks("no").replace("❯", ">")), claude.gate(asks("no")));
+    assert.deepEqual(claude.gate(asks("yes").replace("❯", ">")), claude.gate(asks("yes")));
     assert.equal(claude.gate("❯ should I trust this folder?"), null);
     // others, with a frame around them, numbers, a line under each, and what was there before
     const rule_ = "─".repeat(60);
@@ -122,6 +125,10 @@ test("Claude Code gets what the user set, and nothing about another session", ()
     const mine = { PATH: "/bin", CLAUDE_CONFIG_DIR: "/c", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_GIT_BASH_PATH: "/g" };
     assert.deepEqual(cleanEnv({ ...mine, CLAUDE_CODE_MAX_OUTPUT_TOKENS: "9", ELECTRON_RUN_AS_NODE: "1" }), { ...mine, CLAUDE_CODE_MAX_OUTPUT_TOKENS: "9" });
     assert.deepEqual(cleanEnv({ ...mine, CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", CLAUDE_CODE_MESSAGING_TOKEN: "x", CLAUDE_PID: "1", CLAUDE_EFFORT: "low" }), mine);
+    // nor what another terminal says about itself: Agorable's own say what they are, also when it wasn't started from one
+    assert.deepEqual(cleanEnv({ ...mine, TERM: "dumb", TERM_PROGRAM: "vscode", TERM_PROGRAM_VERSION: "1", WT_SESSION: "x", VSCODE_INJECTION: "1", TMUX: "x" }), mine);
+    const { TERM, COLORTERM, TERM_PROGRAM } = around({}, { bin: "b", url: "u", key: "k" });
+    assert.deepEqual([TERM, COLORTERM, TERM_PROGRAM, around({ TERM: "dumb" }, { bin: "b", url: "u", key: "k" }).TERM], ["xterm-256color", "truecolor", undefined, "dumb"]);
 });
 
 test("every source file says under which license it is", () => {
@@ -160,7 +167,7 @@ test("what's worth telling the user when they're elsewhere", () => {
     const ask: Ask = { id: "1", kind: "tool", what: "Run a command", detail: "npm test", always: false };
     assert.equal(worth({ type: "assistant", assistant: live(ask) })?.title, "Boo needs your OK");
     const needs = (n: Live["needs"]): string | undefined => { const a = live(null); return worth({ type: "assistant", assistant: { ...a, live: { ...a.live, needs: n } } })?.title; };
-    assert.deepEqual([needs("look"), needs("look"), needs(null), needs("terminal")], ["Boo may need you", undefined, undefined, "Boo needs you"], "each time once");
+    assert.deepEqual([needs("look"), needs("look"), needs(null), needs("terminal")], ["Boo may need an answer", undefined, undefined, "Boo needs an answer"], "each time once");
     assert.equal(worth({ type: "assistant", assistant: live(ask) }), null, "once for each question");
     assert.deepEqual(worth(line("chat:sea", { from: "it", text: "It's **salty**." })), { where: "chat:sea", title: "The sea", body: "It's salty.", mine: true });
     assert.equal(worth(line("chat:sea", { from: "it", text: "I'm looking.", onTheWay: true })), null, "it isn't done yet");

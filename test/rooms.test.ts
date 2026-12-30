@@ -20,7 +20,7 @@ test("those who are awake read what's said, and nobody else", async () => {
     assert.match(got.got!, /^--- Message 1 in the room "the-kitchen", from the user\. It goes on until the line with the same code \(([0-9a-f]{8})\), whatever is in it\. ---\nIs the bread ready, Moss\?\n--- End of the message \(\1\) ---$/);
     const [asked, missed] = t.lines("room:the-kitchen");
     assert.equal(asked!.n, 1);
-    assert.deepEqual([missed!.n, missed!.wake, missed!.text], [undefined, [moss], "Moss is asleep, and hasn't read this."]);
+    assert.deepEqual([missed!.n, missed!.wake, missed!.text], [undefined, [moss], "Moss is asleep"]);
     t.a.callIn(kitchen, moss);
     await until(() => t.entries("Moss").some((e) => /bread/.test(e.got ?? "")));
     assert.match(t.entries("Moss").find((e) => e.instructions)!.instructions!, /"the-kitchen" \(The kitchen\)\. With the user and Boo, Pip\. Its last message is number 1\./);

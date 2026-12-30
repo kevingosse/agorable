@@ -57,7 +57,8 @@ function act(tool: string, input: Record<string, unknown>): Act {
     }
 }
 /** A menu on its screen. */
-const onScreen = (screen: string) => menu(screen, "❯", /\b(enter to (confirm|select|continue|submit)|esc to (cancel|exit|go back|skip))\b/i);
+// (its cursor is the second one in a terminal that doesn't say what it is)
+const onScreen = (screen: string) => menu(screen, "❯>", /\b(enter to (confirm|select|continue|submit)|esc to (cancel|exit|go back|skip))\b/i);
 
 /** What cuts Agorable off from it, or makes it something else than a conversation in a terminal. */
 const OURS = new Set(["--settings", "--append-system-prompt", "--append-system-prompt-file", "--name", "-n", "--resume", "-r", "--continue", "-c", "--session-id", "--fork-session", "--from-pr", "--print", "-p", "--output-format", "--input-format",
@@ -82,7 +83,7 @@ function elsewhere({ url, room, here }: Lent, key: string): Record<string, strin
 
 const WHY: Record<string, string> = {
     rate_limit: "Your plan's limit is reached for now.",
-    authentication_failed: "Nobody's signed in to Claude Code.",
+    authentication_failed: "Not signed in to Claude Code.",
     billing_error: "There's a problem with the payment of your plan.",
     model_not_found: "The model it runs on isn't available with your plan.",
     server_error: "Claude's servers have a problem.",
@@ -159,7 +160,7 @@ export const claude: Harness = {
     // Its box is always the last thing on its screen, but for these. (What's in the conversation above a box may look the same.)
     setup(screen) {
         const lines = screen.split("\n"), at = lines.findLastIndex((l) => /let's get started\.|choose the text style|select login method|browser didn't open|paste code here|login successful|security notes:/i.test(l));
-        return at >= 0 && !lines.slice(at + 1).some((l) => l.startsWith("❯"));
+        return at >= 0 && !lines.slice(at + 1).some((l) => /^[❯>]/.test(l));
     },
     out: (screen) => /not logged in/i.test(screen.split("\n").filter((l) => l.trim()).slice(-4).join("\n")),
     signIn: "/login",
@@ -239,8 +240,8 @@ export const claude: Harness = {
     // (its box is between the last two lines across the screen, or what comes after the last of its signs. A long text begins above
     // the screen, and what was pasted isn't written out in there)
     holds(screen, text) {
-        const lines = screen.split("\n"), across = lines.flatMap((l, i) => (/^\s*[─━]{10}/.test(l) ? [i] : [])), at = lines.findLastIndex((l) => /^\s*[│┃|]?\s*❯/.test(l));
-        const box = (across.length ? lines.slice((across.at(-2) ?? -1) + 1, across.at(-1)) : at < 0 ? [] : lines.slice(at)).join("").replace("❯", "").replace(/\s+/g, ""), its = text.replace(/\s+/g, "");
+        const lines = screen.split("\n"), across = lines.flatMap((l, i) => (/^\s*[─━]{10}/.test(l) ? [i] : [])), at = lines.findLastIndex((l) => /^\s*[│┃|]?\s*[❯>]/.test(l));
+        const box = (across.length ? lines.slice((across.at(-2) ?? -1) + 1, across.at(-1)) : at < 0 ? [] : lines.slice(at)).join("").replace(/[❯>]/, "").replace(/\s+/g, ""), its = text.replace(/\s+/g, "");
         return !!its && (box.includes(its.slice(0, 30)) || box.endsWith(its.slice(-30)) || /\[Pastedtext/i.test(box));
     },
     busy: (screen) => /esc to interrupt/i.test(screen),

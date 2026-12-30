@@ -73,9 +73,9 @@ export class Talk {
         this.tail = h("div.talk-tail");
         this.log = h("div.talk-log", { role: "log", tabindex: "-1" }, this.lines = h("div.talk-lines", this.tail));
         this.words = h("div.talk-now");
-        if (this.room) this.chip = h("button.chip.to", { type: "button", title: "Who it's for", onclick: (e: MouseEvent) => this.aim(e) });
+        if (this.room) this.chip = h("button.chip.to", { type: "button", title: "To", onclick: (e: MouseEvent) => this.aim(e) });
         if (this.chat && home.modelChip) this.runs = h("span.runs-on");
-        this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone here", chips: [this.chip, this.runs].filter((x) => x !== null), send: (text, files) => { if (this.past) this.toNow(); if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
+        this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone", chips: [this.chip, this.runs].filter((x) => x !== null), send: (text, files) => { if (this.past) this.toNow(); if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
         this.above = home.above?.((change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
         this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.above?.el, this.box.el)));
         drops(this.el, this.box.tray);
@@ -316,8 +316,8 @@ export class Talk {
     private aside(l: Line): HTMLElement | null {
         if (l.asked?.answer === "blocked") {
             const { what, detail } = l.asked;
-            return h("div.msg.note.blocked", icon("warn", 14), h("span", { title: l.text }, "Blocked for safety: ", low(what), " ", h("code", flat(detail, 160))),
-                h("button.inline.wake", { title: "It's put in the box for you to send: it has to come from you", onclick: () => this.box.add(`You may do this, once: ${what.toLowerCase()}, \`${detail}\``) }, "Allow it"));
+            return h("div.msg.note.blocked", icon("warn", 14), h("span", { title: l.text }, "Blocked: ", low(what), " ", h("code", flat(detail, 160))),
+                h("button.inline.wake", { onclick: () => this.box.add(`You may do this, once: ${what.toLowerCase()}, \`${detail}\``) }, "Allow it"));
         }
         if (l.asked?.chose !== undefined) return h("div.msg.note", icon("check", 13), h("span", "You picked: ", l.asked.chose));
         if (l.asked?.here) {
@@ -328,7 +328,7 @@ export class Talk {
         if (l.letter) return h("div.msg.note.letter", icon("letter", 14), h("details", h("summary", h("b", l.letter), " wrote to it", h("span.preview", ": ", plain(l.text).slice(0, 110))), words(l.text), l.files ? attached(l.files, () => {}) : null));
         if (l.offer && lines.get(this.id)?.findLast((x) => x.offer === l.offer) !== l) return null;
         if (l.offer && home.offer) { const o = home.offer(l.offer); this.offers.push(o); return o.el; }
-        if (l.offer) return h("div.msg.note", icon("puzzle", 14), h("span", l.text), h("button.inline.wake", { onclick: () => home.show(this.id) }, "Look at it"));
+        if (l.offer) return h("div.msg.note", icon("puzzle", 14), h("span", l.text), h("button.inline.wake", { onclick: () => home.show(this.id) }, "Open"));
         if (l.hatched) return h("div.msg.note", icon("hatch", 14), h("span", l.text), people.has(l.hatched) ? h("button.inline.wake", { onclick: () => home.show(l.hatched!) }, "Open") : null);
         if (l.time) return h("div.msg.note.on-time", icon("clock", 14), h("span", h("b", hour(l.time)), " ", l.text));
         if (l.turn) return h("div.msg.note", icon(l.turn === "up" ? "sun" : "moon", 14), h("span", l.text));
@@ -336,7 +336,7 @@ export class Talk {
         if (off) return h("div.msg.note", icon("warn", 14), h("span", l.text), starter(off, ".inline.wake"));
         // (they can be woken up for it, once)
         const room = this.room, wake = room ? (l.wake ?? []).flatMap((id) => people.get(id) ?? []).filter((p) => !awake(p)) : [];
-        return h("div.msg.note", l.wake ? icon("moon", 14) : null, h("span", l.text), wake.map((p) => h("button.inline.wake", { onclick: (e: MouseEvent) => { (e.currentTarget as HTMLElement).remove(); ask.callIn(room!.id, p.id); } }, `Wake ${p.name} up`)));
+        return h("div.msg.note", l.wake ? icon("moon", 14) : null, h("span", l.text), wake.map((p) => h("button.inline.wake", { onclick: (e: MouseEvent) => { (e.currentTarget as HTMLElement).remove(); ask.callIn(room!.id, p.id); } }, wake.length > 1 ? `Wake ${p.name}` : "Wake up")));
     }
     /** Whether that's the same one, who goes on. */
     private goesOn(l: Line): boolean { const p = this.prev; return !!p && p.from === l.from && p.to === l.to && l.at - p.at < 12 * MINUTE && sameDay(p.at, l.at); }
@@ -359,14 +359,14 @@ export class Talk {
         if (l.from === "it") return h("div.msg.it", { class: l.onTheWay ? "on-the-way" : "", title: time(l.at), data: { line: l.id ?? "" } }, did, text, l.onTheWay ? null : h("div.msg-acts", button("Copy", "copy", (e) => { void navigator.clipboard.writeText(l.text); const b = e.currentTarget as HTMLElement; fill(b, icon("check")); setTimeout(() => fill(b, icon("copy")), 1400); })));
         const who = people.get(l.from), name = nameOf(l.from, l);
         const el = h("div.msg.it.named", { class: goes ? "more" : "" }, goes ? null : who ? this.portrait(who) : h("span.tile.nobody", { style: { width: "36px", height: "36px" }, title: l.from.startsWith("program:") ? "A program on this computer" : "" }, l.from.startsWith("program:") ? icon("prompt", 17) : null),
-            h("div.msg-main", goes ? null : h("div.msg-who", h("b.msg-name", name), h("time", time(l.at)), l.quiet ? h("span.quietly", { title: "It didn't say it to you: it's what it wrote at the end, in its terminal" }, "wrote") : null),
+            h("div.msg-main", goes ? null : h("div.msg-who", h("b.msg-name", name), h("time", time(l.at)), l.quiet ? h("span.quietly", { title: "In its terminal" }, "wrote") : null),
                 did, text));
         paint(el, who ? accentOf(who.species, who.coat) : "#8A8296");
         return el;
     }
     /** Something to see, that an extension draws. In the small window there's only room for what it is. */
     private draws(l: Line): HTMLElement {
-        if (!home.drawn) return h("p.msg-text", l.text, " ", h("button.inline", { onclick: () => home.show(this.id) }, "Look at it"));
+        if (!home.drawn) return h("p.msg-text", l.text, " ", h("button.inline", { onclick: () => home.show(this.id) }, "Open"));
         const d = home.drawn(l, (change) => { const { near } = this; change(); if (near || this.follow) this.bottom(); });
         this.drawn.push(d);
         return d.el;
@@ -416,33 +416,33 @@ export class Talk {
         const row = (boxes: HTMLElement[], go: HTMLButtonElement, ...others: HTMLButtonElement[]): HTMLElement => { const el = bare(no); el.prepend(go, ...others); readFirst(q.id, boxes, go, others); return el; };
         if (q.kind === "choice") { const screen = h("div.ask-screen", q.detail); return h("div.msg.ask-card", h("p", h("b", q.what)), screen, choices(p.id, q, screen)); }
         const lines = (s: string, cls: string): HTMLElement[] => (s ? s.split("\n").map((l) => h("div", { class: cls }, l || " ")) : []);
-        if (unchecked) return h("div.msg.ask-card", h("p", h("b", `Should ${p.name} never ask? `), "You chose that on its card or in the settings, and the program it runs on wants to be sure. Nothing it does will be checked, and what it breaks stays broken."),
-            bare(no, say("Yes, I accept", "yes", "danger")));
+        if (unchecked) return h("div.msg.ask-card", h("p", h("b", "Never ask? "), "Nothing will be checked."),
+            bare(no, say("Never ask", "yes", "danger")));
         const diff = q.change ? h("div.ask-change", lines(q.change.before, "out"), lines(q.change.after, "in")) : null, said = q.detail ? h("div.ask-said", q.detail) : null, code = h("code", q.detail), those = (...all: (HTMLElement | null)[]): HTMLElement[] => all.filter((x) => x !== null);
-        if (q.kind === "change") return h("div.msg.ask-card.to-change", h("p", h("b", "May I? "), `${q.what}${q.detail || diff ? ":" : "?"}`), q.picture ? sight(q.picture.drawing, q.picture.color) : null, said, diff,
-            row(those(said, diff), say("Go ahead", "yes", "main")));
+        if (q.kind === "change") return h("div.msg.ask-card.to-change", h("p", h("b", `${q.what}?`)), q.picture ? sight(q.picture.drawing, q.picture.color) : null, said, diff,
+            row(those(said, diff), say("Allow", "yes", "main")));
         return h("div.msg.ask-card",
-            h("p", h("b", "May I? "), trust ? "Work in this folder. Say yes only if you trust what's in it: some files can run commands without asking." : `${q.what}:`),
+            h("p", h("b", trust ? "Trust this folder? " : `${q.what}?`), trust ? "Files in it can run code." : null),
             h("div.ask-cmd", code), diff,
-            row(those(code, diff), say(trust ? "I trust it" : "Go ahead", "yes", "main"), ...(q.always ? [say(q.says ?? "Always", "always", "", q.kind === "wake" ? "It won't ask again for that one" : q.says ? `As ${programOf(p.harness)} puts it` : "It won't ask again for that, in this folder")] : [])));
+            row(those(code, diff), say(trust ? "Trust" : "Allow", "yes", "main"), ...(q.always ? [say(q.says ?? "Always", "always")] : [])));
     }
     private alone(p: Other): HTMLElement {
         const { status, line: doing, stuck, waiting, needs } = p.live, program = programOf(p.harness, "the program it runs on");
         // (its terminal comes up by itself: this is for whoever went back)
-        if (needs === "terminal") return h("div.now-line.warn", icon("warn", 14), h("b", `${program} has something for you to do first`), h("span.grow"), h("button.btn.small.main", { onclick: () => home.terminal(p.id) }, "Show me"));
-        if (needs === "look") return h("div.now-line.warn", icon("warn", 14), h("b", `Nothing moves in ${program} any more. It may be asking you something`), h("span.grow"), h("button.btn.small.main", { onclick: () => home.terminal(p.id) }, "Have a look"), this.stop(p));
-        if (needs === "browser") return h("div.now-line.warn", icon("warn", 14), h("b", `Sign in on the page that ${program} has opened`), h("span.grow"), h("button.btn.small", { title: "If it's closed, or if there's none", onclick: () => ask.signIn(p.id) }, "Open it again"));
+        if (needs === "terminal") return h("div.now-line.warn", icon("warn", 14), h("b", `${program} needs an answer`), h("span.grow"), h("button.btn.small.main", { onclick: () => home.terminal(p.id) }, "Show"));
+        if (needs === "look") return h("div.now-line.warn", icon("warn", 14), h("b", `${program} may need an answer`), h("span.grow"), h("button.btn.small.main", { onclick: () => home.terminal(p.id) }, "Show"), this.stop(p));
+        if (needs === "browser") return h("div.now-line.warn", icon("warn", 14), h("b", `Sign in to ${program} in your browser`), h("span.grow"), h("button.btn.small", { onclick: () => ask.signIn(p.id) }, "Open again"));
         // (it's being asked how, right above)
         if (p.live.ask?.kind === "choice") return h("div.now-line");
-        if (needs === "sign-in") return h("div.now-line.warn", icon("warn", 14), h("b", `Sign in, and ${p.name} can answer`), h("span.grow"), h("button.btn.small.main.sign-in", { onclick: () => ask.signIn(p.id) }, "Sign in"));
+        if (needs === "sign-in") return h("div.now-line.warn", icon("warn", 14), h("b", `Not signed in to ${program}`), h("span.grow"), h("button.btn.small.main.sign-in", { onclick: () => ask.signIn(p.id) }, "Sign in"));
         // It should have got something by now, or have started. The reason is on its screen.
         if (stuck) return h("div.now-line.warn", icon("warn", 14), h("b", status === "starting" ? `${capital(p.name)} ${p.live.terminal ? "doesn't start" : "takes long to start"}` : `${capital(p.name)} hasn't got ${waiting.length > 1 ? "your messages" : "your message"}`), h("span.grow"),
-            status === "starting" ? null : h("button.btn.small", { onclick: () => ask.again(p.id) }, "Send again"), p.live.terminal ? h("button.btn.small", { onclick: () => home.terminal(p.id) }, "See why") : null);
+            status === "starting" ? null : h("button.btn.small", { onclick: () => ask.again(p.id) }, "Send again"), p.live.terminal ? h("button.btn.small", { onclick: () => home.terminal(p.id) }, "Terminal") : null);
         if (status === "thinking" || status === "starting") return h("div.now-line", h("i.dots3"), this.now ? "Writing" : this.chat && status === "starting" ? "Starting" : doing, h("span.grow"), status === "thinking" ? this.stop(p) : null);
         if (status === "working") return h("div.now-line", h("b", { html: inline(doing) }), h("span.grow"), this.stop(p));
         // (it may be waiting for that itself, and nothing else would show it)
         const enough = status === "idle" && p.rests, behind = status === "idle" ? p.live.behind : [], more = behind.length - 2;
-        return h("div.now-line", behind.length ? [icon("clock", 14), h("span.now-behind", { html: inline(`In the background: ${[...behind.slice(0, 2), ...(more > 0 ? [`${more} more`] : [])].join(" · ")}`), title: behind.join("\n") })] : null, enough ? [h("span.grow"), h("button.chip.enough", { title: "It writes down what it'll need, and goes to sleep", onclick: () => ask.rest(p.id) }, icon("moon", 13), "That's all for now")] : null);
+        return h("div.now-line", behind.length ? [icon("clock", 14), h("span.now-behind", { html: inline(`In the background: ${[...behind.slice(0, 2), ...(more > 0 ? [`${more} more`] : [])].join(" · ")}`), title: behind.join("\n") })] : null, enough ? [h("span.grow"), h("button.chip.enough", { onclick: () => ask.rest(p.id) }, icon("moon", 13), "Put to sleep")] : null);
     }
     private stop(p: Other): HTMLElement { return h("button.btn.small", { onclick: () => ask.interrupt(p.id) }, icon("stop", 12), "Stop"); }
     private inRoom(r: RoomInfo): (HTMLElement | null)[] {
@@ -450,8 +450,8 @@ export class Talk {
         // (in a place, it asks in person. When there's no room for that, one at a time: they're standing right above)
         const asking = there.filter((p) => p.live.ask && !this.place?.shows(p.id)).slice(0, this.place ? 1 : undefined);
         return [
-            !there.length && people.size ? h("div.now-line", "Nobody's in this room yet", h("span.grow"), h("button.btn.small", { onclick: () => home.room?.(r) }, "Add somebody")) : null,
-            ...asking.map((p, i) => { const q = p.live.ask!, first = ["unchecked", "choice"].includes(q.kind), says = (label: string, a: "yes" | "no", cls = ""): HTMLButtonElement => h("button.btn.small", { class: cls, onclick: () => ask.answer(p.id, q.id, a) }, label) as HTMLButtonElement, may = isShort(q) ? [says("Go ahead", "yes", "main"), says("No", "no")] : [];
+            !there.length && people.size ? h("div.now-line", "Nobody here", h("span.grow"), h("button.btn.small", { onclick: () => home.room?.(r) }, "Add…")) : null,
+            ...asking.map((p, i) => { const q = p.live.ask!, first = ["unchecked", "choice"].includes(q.kind), says = (label: string, a: "yes" | "no", cls = ""): HTMLButtonElement => h("button.btn.small", { class: cls, onclick: () => ask.answer(p.id, q.id, a) }, label) as HTMLButtonElement, may = isShort(q) ? [says("Allow", "yes", "main"), says("No", "no")] : [];
                 // (one that moves up when another one goes is under the mouse all of a sudden)
                 if (may.length) ripens(`${q.id} ${i} of ${asking.length}`, may);
                 return h("div.ask-bar", { data: { id: q.id } }, face(p, 22, "asking"), h("span", h("b", p.name), first ? " needs your OK" : [" asks: ", low(q.what), " ", brief(q)]),
@@ -470,13 +470,13 @@ export class Talk {
         this.to = p ? to : null;
         this.box.aim(this.to);
         fill(this.chip!, p ? [face(p, 18), h("span", p.name)] : [icon("everyone", 15), h("span", "Everyone")], icon("down", 12));
-        this.reads(p ? p.name : "everyone here");
+        this.reads(p ? p.name : "everyone");
         this.box.el.classList.toggle("aimed", !!p);
         if (p) paint(this.box.el, accentOf(p.species, p.coat)); else this.box.el.removeAttribute("style");
     }
     private aim(e: MouseEvent): void {
         const there = this.room ? members(this.room) : [], go = (id: string | null) => () => { this.address(id); this.box.focus(); };
-        menu([{ label: "Everyone", note: there.some((p) => !awake(p)) ? "Those who are awake" : null, icon: "everyone", act: go(null) }, "-",
-            ...there.map((p) => ({ label: p.name, note: awake(p) ? p.job : `${p.job ? `${p.job}. ` : ""}Asleep: it won't read this`, face: face(p, 20, p.live.status), act: go(p.id) }))], near(e, { up: true }));
+        menu([{ label: "Everyone", icon: "everyone", act: go(null) }, "-",
+            ...there.map((p) => ({ label: p.name, note: awake(p) ? null : "Asleep", face: face(p, 20, p.live.status), act: go(p.id) }))], near(e, { up: true }));
     }
 }

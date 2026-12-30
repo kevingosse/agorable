@@ -33,6 +33,8 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
     // (a stand-in that writes down what it's told does that in a home of its own, not in that of whoever runs this)
     const env = { ...process.env, AGORABLE_HOME: home, COPILOT_HOME: path.join(home, "copilot"), GROK_HOME: path.join(home, "grok"), ...Object.fromEntries(harnesses.map(({ info: { id } }) => [saysWhere(id), (o.on ?? ["claude"]).includes(id) ? pretend(home, id) : file(nowhere(home), id)])), PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", AGORABLE_ASIDE: "1", ...o.env } as Record<string, string>;
     delete env.ELECTRON_RUN_AS_NODE;
+    // (as when it's started from the desktop, and not from the terminal that the tests run in)
+    for (const k of Object.keys(env)) if (/^(TERM|COLORTERM|TERM_PROGRAM|WT_SESSION|WAVETERM|VSCODE_)/i.test(k)) delete env[k];
     const packaged = process.env.AGORABLE_APP, app = await _electron.launch({ executablePath: packaged ? path.resolve(ROOT, packaged) : createRequire(import.meta.url)("electron") as unknown as string, args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", ...(packaged ? [] : ["."])], cwd: ROOT, env });
     const page: Page = await app.firstWindow();
     const is = app.process();

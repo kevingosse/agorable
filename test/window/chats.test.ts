@@ -15,7 +15,7 @@ suite("chats", { concurrency: 3 }, () => {
 test("a chat begins with what's typed, and what's answered is seen while it's written", async () => {
     const t = await start(), { page } = t;
     try {
-        await page.waitForSelector(".begin h2:text('What do you need?')");
+        await page.waitForSelector(".begin .composer");
         await page.waitForSelector(".first-ideas");
         await page.fill(".composer textarea", "Why is the sea salty?");
         // (what will answer is there before the question is sent)
@@ -83,7 +83,7 @@ test("the list has the chats of the day; the others are found again where a new 
         // Deleted, it's gone from everywhere.
         await page.click(`.row.chat[data-id="${one}"]`, { button: "right" });
         await page.click(".menu >> text=Delete…");
-        await page.click(".sheet >> text=Delete it");
+        await page.click(".sheet-foot >> text=Delete");
         await page.waitForSelector(`.row.chat[data-id="${one}"]`, { state: "detached" });
         await page.waitForSelector(".begin .lately button:has-text('Two')");
         assert.equal(await page.locator(".lately button").count(), 1);
@@ -112,11 +112,11 @@ test("a question in a chat is answered in it, and its terminal is there for who 
         await t.write("!run npm test");
         await page.waitForSelector(".ask-card:has-text('npm test')");
         await page.waitForSelector(".row.chat .row-line:text('Needs your OK')");
-        await page.click(".ask-card >> text=Go ahead");
+        await page.click(".ask-card >> text=Allow");
         await page.waitForSelector(".msg.note:has-text('You said yes')");
         await page.waitForSelector(".now-line:not(:has(button))", { state: "attached" });
         await page.click('.head [aria-label="More"]');
-        await page.click(".menu >> text=Its terminal");
+        await page.click(".menu >> text=Terminal");
         await page.waitForSelector(".shell .xterm-rows:has-text('npm test')");
         await page.click(".head >> text=Conversation");
         await page.waitForSelector(".talk .composer");
@@ -139,7 +139,7 @@ test("what comes while it's writing is put after that, also when it's read again
         const all = (): Promise<string[]> => page.$$eval(".talk-lines .msg", (els) => els.map((el) => (el.querySelector(".msg-text") ?? el).textContent!.trim())), before = [/^!text I'll run/, "I'll run them.", /^You said yes: run a command/i, "All fine."];
         const like = (is: string[], x: (RegExp | string)[]): void => { assert.equal(is.length, x.length, is.join(" | ")); is.forEach((s, i) => { const e = x[i]!; if (typeof e === "string") assert.equal(s, e); else assert.match(s, e); }); };
         await t.write("!text I'll run them.\n!run npm test\n!text All fine.");
-        await page.click(".ask-card >> text=Go ahead");
+        await page.click(".ask-card >> text=Allow");
         await page.waitForSelector(".msg.note:has-text('You said yes')");
         await page.waitForSelector(".msg.it:has-text('All fine.')");
         await page.waitForSelector(".now-line:not(:has(button))", { state: "attached" });

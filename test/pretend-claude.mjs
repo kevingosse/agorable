@@ -47,6 +47,8 @@ import { model } from "./pretending.mjs";
 const args = process.argv.slice(2), option = (n) => args[args.indexOf(n) + 1];
 if (args.includes("--version")) { console.log("9.9.9 (Claude Code)"); process.exit(0); }
 
+// (as the real one: that depends on what the terminal says about itself)
+const SIGN = process.platform === "win32" && !process.env.TERM ? ">" : "❯";
 const config = process.env.CLAUDE_CONFIG_DIR ?? null;
 const ask = (words, signal) => model({ signal, at: `${process.env.ANTHROPIC_BASE_URL}/v1`, key: process.env.ANTHROPIC_AUTH_TOKEN, way: "messages", name: option("--model"), words });
 let signed = !["fresh", "out"].includes(process.env.PRETEND_SIGNED);
@@ -117,15 +119,15 @@ process.stdin.on("data", (d) => {
         if (key === "\x1b" && keys.length > 1 && keys[1] === "[") return;
         keys = keys.slice(key.length);
         if (dialog) dialog(key);
-        else if (key === "\r" && Date.now() < slow) print(`❯ ${box}`);
-        else if (key === "\r") { const text = box; if (slow) print("❯ "); box = ""; if (text.trim()) got(text.replaceAll("\r", "\n")); }
+        else if (key === "\r" && Date.now() < slow) print(`${SIGN} ${box}`);
+        else if (key === "\r") { const text = box; if (slow) print(`${SIGN} `); box = ""; if (text.trim()) got(text.replaceAll("\r", "\n")); }
         else if (key === "\x1b") { if (turn) { turn.stop = true; turn.asks?.abort(); } }
-        else if (key === "\x15") { box = box.endsWith("\n") ? box.slice(0, -1) : box.slice(0, box.lastIndexOf("\n") + 1); print(`❯ ${box}`); }
+        else if (key === "\x15") { box = box.endsWith("\n") ? box.slice(0, -1) : box.slice(0, box.lastIndexOf("\n") + 1); print(`${SIGN} ${box}`); }
         else if (key >= " " && !key.startsWith("\x1b")) box += key;
     }
 });
 function choose(title, options, at = 0, hurry = 0) {
-    const draw = () => print(`\x1b[2J\x1b[H${title}\n${options.map((o, i) => `${i === at ? "❯" : " "} ${o}`).join("\n")}\nenter to confirm · esc to cancel`);
+    const draw = () => print(`\x1b[2J\x1b[H${title}\n${options.map((o, i) => `${i === at ? SIGN : " "} ${o}`).join("\n")}\nenter to confirm · esc to cancel`);
     draw();
     return new Promise((done) => {
         const opened = Date.now(), late = hurry ? setTimeout(() => { dialog = null; done(options.at(-1)); }, hurry) : null;
@@ -191,7 +193,7 @@ async function run() {
         if (said.decision === "block") {
             journal({ refused: text });
             // (the real one puts it back into its box a moment later, and that's nowhere in its documentation)
-            setTimeout(() => { box = text + box; print(`❯ ${box}`); }, 200);
+            setTimeout(() => { box = text + box; print(`${SIGN} ${box}`); }, 200);
             continue;
         }
         read++;

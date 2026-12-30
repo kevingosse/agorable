@@ -60,7 +60,7 @@ test("what it asks, and what a yes, a no and an always become", () => {
 
 test("how a turn goes wrong, and what its own judge says no to", () => {
     const k = fresh(TALK, "D:\\cake"), end = (error: object, known = k): Report => means({ method: "turn/completed", params: { threadId: TALK, turn: { id: "t", status: "failed", error } } }, known)[0]!;
-    assert.deepEqual(end({ message: "unexpected status 401", codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } }), { is: "failed", why: "Nobody's signed in to Codex.", out: true });
+    assert.deepEqual(end({ message: "unexpected status 401", codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } }), { is: "failed", why: "Not signed in to Codex.", out: true });
     assert.deepEqual(end({ message: "unexpected status 401", codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } }, fresh(TALK, "", false)), { is: "failed", why: "unexpected status 401" }, "a model of their own has nothing to do with their plan");
     assert.deepEqual(end({ message: "You've hit your usage limit.", codexErrorInfo: "usageLimitExceeded" }), { is: "failed", why: "Your plan's limit is reached for now." });
     assert.deepEqual(end({ message: "The kitchen is closed", codexErrorInfo: "other" }), { is: "failed", why: "The kitchen is closed" });

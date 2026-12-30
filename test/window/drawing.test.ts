@@ -59,24 +59,24 @@ suite("Drawings in the window", { concurrency: 3 }, () => {
             await t.call("open", { name: "Garden", scene: "square", view: "place", members: [boo] });
             await t.page.click(".row.channel");
             await settings(t);
-            await t.page.click('.view-pick:has-text("Draw me one")');
-            assert.ok(await t.page.locator('.atelier .btn:text-is("Draw it")').isDisabled(), "it needs words");
-            assert.ok(await t.page.locator('.sheet .btn:text-is("Use it")').isDisabled());
+            await t.page.click('.view-pick:has-text("Draw one…")');
+            assert.ok(await t.page.locator('.atelier .btn:text-is("Draw")').isDisabled(), "it needs words");
+            assert.ok(await t.page.locator('.sheet .btn:text-is("Use")').isDisabled());
             await t.page.fill(".atelier input", words(t));
             await t.page.press(".atelier input", "Enter");
-            await state(t, "Drawing it. That takes about half a minute.");
+            await state(t, "Drawing");
             assert.deepEqual(await t.page.evaluate(cut), []);
-            await state(t, "“The shed”. Not quite?");
+            await state(t, "The shed");
             await there(t);
             assert.deepEqual(await t.page.evaluate(cut), []);
             // What's asked for next is about what they've just seen.
             await t.page.fill(".atelier input", words(t, { name: "The shed by day", light: "day" }));
-            await t.page.click('.atelier .btn:text-is("Draw it again")');
-            await state(t, "“The shed by day”");
+            await t.page.click('.atelier .btn:text-is("Draw again")');
+            await state(t, "The shed by day");
             assert.match(t.entries("task").at(-1)!.got!, /<seen>\n\{"name":"The shed","light":"night"/);
             await there(t);
-            await t.page.click('.sheet .btn:text-is("Use it")');
-            assert.deepEqual(await t.page.locator(".view-pick").allInnerTexts(), ["The quay", "The olive tree", "The stoa", "The square", "The shed", "The shed by day", "Draw me one…"]);
+            await t.page.click('.sheet .btn:text-is("Use")');
+            assert.deepEqual(await t.page.locator(".view-pick").allInnerTexts(), ["The quay", "The olive tree", "The stoa", "The square", "The shed", "The shed by day", "Draw one…"]);
             assert.equal(await t.page.locator(".view-pick.on").innerText(), "The shed by day");
             assert.equal((await garden(t)).scene, "square", "nothing has changed as long as it isn't saved");
             await t.page.click('.sheet .btn:text-is("Save")');
@@ -103,11 +103,11 @@ suite("Drawings in the window", { concurrency: 3 }, () => {
             await t.page.click(".draws");
             await t.page.fill(".atelier input", words(t));
             await t.page.press(".atelier input", "Enter");
-            await state(t, "Drawing it");
+            await state(t, "Drawing");
             await t.page.click('.sheet .btn:text-is("Back")');
-            assert.equal(await t.page.locator(".draws").innerText(), "Being drawn…");
+            assert.equal(await t.page.locator(".draws").innerText(), "Drawing…");
             await t.page.keyboard.press("Escape");
-            await t.page.locator(".toast", { hasText: "“The shed” is drawn. It's among the pictures of Garden, in its settings." }).waitFor();
+            await t.page.locator(".toast", { hasText: "“The shed” is drawn" }).waitFor();
             await settings(t);
             assert.equal(await t.page.locator(".view-pick").nth(4).innerText(), "The shed");
             // What can't be drawn, or isn't there to draw it.
@@ -115,7 +115,7 @@ suite("Drawings in the window", { concurrency: 3 }, () => {
             await t.page.fill(".atelier input", "!broken");
             await t.page.press(".atelier input", "Enter");
             await state(t, "It broke");
-            assert.ok(await t.page.locator('.atelier .btn:text-is("Draw it again")').isEnabled());
+            assert.ok(await t.page.locator('.atelier .btn:text-is("Draw again")').isEnabled());
             await t.page.keyboard.press("Escape");
             // One for a room that isn't there yet, in a small window.
             await t.page.setViewportSize({ width: 700, height: 480 });
@@ -124,12 +124,12 @@ suite("Drawings in the window", { concurrency: 3 }, () => {
             await t.page.click(".draws");
             await t.page.fill(".atelier input", words(t, { name: "The kitchen" }));
             await t.page.press(".atelier input", "Enter");
-            await state(t, "“The kitchen”");
+            await state(t, "The kitchen");
             await there(t);
             assert.deepEqual(await t.page.evaluate(cut), []);
-            const sheet = (await t.page.locator(".sheet").boundingBox())!, use = (await t.page.locator('.sheet .btn:text-is("Use it")').boundingBox())!;
+            const sheet = (await t.page.locator(".sheet").boundingBox())!, use = (await t.page.locator('.sheet .btn:text-is("Use")').boundingBox())!;
             assert.ok(use.y + use.height <= sheet.y + sheet.height, "its button is in sight");
-            await t.page.click('.sheet .btn:text-is("Use it")');
+            await t.page.click('.sheet .btn:text-is("Use")');
             assert.equal(await t.page.inputValue('.sheet input[aria-label="Name"]'), "Kitchen");
             await t.page.click('.sheet .btn:text-is("Create")');
             await t.page.waitForSelector('.head .title:has-text("Kitchen")');
@@ -150,7 +150,7 @@ suite("Drawings in the window", { concurrency: 3 }, () => {
             await t.page.click('.bubble button:text-is("See")');
             const card = t.page.locator(".ask-card", { hasText: "Put this behind Garden" });
             await card.locator('.sight[aria-label="The shed"] .scene').waitFor();
-            await card.locator('button:text-is("Go ahead")').click();
+            await card.locator('button:text-is("Allow")').click();
             await t.until(() => t.entries("Boo").some((e) => /what was drawn is now behind the room/.test(e.got ?? "")));
             await t.page.click(".row.channel");
             await t.page.waitForSelector(".place .weather.rain");

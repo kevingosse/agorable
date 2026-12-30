@@ -223,7 +223,7 @@ export async function pretend(its) {
                 if (!its.open) take(await its.hook("tool-over", x));
                 if (+a) setTimeout(async () => { s.left = s.left.filter((o) => o !== x); draw(); if (its.open) await its.hook("tool-over", x); if (!its.deafened) got(`It's done: ${x.run}`); }, +a);
             }
-            if (order === "text") { await wait(ran + 350 - Date.now()); last = rest.replaceAll("\\n", "\n"); s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); }
+            if (order === "text") { await wait(Math.max(0, ran + 350 - Date.now())); last = rest.replaceAll("\\n", "\n"); s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); }
             if (order === "half") { s.said.push(rest); its.wrote({ half: rest }); draw(); while (!turn.stop) await wait(30); its.wrote({ halted: rest }); }
             if (order === "calm") { s.busy = false; draw(); for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); s.busy = true; }
             if (order === "title") { if (its.asks) its.wrote({ title: rest }); else title(its.title(rest)); }

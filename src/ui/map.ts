@@ -14,8 +14,8 @@ import { mac, roomAt, rooms } from "./state.ts";
 import { roomKey } from "../shared/types.ts";
 
 interface Box { x: number; y: number; w: number; h: number }
-/** what: once it's pointed at. ask: how a request for it begins. tag: where its name would rather be. */
-interface Place { name: string; what: string; like: string; ask: string; tag?: string; at(): Box | null }
+/** like: what others have there. ask: how a request for it begins. tag: where its name would rather be. */
+interface Place { name: string; like: string; ask: string; tag?: string; at(): Box | null }
 
 const $ = (what: string): HTMLElement | null => document.querySelector<HTMLElement>(what);
 const box = (el: HTMLElement | null, pad = 3): Box | null => { const r = el?.getBoundingClientRect(); return r?.width && r.height ? { x: r.x - pad, y: r.y - pad, w: r.width + pad * 2, h: r.height + pad * 2 } : null; };
@@ -24,21 +24,21 @@ const end = (r: Box | null, w: number): Box | null => r && { ...r, x: Math.max(r
 const foot = (r: Box | null, hh: number): Box | null => r && { ...r, y: Math.max(r.y, r.y + r.h - hh), h: Math.min(hh, r.h) };
 
 const PLACES: Record<string, Place> = {
-    page: { name: "A page", what: "A tab, with a number if it counts something, and the whole window. It can be about anything, and can have a window of its own.", like: "What people report about a project, the garden month by month", ask: "I'd like a page in Agorable that shows ", tag: "below", at: () => box($(".top-tabs"), 0) },
-    glance: { name: "At a glance", what: "Something small that's always there. A click can open the rest.", like: "How much is left of your plans, the next appointment", ask: "At the top of the window, always show me ", tag: "before", at: () => { const r = box($(".topbar"), 0), to = $(".top-end")?.getBoundingClientRect().right; return r && to ? { x: to - 74, y: r.y + r.h / 2 - 16, w: 74, h: 32 } : null; } },
-    finds: { name: "The search", what: "More that it finds, for what you type.", like: "Your notes, a recipe", ask: "In the search box, I'd like to find ", tag: "after", at: () => box($(".side .starters .box")) ?? box($('.side .starters [title^="Search"]')) },
-    rows: { name: "The list", what: "Rows of its own, among the others. They lead to a page, or to a conversation.", like: "What runs and what doesn't, your projects", ask: "In the list at the left, I'd like ", tag: "inside", at: () => foot(box($(".side-list"), -6), 92) },
-    view: { name: "A room, seen another way", what: "Next to Chat and Place. What's said there stays beside it.", like: "A board of who does what, a map", ask: "Next to Chat and Place, I'd like to see a room as ", tag: "before", at: () => box($(".head .shown-as")) },
-    answer: { name: "In what's said", what: "What comes back, drawn instead of written: something to look at, or to click.", like: "Three flights to choose from, a chart", ask: "When you give me a list of things to choose from, show it as ", at: () => { const log = box($(".talk-log"), -14), all = [...document.querySelectorAll<HTMLElement>(".talk-log .msg:not(.you, .note)")], last = box(all.at(-1) ?? null, 4); return log && last && last.y > log.y + 20 && last.y + last.h < log.y + log.h ? { ...last, w: Math.min(last.w, 520) } : log && { x: log.x, y: log.y + log.h * 0.62, w: Math.min(log.w * 0.6, 420), h: 84 }; } },
-    line: { name: "Above the box", what: "A line about what's going on, while it's going on.", like: "The tests, one by one", ask: "Above the box, while somebody works, show me ", tag: "above", at: () => { const r = box($(".talk-foot .composer"), 0); return r && { ...r, y: r.y - 36, h: 29 }; } },
-    attach: { name: "Behind the paperclip", what: "Something more to send along with what you say.", like: "A page of your notes, the last picture you took", ask: "Behind the paperclip of the box, I'd like ", tag: "after", at: () => box($(".pane .add-file"), 2) },
-    panel: { name: "A panel beside it", what: "Next to the conversation, where somebody's card goes.", like: "What has changed in a project, file by file", ask: "Next to what's said, I'd like a panel with ", tag: "inside", at: () => { const r = end(box($(".pane"), 0), 210), f = box($(".talk-foot"), 0); return r && f && innerWidth - f.x > 620 ? { x: r.x, y: r.y + 74, w: r.w - 12, h: Math.min(420, f.y - r.y - 112) } : null; } },
+    page: { name: "Page", like: "Bug reports, the garden month by month", ask: "I'd like a page in Agorable that shows ", tag: "below", at: () => box($(".top-tabs"), 0) },
+    glance: { name: "At a glance", like: "What's left of your plans, the next appointment", ask: "At the top of the window, always show me ", tag: "before", at: () => { const r = box($(".topbar"), 0), to = $(".top-end")?.getBoundingClientRect().right; return r && to ? { x: to - 74, y: r.y + r.h / 2 - 16, w: 74, h: 32 } : null; } },
+    finds: { name: "Search", like: "Your notes, a recipe", ask: "In the search box, I'd like to find ", tag: "after", at: () => box($(".side .starters .box")) ?? box($('.side .starters [title^="Search"]')) },
+    rows: { name: "List", like: "What runs and what doesn't, your projects", ask: "In the list at the left, I'd like ", tag: "inside", at: () => foot(box($(".side-list"), -6), 92) },
+    view: { name: "Room view", like: "Who does what, a map", ask: "Next to Chat and Place, I'd like to see a room as ", tag: "before", at: () => box($(".head .shown-as")) },
+    answer: { name: "Messages", like: "Three flights to choose from, a chart", ask: "When you give me a list of things to choose from, show it as ", at: () => { const log = box($(".talk-log"), -14), all = [...document.querySelectorAll<HTMLElement>(".talk-log .msg:not(.you, .note)")], last = box(all.at(-1) ?? null, 4); return log && last && last.y > log.y + 20 && last.y + last.h < log.y + log.h ? { ...last, w: Math.min(last.w, 520) } : log && { x: log.x, y: log.y + log.h * 0.62, w: Math.min(log.w * 0.6, 420), h: 84 }; } },
+    line: { name: "Above the box", like: "The tests, one by one", ask: "Above the box, while somebody works, show me ", tag: "above", at: () => { const r = box($(".talk-foot .composer"), 0); return r && { ...r, y: r.y - 36, h: 29 }; } },
+    attach: { name: "Attachments", like: "A page of your notes, your last picture", ask: "Behind the paperclip of the box, I'd like ", tag: "after", at: () => box($(".pane .add-file"), 2) },
+    panel: { name: "Side panel", like: "What has changed in a project", ask: "Next to what's said, I'd like a panel with ", tag: "inside", at: () => { const r = end(box($(".pane"), 0), 210), f = box($(".talk-foot"), 0); return r && f && innerWidth - f.x > 620 ? { x: r.x, y: r.y + 74, w: r.w - 12, h: Math.min(420, f.y - r.y - 112) } : null; } },
 };
 /** What has no place in this window, or none that can be seen now. */
 const MORE: [Icon, string, string][] = [
-    ["clock", mac ? "In the menu bar" : "Next to the clock", `${mac ? "In the menu bar" : "Next to the clock"}, also when the window is closed, show me `], ["card", "On their cards", "On the card of each assistant, show me "], ["bolt", "Something they can do", "I'd like my assistants to be able to "],
-    ["bell", "When something happens", "Each time that "], ["brush", "Colours, and how it all looks", "I'd like Agorable to look "], ["heart", "Mascots and places", "I'd like a mascot that looks like "],
-    ["prompt", "Another program to run on", "I'd like assistants to be able to run on "],
+    ["clock", mac ? "In the menu bar" : "Next to the clock", `${mac ? "In the menu bar" : "Next to the clock"}, also when the window is closed, show me `], ["card", "Cards", "On the card of each assistant, show me "], ["bolt", "Tools", "I'd like my assistants to be able to "],
+    ["bell", "Events", "Each time that "], ["brush", "Look", "I'd like Agorable to look "], ["heart", "Mascots and places", "I'd like a mascot that looks like "],
+    ["prompt", "Program", "I'd like assistants to be able to run on "],
 ];
 
 let open: { el: HTMLElement } | null = null;
@@ -60,8 +60,8 @@ function draw(): void {
     const about = h("div.map-about"), marks = new Map<string, HTMLElement>(), asks = (e: MouseEvent, words: string): void => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); close(); tell({ x: r.left, y: r.bottom + 5 }, null, words); };
     const point = ({ k, p }: { k: string; p: Place }): void => {
         for (const [is, m] of marks) m.classList.toggle("on", is === k);
-        fill(about, h("b", p.name), h("p", p.what), h("p.dim", `Such as: ${low(p.like)}`), h("button.btn.small.main", { onclick: (e: MouseEvent) => asks(e, p.ask) }, "Ask for something there…"),
-            h("div.map-more", h("small", "And what isn't seen here"), h("div.chips", hidden.map(([i, name, words]) => h("button.chip", { onclick: (e: MouseEvent) => asks(e, words) }, icon(i, 13), name)))));
+        fill(about, h("b", p.name), h("p.dim", p.like), h("button.btn.small.main", { onclick: (e: MouseEvent) => asks(e, p.ask) }, "Ask for one…"),
+            h("div.map-more", h("div.chips", hidden.map(([i, name, words]) => h("button.chip", { onclick: (e: MouseEvent) => asks(e, words) }, icon(i, 13), name)))));
     };
     // (the window goes darker, except where the places are)
     const path = ({ x, y, w, h: hh }: Box): string => `M${x} ${y}h${w}v${hh}h${-w}z`, whole = path({ x: 0, y: 0, w: innerWidth, h: innerHeight }), shade = h("div.map-shade");

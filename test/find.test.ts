@@ -80,9 +80,9 @@ test("an assistant finds what was said where it is, and asks before it looks any
     await t.idle(boo);
     t.a.write(boo, '!tool search {"words": "tulip", "everywhere": true}');
     const ask = await until(() => t.a.live(boo).ask);
-    assert.equal(ask.what, "Look for “tulip” in everything that was said");
+    assert.equal(ask.what, "Search all conversations for “tulip”");
     t.a.answer(boo, ask.id, "yes");
-    const found = await until(() => t.entries("Boo").find((e) => e.got?.includes("The user agreed to this: Look for"))?.got);
+    const found = await until(() => t.entries("Boo").find((e) => e.got?.includes("The user agreed to this: Search all"))?.got);
     assert.match(found, /in the room "secret", message 1, just now: The tulips are for a surprise/);
     assert.match(found, /in the user's chat “How deep do tulips go”/);
 });

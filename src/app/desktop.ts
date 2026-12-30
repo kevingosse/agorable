@@ -487,7 +487,7 @@ export class Desktop {
     /** For the menu next to the clock. */
     items(): MenuItemConstructorOptions[] {
         const out = Object.keys(this.a.out);
-        return out.length ? [{ label: "On the desktop", enabled: false }, ...out.map((who) => ({ label: this.a.name(who).slice(0, 60), click: () => { if (this.where !== who) this.talk(who); } })), { label: "Everybody home", click: () => { for (const who of out) this.done(who); } }] : [];
+        return out.length ? [{ label: "On the desktop", enabled: false }, ...out.map((who) => ({ label: this.a.name(who).slice(0, 60), click: () => { if (this.where !== who) this.talk(who); } })), { label: "Everybody back", click: () => { for (const who of out) this.done(who); } }] : [];
     }
     /** While a file is chosen, the small conversation stays. */
     async waits<T>(what: () => Promise<T>): Promise<T> { this.away++; try { return await what(); } finally { this.away--; this.shownAt = Date.now(); } }

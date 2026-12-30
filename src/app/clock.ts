@@ -94,7 +94,7 @@ export class Clocks {
     }
     private stand(id: string, x: One, tray: Tray): Tray {
         tray.on("click", (_, at) => this.click(id, at));
-        tray.on("right-click", () => tray.popUpContextMenu(Menu.buildFromTemplate([{ label: x.name, enabled: false }, { type: "separator" }, { label: "Open Agorable", click: () => this.o.front() }, { label: "Turn it off", click: () => this.o.off(id) }])));
+        tray.on("right-click", () => tray.popUpContextMenu(Menu.buildFromTemplate([{ label: x.name, enabled: false }, { type: "separator" }, { label: "Open Agorable", click: () => this.o.front() }, { label: "Turn off", click: () => this.o.off(id) }])));
         return tray;
     }
     /** For tests: what's there. */

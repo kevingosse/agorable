@@ -135,7 +135,7 @@ test("an assistant has one drawn: the user sees it before it's behind their room
     assert.match((await told(t, "look_up")).text!, new RegExp(`- scene \\(.*${other.picture!.drawing.id} \\(The pond by day\\)\\): "quay"[\\s\\S]*- draw \\(`));
     uses(t, boo, "change", { what: "Garden", to: { scene: other.picture!.drawing.id } });
     await until(() => room().scene === other.picture!.drawing.id);
-    assert.equal(t.lines(boo).at(-1)!.asked!.detail, "Picture: The pond by day");
+    assert.equal(t.lines(boo).at(-1)!.asked!.detail, "Background: The pond by day");
     // What makes no sense is said to it at once, and what couldn't be drawn once that's known.
     for (const [n, to, says] of [[5, { draw: " " }, /Say in draw/], [6, { draw: "x", scene: "quay" }, /Either scene.*or draw/], [7, { draw: "nothing that can be drawn" }, /being drawn/]] as const) { uses(t, boo, "change", { what: "Garden", to }); assert.match((await told(t, "change", n)).text!, says); }
     await heard(t, /What you asked to have drawn for the room "garden" couldn't be: What came back can't be drawn/);
@@ -162,7 +162,7 @@ test("with nothing asked, or nobody to ask any more, and for a room that's made 
     const obol = t.a.hatch({ name: "Obol" });
     uses(t, obol, "make_room", { name: "Kitchen", members: ["obol"], more: { draw: words({ name: "The kitchen" }), view: "place" } });
     const q = await question(t, obol);
-    assert.deepEqual([q.what, q.detail], ["Make a room, Kitchen", `With you and Obol\nWhat's behind it, once it's drawn: ${words({ name: "The kitchen" })}`]);
+    assert.deepEqual([q.what, q.detail], ["Create the room Kitchen", `Members: Obol\nBackground: ${words({ name: "The kitchen" })}`]);
     t.a.answer(obol, q.id, "yes");
     await until(() => t.a.allRooms().length === 2);
     assert.deepEqual([room("kitchen").scene, room("kitchen").view], ["square", "place"]);

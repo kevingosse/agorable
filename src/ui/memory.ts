@@ -70,12 +70,12 @@ export async function inside(p: Person, path: string | null = null): Promise<voi
         const branch = (dir: string, deep: number): HTMLElement[] => {
             const its = all.filter((f) => f.path.startsWith(dir)).map((f) => ({ f, rest: f.path.slice(dir.length).split("/") })), dirs = [...new Set(its.filter((x) => x.rest.length > 1).map((x) => x.rest[0]!))];
             return [
-                ...its.filter((x) => x.rest.length === 1).map(({ f, rest }) => h("button", { class: f.path === now ? "on" : "", "aria-current": f.path === now ? "true" : null, style: { "--deep": String(deep) }, title: rest[0], onclick: () => void go(f.path) }, icon("file", 14), h("span", rest[0]), f.fresh ? h("i.new-dot", { title: "Written since you last looked" }) : null)),
+                ...its.filter((x) => x.rest.length === 1).map(({ f, rest }) => h("button", { class: f.path === now ? "on" : "", "aria-current": f.path === now ? "true" : null, style: { "--deep": String(deep) }, title: rest[0], onclick: () => void go(f.path) }, icon("file", 14), h("span", rest[0]), f.fresh ? h("i.new-dot", { title: "New" }) : null)),
                 ...dirs.flatMap((d) => [h("b", { style: { "--deep": String(deep) } }, icon("folder", 14), h("span", d)), ...branch(`${dir}${d}/`, deep + 1)]),
             ];
         };
         const { scrollTop } = tree, had = tree.contains(document.activeElement);
-        fill(tree, all.length ? branch("", 0) : h("p.dim", "Nothing yet. It writes there what it learns."));
+        fill(tree, all.length ? branch("", 0) : h("p.dim", "Empty"));
         tree.scrollTop = scrollTop;
         if (had) tree.querySelector<HTMLElement>(".on")?.focus({ preventScroll: true });
     }
@@ -89,11 +89,11 @@ export async function inside(p: Person, path: string | null = null): Promise<voi
         all = all.map((x) => (x.path === to ? { ...x, fresh: false } : x));
         draw();
         const fresh = new Set(f.fresh), isMd = /\.(md|markdown)$/i.test(to), y = body.scrollTop;
-        fill(head, h("b", name(to)), h("span.dim", { title: new Date(f.at).toLocaleString("en-GB") }, `Written ${written(f.at)}`), h("span.grow"),
-            h("button.btn.small", { title: `You tell ${p.name} what's wrong, and it does the writing`, onpointerdown: (e: Event) => e.preventDefault(), onclick: () => correct(to) }, icon("pencil", 13), "Correct it…"),
-            button("Open it", "file", () => bridge.openPath(f.file)));
-        fill(body, f.picture ? h("img.leaf-picture", { src: `/picture?path=${encodeURIComponent(f.file)}`, alt: name(to) }) : f.text === null ? h("p.dim", "It isn't text, so there's nothing to read here.") : !f.text.trim() ? h("p.dim", "There's nothing in it.") : isMd ? page(f.text, fresh, (at) => leads(to, at)) : raw(f.text.split("\n"), fresh),
-            f.more ? h("p.dim", "It goes on after that. Open it to see the rest.") : null);
+        fill(head, h("b", name(to)), h("span.dim", { title: new Date(f.at).toLocaleString("en-GB") }, written(f.at)), h("span.grow"),
+            h("button.btn.small", { onpointerdown: (e: Event) => e.preventDefault(), onclick: () => correct(to) }, icon("pencil", 13), "Correct…"),
+            button("Open", "file", () => bridge.openPath(f.file)));
+        fill(body, f.picture ? h("img.leaf-picture", { src: `/picture?path=${encodeURIComponent(f.file)}`, alt: name(to) }) : f.text === null ? h("p.dim", "Not a text file") : !f.text.trim() ? h("p.dim", "Empty") : isMd ? page(f.text, fresh, (at) => leads(to, at)) : raw(f.text.split("\n"), fresh),
+            f.more ? h("button.inline", { onclick: () => bridge.openPath(f.file) }, "Open the rest") : null);
         body.scrollTop = again ? y : 0;
         if (!again) body.querySelector(".just-in")?.scrollIntoView({ block: "center" });
     }
@@ -121,13 +121,13 @@ export async function inside(p: Person, path: string | null = null): Promise<voi
 
     draw();
     const dir = `${root}${root.includes("\\") ? "\\" : "/"}${["assistants", p.id, "memory"].join(root.includes("\\") ? "\\" : "/")}`;
-    const el = sheets.open(`${p.name}'s memory`, h("div.its-files", h("p.dim", `Kept by Agorable, whatever ${p.name} runs on${p.folder ? `, and whatever happens to ${p.folder}` : ""}. How it's organized is up to ${p.name}.`), h("div.shelf", tree, h("div.sheet-of", head, body))), [
+    const el = sheets.open(`${p.name}'s memory`, h("div.its-files", h("div.shelf", tree, h("div.sheet-of", head, body))), [
         h("button.btn", { onclick: () => bridge.openFolder("memory", p.id) }, icon("folder", 14), mac ? "Show in Finder" : "Show in Explorer"), h("code.dim", { title: dir }, dir), h("span.grow"), h("button.btn.main", { onclick: sheets.close }, "Done")], { width: 800 });
     // (it may be writing right now)
     const again = (): void => void look(), off = on("person", (id) => { if (id === p.id) if (people.has(id)) again(); else sheets.close(); });
     addEventListener("focus", again);
     sheets.whenClosed(() => { off(); removeEventListener("focus", again); });
     paint(el, accentOf(p.species, p.coat));
-    if (now) await go(now); else fill(body, h("p.dim", `When ${p.name} learns something that it will need another day, it writes it down here.`));
+    if (now) await go(now);
     tree.querySelector<HTMLElement>(".on")?.focus({ preventScroll: true });
 }

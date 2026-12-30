@@ -35,22 +35,22 @@ const known = (t: T, id: string) => until(t, async () => (await t.call("snapshot
 suite("mascots in the window", { concurrency: 3 }, () => {
 
 test("they're seen alive before one says yes, and chosen after; and when it's off, its wearer has another one", async () => {
-    const t = await start(), p = t.page, row = '.row[data-id="boo"] .face', card = '[aria-label="Another name, or another body"]';
+    const t = await start(), p = t.page, row = '.row[data-id="boo"] .face', card = '.card [aria-label="Edit"]';
     try {
         await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" });
         fromGuide(t.home, "woodland");
         await t.call("write", "boo", "!sh agorable offer woodland");
         await p.click('.row[data-id="boo"]');
         const offer = p.locator(".x-offer");
-        assert.match((await offer.locator("header").innerText()).replace(/\s+/g, " "), /Woodland Adds a mascot/);
-        assert.match(await offer.innerText(), /It can't see anything of yours\./);
+        assert.match((await offer.locator("header").innerText()).replace(/\s+/g, " "), /Woodland/);
+        assert.match(await offer.innerText(), /Nothing/);
         assert.equal(await offer.locator(".x-parade .body canvas").count(), 2, "in both its coats");
         await shows(p, ".x-one:nth-child(1) canvas", ORANGE);
         await shows(p, ".x-one:nth-child(2) canvas", ARCTIC);
         const choose = async (): Promise<string[]> => { if (!(await p.locator(card).count())) await p.click('.head [aria-pressed="false"]'); await p.click(card); return p.locator(".sheet .dress:not(.another)").evaluateAll((all) => all.map((x) => (x as HTMLElement).title)); };
         assert.ok(!(await choose()).includes("Fox"), "it isn't there before");
         await p.keyboard.press("Escape");
-        await offer.locator('button:text-is("Add it")').click();
+        await offer.locator('button:text-is("Turn on")').click();
         await until(t, async () => (await known(t, "woodland")).on, "it's on");
         assert.ok((await choose()).includes("Fox"));
         await p.click('.sheet .dress[title="Fox"]');
@@ -100,10 +100,10 @@ test("a room stands in a place that an extension brought, and stays there withou
         fromGuide(t.home, "outdoors");
         await t.call("write", "boo", "!sh agorable offer outdoors");
         await p.click('.row[data-id="boo"]');
-        assert.match((await p.locator(".x-offer header").innerText()).replace(/\s+/g, " "), /Outdoors Adds a place for your rooms/);
+        assert.match((await p.locator(".x-offer header").innerText()).replace(/\s+/g, " "), /Outdoors/);
         assert.equal(await p.locator(".x-offer .x-places figure").innerText(), "The clearing");
         await shows(p, ".x-offer .x-places canvas", "#D9B889");
-        await p.click('.x-offer button:text-is("Add it")');
+        await p.click('.x-offer button:text-is("Turn on")');
         await until(t, async () => (await known(t, "outdoors")).on, "it's on");
         await p.click('.row[data-id="room:garden"]');
         await p.click('.head [title^="Settings"]');
@@ -181,7 +181,7 @@ test("it's the same one out on the desktop; and another one is asked for where o
         // of whoever wears it, or of a chat when there's nobody yet to ask
         await p.click('.row[data-id="rusty"]');
         await p.click('.head [aria-pressed="false"]');
-        await p.click('[aria-label="Another name, or another body"]');
+        await p.click('.card [aria-label="Edit"]');
         await p.click('.sheet .dress.another');
         await p.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.value === "I'd like you to look like ");
         assert.equal(await p.locator(".sheet").count(), 0);

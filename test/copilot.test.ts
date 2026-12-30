@@ -74,7 +74,7 @@ test("what it writes down", () => {
     const means = (type: string, data: object): Report[] => copilot.log!.means({ type, data });
     assert.deepEqual(means("assistant.message", { messageId: "1", content: "I'll look.", toolRequests: [{}] }), [{ is: "writes", id: "1", text: "I'll look.", more: true }]);
     assert.deepEqual(means("session.error", { errorType: "folder_trust", message: "Folder trusted, but plugin reload failed" }), []);
-    assert.deepEqual(means("session.error", { errorType: "authentication", message: "x" }), [{ is: "failed", why: "Nobody's signed in to GitHub Copilot CLI.", out: true }]);
+    assert.deepEqual(means("session.error", { errorType: "authentication", message: "x" }), [{ is: "failed", why: "Not signed in to GitHub Copilot CLI.", out: true }]);
     assert.deepEqual(means("session.error", { errorType: "quota", message: "x" }), [{ is: "failed", why: "Your plan's limit is reached for now." }]);
 });
 
@@ -153,7 +153,7 @@ test("what begins with a \"!\" is for its own shell: it runs once, and the user 
     await using t = await begin(copilot);
     const chat = t.chat("!sh echo hello"), ran = (): number => t.all().filter((e) => e.shell).length;
     await until(() => ran() && !t.a.live(chat).waiting.length, 20_000);
-    assert.match(t.lines(chat).at(-1)!.text, /in GitHub Copilot CLI's own shell\. Its terminal shows what came of it/);
+    assert.match(t.lines(chat).at(-1)!.text, /^Run as a command/);
     t.a.write(chat, "Hello");
     await until(() => t.lines(chat).some((l) => l.text === "You said: Hello"));
     assert.deepEqual([ran(), t.a.live(chat).stuck], [1, false]);

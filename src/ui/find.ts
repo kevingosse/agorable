@@ -34,7 +34,7 @@ const placed = (where: string): string => { const r = roomAt(where), c = chatAt(
 export function find(where: string | null = null, text = ""): void {
     close();
     let only = where && isThere(where) ? where : null, i = 0, rows: Row[] = [], named: Row[] = [], theirs: Row[] = [], hits: Hit[] = [], more = false, asked = 0, looked = 0, who: string | null = null, timer: ReturnType<typeof setTimeout> | undefined;
-    const input = h("input", { type: "text", "aria-label": "Search, or ask anything", spellcheck: "false", value: text }) as HTMLInputElement, scope = h("span.find-in"), list = h("div.find-list", { role: "listbox" });
+    const input = h("input", { type: "text", "aria-label": "Search or ask", spellcheck: "false", value: text }) as HTMLInputElement, scope = h("span.find-in"), list = h("div.find-list", { role: "listbox" });
     const mine = wrap = h("div.find-wrap", { onpointerdown: (e: PointerEvent) => { if (e.target === mine) close(); } }, h("div.find", { role: "dialog", "aria-label": "Search" }, h("label.find-line", icon("search", 16), scope, input), list));
     const typed = (): string => input.value.trim(), everywhere = (): void => { only = null; look(); input.focus(); }, go = (id: string) => () => { close(); home.show(id); };
 
@@ -60,7 +60,7 @@ export function find(where: string | null = null, text = ""): void {
     const asks = (q: string): Row[] => {
         const p = who ? people.get(who) : null;
         return [
-            { kind: "ask", pic: icon("pencil", 15), name: h("b", `Ask “${q}”`), what: "in a new chat", act: () => { close(); askNew(q); } },
+            { kind: "ask", pic: icon("pencil", 15), name: h("b", `Ask “${q}”`), act: () => { close(); askNew(q); } },
             ...(p ? [{ kind: "ask" as const, pic: tile(p, 28, p.live.status), name: h("b", `Ask ${p.name}`), what: p.job, act: () => { close(); ask.write(p.id, q, []); home.show(p.id); } }] : []),
         ];
     };
@@ -103,13 +103,13 @@ export function find(where: string | null = null, text = ""): void {
         // (a chat is called by its first words: one that's there by its name isn't there a second time for those)
         const words = hits.filter((x) => !(x.from === "you" && !only && named.some((n) => n.kind === "chat" && n.where === x.where && x.text.startsWith(String(n.name).replace(/…$/, "")))));
         rows = [
-            ...(only ? [] : q ? [...named, ...asks(q), ...theirs] : hidden()), ...words.map((x) => ({ ...said(x), ...(only ? {} : { under: "Said" }) })),
-            ...(more ? [{ kind: "more" as const, pic: null, name: "Further back", act: () => { more = false; void search(); } }] : []),
+            ...(only ? [] : q ? [...named, ...asks(q), ...theirs] : hidden()), ...words.map((x) => ({ ...said(x), ...(only ? {} : { under: "Messages" }) })),
+            ...(more ? [{ kind: "more" as const, pic: null, name: "More", act: () => { more = false; void search(); } }] : []),
             ...(only && some ? [{ kind: "ask" as const, pic: icon("search", 15), name: "Look everywhere", act: everywhere }] : []),
         ];
         const els = rows.map((x, k) => h("button.found", { role: "option", type: "button", tabindex: "-1", data: { kind: x.kind }, onclick: x.act, onpointermove: () => { if (i !== k) move(k, false); } }, h("span.found-pic", x.pic), x.kind === "said" ? h("span.found-said", x.name, x.what) : [typeof x.name === "string" ? h("b", x.name) : x.name, h("span.dim", x.what ?? ""), x.end ? h("small", x.end) : null]));
         const down = list.scrollTop;
-        fill(list, els.map((el, k) => [rows[k]!.under && rows[k]!.under !== rows[k - 1]?.under ? h("h4", rows[k]!.under) : null, el]), only && some && !hits.length && !timer ? h("p.dim.find-none", "Nobody said that here.") : null);
+        fill(list, els.map((el, k) => [rows[k]!.under && rows[k]!.under !== rows[k - 1]?.under ? h("h4", rows[k]!.under) : null, el]), only && some && !hits.length && !timer ? h("p.dim.find-none", "No match") : null);
         list.scrollTop = at ? down : 0;
         move(at, false);
     };
@@ -121,7 +121,7 @@ export function find(where: string | null = null, text = ""): void {
     const look = (): void => {
         const q = typed();
         fill(scope, only ? [h("span", `in ${placed(only)}`), h("button.icon-btn", { type: "button", title: "Look everywhere", onclick: everywhere }, icon("close", 11))] : null);
-        input.placeholder = only ? "What was said" : "Search, or ask anything";
+        input.placeholder = only ? "Search" : "Search or ask";
         named = q && !only ? byName(q) : [];
         hits = [];
         theirs = [];

@@ -80,7 +80,7 @@ test("the program can have its settings and its sign-in in another folder", asyn
     const work = path.join(t.home, "work"), boo = t.a.hatch({ name: "Boo", config: work }), obol = t.a.hatch({ name: "Obol" });
     t.a.write(boo, "!say Here.");
     assert.equal(t.a.live(boo).status, "asleep");
-    assert.match(t.lines(boo).at(-1)!.text, /that isn't there any more/);
+    assert.match(t.lines(boo).at(-1)!.text, /is gone/);
     fs.mkdirSync(work);
     for (const id of [boo, obol]) { t.a.write(id, "!say Here."); await t.idle(id); }
     assert.deepEqual([t.entries("Boo").find((e) => e.args)!.config, t.entries("Obol").find((e) => e.args)!.config], [work, process.env.CLAUDE_CONFIG_DIR ?? null]);
@@ -112,7 +112,7 @@ test("when nobody's signed in, the user does it in its terminal, and it answers 
     t.a.write(boo, "!say Here.");
     await until(() => t.a.live(boo).status === "failed");
     assert.equal(t.a.live(boo).needs, "sign-in");
-    assert.match(t.lines(boo).at(-1)!.text, /Nobody's signed in to Claude Code/);
+    assert.match(t.lines(boo).at(-1)!.text, /Not signed in to Claude Code/);
     const enter = async (typed = ""): Promise<void> => { t.a.input(boo, `${typed}\r`); await new Promise((r) => setTimeout(r, 700)); };
     // it changes its mind: it's still not signed in, and nothing is sent again for nothing
     t.a.signIn(boo);

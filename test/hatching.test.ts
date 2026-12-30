@@ -70,7 +70,7 @@ test("it's read back by a program that can do nothing else, and what's left once
 test("it can be asked for in the chat itself, with what it should know: that's shown first", async () => {
     await using t = await agora();
     const id = t.a.begins('!tool hatch {"name":"Boo","job":"Dinner","role":"Cooks","memory":["Ana is allergic to nuts.","- Four of you"]}'), where = chatKey(id), ask = await until(() => t.a.live(where).ask);
-    assert.match(ask.detail, /What it knows from the start:\n- Ana is allergic to nuts\.\n- Four of you/);
+    assert.match(ask.detail, /Memory:\n- Ana is allergic to nuts\.\n- Four of you/);
     t.a.answer(where, ask.id, "yes");
     const boo = await until(() => t.a.people().find((p) => p.name === "Boo"));
     assert.match(fs.readFileSync(path.join(t.home, "assistants", boo.id, "memory", "from-the-chat.md"), "utf8"), /- Ana is allergic to nuts\.\n- Four of you\n$/);

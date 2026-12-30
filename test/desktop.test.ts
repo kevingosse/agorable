@@ -60,11 +60,11 @@ test("an assistant comes out when it's asked to, and goes home", async () => {
     await until(() => pip in t.a.out);
     t.a.write(boo, '!tool change {"what":"you","to":{"out":false}}');
     await until(() => !(boo in t.a.out));
-    assert.deepEqual(t.lines(boo).filter((l) => l.asked).map((l) => [l.asked!.what, l.asked!.answer]), [["Take Boo out on the desktop", "unasked"], ["Take Pip out on the desktop", "unasked"], ["Call Boo back into the window", "unasked"]]);
+    assert.deepEqual(t.lines(boo).filter((l) => l.asked).map((l) => [l.asked!.what, l.asked!.answer]), [["Put Boo on the desktop", "unasked"], ["Put Pip on the desktop", "unasked"], ["Bring Boo back to the window", "unasked"]]);
     // with something else that has to be asked, all of it waits for the answer
     t.a.write(boo, '!tool change {"what":"pip","to":{"out":false,"job":"Plants"}}');
     const q = (await until(() => t.a.live(boo).ask))!;
-    assert.deepEqual([q.what, q.change], ["Change Pip's card", { before: "Job: nothing\nWhere it is: on the desktop", after: "Job: Plants\nWhere it is: in the window" }]);
+    assert.deepEqual([q.what, q.change], ["Change Pip", { before: "Role: nothing\nWhere it is: on the desktop", after: "Role: Plants\nWhere it is: in the window" }]);
     assert.ok(pip in t.a.out);
     t.a.answer(boo, q.id, "yes");
     await until(() => !(pip in t.a.out) && t.a.get(pip).job === "Plants");
@@ -78,7 +78,7 @@ test("the keys that ask from anywhere can be changed, by asking too", async () =
     await until(() => t.a.settings.size === 4);
     t.a.write(boo, '!tool change {"what":"settings","to":{"askKeys":"alt space"}}');
     const q = (await until(() => t.a.live(boo).ask))!;
-    assert.deepEqual(q.change, { before: "Ask from anywhere: Ctrl Space", after: "Ask from anywhere: Alt Space" });
+    assert.deepEqual(q.change, { before: "Quick question: Ctrl Space", after: "Quick question: Alt Space" });
     t.a.answer(boo, q.id, "yes");
     await until(() => t.a.settings.askKeys === "Alt+Space");
     t.a.write(boo, '!tool change {"what":"settings","to":{"askKeys":"q"}}');

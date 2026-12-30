@@ -98,7 +98,7 @@ function ask(method, params) {
 const item = (over, what) => tell(over ? "item/completed" : "item/started", { turnId: turn, item: what });
 const tool = (x, status) => (x.ours ? { type: "mcpToolCall", id: x.id, server: "agorable", tool: x.name, arguments: x.input, status } : x.run !== undefined ? { type: "commandExecution", id: x.id, command: `/bin/zsh -lc '${x.run}'`, cwd: process.cwd(), commandActions: [{ type: "unknown", command: x.run }], status } : { type: "fileChange", id: x.id, status, changes: [{ path: path.resolve(x.write), kind: { type: "add" }, diff: `${x.text}\n` }] });
 const over = (status, error = null) => { const id = turn; turn = null; tell("turn/completed", { turn: { id, status, error, items: [] } }); };
-let mcp = null, named = false, first = true, runsOn = null;
+let mcp = null, named = false, first = true, runsOn = null, naming;
 
 const make = () => pretend({
     get server() { return { url: mcp.url, headers: { Authorization: `Bearer ${process.env[mcp.bearer_token_env_var]}` } }; },
@@ -118,11 +118,11 @@ const make = () => pretend({
     },
     wrote({ user, text, half, title }) {
         if (user !== undefined) {
-            if (!named && first) setTimeout(() => tell("thread/name/updated", { threadName: user.split("\n")[0] }), 50);
+            if (!named && first) naming = setTimeout(() => tell("thread/name/updated", { threadName: user.split("\n")[0] }), 50);
             first = false;
             item(false, theirs.delete(user) ? { type: "functionCallOutput", id: randomUUID(), name: "agorable_message", namespace: null, output: user } : { type: "userMessage", id: randomUUID(), content: [{ type: "text", text: user, text_elements: [] }] });
         }
-        if (title !== undefined) tell("thread/name/updated", { threadName: title });
+        if (title !== undefined) { clearTimeout(naming); tell("thread/name/updated", { threadName: title }); }
         const said = text ?? half;
         if (said === undefined) return;
         const id = randomUUID();

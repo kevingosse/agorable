@@ -29,10 +29,8 @@ export function usual(): Run | null {
 }
 
 /** Where to get those that aren't here, and how to have one that Agorable doesn't know. */
-export const toGet = (at: Where): void => menu([...(missing().length ? [{ title: "Not on this computer" }, ...missing().map((x) => ({ label: x.name, note: `Where to get ${x.program}`, icon: "out" as const, act: () => { window.open(x.site, "_blank"); } })), "-" as const] : []),
-    there.program ? { label: "Another program…", note: "Whoever you ask finds out how to add it", icon: "puzzle", act: () => there.program!(at) } : null, { label: "Look again", note: "If you've just installed one", icon: "search", act: () => void ask.look() }], at);
-export const missingNames = (): string => list(missing().map((x) => x.name));
-export const installedNames = (): string => list(installed().map((x) => `${x.program}${x.version ? ` ${x.version}` : ""}`));
+export const toGet = (at: Where): void => menu([...(missing().length ? [...missing().map((x) => ({ label: `Get ${x.program}`, icon: "out" as const, act: () => { window.open(x.site, "_blank"); } })), "-" as const] : []),
+    there.program ? { label: "Another program…", icon: "puzzle", act: () => there.program!(at) } : null, { label: "Look again", icon: "search", act: () => void ask.look() }], at);
 
 type Model = HarnessInfo["models"][number];
 /** Some come in several strengths, as in "Neon (High)" and "Neon (Low)". Those are together, or the list has no end. */
@@ -44,9 +42,8 @@ function families(models: Model[]): [string, Model[]][] {
 
 // ---------- models that come from somewhere else ----------
 
-const gone = "somewhere that isn't in the settings any more";
 /** Where that is, after its name. */
-export const whereabouts = (s: SourceInfo | undefined, m?: LentModel): string => (!s ? `from ${gone}` : s.here && !m?.away ? "on this computer" : m?.away ? `in ${s.name}'s cloud` : `at ${s.name}`);
+export const whereabouts = (s: SourceInfo | undefined, m?: LentModel): string => (!s ? "not in the settings any more" : s.here && !m?.away ? "on this computer" : m?.away ? `in ${s.name}'s cloud` : `at ${s.name}`);
 /** Of a model that a card has: which one that is. Null: it's one of its program's own. */
 export function lentTo(model: string): { name: string; s: SourceInfo | undefined; m: LentModel | undefined } | null {
     const is = lentOf(model), s = is ? sources.find((x) => x.id === is.source) : undefined, m = s?.models.find((x) => x.id === is!.id);
@@ -54,7 +51,7 @@ export function lentTo(model: string): { name: string; s: SourceInfo | undefined
 }
 const money = (x: number): string => `$${x < 0.1 ? x.toFixed(3) : x.toFixed(2)}`;
 /** What there's to know about one, in a few words. */
-export const about = (m: LentModel): string => [m.size ? `${(m.size / 1e9).toFixed(1)} GB` : "", m.away ? "Not on this computer" : "", m.price ? (m.price.some(Boolean) ? `${money(m.price[0])} read, ${money(m.price[1])} written, for a million tokens` : "Free") : ""].filter(Boolean).join(", ");
+export const about = (m: LentModel): string => [m.size ? `${(m.size / 1e9).toFixed(1)} GB` : "", m.away ? "Cloud" : "", m.price ? (m.price.some(Boolean) ? `${money(m.price[0])} in, ${money(m.price[1])} out` : "Free") : ""].filter(Boolean).join(", ");
 /** What's being started right now. */
 const rising = new Set<string>();
 async function start(s: SourceInfo): Promise<boolean> {
@@ -71,14 +68,14 @@ export function starter(s: SourceInfo, cls = ".btn.small"): HTMLElement {
 function from(id: string, d: Run, change: (x: Run) => void, at: Where): Items {
     const s = sources.find((x) => x.id === id);
     if (!s) return [];
-    const title = { title: s.here ? `${s.name}, on this computer` : s.name }, can = s.models.filter((m) => m.tools), not = s.models.filter((m) => !m.tools), more: Items = s.added && there.source ? ["-", { label: "Other models, or another key", icon: "gear", act: () => there.source!(s) }] : [];
-    if (!s.on) return [title, { label: `Start ${s.name}`, note: "It isn't running", icon: "bolt", act: () => { void start(s).then((is) => { if (!menuIsOpen()) return; if (is) menu(from(id, d, change, at), at); else closeMenus(); }); menu([{ title: `Starting ${s.name}…` }], at); } }];
-    if (!s.speaks.length) return [title, { label: "It wants a key", icon: "gear", act: () => there.source?.(s) }];
-    if (!s.by.length) return [title, ...harnesses.filter((x) => WORKERS.includes(x.id)).map((x) => ({ label: `Get ${x.program}`, note: "It does the work, and asks that model", icon: "out" as const, act: () => { window.open(x.site, "_blank"); } }))];
+    const title = { title: s.name }, can = s.models.filter((m) => m.tools), more: Items = s.added && there.source ? ["-", { label: "Edit…", icon: "gear", act: () => there.source!(s) }] : [];
+    if (!s.on) return [title, { label: `Start ${s.name}`, icon: "bolt", act: () => { void start(s).then((is) => { if (!menuIsOpen()) return; if (is) menu(from(id, d, change, at), at); else closeMenus(); }); menu([{ title: `Starting ${s.name}…` }], at); } }];
+    if (!s.speaks.length) return [title, { label: "Add a key…", icon: "gear", act: () => there.source?.(s) }];
+    if (!s.by.length) return [title, ...harnesses.filter((x) => WORKERS.includes(x.id)).map((x) => ({ label: `Get ${x.program}`, icon: "out" as const, act: () => { window.open(x.site, "_blank"); } }))];
     return [
         title, ...can.map((m): Item => ({ label: m.name, note: about(m), check: d.model === `${m.id}@${s.id}`, act: () => change({ harness: s.by.includes(d.harness) ? d.harness : s.by[0]!, model: `${m.id}@${s.id}` }) })),
-        can.length ? null : { label: "Where to get a model", note: "One that can use tools", icon: "out", act: () => { window.open(s.is === "lmstudio" ? "https://lmstudio.ai/models" : "https://ollama.com/search?c=tools", "_blank"); } },
-        not.length ? { title: `Can't use tools, so nobody can work on ${not.length > 1 ? "these" : "this one"}: ${list(not.map((m) => m.name))}` } : null, ...more,
+        can.length ? null : { label: "Get a model", icon: "out", act: () => { window.open(s.is === "lmstudio" ? "https://lmstudio.ai/models" : "https://ollama.com/search?c=tools", "_blank"); } },
+        ...more,
     ];
 }
 /** The programs that can do the work for one of those. */
@@ -96,12 +93,12 @@ export function modelChip(d: Run, change: (x: Run) => void, { brief = false } = 
         const at = near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.4 });
         // (whether Ollama runs may have changed since. It says so in no time, and nobody waits for it when it doesn't)
         await Promise.race([ask.lookAround().catch(() => {}), new Promise((r) => setTimeout(r, 250))]);
-        const x = is(), off = extensions.find((y) => y.id === d.harness && !y.on), more = installed().filter((y) => y.id !== d.harness), other: Items = sources.map((s): Item => ({ label: s.name, note: s.here ? (s.on ? "On this computer" : "On this computer. It isn't running") : s.speaks.length ? list(s.models.map((m) => m.name).slice(0, 3)) : "It wants a key", check: lentOf(d.model)?.source === s.id, more: true, act: () => menu(from(s.id, d, change, at), at) }));
+        const x = is(), off = extensions.find((y) => y.id === d.harness && !y.on), more = installed().filter((y) => y.id !== d.harness), other: Items = sources.map((s): Item => ({ label: s.name, note: s.here && !s.on ? "Not running" : !s.speaks.length ? "No key" : null, check: lentOf(d.model)?.source === s.id, more: true, act: () => menu(from(s.id, d, change, at), at) }));
         // (one after the other: with all their models at once, nobody would find anything)
-        menu([...(x && x.version !== null ? models(x, at) : [{ title: `${program} ${lacks(d.harness)}` }, off && !x && there.turnsOn ? { label: `Turn ${off.name} on again`, icon: "puzzle" as const, act: () => there.turnsOn!(off) } : null]), more.length || missing().length || there.program ? "-" : null,
-            ...more.map((y) => ({ label: y.name, note: y.program === y.name ? y.plan : y.program, more: true, act: () => (y.models.length > 1 ? menu(models(y, at), at) : change({ harness: y.id, model: "default" })) })),
-            missing().length || there.program ? { label: more.length ? "Others" : "Something else", note: missingNames() || "A program that Agorable doesn't know yet", more: true, act: () => toGet(at) } : null,
-            other.length || there.source ? "-" : null, ...other, there.source ? { label: "Another service…", note: "With its address and a key", icon: "plus", act: () => there.source!(null) } : null], at);
+        menu([...(x && x.version !== null ? models(x, at) : [{ title: `${program} ${lacks(d.harness)}` }, off && !x && there.turnsOn ? { label: `Turn on ${off.name}`, icon: "puzzle" as const, act: () => there.turnsOn!(off) } : null]), more.length || missing().length || there.program ? "-" : null,
+            ...more.map((y) => ({ label: y.name, more: true, act: () => (y.models.length > 1 ? menu(models(y, at), at) : change({ harness: y.id, model: "default" })) })),
+            missing().length || there.program ? { label: "Others", more: true, act: () => toGet(at) } : null,
+            other.length || there.source ? "-" : null, ...other, there.source ? { label: "New service…", icon: "plus", act: () => there.source!(null) } : null], at);
     };
     return h("button.chip.runs-with", { type: "button", title: lent ? `${program} does the work, and asks ${lent.name}` : x && x.version !== null ? `${program} ${x.version}`.trim() : `${program} ${lacks(d.harness)}`, onclick: (e: MouseEvent) => void pick(e) }, brief ? model ?? name : lent ? `${lent.name}, ${whereabouts(lent.s, lent.m)}` : `${name}, ${model ?? "your usual model"}`, icon("down", 12));
 }

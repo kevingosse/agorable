@@ -79,7 +79,7 @@ test("stopped halfway, what it had written stays", async () => {
     await until(() => t.a.snapshot().saying[where]?.text === "It begins like this\n");
     t.a.interrupt(where);
     await until(() => t.lines(where).length === 3);
-    assert.deepEqual(t.lines(where).slice(1).map((l) => [l.from, l.text]), [["it", "It begins like this"], ["app", "You stopped it there"]]);
+    assert.deepEqual(t.lines(where).slice(1).map((l) => [l.from, l.text]), [["it", "It begins like this"], ["app", "Stopped"]]);
     t.a.write(where, "go on");
     await until(() => t.lines(where).at(-1)?.text === "You said: go on");
     t.a.write(where, "!fail rate_limit");

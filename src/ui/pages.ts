@@ -12,9 +12,8 @@ import { composer, draft, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
 import * as home from "./home.ts";
 import type { Page } from "./home.ts";
-import { WHAT, ideas, ideaTile } from "./ideas.ts";
+import { ideas, ideaTile } from "./ideas.ts";
 import { accentOf, face, tile } from "./look.ts";
-import * as memory from "./memory.ts";
 import * as sheets from "./sheets.ts";
 import { modelChip, usual } from "./runs.ts";
 import { ask, awake, chats, failed, lines, on, out, people } from "./state.ts";
@@ -61,13 +60,13 @@ export function beginning(): Page {
             const p = id ? people.get(id) : null;
             if ((p?.id ?? null) === known) return;
             known = p?.id ?? null;
-            fill(hint, p ? h("button", { type: "button", onclick: () => { const text = box.text.value.trim(), files = box.tray.take(); box.text.value = ""; box.text.dispatchEvent(new Event("input")); ask.write(p.id, text, files); home.show(p.id); } }, face(p, 22, p.live.status), h("span", `That sounds like one for ${p.name}`), h("b", `Ask ${p.name}`)) : null);
+            fill(hint, p ? h("button", { type: "button", onclick: () => { const text = box.text.value.trim(), files = box.tray.take(); box.text.value = ""; box.text.dispatchEvent(new Event("input")); ask.write(p.id, text, files); home.show(p.id); } }, face(p, 22, p.live.status), h("b", `Ask ${p.name} instead`)) : null);
         }).catch(() => {}), 150);
     };
     const box = composer({ id: "new", placeholder: "Ask anything", chips: [runs], send });
     const { stage, body } = nest(EGG, "attentive");
     box.text.addEventListener("input", () => { ready(); suggest(); reads(body, box); });
-    const el = h("div.begin", h("div.begin-in", stage, h("h2", "What do you need?"), box.el, hint, under)), first = needs(el, () => run, box.focus);
+    const el = h("div.begin", h("div.begin-in", stage, box.el, hint, under)), first = needs(el, () => run, box.focus);
     box.el.after(first.el);
     if (justAnswered()) ask.getReady(run);
     const refresh = (): void => {
@@ -75,10 +74,10 @@ export function beginning(): Page {
         Object.assign(run, usual());
         chip();
         const before = [...chats.values()].sort((a, b) => b.at - a.at);
-        if (before.length) return fill(under, h("div.lately", h("h3", "Lately"), before.slice(0, all ? undefined : 5).map((c) => { const el = h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", { dir: "auto" }, c.title), h("time", when(c.at))); lifts(el, chatKey(c.id), () => ({ species: "egg", coat: c.shell })); return el; }),
+        if (before.length) return fill(under, h("div.lately", h("h3", "Recent"), before.slice(0, all ? undefined : 5).map((c) => { const el = h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", { dir: "auto" }, c.title), h("time", when(c.at))); lifts(el, chatKey(c.id), () => ({ species: "egg", coat: c.shell })); return el; }),
             !all && before.length > 5 ? h("button.more-of", { onclick: () => { all = true; refresh(); } }, `${before.length - 5} more`) : null));
-        fill(under, people.size ? null : h("section.first-ideas", h("h3", "Or have an assistant"), h("p.dim", WHAT), h("div.ideas", ideas().slice(0, 4).map((x) => ideaTile(x, (i) => sheets.agent(null, i)))),
-            h("div.other-ways", h("button.inline.more-ideas", { onclick: () => sheets.ideas() }, "More ideas"), h("button.inline.something", { onclick: () => sheets.agent() }, "Something else"), h("button.inline.brings", { onclick: sheets.brings }, "One that you have already"))));
+        fill(under, people.size ? null : h("section.first-ideas", h("h3", "Assistants"), h("div.ideas", ideas().slice(0, 4).map((x) => ideaTile(x, (i) => sheets.agent(null, i)))),
+            h("div.other-ways", h("button.inline.more-ideas", { onclick: () => sheets.ideas() }, "More"), h("button.inline.something", { onclick: () => sheets.agent() }, "Something else"), h("button.inline.brings", { onclick: sheets.brings }, "From a folder…"))));
     };
     paint(el, accentOf(EGG.species, EGG.coat));
     drops(el, box.tray);
@@ -94,16 +93,16 @@ function comeDown(from: DOMRect): void {
 /** It wakes up when it's written to, and begins with its memory. */
 export function asleep(p: Person, { read }: { read: () => void }): Page {
     // (or a letter, when so many came since that nothing else is at hand)
-    const id = p.id, name = h("h2"), job = h("p.job"), own = h("p.dim"), { stage, body, dress } = nest(p, "asleep");
+    const id = p.id, name = h("h2"), job = h("p.job"), { stage, body, dress } = nest(p, "asleep");
     const box = composer({ id, placeholder: "", send: (text, files) => { ask.write(id, text, files); read(); } });
     const times = h("section.times"), before = (): void => {
         const last = home.lastSaid(id) ?? lines.get(id)?.findLast((l) => l.letter) ?? null;
         times.hidden = !last;
-        fill(times, last ? [h("h3", "Last time"), h("button", { title: "Read what was said", onclick: read }, h("span", { dir: "auto" }, `${last.letter ? `${last.letter}: ` : last.from === "you" ? "You: " : ""}${plain(last.text)}`), h("time", when(last.at)))] : null);
+        fill(times, last ? [h("h3", "Last time"), h("button", { onclick: read }, h("span", { dir: "auto" }, `${last.letter ? `${last.letter}: ` : last.from === "you" ? "You: " : ""}${plain(last.text)}`), h("time", when(last.at)))] : null);
     };
     const mail = h("p.dim.mail");
     lifts(body.grab, id, () => people.get(id) ?? p, () => body);
-    const el = h("div.begin.asleep", h("div.begin-in", stage, name, job, box.el, mail, times, own));
+    const el = h("div.begin.asleep", h("div.begin-in", stage, name, job, box.el, mail, times));
     // One eye open while something's typed, and back to sleep if it isn't sent.
     let back: ReturnType<typeof setTimeout>;
     box.text.addEventListener("input", () => {
@@ -114,7 +113,7 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
     // (what others wrote to it since it went to sleep)
     const letters = (): void => {
         const all = lines.get(id) ?? [], since = all.slice(all.findLastIndex((l) => l.turn) + 1).flatMap((l) => l.letter ?? []);
-        fill(mail, since.length ? [icon("letter", 14), " ", h("button.inline", { onclick: read }, `${since.length > 1 ? `${since.length} messages` : "A message"} from ${list([...new Set(since)])}`), ": it'll read that when it wakes up."] : null);
+        fill(mail, since.length ? [icon("letter", 14), " ", h("button.inline", { onclick: read }, `${since.length > 1 ? `${since.length} messages` : "A message"} from ${list([...new Set(since)])}`)] : null);
     };
     const refresh = (): void => {
         const now = people.get(id);
@@ -122,27 +121,26 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
         before();
         paint(el, accentOf(now.species, now.coat));
         // (there's only one of it: it isn't here while it's out there)
-        if (id in out) { body.leave(); fill(stage, h("p.is-away", "On your desktop", h("button.inline", { onclick: () => ask.callBack(id) }, "Call it back"))); } else { stage.querySelector(".is-away")?.remove(); dress(now); }
+        if (id in out) { body.leave(); fill(stage, h("p.is-away", "On your desktop", h("button.inline", { onclick: () => ask.callBack(id) }, "Back to the window"))); } else { stage.querySelector(".is-away")?.remove(); dress(now); }
         name.textContent = now.name;
-        box.text.placeholder = box.text.ariaLabel = `Write to ${now.name}, and it wakes up`;
-        fill(job, now.job, now.folder ? h("span.where", { title: "What it works on" }, icon("folder", 13), now.folder) : null,
-            now.times.length ? h("span.where.when-next", { title: "What it does at set times is on its card" }, icon("clock", 13), `Wakes up ${ahead(Math.min(...now.times.map((t) => nextDue(t, Date.now()))))}`) : null);
+        box.text.placeholder = box.text.ariaLabel = `Write to ${now.name}`;
+        fill(job, now.job, now.folder ? h("span.where", { title: "Folder" }, icon("folder", 13), now.folder) : null,
+            now.times.length ? h("span.where.when-next", { title: "Schedule" }, icon("clock", 13), `Wakes up ${ahead(Math.min(...now.times.map((t) => nextDue(t, Date.now()))))}`) : null);
     };
     drops(el, box.tray);
     refresh();
     letters();
-    void ask.memory(id).then((m) => { if (m.files) fill(own, "It starts from ", h("button.inline", { onclick: () => { const p = people.get(id); if (p) void memory.inside(p); } }, "its memory"), "."); });
     return { el, refresh, focus: box.focus, dispose: on("line cleared", (where) => { if (where === id) { letters(); before(); } }) };
 }
 
 export function everybody(): Page {
-    const groups = h("div.everybody"), search = h("input", { type: "search", placeholder: "A name, a job, a folder", "aria-label": "Search", oninput: () => draw() }) as HTMLInputElement;
+    const groups = h("div.everybody"), search = h("input", { type: "search", placeholder: "Search", "aria-label": "Search", oninput: () => draw() }) as HTMLInputElement;
     const el = h("div.all", h("div.all-top", h("label.search", icon("search", 14), search), h("button.btn", { onclick: () => sheets.ideas() }, icon("plus", 14), "New assistant")), groups);
     const touched = (p: Person): number => home.lastSaid(p.id)?.at ?? 0;
     function draw(): void {
         const q = search.value.trim().toLowerCase(), all = [...people.values()].filter((p) => !q || [p.name, p.job, p.folder ?? ""].join(" ").toLowerCase().includes(q)).sort((a, b) => touched(b) - touched(a));
         const group = (name: string, of: Person[]) => (of.length ? [h("h3", name), h("div.people", of.map(one))] : null);
-        redraws(groups, () => fill(groups, group("Awake", all.filter(awake)), group("Asleep", all.filter((p) => !awake(p))), all.length ? null : h("p.dim", q ? "Nobody like that." : "Nobody yet.")));
+        redraws(groups, () => fill(groups, group("Awake", all.filter(awake)), group("Asleep", all.filter((p) => !awake(p))), all.length ? null : h("p.dim", q ? "No match" : "None")));
     }
     function one(p: Person): HTMLElement {
         const said = touched(p), more = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e, { right: true }));

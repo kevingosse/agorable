@@ -18,16 +18,16 @@ suite("Moving in", { concurrency: 3 }, () => {
             fs.mkdirSync(dir);
             fs.writeFileSync(path.join(dir, "CLAUDE.md"), "You keep the bees.");
             await t.app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [f] })) as never; }, dir);
-            await page.click("text=One that you have already");
-            await page.locator(".sheet", { hasText: "It reads CLAUDE.md there" }).waitFor();
+            await page.click('.sheet .idea:has-text("From a folder…"), .begin >> text=From a folder…');
+            await page.locator(".sheet", { hasText: "Reads CLAUDE.md" }).waitFor();
             assert.equal(await page.inputValue('.sheet input[aria-label="Name"]'), "Bees");
-            await page.click(".sheet >> text=Say hello to Bees");
+            await page.click(".sheet >> text=Create");
             await page.waitForSelector(".begin.asleep h2:text('Bees')");
             const a = (await t.call("snapshot")).assistants[0];
             assert.deepEqual([a.folder, a.ownMemory, a.job], [dir, true, ""]);
             await page.click(".head >> text=About");
             await page.click(".card .keeper");
-            await page.click('.menu-item:has-text("Agorable keeps it")');
+            await page.click('.menu-item:has-text("Agorable\'s")');
             await page.waitForSelector(".card .its-memory");
             assert.deepEqual(t.errors, []);
         } finally { await t.close(); }
@@ -43,16 +43,16 @@ suite("Moving in", { concurrency: 3 }, () => {
             const along = page.locator(".sheet .along"), pick = async (f: string): Promise<void> => { await picks(f); await page.click(".sheet .chip.folder"); await page.click(".menu >> text=Another folder…"); };
             assert.equal(await along.isVisible(), false);
             await pick(dir);
-            await along.filter({ hasText: "Claude Code has worked there. The 2 things it remembers will be copied into its memory." }).waitFor();
+            await along.filter({ hasText: "Copies 2 memories of Claude Code" }).waitFor();
             await pick(home);
             await along.waitFor({ state: "hidden" });
             await pick(dir);
             await along.waitFor();
             await page.fill('.sheet input[aria-label="Name"]', "Boo");
-            await page.click(".sheet >> text=Say hello to Boo");
+            await page.click(".sheet >> text=Create");
             await page.waitForSelector(".begin.asleep");
             await t.write("Good morning");
-            await page.locator(".msg.note", { hasText: "Done: copy what Claude Code has learned about tides into its memory. 3 files" }).waitFor();
+            await page.locator(".msg.note", { hasText: "Done: copy the memory of Claude Code about tides. 3 files" }).waitFor();
             assert.equal(await page.locator(".row .count").count(), 0, "that isn't news");
             await page.click(".head >> text=About");
             await page.click(".card .its-memory");
@@ -66,7 +66,7 @@ suite("Moving in", { concurrency: 3 }, () => {
         try {
             await t.call("hatch", { name: "Boo" });
             assert.equal(await title(), "Agorable");
-            const next = async (name: string): Promise<void> => { await page.locator(".set-row", { hasText: "Another Agorable" }).locator("button", { hasText: "New" }).click(); await page.fill(".sheet input", name); await page.click('.sheet [aria-label="violet"]'); await page.click(".sheet >> text=Open it"); };
+            const next = async (name: string): Promise<void> => { await page.locator(".set-row", { hasText: "Other Agorables" }).locator("button", { hasText: "New" }).click(); await page.fill(".sheet input", name); await page.click('.sheet [aria-label="violet"]'); await page.click(".sheet >> text=Create"); };
             await page.click(".side-foot .side-link");
             await next("Work");
             await page.waitForSelector(".set-row .other:has-text('Work')");
@@ -75,7 +75,7 @@ suite("Moving in", { concurrency: 3 }, () => {
             await next("work");
             await page.locator(".sheet .wrong", { hasText: "There's a folder for that name already" }).waitFor();
             await page.click(".sheet >> text=Back");
-            await page.locator(".set-row", { hasText: "This one" }).locator("button").click();
+            await page.locator(".set-row", { hasText: "This Agorable" }).locator("button").click();
             await page.fill(".sheet input", "Home");
             await page.click('.sheet [aria-label="blue"]');
             await page.click(".sheet >> text=Save");

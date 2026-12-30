@@ -22,20 +22,20 @@ test("a chat offers to stay, what it would keep is corrected, and somebody hatch
         await page.waitForSelector(".msg.it");
         await t.write(OFFER);
         await page.waitForSelector(".offer");
-        assert.equal(await page.textContent(".offer p"), "You've told me who's allergic to what. I'm only a chat: the next time you wonder what's for dinner, you'd have to say it all again. An assistant has a role, a personality, and a memory that lasts.");
+        assert.equal(await page.textContent(".offer p"), "I'd remember who's allergic to what.");
         assert.ok(await page.locator(".offer").evaluate((el) => { const r = el.getBoundingClientRect(), l = el.closest(".talk-log")!.getBoundingClientRect(); return r.bottom <= l.bottom + 1 && r.top >= l.top; }), "it's in sight");
         assert.equal(await page.locator(".msg.it .msg-text").last().textContent(), "Pasta, then.");
-        await page.click(".offer >> text=Hatch an assistant…");
+        await page.click(".offer >> text=Hatch…");
         const go = page.locator(".keep footer .main"), field = (label: string) => page.locator(`.keep [aria-label="${label}"]`);
         await page.waitForSelector(".keep-notes li >> nth=1");
-        await page.waitForSelector(".keep-status >> text=Not kept: the price of the pan.");
-        assert.deepEqual([await field("Its role").inputValue(), await field("What it does, and what it never does").inputValue(), await field("Its personality").inputValue()], [DRAFT.job, DRAFT.role, DRAFT.personality]);
+        await page.waitForSelector(".keep-status >> text=Not kept: the price of the pan");
+        assert.deepEqual([await field("Role").inputValue(), await field("Instructions").inputValue(), await field("Its personality").inputValue()], [DRAFT.job, DRAFT.role, DRAFT.personality]);
         await field("Its name").fill("Boo");
         await page.click(".keep .chip >> text=Warm");
         await page.locator(".keep-notes .tick").nth(1).click();
         await page.locator(".keep-notes li > span").first().fill("Ana is allergic to nuts and to eggs.");
-        await field("Something else to remember").fill("There are four of you.");
-        await field("Something else to remember").press("Enter");
+        await field("Something to remember").fill("There are four of you.");
+        await field("Something to remember").press("Enter");
         await page.click('.keep-looks [aria-label="Ghost"]');
         assert.equal(await go.textContent(), "Hatch Boo");
         // (it's still there after a look elsewhere)
@@ -45,7 +45,7 @@ test("a chat offers to stay, what it would keep is corrected, and somebody hatch
         assert.equal(await field("Its name").inputValue(), "Boo");
         assert.deepEqual(await page.locator(".keep-notes li:not(.off) > span").allTextContents(), ["Ana is allergic to nuts and to eggs.", "There are four of you."]);
         // (what's still in the field was meant to be kept as well)
-        await field("Something else to remember").fill("Fish on Fridays.");
+        await field("Something to remember").fill("Fish on Fridays.");
         await go.click();
         await page.waitForSelector(".born:text('Boo')");
         await page.waitForSelector(".card");
@@ -69,7 +69,7 @@ test("a no is for good, and what can't be read back can be written by hand", asy
         await t.write("I like tea\n!draft nothing");
         await page.waitForSelector(".msg.it");
         await t.write(OFFER);
-        await page.click(".offer >> text=No, thanks");
+        await page.click(".offer >> text=No thanks");
         await page.waitForSelector(".offer", { state: "detached" });
         await page.reload();
         await page.waitForSelector(".msg.it");
@@ -77,11 +77,11 @@ test("a no is for good, and what can't be read back can be written by hand", asy
         // (the user can still ask for it)
         await page.click('.head [aria-label="More"]');
         await page.click(".menu-item >> text=Hatch an assistant…");
-        await page.waitForSelector(".keep-status >> text=The chat couldn't be read back.");
+        await page.waitForSelector(".keep-status >> text=Couldn't read the chat.");
         assert.ok(await page.isDisabled(".keep footer .main"));
-        await page.fill('.keep [aria-label="Its role"]', "Tea");
+        await page.fill('.keep [aria-label="Role"]', "Tea");
         await page.fill('.keep [aria-label="Its name"]', "Pip");
-        await page.click(".keep footer >> text=Not now");
+        await page.click(".keep footer >> text=Cancel");
         await page.waitForSelector(".keep", { state: "detached" });
         assert.equal((await t.call("snapshot")).assistants.length, 0);
         assert.deepEqual(t.errors, []);

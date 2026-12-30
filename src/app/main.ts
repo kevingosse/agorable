@@ -74,7 +74,7 @@ function writeDown(what: string): boolean {
 process.on("uncaughtException", (err: unknown) => {
     const is = err instanceof Error ? err.stack ?? err.message : String(err), first = writeDown(`Something went wrong in Agorable: ${is}`);
     if (!app.isReady()) { dialog.showErrorBox("Agorable couldn't start", is); return app.exit(1); }
-    if (first && !leaving) win?.webContents.send("problem", "Something went wrong in Agorable, and it went on. What it was is in problems.txt, in its folder.");
+    if (first && !leaving) win?.webContents.send("problem", "Something went wrong. The details are in problems.txt.");
 });
 process.on("unhandledRejection", (err: unknown) => { writeDown(`Something went wrong in Agorable, and nobody waited for it: ${err instanceof Error ? err.stack ?? err.message : String(err)}`); });
 
@@ -295,8 +295,8 @@ function dressTray(a: Agora): void {
     tray.setContextMenu(Menu.buildFromTemplate([
         { label: `Open ${a.settings.title || "Agorable"}`, click: () => front() }, { type: "separator" },
         // (one that makes the window unreadable has to be turned off from somewhere else)
-        ...looks.map((x) => ({ label: `Without the look of ${x.name}`, click: () => a.turnExtension(x.id, false) })), ...(looks.length ? [{ type: "separator" as const }] : []),
-        { label: "New chat", click: () => front("new") }, ...(desktop?.keys === "ours" ? [{ label: `Ask from anywhere (${written(a.settings.askKeys, MAC)})`, click: () => desktop?.ask() }] : []), ...asks.map((c) => ({ label: `“${c.title}” needs your OK`, click: () => front(`chat:${c.id}`) })), { type: "separator" },
+        ...looks.map((x) => ({ label: `Turn off ${x.name}`, click: () => a.turnExtension(x.id, false) })), ...(looks.length ? [{ type: "separator" as const }] : []),
+        { label: "New chat", click: () => front("new") }, ...(desktop?.keys === "ours" ? [{ label: `Quick question (${written(a.settings.askKeys, MAC)})`, click: () => desktop?.ask() }] : []), ...asks.map((c) => ({ label: `“${c.title}” needs your OK`, click: () => front(`chat:${c.id}`) })), { type: "separator" },
         ...s.slice(0, 20).map((p) => ({ label: `${p.name}: ${afterwards(p.live.line)}`.slice(0, 70), click: () => front(p.id) })), ...(s.length ? [{ type: "separator" as const }] : []),
         ...away, ...(away.length ? [{ type: "separator" as const }] : []),
         { label: "Quit", click: () => app.quit() },
@@ -307,7 +307,7 @@ function stillThere(a: Agora): void {
     const file = path.join(app.getPath("userData"), "told.json");
     if (ASIDE || MAC || !a.settings.stays || fs.existsSync(file)) return;
     try { writeJson(file, { stays: true }); } catch { /* it's said again next time */ }
-    new Notification({ title: "Agorable is still there", body: "Whoever is awake goes on working. It's next to the clock, and that's where you can quit." }).show();
+    new Notification({ title: "Agorable is still running", body: "It's next to the clock." }).show();
 }
 
 /** What starts with the computer is this program, with this folder. (Under the name that Windows knows it by: whether it does is only
@@ -424,8 +424,8 @@ function mayLeave(a: Agora): boolean {
     if (!names.length || down) return true;
     if (ASIDE) return (globalThis as unknown as { mayLeave?: (names: string[]) => boolean }).mayLeave?.(names) ?? true;
     const who = names.length < 2 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`, o = {
-        type: "question" as const, title: "Quit Agorable?", message: `${who} ${names.length > 1 ? "are" : "is"} in the middle of something.`, detail: "Quitting stops the work. Those who go on after a restart are told about it, and can pick it up from there.",
-        buttons: ["Quit anyway", "Stay"], defaultId: 1, cancelId: 1, noLink: true,
+        type: "question" as const, title: "Quit Agorable?", message: `${who} ${names.length > 1 ? "are" : "is"} still working.`,
+        buttons: ["Quit", "Cancel"], defaultId: 1, cancelId: 1, noLink: true,
     };
     return (win ? dialog.showMessageBoxSync(win, o) : dialog.showMessageBoxSync(o)) === 0;
 }

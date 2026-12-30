@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import type { HarnessInfo, Level, Permissions, Started } from "../shared/types.ts";
 import { readJson, writeJson } from "./files.ts";
 import type { Harness, Launch, Link, Report, Seen, Served, Start, Way } from "./harness.ts";
-import { around, asking, base, besides, byLine, cleanEnv, doing, endAll, isFree, isOrIn, locate, piped, reason, short, str, whenOver, withEnv } from "./running.ts";
+import { around, asking, base, besides, byLine, cleanEnv, doing, endAll, isFree, isOrIn, locate, OURS_IS, piped, reason, short, str, whenOver, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 import type { Tool } from "./server.ts";
 
@@ -467,7 +467,7 @@ async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: 
             // (when it's gone, that's told already)
             if (wire.gone) return;
             told = apart;
-            over(isOut(err, met) ? { is: "failed", why: `Nobody's signed in to ${its.name}.`, out: true } : { is: "failed", why: err.message });
+            over(isOut(err, met) ? { is: "failed", why: `Not signed in to ${its.name}.`, out: true } : { is: "failed", why: err.message });
         });
         return true;
     };
@@ -477,9 +477,9 @@ async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: 
         close: () => wire.leave(),
         ways: () => met.methods.flatMap((m): Way[] => {
             const more = obj(obj(m._meta)["terminal-auth"]), name = str(m.name) || str(m.id), about = str(m.description), env = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries(obj(v)).filter((e): e is [string, string] => typeof e[1] === "string"));
-            if (m.type === "terminal") return [{ name, about, run: { ...how, args: [...how.args.slice(0, how.args.length - level.args.length - s.options.length), ...(Array.isArray(m.args) ? m.args.map(String) : [])], env: withEnv(how.env, env(m.env)) } }];
+            if (m.type === "terminal") return [{ name, about, run: { ...how, args: [...how.args.slice(0, how.args.length - level.args.length - s.options.length), ...(Array.isArray(m.args) ? m.args.map(String) : [])], env: withEnv({ ...how.env, ...OURS_IS }, env(m.env)) } }];
             // (one that's written for Node says it's to be done with what it runs on itself, and that's Agorable)
-            if (str(more.command)) return [{ name, about, run: { file: path.isAbsolute(str(more.command)) ? str(more.command) : locate(str(more.command), "") ?? str(more.command), args: [...(more.command === process.execPath ? ["-r", its.plain] : []), ...(Array.isArray(more.args) ? more.args.map(String) : [])], cwd: how.cwd, env: withEnv(how.env, env(more.env)) } }];
+            if (str(more.command)) return [{ name, about, run: { file: path.isAbsolute(str(more.command)) ? str(more.command) : locate(str(more.command), "") ?? str(more.command), args: [...(more.command === process.execPath ? ["-r", its.plain] : []), ...(Array.isArray(more.args) ? more.args.map(String) : [])], cwd: how.cwd, env: withEnv({ ...how.env, ...OURS_IS }, env(more.env)) } }];
             // (it does that by itself, and then the conversation can begin. Others want something that nobody can give them from here)
             return m.type === undefined || m.type === "agent" ? [{ name, about, async go() { await wire.ask("authenticate", { methodId: m.id }); if (!talk) await begin(); } }] : [];
         }),
@@ -573,7 +573,7 @@ export function brought(its: Its): Runner {
                         begins(k);
                         const { stopReason } = await wire.ask("session/prompt", { sessionId: talk.id, prompt: [{ type: "text", text }] }), why = WHY[str(stopReason)];
                         return why ? { wrong: why } : k.last.trim() ? { text: k.last.trim() } : { wrong: "It ended without an answer." };
-                    } catch (err) { return { wrong: err instanceof Refused && err.code === -32000 ? `Nobody's signed in to ${name}.` : `${name}: ${err instanceof Error ? err.message : String(err)}` }; } finally { wire.leave(); }
+                    } catch (err) { return { wrong: err instanceof Refused && err.code === -32000 ? `Not signed in to ${name}.` : `${name}: ${err instanceof Error ? err.message : String(err)}` }; } finally { wire.leave(); }
                 },
             };
         },
