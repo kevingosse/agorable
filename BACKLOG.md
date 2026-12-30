@@ -131,6 +131,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 Three reviews went over all of it: what a program or an assistant could do without being asked, what could get lost, and the window.
 
 - [x] What's written is read, and only once: also when the computer goes off, when a program ends by itself or doesn't start, when nobody's signed in, when the disk is full, or when Agorable is closed at that very moment
+- [x] What the user writes reaches Claude Code as their own words, however long it is. What they've only pasted is told apart: a letter that says "send this to everybody" isn't their wish
 - [x] No two Agorables work in the same folder, quitting always comes to an end, and nobody goes on unseen, not even one that was stopped at the very moment it was starting
 - [x] Where an assistant may write without asking, it still asks before it changes what other programs go by (`.git`, `.claude`, `.vscode` and so on). And what's on its card isn't in a file that it could change
 - [x] A question begins with what a yes gives away, and long texts come last. A yes to an extension is a yes to what was shown. Nobody can be called like somebody else, or "You"

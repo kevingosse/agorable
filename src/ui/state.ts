@@ -7,6 +7,7 @@
 import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, HarnessInfo, Hit, Leaf, LeafText, Line, Live, Looks, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
+import { pasted } from "./pasted.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
 export interface Bridge {
@@ -76,8 +77,8 @@ export const says = new Set<(id: string, what: string, data: unknown) => void>()
 export const failed = (err: unknown): void => { console.error(err); emit("error", err instanceof Error ? err.message : String(err)); };
 const call = (method: string) => (...args: unknown[]): void => { bridge.call(method, ...args).catch(failed); };
 export const ask = {
-    write: call("write") as (id: string, text: string, files: string[]) => void,
-    speak: call("speak") as (room: string, text: string, to: string | null, files: string[]) => void,
+    write: (id: string, text: string, files: string[]): void => call("write")(id, text, files, pasted(text)),
+    speak: (room: string, text: string, to: string | null, files: string[]): void => call("speak")(room, text, to, files, pasted(text)),
     clear: call("clear") as (where: string) => void,
     read: call("read") as (where: string) => void,
     keepFile: (name: string, bytes: Uint8Array) => bridge.call("keepFile", name, bytes) as Promise<string>,
@@ -102,7 +103,7 @@ export const ask = {
     /** Whose job that sounds like, or null. */
     suits: (text: string) => bridge.call("suits", text) as Promise<string | null>,
     /** To nobody in particular: that begins a chat, and says which. */
-    begins: (text: string, files: string[], on: { harness?: string; model?: string; shell?: string }) => bridge.call("begins", text, files, on) as Promise<string>,
+    begins: (text: string, files: string[], on: { harness?: string; model?: string; shell?: string }) => bridge.call("begins", text, files, on, pasted(text)) as Promise<string>,
     getReady: call("getReady") as (on: { harness?: string; model?: string }) => void,
     takeOut: call("takeOut") as (who: string, at?: Point) => void,
     callBack: call("callBack") as (who: string) => void,

@@ -26,6 +26,20 @@ test("those who are awake read what's said, and nobody else", async () => {
     assert.match(t.entries("Moss").find((e) => e.instructions)!.instructions!, /"the-kitchen" \(The kitchen\)\. With the user and Boo, Pip\. Its last message is number 1\./);
 });
 
+test("the very same words right after each other are said once, to the user and in a room", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" });
+    t.a.open({ name: "Kitchen", members: [boo] });
+    t.a.write(boo, '!say Ready.\n!say Ready.\n!say Really ready.\n!tool post {"room":"kitchen","text":"Bread!","last_seen":0}\n!tool post {"room":"kitchen","text":"Bread!","last_seen":0}');
+    await until(() => t.entries("Boo").filter((e) => e.tool === "post").length === 2);
+    await t.idle(boo);
+    assert.deepEqual([t.lines(boo), t.lines("room:kitchen")].map((all) => all.filter((l) => l.from === boo).map((l) => l.text)), [["Ready.", "Really ready."], ["Bread!"]]);
+    assert.deepEqual(t.entries("Boo").filter((e) => e.tool).map((e) => [e.failed, e.text]), [[false, "Said."], [false, "You've just said that, and they have it. It isn't said a second time."], [false, "Said."], [false, "Posted. It's message 1, and that's now the last one you've read there."], [false, "You've just posted that: it's message 1. It isn't posted a second time."]]);
+    // (said again after somebody else has spoken, it's said again)
+    t.a.write(boo, "And now?\n!say Really ready.");
+    await until(() => t.lines(boo).filter((l) => l.text === "Really ready.").length === 2);
+});
+
 test("a number that's behind isn't posted, and what was missed is shown", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" }), k = t.a.open({ name: "kitchen", members: ["boo", "pip"] }), log = () => t.lines("room:kitchen").filter((l) => l.n).map((l) => `${l.n} ${l.from}: ${l.text}`);

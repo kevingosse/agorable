@@ -23,7 +23,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Answer, Ask, Live, Permissions, Saying } from "../shared/types.ts";
 import type { Gate, Harness, Launch, Link, Report, Seen, Served, Way } from "./harness.ts";
-import { plain, short, typing } from "./running.ts";
+import { paste, plain, short, typing } from "./running.ts";
 import type { Ears, Terminal, Terminals } from "./terminals.ts";
 
 export interface Letter {
@@ -35,6 +35,8 @@ export interface Letter {
     proof: string;
     /** The user wrote it to this assistant, who owes them an answer. */
     direct?: boolean;
+    /** What in there they have from somewhere else, and only pasted. */
+    pasted?: string[];
     /** It has already been sent a second time. */
     twice?: boolean;
 }
@@ -87,7 +89,6 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
 /** What begins with "!" is run in the program's own shell, as in its terminal: without a question, and without a receipt. So it's
  *  never typed a second time. */
 const forShell = (l: Letter): boolean => l.how === "type" && l.text.startsWith("!");
-const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
 /** On a screen, a long line is cut anywhere, and what has no form isn't there. */
 const squash = (s: string): string => s.replace(/[\s\p{C}]+/gu, "");
 /** Whether that's still the question that was asked. (One that's longer than its screen may be further down. Another one would be
@@ -509,7 +510,7 @@ export class Session {
     deliver(letter: Letter): void {
         // (the user has written to it since it was told to go: they want it back)
         if (this.stopping && letter.direct) this.resumes = true;
-        this.letters.push({ ...letter, text: plain(letter.text), proof: plain(letter.proof) });
+        this.letters.push({ ...letter, text: plain(letter.text), proof: plain(letter.proof), ...(letter.pasted ? { pasted: letter.pasted.map(plain) } : {}) });
         this.doors.changed();
         void this.pump();
     }
@@ -587,7 +588,7 @@ export class Session {
                 this.letters = this.letters.filter((x) => x !== l);
                 // (a command of the program's own has no receipt)
                 if (typed && /^\/\w/.test(l.text)) this.doors.got([l.id]); else this.sent.push({ ...l, sent: Date.now() });
-                if (typed) { await this.type(l.text); void this.entered(l); }
+                if (typed) { await this.type(l); void this.entered(l); }
                 else try { await this.push!(l.text); } catch {
                     this.sent = this.sent.filter((s) => s.id !== l.id);
                     this.letters.unshift({ ...l, how: "type" });
@@ -618,11 +619,12 @@ export class Session {
             this.terminal.write(this.harness.keys.enter);
         }
     }
-    private async type(text: string): Promise<void> {
+    private async type({ text, pasted = [] }: Pick<Letter, "text" | "pasted">): Promise<void> {
         let done = (): void => {};
         this.typing = new Promise((r) => { done = r; });
-        // (pasted, so that a new line in it isn't an Enter. And after a backslash, Enter is a new line)
-        this.terminal.write(`\x1b[200~${text.replace(/\\$/, "$& ").replace(/\n/g, this.harness.keys.line ?? "$&")}\x1b[201~`);
+        // (after a backslash, Enter is a new line)
+        const all = text.replace(/\\$/, "$& "), parts = this.harness.types?.(all, pasted) ?? [paste(all.replace(/\n/g, this.harness.keys.line ?? "$&"))];
+        for (const [i, p] of parts.entries()) { if (i) await wait(20); this.terminal.write(p); }
         await wait(150);
         this.terminal.write(this.harness.keys.enter);
         await wait(250);
@@ -652,8 +654,8 @@ export class Session {
                 break;
             case "read": {
                 // (nobody is to read the same thing twice, and answer it twice)
-                const is = flat(r.text), again = this.twice.find((l) => flat(l.text) === is && Date.now() - l.sent < LATE_TWICE);
-                if (again && r.refuse && !this.sent.some((l) => flat(l.text) === is)) { this.twice = this.twice.filter((l) => l !== again); return r.refuse; }
+                const is = squash(r.text), again = this.twice.find((l) => squash(l.text) === is && Date.now() - l.sent < LATE_TWICE);
+                if (again && r.refuse && !this.sent.some((l) => squash(l.text) === is)) { this.twice = this.twice.filter((l) => l !== again); return r.refuse; }
                 if (!this.busy) { this.did = []; this.turn = []; }
                 this.busy = true;
                 this.out = this.fresh = false;
@@ -733,7 +735,7 @@ export class Session {
     }
     /** Its receipt: whatever is in there has arrived. */
     private receives(got: string): void {
-        const text = flat(got), here = this.sent.filter((l) => text.includes(flat(l.proof))), direct = here.filter((l) => l.direct);
+        const text = squash(got), here = this.sent.filter((l) => text.includes(squash(l.proof))), direct = here.filter((l) => l.direct);
         this.sent = this.sent.filter((l) => !here.includes(l));
         this.twice.push(...here.filter((l) => l.twice));
         if (here.length) this.doors.got(here.map((l) => l.id));

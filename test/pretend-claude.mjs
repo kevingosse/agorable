@@ -91,12 +91,22 @@ let end = null, told = Promise.resolve(), ran = 0;
 let box = "", dialog = null, slow = 0;
 process.stdin.setRawMode?.(true);
 process.stdin.setEncoding("utf8");
+/** What's longer than what one types is something from elsewhere, and its model is told so: marks that somebody else has made aren't
+ *  taken for that. What's nothing but the path of a picture becomes the picture. */
+let pictures = 0;
+const isPicture = (s) => /\.(png|jpe?g|gif|webp)["']?\s*$/i.test(s) && fs.existsSync(s.trim().replace(/^["']|["']$/g, ""));
+function marked(s) {
+    const parts = s.split(/\n| (?=[A-Za-z]:\\|\/)/), seen = parts.filter(isPicture);
+    if (seen.length) return `${seen.map(() => `[Image #${++pictures}]`).join(" ")} ${marked(parts.filter((p) => p.trim() && !isPicture(p)).join("\n"))}`;
+    const text = s.replace(/\u200b/g, "").replace(/<(?=\/?pasted_content\b)/g, "<\\");
+    return text.length > 800 || text.split("\n").length > 3 ? `\n\n<pasted_content id="1b98">\n${text}\n</pasted_content id="1b98">\n` : text;
+}
 let keys = "";
 process.stdin.on("data", (d) => {
     keys += d;
     for (;;) {
         const paste = /^\x1b\[200~([\s\S]*?)\x1b\[201~/.exec(keys);
-        if (paste) { keys = keys.slice(paste[0].length); if (dialog) journal({ typedInDialog: paste[1] }); else box += paste[1]; continue; }
+        if (paste) { keys = keys.slice(paste[0].length); if (dialog) journal({ typedInDialog: paste[1] }); else box += marked(paste[1]); continue; }
         if (keys.startsWith("\x1b[200~")) return;
         const key = /^(\x1b\[[A-D]|[\s\S])/.exec(keys)?.[0];
         if (!key) return;
@@ -106,6 +116,7 @@ process.stdin.on("data", (d) => {
         else if (key === "\r" && Date.now() < slow) print(`❯ ${box}`);
         else if (key === "\r") { const text = box; if (slow) print("❯ "); box = ""; if (text.trim()) got(text.replaceAll("\r", "\n")); }
         else if (key === "\x1b") { if (turn) { turn.stop = true; turn.asks?.abort(); } }
+        else if (key === "\x15") { box = box.endsWith("\n") ? box.slice(0, -1) : box.slice(0, box.lastIndexOf("\n") + 1); print(`❯ ${box}`); }
         else if (key >= " " && !key.startsWith("\x1b")) box += key;
     }
 });
@@ -170,7 +181,14 @@ async function run() {
     let last = chat ? "" : ".", read = 0;
     while (queue.length && !turn.stop) {
         const text = queue.shift();
-        if ((await hook("UserPromptSubmit", { prompt: text })).decision === "block") { journal({ refused: text }); continue; }
+        const said = await hook("UserPromptSubmit", { prompt: text });
+        if (said.continue === false) { journal({ refused: text }); continue; }
+        if (said.decision === "block") {
+            journal({ refused: text });
+            // (the real one puts it back into its box a moment later, and that's nowhere in its documentation)
+            setTimeout(() => { box = text + box; print(`❯ ${box}`); }, 200);
+            continue;
+        }
         read++;
         journal({ got: text });
         print(`> ${text}`);

@@ -100,19 +100,19 @@ export class Chats {
         return { harness: h, model: model ?? (h === settings.chatsOn || !settings.chatsOn ? settings.chatsModel : "default") };
     }
     /** A new one begins with something to say. */
-    begin(text: string, files: string[] = [], on: On = {}): string {
+    begin(text: string, files: string[] = [], on: On = {}, pasted: string[] = []): string {
         if (!text.trim() && !files.length) throw new Error("There's nothing to ask in that.");
         const now = Date.now(), d = new Date(now), two = (n: number): string => String(n).padStart(2, "0"), title = titleOf(text, files);
         const id = slug(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${title}`, (x) => this.all.has(x) || fs.existsSync(this.a.home.chatOf(x)));
         this.keep({ id, title, named: false, ...this.usual(on), shell: SHELLS.includes(on.shell ?? "") ? on.shell! : freshShell([...this.all.values()]), began: now, at: now, pinned: false, talk: null });
-        this.write(id, text, files);
+        this.write(id, text, files, pasted);
         return id;
     }
-    write(id: string, text: string, files: string[] = []): void {
+    write(id: string, text: string, files: string[] = [], pasted: string[] = []): void {
         const words = plain(text).trim();
         if (!words && !files.length) return;
         const line = this.add(id, { from: "you", text: words, id: randomUUID(), ...(files.length ? { files } : {}) });
-        this.a.gives(chatKey(id), { id: line.id!, text: withFiles(line.text, files), direct: true });
+        this.a.gives(chatKey(id), { id: line.id!, text: withFiles(line.text, files), direct: true, pasted });
         this.rise(id);
     }
 

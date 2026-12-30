@@ -6,6 +6,7 @@
 
 import { button, fill, h, icon, menu, near } from "./dom.ts";
 import { Tray } from "./files.ts";
+import { pasted, remember } from "./pasted.ts";
 import { bridge } from "./state.ts";
 import { there } from "./there.ts";
 
@@ -24,7 +25,7 @@ export interface Box {
 // It's kept on this computer, by the conversation it's for: the window may be closed, or that conversation may go on in the other
 // one, next to its mascot.
 
-interface Begun { text: string; files: string[]; to?: string | null; /** Who has put something in there, when it wasn't the user. */ by?: string | null }
+interface Begun { text: string; files: string[]; to?: string | null; /** Who has put something in there, when it wasn't the user. */ by?: string | null; pasted?: string[] }
 const KEY = "draft:", long = new Map<string, Begun>();
 function begun(id: string): Begun | null {
     try { const s = localStorage.getItem(KEY + id); if (s) return JSON.parse(s) as Begun; } catch { /* then it's none */ }
@@ -32,6 +33,7 @@ function begun(id: string): Begun | null {
 }
 function keep(id: string, b: Begun | null): void {
     long.delete(id);
+    if (b) b = { ...b, pasted: pasted(b.text) };
     // (there's no room for the longest ones: they're here for as long as the window is)
     try { if (b) localStorage.setItem(KEY + id, JSON.stringify(b)); else localStorage.removeItem(KEY + id); } catch { localStorage.removeItem(KEY + id); if (b) long.set(id, b); }
 }
@@ -83,6 +85,7 @@ export function composer({ id, placeholder, chips = [], send }: { id: string; pl
     const shows = (b: Begun | null): void => {
         still = true;
         text.value = b?.text ?? "";
+        remember(b?.pasted ?? []);
         tray.take();
         tray.add(b?.files ?? []);
         to = b?.to ?? to;

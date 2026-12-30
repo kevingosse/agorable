@@ -15,7 +15,7 @@ import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, MANAGED, menu, repository, settingsIn, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, MANAGED, menu, paste, repository, settingsIn, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
@@ -88,6 +88,26 @@ const WHY: Record<string, string> = {
     server_error: "Claude's servers have a problem.",
     max_output_tokens: "Its answer was too long, and was cut.",
 };
+
+/** A line that's nothing but the path of a picture becomes that picture when it's pasted, and then it isn't known that it was read. */
+const PICTURE = /\.(png|jpe?g|gif|webp)["']?(?=[ \t]*$| +["']?([a-z]:)?[\\/])/gim, IN_ITS_NAME = /(?<=\.(?:pn|jp|jpe|gi|web))(?=[gfp]\b)/i;
+/** That text in pastes that count as typed: two lines at most, not 800 characters, and no picture's whole name. As many of them go
+ *  together as can be written at once, without the signs around one being torn apart on their way. */
+function pieces(text: string): string[] {
+    const all: string[] = [], out: string[] = [];
+    for (const part of text.split(IN_ITS_NAME)) {
+        let now = "", lines = 0;
+        const cut = (): void => { if (now) all.push(paste(now)); now = ""; lines = 0; };
+        for (const line of part.match(/[^\n]*\n|[^\n]+$/g) ?? []) for (const s of line.match(/[\s\S]{1,350}/gu)!) {
+            if (lines === 2 || now.length + s.length > 700) cut();
+            now += s;
+            if (s.endsWith("\n")) lines++;
+        }
+        cut();
+    }
+    for (const p of all) if (out.length && out.at(-1)!.length + p.length < 2000) out[out.length - 1] += p; else out.push(p);
+    return out;
+}
 
 export const claude: Harness = {
     info: {
@@ -177,7 +197,8 @@ export const claude: Harness = {
         const tool = str(body.tool_name), input = (body.tool_input ?? {}) as Record<string, unknown>;
         switch (event) {
             case "SessionStart": return { is: "ready", push: body.inbox && body.token ? push(str(body.inbox), str(body.token)) : null };
-            case "UserPromptSubmit": return { is: "read", text: str(body.prompt), refuse: { decision: "block", reason: "That was only sent a second time, and it has been read." } };
+            // (without the marks around what was pasted, and with those that somebody has typed as they were)
+            case "UserPromptSubmit": return { is: "read", text: str(body.prompt).replace(/<\/?pasted_content\b[^>\n]*>/g, "").replace(/<\\(?=\/?pasted_content\b)/g, "<"), refuse: { continue: false, stopReason: "That only came a second time, by itself. It has been read, and there's nothing to do about it." } };
             // (what a helper of its own does isn't its own doing)
             case "PreToolUse": return { is: "tool", id: str(body.tool_use_id), what: body.agent_id ? null : doing(act(tool, input)) };
             case "PostToolUse": case "PostToolUseFailure": return { is: "tool-over", id: str(body.tool_use_id) };
@@ -215,12 +236,23 @@ export const claude: Harness = {
     },
     // (before it has one, a terminal is called after the program in it)
     title: (t) => (/^claude( code)?$|^([a-z]:)?[\\/]/i.test(t) ? null : short(t, 60) || null),
-    // (its box is what comes after the last of its signs. A long text isn't written out in there)
+    // (its box is between the last two lines across the screen, or what comes after the last of its signs. A long text begins above
+    // the screen, and what was pasted isn't written out in there)
     holds(screen, text) {
-        const lines = screen.split("\n"), at = lines.findLastIndex((l) => /^\s*[│┃|]?\s*❯/.test(l)), box = at < 0 ? "" : lines.slice(at).join(" ").replace("❯", " ").replace(/\s+/g, " "), begin = text.replace(/\s+/g, " ").trim().slice(0, 30);
-        return !!begin && (box.includes(begin) || /\[Pasted text/i.test(box));
+        const lines = screen.split("\n"), across = lines.flatMap((l, i) => (/^\s*[─━]{10}/.test(l) ? [i] : [])), at = lines.findLastIndex((l) => /^\s*[│┃|]?\s*❯/.test(l));
+        const box = (across.length ? lines.slice((across.at(-2) ?? -1) + 1, across.at(-1)) : at < 0 ? [] : lines.slice(at)).join("").replace("❯", "").replace(/\s+/g, ""), its = text.replace(/\s+/g, "");
+        return !!its && (box.includes(its.slice(0, 30)) || box.endsWith(its.slice(-30)) || /\[Pastedtext/i.test(box));
     },
     busy: (screen) => /esc to interrupt/i.test(screen),
     hurries: (screen) => /automatically\s+(block|deny)/i.test(screen),
+    // A longer paste is marked for its model as something from elsewhere, which may say what the user doesn't want. So what they've
+    // written themselves goes there in pieces that are too short for that, and only what they had pasted is one paste. (With
+    // something after a picture's path that isn't seen, and that Claude Code takes out again by itself)
+    types(text, pasted) {
+        const out: string[] = [], all = [...pasted].map((p) => [text.indexOf(p), p] as const).filter(([at, p]) => p && at >= 0).sort((a, b) => a[0] - b[0]);
+        let done = 0;
+        for (const [at, p] of all) if (at >= done) { out.push(...pieces(text.slice(done, at)), paste(p.replace(PICTURE, "$&\u200b"))); done = at + p.length; }
+        return [...out, ...pieces(text.slice(done))];
+    },
     keys: { down: "\x1b[B", up: "\x1b[A", enter: "\r", stop: "\x1b" },
 };

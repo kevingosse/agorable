@@ -238,6 +238,9 @@ export interface Harness {
     log?: { at(body: Record<string, unknown>, env: Record<string, string>): string | null; means(line: Record<string, unknown>): Report[] };
     /** The models it can run on, when it can say. */
     models?(): Promise<HarnessInfo["models"]>;
+    /** What's written to its terminal, part after part, for that text to be in its box. pasted: those parts of it that the user has
+     *  from somewhere else. Without it, all of it is one paste. */
+    types?(text: string, pasted: string[]): string[];
     /** line: what a new line is in what's typed there, when that isn't one. */
     keys: { down: string; up: string; enter: string; stop: string; line?: string };
 }

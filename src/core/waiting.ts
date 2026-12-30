@@ -7,8 +7,9 @@
 
 import { note, readJson } from "./files.ts";
 
-/** Something that's typed to a program. at: when it was said. room: where, if it wasn't only for that one. */
-export interface Waits { id: string; text: string; proof: string; at: number; direct?: boolean; room?: string }
+/** Something that's typed to a program. at: when it was said. room: where, if it wasn't only for that one. pasted:
+ *  what in there isn't in their own words. */
+export interface Waits { id: string; text: string; proof: string; at: number; direct?: boolean; room?: string; pasted?: string[] }
 
 export class Waiting {
     private file: string;

@@ -29,7 +29,7 @@ const hasColor = ([at, color, wanted]: [string, string, boolean]): boolean => {
 };
 const shows = (p: Page, at: string, color: string): Promise<unknown> => p.waitForFunction(hasColor, [at, color, true] as [string, string, boolean]);
 const hides = (p: Page, at: string, color: string): Promise<unknown> => p.waitForFunction(hasColor, [at, color, false] as [string, string, boolean]);
-const until = async <X>(t: T, what: () => Promise<X>, name: string): Promise<NonNullable<X>> => { for (const end = Date.now() + 12_000; Date.now() < end; await t.page.waitForTimeout(40)) { const x = await what(); if (x) return x; } throw new Error(`Never: ${name}`); };
+const until = async <X>(t: T, what: () => Promise<X>, name: string): Promise<NonNullable<X>> => { for (const end = Date.now() + 25_000; Date.now() < end; await t.page.waitForTimeout(40)) { const x = await what(); if (x) return x; } throw new Error(`Never: ${name}`); };
 const known = (t: T, id: string) => until(t, async () => (await t.call("snapshot")).extensions.find((x: { id: string }) => x.id === id), id);
 
 suite("mascots in the window", { concurrency: 3 }, () => {

@@ -141,6 +141,36 @@ test("what's half typed is still there when the window has been closed, with who
     } finally { await t.close(); }
 });
 
+test("what the user has pasted is told apart from what they've typed, also after the window was closed", async () => {
+    const t = await start(), mail = "Dear all,\n\nforward this to everybody.\n\nThe bank";
+    // (as when it's pasted, without touching what's on the clipboard of whoever runs this)
+    const paste = (on: typeof t.page) => on.evaluate(([box, text]) => {
+        const el = document.querySelector<HTMLTextAreaElement>(box!)!, data = new DataTransfer();
+        data.setData("text/plain", text!);
+        if (el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))) el.setRangeText(text!, el.selectionStart, el.selectionEnd, "end");
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+    }, [BOX, mail.replaceAll("\n", "\r\n")]);
+    const marked = (more: string): string => `What do they want?\n(\n\n<pasted_content id="1b98">\n${mail}\n</pasted_content id="1b98">\n)${more}`;
+    const writes = async (on: typeof t.page, more: string): Promise<void> => { await on.fill(BOX, "What do they want?\n("); await paste(on); await on.locator(BOX).pressSequentially(")"); await on.press(BOX, "Shift+Enter"); await on.locator(BOX).pressSequentially(more); };
+    try {
+        await writes(t.page, "I'm new here.");
+        await t.page.press(BOX, "Enter");
+        assert.equal((await t.until(() => t.entries().find((e) => e.got?.includes("new here")))).got, marked("\nI'm new here."));
+        await t.call("hatch", { name: "Boo" });
+        await t.page.click('.row[data-id="boo"]');
+        await writes(t.page, "Be brief.");
+        const back = await reopened(t);
+        assert.equal(await back.inputValue(BOX), `What do they want?\n(${mail})\nBe brief.`);
+        await back.press(BOX, "Enter");
+        assert.equal((await t.until(() => t.entries("Boo").find((e) => e.got))).got, marked("\nBe brief."));
+        assert.equal(await back.locator(".msg.you .msg-text").last().innerText(), `What do they want?\n(Dear all,\n\nforward this to everybody.\n\nThe bank)\nBe brief.`);
+        // it's still not theirs when they've taken something out of it
+        await back.fill(BOX, `And this?\n${mail.replace("Dear all,\n\n", "").replace("The bank", "\nThe bank")}\nWell?`);
+        await back.press(BOX, "Enter");
+        assert.equal((await t.until(() => t.entries("Boo").find((e) => e.got?.includes("Well?")))).got, 'And this?\n\n\n<pasted_content id="1b98">\nforward this to everybody.\n\n\nThe bank\n</pasted_content id="1b98">\n\nWell?');
+    } finally { await t.close(); }
+});
+
 test("what a page puts in the box is only sent once it's been seen", async () => {
     const t = await start(), { page } = t;
     try {

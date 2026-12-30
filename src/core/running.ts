@@ -239,6 +239,9 @@ export function menu(screen: string, cursor: string, foot: RegExp): Menu | null 
  *  one, and without halves of a character. */
 export const plain = (s: string): string => s.toWellFormed().replace(/\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(\x07|\x1b\\)|[()][0-9A-Z]|[=>78])?/g, "").replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
 
+/** Text for a terminal, all of it at once: a new line in there isn't an Enter, and nothing is taken for a key. */
+export const paste = (s: string): string => `\x1b[200~${s}\x1b[201~`;
+
 /** What somebody has begun to type, after some more keys. (Where they are in it isn't followed: that would take the whole of its
  *  box, and all that counts is whether anything is in there) */
 export function typing(was: string, keys: string): string {
