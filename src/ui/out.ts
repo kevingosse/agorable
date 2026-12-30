@@ -124,7 +124,7 @@ function waits(): void {
     else if (!q && needs && needs !== needed) {
         needed = needs;
         const program = programOf(x.harness, "The program I run on");
-        say(h("p", needs === "sign-in" ? `Nobody's signed in to ${program}. I can answer once you are.` : needs === "browser" ? `Sign in on the page that ${program} has opened, and I can answer.` : `${program} has something for you to do before I can go on.`), "needs", { offers: [{ label: "Show me", main: true, act: () => desk("show", { where: who }) }] });
+        say(h("p", needs === "sign-in" ? `Nobody's signed in to ${program}. I can answer once you are.` : needs === "browser" ? `Sign in on the page that ${program} has opened, and I can answer.` : needs === "look" ? `Nothing moves in ${program} any more. It may be asking you something.` : `${program} has something for you to do before I can go on.`), "needs", { offers: [{ label: "Show me", main: true, act: () => desk("show", { where: who }) }] });
     }
 }
 on("line", (where, l) => {

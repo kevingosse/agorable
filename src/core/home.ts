@@ -46,6 +46,8 @@ export interface Mail { id: string; at: number; from: string; name: string; text
 export interface Up {
     talk: string | null;
     busy: boolean;
+    /** What went on in the background, and ends with its program. (Nothing in it: only what comes back with the session) */
+    behind?: string[];
     /** Nobody has put it to sleep: its program has ended, some time before this was written. How many times in a row without a turn that
      *  came to its end. */
     down?: boolean;

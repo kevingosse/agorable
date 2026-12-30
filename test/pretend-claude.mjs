@@ -15,6 +15,9 @@
 //   !sh <command>           runs that for real, as an assistant does in its terminal
 //   !last <text>            what it writes at the end of its turn, in its terminal
 //   !wide                   how wide that is, with a line across it
+//   !odd <text>             asks that in its own way, in the middle of a turn, and waits until something was typed there
+//   !later <ms> <text>      leaves that going in the background when its turn is over, and hears of its end (0: it has none)
+//   !timer <ms>             has something set for that time itself
 //   !fail <error>           the turn ends with an error
 //   !ask <text>             asks its model that, when it was told where that is, and writes what it says
 //   !menu <a>,<b>,<c>       a question that no hook tells about, once the turn is over
@@ -176,6 +179,7 @@ async function writes(text, { whole = true, on = false } = {}) {
     if (on) end = () => tell(pieces.length - 1); else await tell(pieces.length - 1);
     print(text);
 }
+const left = [], timers = [];
 const TOOLS = ["say", "post", "tool", "sh", "busy", "block", "run", "write", "hurry"];
 async function run() {
     turn = {};
@@ -209,6 +213,13 @@ async function run() {
             // (as a whole program is when the computer has far too much to do)
             if (order === "freeze") setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, +a), 300);
             if (order === "last") last = rest;
+            if (order === "later") {
+                const task = { id: randomUUID().slice(0, 8), type: "shell", status: "running", description: [b, ...more].join(" "), command: "count" };
+                left.push(task);
+                if (+a) setTimeout(() => { left.splice(left.indexOf(task), 1); queue.push(`<task-notification>${task.description}: it's done</task-notification>`); if (!turn) void run(); }, +a);
+            }
+            if (order === "timer") timers.push({ id: randomUUID().slice(0, 8), schedule: "20 8 30 12 *", recurring: false, prompt: "The tea", next_fire_at: +a });
+            if (order === "odd") journal({ odd: await page(rest) });
             if (order === "wide") { journal({ wide: process.stdout.columns }); print(`${"─".repeat(process.stdout.columns - 9)}its end`); }
             if (order === "busy") await tool("Bash", { command: "sleep", description: "Wait a little" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });
             if (order === "block") {
@@ -247,7 +258,7 @@ async function run() {
     turn = null;
     // (nothing began then, so nothing ends)
     if (!read && !stopped) { if (queue.length) void run(); return; }
-    if (stopped) await hook("Interrupt", { source: "user" }); else { if (!chat) print(last); await hook("Stop", { last_assistant_message: last }); }
+    if (stopped) await hook("Interrupt", { source: "user" }); else { if (!chat) print(last); await hook("Stop", { last_assistant_message: last, background_tasks: left, session_crons: timers }); }
     if (menu) { const all = menu; menu = null; void choose("Which one?\n", all.map((o, i) => `${i + 1}. ${o}`)).then((chose) => journal({ chose })); }
     if (queue.length) void run();
 }

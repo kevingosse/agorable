@@ -20,7 +20,7 @@ import * as path from "node:path";
 import type { HarnessInfo, Permissions } from "../shared/types.ts";
 import type { Gate, Harness, Mute, Report } from "./harness.ts";
 import { read, write } from "./files.ts";
-import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, freeIn, freeOf, isFree, locate, MANAGED, mayIt, printed, really, repository, settingsIn, setupIn, short, str, strays, there, withEnv } from "./running.ts";
+import { A_DAY, around, asking, behind, besides, cleanEnv, doing, folderIn, freeIn, freeOf, isFree, locate, MANAGED, mayIt, printed, really, repository, settingsIn, setupIn, short, str, strays, there, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const NAME = "Grok Build";
@@ -257,7 +257,7 @@ ${words}
             // (it doesn't say who didn't allow that, nor why. When it's the user who has just said no, that's known)
             case "PermissionDenied": return { is: "blocked", id, ...asking(act(tool, (body.toolInput ?? {}) as Json)), why: `${NAME} didn't allow that, and doesn't say why.` };
             // (there's one more when the session ends)
-            case "Stop": return /channel_closed|shutdown/.test(str(body.reason)) ? { is: "nothing" } : { is: "done", last: str(body.lastAssistantMessage) };
+            case "Stop": return /channel_closed|shutdown/.test(str(body.reason)) ? { is: "nothing" } : { is: "done", last: str(body.lastAssistantMessage), behind: behind(body.backgroundTasks, body.sessionCrons) };
             // (its turn is over after a no, and whoever said that is told so)
             case "StopCancelled": return body.reason === "permission_rejected" ? { is: "nothing" } : { is: "stopped" };
             case "StopFailure": {

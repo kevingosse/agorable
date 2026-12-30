@@ -77,7 +77,7 @@ await pretend({
         if (what === "stopped") await tell("StopCancelled", { reason: "user_interrupt", cancelledBy: "user", cancelTrigger: "ctrl_c" });
         if (what === "refused") await tell("StopCancelled", { reason: "permission_rejected", cancelledBy: "user" });
         if (what === "failed") await tell("StopFailure", { error: "server_error", errorDetails: `API error (status 500 Internal Server Error): ${x.why}` });
-        if (what === "done") await tell("Stop", { reason: "end_turn", lastAssistantMessage: x.last });
+        if (what === "done") await tell("Stop", { reason: "end_turn", lastAssistantMessage: x.last, backgroundTasks: x.left.map((l) => ({ id: l.id, type: "shell", status: "running", command: l.run })), sessionCrons: [] });
         return [];
     },
     wrote({ user, text: words }) {

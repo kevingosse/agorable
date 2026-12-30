@@ -96,7 +96,7 @@ await pretend({
         // (its last line may only be there once its hook has been answered)
         if (text !== undefined) setTimeout(() => write("assistant.message", { messageId: randomUUID(), content: text, toolRequests: more ? [{ toolCallId: "1", name: "powershell" }] : [] }), 120);
     },
-    draw({ said, typed, list, busy, waiting, question: q, page }) {
+    draw({ said, typed, list, busy, waiting, question: q, page, left }) {
         if (page !== null) return page;
         const above = ` [Current]  Sessions   Issues   Pull requests   Gists\n\n ● MCP Servers reloaded: 2 servers connected\n${wasOut ? "\nPlease use /login to sign in to use Copilot\n" : ""}${wasOut && signed() ? "\n ● Signed in successfully as somebody!\n" : ""}\n${said.slice(-3).map((t) => ` ❯ ${t.split("\n").join("\n   ")}`).join("\n\n")}`;
         if (q) {
@@ -104,7 +104,7 @@ await pretend({
             const about = [...all.slice(q.from, q.from + SHOWN), ...(q.from || below > 0 ? [[q.from ? `↑ ${q.from} ${below > 0 ? "above" : "lines above"}` : "", below > 0 ? `↓ ${below} more lines below · pgdn/space to view before approving` : "pgup to scroll up"].filter(Boolean).join(" · ")] : [])];
             return `${above}\n\n ! Something · awaiting approval\n${boxed([q.title, "", ...about, "", q.ask, "", ...q.options.map((o, i) => `${i === q.at ? "❯" : " "} ${i + 1}. ${o}`), "", foot()])}`;
         }
-        const under = busy ? ` ◎ Working · 2.7 KiB ctrl+c interrupt${typed ? " · ctrl+q enqueue" : ""}` : list ? ` Interactive · ${MODES[mode]} · /help show help` : ` ← open sidebar · Interactive · ${MODES[mode]} · / commands · ? help · tab next tab`;
+        const under = busy ? ` ◎ Working · 2.7 KiB ctrl+c interrupt${typed ? " · ctrl+q enqueue" : ""}` : list ? ` Interactive · ${MODES[mode]} · /help show help` : left.length ? ` ● Waiting for background shells · 123 B` : ` ← open sidebar · Interactive · ${MODES[mode]} · / commands · ? help · tab next tab`;
         return `${above}\n${waiting.length ? `\n ❯ ${waiting[0]}\n   └ [pending · ↑ recall]\n` : ""}${list ? "\n┃ ❯ /add-dir              Allow file access to a directory\n    /agents               List what helps it" : ""}\n ~/cake                                                        Session: 0 AIC used\n${rule}\n❯ ${typed.replaceAll("\n", "\n  ")}\n${rule}\n${under}                     GPT-6 Luna`;
     },
     questions: {

@@ -159,6 +159,8 @@ test("what's worth telling the user when they're elsewhere", () => {
     assert.deepEqual(worth(line("room:kitchen", { text: "Hello" })), { where: "room:kitchen", title: "Kitchen", body: "Boo: Hello", mine: false });
     const ask: Ask = { id: "1", kind: "tool", what: "Run a command", detail: "npm test", always: false };
     assert.equal(worth({ type: "assistant", assistant: live(ask) })?.title, "Boo needs your OK");
+    const needs = (n: Live["needs"]): string | undefined => { const a = live(null); return worth({ type: "assistant", assistant: { ...a, live: { ...a.live, needs: n } } })?.title; };
+    assert.deepEqual([needs("look"), needs("look"), needs(null), needs("terminal")], ["Boo may need you", undefined, undefined, "Boo needs you"], "each time once");
     assert.equal(worth({ type: "assistant", assistant: live(ask) }), null, "once for each question");
     assert.deepEqual(worth(line("chat:sea", { from: "it", text: "It's **salty**." })), { where: "chat:sea", title: "The sea", body: "It's salty.", mine: true });
     assert.equal(worth(line("chat:sea", { from: "it", text: "I'm looking.", onTheWay: true })), null, "it isn't done yet");

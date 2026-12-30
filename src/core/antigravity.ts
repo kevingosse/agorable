@@ -170,7 +170,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
                 const why = str(body.error);
                 if (/CANCEL/i.test(str(body.terminationReason))) return { is: "stopped" };
                 if (body.terminationReason === "ERROR" || why) return { is: "failed", why: short(why, 240) || "Something went wrong.", out: /not signed in|sign in|log ?in|unauthenticated|invalid_grant|authenticat/i.test(why) };
-                return { is: "done", last: null };
+                return { is: "done", last: null, ...(body.fullyIdle === false ? { behind: "open" as const } : {}) };
             }
             default: return { is: "nothing" };
         }

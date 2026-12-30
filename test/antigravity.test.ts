@@ -36,6 +36,7 @@ test("what its hooks tell", () => {
     // (a helper of its own has the same hooks, and its turns aren't those of the assistant)
     const its = { conversationId: "b", rootConversationId: "a", transcriptPath: "x" };
     assert.deepEqual([agy.report("Stop", its).is, agy.report("PreInvocation", { ...its, invocationNum: 0 }).is, agy.session(its), agy.log!.at(its, {})], ["nothing", "nothing", null, null]);
+    assert.deepEqual([true, false].map((fullyIdle) => agy.report("Stop", { terminationReason: "NO_TOOL_CALL", fullyIdle })), [{ is: "done", last: null }, { is: "done", last: null, behind: "open" }]);
     assert.deepEqual(agy.report("Stop", { terminationReason: "ERROR", error: "You're not signed in" }), { is: "failed", why: "You're not signed in", out: true });
 });
 

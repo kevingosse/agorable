@@ -349,4 +349,4 @@ export class Place {
     private untag(): void { this.tag?.el.remove(); this.tag = null; }
 }
 /** What it's up to, in a few words; or what it's for, when that's nothing. */
-const up = (p: Person): string => (p.live.status === "asleep" ? "asleep" : p.live.status === "idle" ? plain(p.job) || "awake" : p.live.status === "asking" ? "needs your OK" : afterwards(p.live.line));
+const up = (p: Person): string => (p.live.status === "asleep" ? "asleep" : p.live.status === "idle" ? plain(p.job) || "awake" : p.live.status === "asking" && p.live.needs !== "look" ? "needs your OK" : afterwards(p.live.line));

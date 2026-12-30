@@ -43,9 +43,9 @@ import type { Terminals } from "./terminals.ts";
 import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
 import { Waiting } from "./waiting.ts";
 import type { Waits } from "./waiting.ts";
-import { frame, frameRoom, instructions, notice, onTime, refused, REST, split, toDo, waited, what, withFiles, written } from "./words.ts";
+import { cutShort, frame, frameRoom, instructions, notice, onTime, refused, REST, split, toDo, waited, what, withFiles, written } from "./words.ts";
 
-const ASLEEP: Live = { status: "asleep", line: "Asleep", ask: null, waiting: [], stuck: false, needs: null, terminal: false, permissions: null };
+const ASLEEP: Live = { status: "asleep", line: "Asleep", ask: null, waiting: [], stuck: false, behind: [], needs: null, terminal: false, permissions: null };
 const SHOWN = 200, PAGE = 20, MISSED = 10, LATE = 5 * 60_000;
 /** After how long one whose program has ended counts as fallen. */
 const FALLEN = 10_000;
@@ -270,7 +270,7 @@ export class Agora {
         noteAll();
     }
     /** The names of those who are in the middle of something. */
-    busy(): string[] { return [...new Set([...[...this.awake].filter(([, s]) => s.working || s.live.status === "asking").map(([id]) => this.name(id)), ...this.extensions.busy(), ...this.tasks.values()])]; }
+    busy(): string[] { return [...new Set([...[...this.awake].filter(([, s]) => s.working || s.live.behind.length || s.live.status === "asking").map(([id]) => this.name(id)), ...this.extensions.busy(), ...this.tasks.values()])]; }
 
     /** What every program is started with, besides what Agorable itself was. */
     get extra(): Record<string, string> { return this.o.env ?? {}; }
@@ -397,7 +397,7 @@ export class Agora {
     noteUp(): void {
         if (this.closing || !this.ready) return;
         const fallen = [...this.fell].map(([id, { at, ...up }]) => [id, at !== undefined && Date.now() - at > FALLEN ? { ...up, down: true } : up] as const);
-        const all: Record<string, Up> = Object.fromEntries([...fallen, ...[...this.awake].filter(([id]) => id !== chatKey("")).map(([id, s]) => [id, { talk: s.talk, busy: s.working || s.wondering }] as const)]), now = JSON.stringify(all);
+        const all: Record<string, Up> = Object.fromEntries([...fallen, ...[...this.awake].filter(([id]) => id !== chatKey("")).map(([id, s]) => [id, s.up] as const)]), now = JSON.stringify(all);
         if (now !== this.wasUp) { this.wasUp = now; this.home.saveUp(all); }
     }
     private falls(id: string, up: Up): void { this.fell.set(id, { ...up, at: Date.now() }); setTimeout(() => this.noteUp(), FALLEN + 1000).unref(); }
@@ -909,7 +909,7 @@ export class Agora {
                     }
                     // (what it was at may be what ends it)
                     if (why && !s.listened && instead) this.falls(id, instead);
-                    else if (why) { const falls = s.turns ? 1 : (was?.falls ?? 0) + 1; this.falls(id, { talk: falls > 1 ? null : s.talk, busy: s.working, falls }); }
+                    else if (why) { const falls = s.turns ? 1 : (was?.falls ?? 0) + 1; this.falls(id, { ...s.up, busy: s.working, falls, ...(falls > 1 ? { talk: null } : {}) }); }
                     if (!back) this.add(id, { at: Date.now(), from: "app", turn: "down", text: why ? `${why.replace(/[^.!?…”]$/, "$&.")}${unread ? " It hasn't read your last message yet." : ""}` : unread && !again ? "Went to sleep, and hasn't read your last message" : "Went to sleep" });
                     if (!back && !wakes) this.unheard(id, why ? "isn't awake any more" : "went to sleep");
                     // (whoever puts it to sleep doesn't want it to come back to that the next time)
@@ -936,7 +936,8 @@ export class Agora {
         if (first) this.waits.over(id, this.waits.of(id).filter((w) => w.id.startsWith("first:")).map((w) => w.id));
         this.hands(id, s);
         say();
-        if (was?.talk && was.busy && !this.waits.of(id).length) this.note(id, `${was.at === undefined ? "Agorable was restarted" : "Your program ended"} while you were in the middle of something. Go on with it if it still makes sense.`);
+        const cut = was?.talk && !this.waits.of(id).length && cutShort(was.at === undefined ? "Agorable was restarted" : "Your program ended", was);
+        if (cut) this.note(id, cut);
         if (first) this.gives(id, { id: `first:${s.key}`, text: toDo(first), proof: first });
         this.changed(id);
         return s;
@@ -1065,7 +1066,13 @@ export class Agora {
                 return { text: `The user has been asked whether you may wake ${a.name} up. You'll be told what they say: don't wait for it in this turn.` };
             }
             case "sleep":
-                if (args.who === undefined || args.who === "" || args.who === "you" || this.find(args.who)?.id === me) { s.sleepy = true; return { text: "You'll be asleep as soon as this turn is over. Good night." }; }
+                if (args.who === undefined || args.who === "" || args.who === "you" || this.find(args.who)?.id === me) {
+                    // (somebody may be waiting for that)
+                    const left = s.warned ? [] : s.live.behind;
+                    if (left.length) { s.warned = true; return no(`Not yet: what you've left going in the background ends when you go to sleep (${left.join(", ")}). If that's all right, call sleep again.`); }
+                    s.sleepy = true;
+                    return { text: "You'll be asleep as soon as this turn is over. Good night." };
+                }
                 return this.deed(s, tool, args);
             case "look_up": case "change": case "set_time": case "hatch": case "make_room": case "remove": {
                 const { more: rest, ...given } = args;

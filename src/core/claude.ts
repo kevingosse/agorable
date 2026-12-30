@@ -15,7 +15,7 @@ import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, MANAGED, menu, paste, repository, settingsIn, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, base, behind, besides, cleanEnv, doing, folderIn, locate, MANAGED, menu, paste, repository, settingsIn, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
@@ -213,7 +213,7 @@ export const claude: Harness = {
             case "PermissionDenied": return { is: "blocked", id: str(body.tool_use_id), ...asking(act(tool, input)), why: str(body.reason) };
             // (a helper of its own may write too, and that's for its own eyes)
             case "MessageDisplay": return body.agent_id ? { is: "nothing" } : { is: "writes", id: str(body.message_id), text: str(body.delta) };
-            case "Stop": return { is: "done", last: str(body.last_assistant_message) };
+            case "Stop": return { is: "done", last: str(body.last_assistant_message), behind: behind(body.background_tasks, body.session_crons) };
             case "StopFailure": return { is: "failed", why: WHY[str(body.error)] ?? (short(str(body.last_assistant_message) || str(body.error_details) || str(body.error), 200) || "Something went wrong."), out: body.error === "authentication_failed" };
             case "Interrupt": return { is: "stopped" };
             default: return { is: "nothing" };

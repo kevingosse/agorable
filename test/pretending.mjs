@@ -12,6 +12,7 @@
 //   !write <file> <text>    asks too
 //   !two {file, text, run}  that and a command at once: it asks about the file first
 //   !busy <ms>              a tool that takes that long, and that it doesn't ask about
+//   !later <ms> <command>   leaves that going in the background when its turn is over, and hears of its end (0: it has none)
 //   !text <text>            writes that (\n is a new line), and goes on
 //   !half <text>            writes that, and doesn't come to the end of it until it's stopped
 //   !calm <ms>              for that long, its screen looks as if it was done
@@ -65,14 +66,16 @@ export async function call(hook, body) {
  * its.model()         where it asks its model, when it was told that: { at, key, way, name }
  * its.hook(event, x)  tells one of these, and resolves to what others wrote in the meantime (a list): "start" (only when its hooks say
  *                     so) "message" {text} "step" "tool" {id, name, input} "tool-over" {id, name, input} "tool-refused" the same
- *                     "done" {last} "failed" {why} "stopped"
+ *                     "done" {last, left: what goes on in the background} "failed" {why} "stopped"
  * its.wrote(what)     writes that down: { text, more } what it wrote, { user } what it got, { halted } what it was writing when it was stopped (null: a tool),
  *                     { half } what it's writing, before it's stopped, { title }
- * its.draw(state)     its whole screen: { said, typed, list, busy, waiting, question, page }
+ * its.draw(state)     its whole screen: { said, typed, list, busy, waiting, question, page, left }
  * its.questions       what it asks: { run(command), write(file, text) } → { title, options, at, yes, always, lines }. lines: what it's
  *                     about, for one that shows this in pieces and takes no answer before all of it was there. Or false: it just
  *                     does that. Or "no": it isn't allowed to, and nobody's asked
  * its.paste(text)     what becomes of something that's pasted there
+ * its.open            when a tool that it leaves going is over: true, only at its end. Otherwise as soon as it runs
+ * its.deafened        nobody tells it when that has ended
  * its.joins           what was typed while it works is read as soon as there's a moment for it. "told": its hook about that says so
  * its.stopKey         what stops it, and its.refusing: whether its turn is over when it isn't allowed to do something
  * its.asks(question)  for one that has no screen and no keyboard: asks that somewhere else, and resolves to what was chosen
@@ -81,7 +84,7 @@ export async function call(hook, body) {
  * What comes back is for that one: got(text) gives it a message, and stop() stops it.
  */
 export async function pretend(its) {
-    const s = { said: [], typed: "", list: false, busy: false, waiting: [], question: null, page: null };
+    const s = { said: [], typed: "", list: false, busy: false, waiting: [], question: null, page: null, left: [] };
     let drawn = "";
     const draw = () => { if (its.asks) return; const now = its.draw(s); if (now !== drawn) { drawn = now; process.stdout.write(`\x1b[2J\x1b[H${now.replaceAll("\n", "\r\n")}`); } };
     const title = (t) => process.stdout.write(`\x1b]0;${t}\x07`);
@@ -213,6 +216,13 @@ export async function pretend(its) {
             }
             if (order === "write") await tool({ write: a, text: [b, ...more].join(" ") }, (id) => asks(its.questions.write(a, [b, ...more].join(" "), id), a));
             if (order === "busy") await tool({ run: "sleep" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });
+            if (order === "later") {
+                const x = { id: randomUUID(), run: [b, ...more].join(" ") };
+                await its.hook("tool", x);
+                s.left.push(x);
+                if (!its.open) take(await its.hook("tool-over", x));
+                if (+a) setTimeout(async () => { s.left = s.left.filter((o) => o !== x); draw(); if (its.open) await its.hook("tool-over", x); if (!its.deafened) got(`It's done: ${x.run}`); }, +a);
+            }
             if (order === "text") { await wait(ran + 350 - Date.now()); last = rest.replaceAll("\\n", "\n"); s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); }
             if (order === "half") { s.said.push(rest); its.wrote({ half: rest }); draw(); while (!turn.stop) await wait(30); its.wrote({ halted: rest }); }
             if (order === "calm") { s.busy = false; draw(); for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); s.busy = true; }
@@ -229,7 +239,7 @@ export async function pretend(its) {
         s.busy = false;
         turn = null;
         draw();
-        if (stop) await its.hook("stopped"); else if (refused) await its.hook("refused"); else if (failed !== null) await its.hook("failed", { why: failed }); else await its.hook("done", { last });
+        if (stop) await its.hook("stopped"); else if (refused) await its.hook("refused"); else if (failed !== null) await its.hook("failed", { why: failed }); else await its.hook("done", { last, left: s.left });
         if (s.waiting.length) void run();
     }
 

@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
+import { QUIET } from "../src/core/chats.ts";
 import type { Harness } from "../src/core/harness.ts";
 import { agora, folder, until } from "./help.ts";
 
@@ -36,8 +37,8 @@ export async function shown(t: Awaited<ReturnType<typeof begin>>, id: string): P
 
 /** goesOn: whether it goes on by itself when it isn't allowed to do something. Those that don't are told. always: whether a yes can
  *  be meant for all that comes until it goes to sleep. (With some, it could only be meant for good) screen: whether it has a terminal.
- *  waits: it takes nothing while it works. judges: its own judge decides alone, and leaves nothing to the user. start: how Agorable begins with it, when that isn't with this one only. */
-export const works = (on: Pick<Harness, "info" | "keys">, { goesOn = false, always = true, screen = true, waits = false, judges = false, start = () => begin(on as Harness) }: { goesOn?: boolean; always?: boolean; screen?: boolean; waits?: boolean; judges?: boolean; start?: (on: Pick<Harness, "info" | "keys">) => ReturnType<typeof begin> } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
+ *  waits: it takes nothing while it works. judges: its own judge decides alone, and leaves nothing to the user. leaves: it tells what goes on in the background when its turn is over. start: how Agorable begins with it, when that isn't with this one only. */
+export const works = (on: Pick<Harness, "info" | "keys">, { goesOn = false, always = true, screen = true, waits = false, judges = false, leaves = true, start = () => begin(on as Harness) }: { goesOn?: boolean; always?: boolean; screen?: boolean; waits?: boolean; judges?: boolean; leaves?: boolean; start?: (on: Pick<Harness, "info" | "keys">) => ReturnType<typeof begin> } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
 
 test("an assistant gets the user's words as they are, and says something back in its first turn", async () => {
     await using t = await start(on);
@@ -270,6 +271,19 @@ test("one that goes on where it was still does, when its new folder has to be tr
     const starts = (u.entries() as unknown as Entry[]).filter((e) => e.started).map((e) => (e.args as string[]).join(" ")), it = /[0-9a-f]{8}-[0-9a-f-]{27}/.exec(starts.at(-1)!)?.[0];
     assert.ok(it && fs.readFileSync(path.join(u.home, "journal.jsonl"), "utf8").includes(it), "it's started with the session it had");
     assert.equal(u.entries().filter((e) => e.got?.includes("!busy 60000")).length, 1);
+});
+
+if (leaves) test("what it has left going in the background isn't cut off, and it's told when that had to be", async () => {
+    const t = await start(on), one = t.chat("!later 0 count the cakes\n!text I'll tell you."), two = t.chat("!later 2600 bake\n!text It bakes."), left = (id: string): string[] => t.a.live(id).behind;
+    await until(() => left(one).length && t.a.live(one).status === "idle" && left(two).length);
+    assert.match(left(one).join(), /^`count the cakes`$|^a command$/);
+    await until(() => !left(two).length && t.a.live(two).status === "idle");
+    t.a.clock(Date.now() + QUIET + 5000);
+    await until(() => t.a.live(two).status === "asleep");
+    assert.equal(t.a.live(one).status, "idle", "somebody still waits for that");
+    await using u = await t.again();
+    await until(() => (u.entries() as unknown as Entry[]).some((e) => /What you had left going in the background has ended with it: (`count the cakes`|a command)\. Go on/.test(String(e.got))));
+    assert.equal(u.a.live(two).status, "asleep");
 });
 
 test("one task, and something to read and to answer", async () => {

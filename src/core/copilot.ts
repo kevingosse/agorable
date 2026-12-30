@@ -111,6 +111,9 @@ function box(screen: string): { inside: string; under: string } | null {
     return { inside: all.slice(from + 1, to).join(" ").replace(/^\s*❯/, ""), under: all.slice(to + 1).join(" ").trim() };
 }
 
+/** What its last line says when its turn is over, and something isn't. */
+const LEFT = /waiting for background (shells|agents)/i;
+
 /** What cuts Agorable off from it, or makes it something else than a conversation in a terminal. */
 const OURS = new Set(["-p", "--prompt", "-i", "--interactive", "-r", "--resume", "--continue", "--session-id", "--connect", "--cloud", "--acp", "--server", "--headless", "--ui-server", "--stdio", "--port", "--output-format", "-s", "--silent", "-n", "--name", "-C", "--worktree", "--no-custom-instructions",
     "--mode", "--autopilot", "--plan", "--screen-reader", "--decision", "--choice", "--share", "--share-gist", "--trust-folder", "--blind", "-v", "--version", "-h", "--help"]);
@@ -297,7 +300,8 @@ export const copilot: Harness = {
     },
     busy: (screen) => /ctrl\+c interrupt/i.test(box(screen)?.under ?? ""),
     hurries: () => false,
-    rests: (screen) => { const b = box(screen); return !!b && !b.inside.trim() && /\/ commands\b/.test(b.under); },
+    rests: (screen) => { const b = box(screen); return !!b && !b.inside.trim() && (/\/ commands\b/.test(b.under) || LEFT.test(b.under)); },
+    leaves: (screen) => { const left = LEFT.exec(box(screen)?.under ?? "")?.[1]; return left ? [left === "shells" ? "a command" : "somebody who helps it"] : []; },
     async prepare({ look, write, wait }, permissions) {
         // (until it says that it's so, it may do more than the user wants. And it may well show its box before it listens)
         const [mode, says] = MODES[permissions], command = `/permissions ${mode}`, squeezed = (s: string): string => s.replace(/\s+/g, "");

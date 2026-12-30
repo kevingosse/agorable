@@ -1,0 +1,34 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                          │
+│  ╭─╮╭─╮                             │  Getting started                                                   │
+│  ╰─╯╰─╯  Copilot v1.0.129 uses AI.  │  Use the tabs above to explore your sessions and pull requests     │
+│  █ ▘▝ █  Check for mistakes.        │  /model — Switch models across providers, or use Copilot Fusion    │
+│   ▔▔▔▔                              │                                                                    │
+│                                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ● MCP Servers reloaded: 1 server connected
+
+ ❯ GO LEFT please                                                                                      08:33
+
+ ● Sleep in the background · started in background
+
+ All done.
+
+
+
+
+
+
+
+
+
+
+
+ ~/somewhere
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ● Waiting for background shells · 123 B                                                              pretend

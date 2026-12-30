@@ -79,14 +79,15 @@ test("what it writes down", () => {
 });
 
 test("what's on its screen", () => {
-    const names = ["at-rest", "works", "waits", "list", "page", "signed-out", "sign-in", "asks-trust", "asks-change", "asks-new-file", "asks-command", "asks-path", "asks-hook", "asks-long", "asks-long-middle", "asks-long-end", "judged-hook", "judged-change", "judged-command", "judged-long", "judged-path"];
+    const names = ["at-rest", "works", "waits", "waits-behind", "list", "page", "signed-out", "sign-in", "asks-trust", "asks-change", "asks-new-file", "asks-command", "asks-path", "asks-hook", "asks-long", "asks-long-middle", "asks-long-end", "judged-hook", "judged-change", "judged-command", "judged-long", "judged-path"];
     const seen = Object.fromEntries(names.map((name) => { const s = screen(name); return [name, [copilot.rests!(s) && "rests", copilot.busy(s) && "busy", copilot.setup(s) && "set up", copilot.out(s) && "out", copilot.gate(s)?.what].filter(Boolean).join(", ")]; }));
     assert.deepEqual(seen, {
-        "at-rest": "rests", works: "busy", waits: "busy", list: "", page: "", "signed-out": "rests, out", "sign-in": "set up, other",
+        "at-rest": "rests", works: "busy", waits: "busy", "waits-behind": "rests", list: "", page: "", "signed-out": "rests, out", "sign-in": "set up, other",
         "asks-trust": "trust", "asks-change": "tool", "asks-new-file": "tool", "asks-command": "tool", "asks-path": "tool", "asks-hook": "tool", "asks-long": "tool", "asks-long-middle": "tool", "asks-long-end": "tool",
         // (what its own judge didn't say yes to: that's asked in fewer words)
         "judged-hook": "tool", "judged-change": "tool", "judged-command": "tool", "judged-long": "tool", "judged-path": "tool",
     });
+    assert.deepEqual(names.filter((n) => copilot.leaves!(screen(n)).length).map((n) => [n, ...copilot.leaves!(screen(n))]), [["waits-behind", "a command"]], "that's all it shows of what goes on once its turn is over");
     assert.ok(!copilot.out(screen("signed-out").replace(/^(Please use .*)$/m, "$1\n● Signed in successfully as somebody!")), "what it said before is still there");
     const means = (name: string): unknown => copilot.gate(screen(name))!.means;
     assert.deepEqual(means("asks-command"), { yes: 0, no: 2, always: -1 }, "never the one that would be kept in its settings");

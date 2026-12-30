@@ -89,6 +89,41 @@ test("what the user writes arrives as their own words, however long it is, and w
     assert.deepEqual([t.a.waits.of(id), t.a.waits.of(chat)], [[], []]);
 });
 
+test("what it has left going in the background ends when it goes to sleep, and it's told so once", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" });
+    t.a.write(boo, "!later 0 Counting the cakes");
+    await t.idle(boo);
+    t.a.write(boo, "!tool sleep {}\n!say And now?");
+    await until(() => t.lines(boo).some((l) => l.text === "And now?"));
+    await t.idle(boo);
+    assert.match(t.entries("Boo").findLast((e) => e.tool === "sleep")!.text!, /^Not yet: .* \(Counting the cakes\)\. If that's all right, call sleep again\.$/);
+    t.a.write(boo, "!tool sleep {}");
+    await until(() => t.a.live(boo).status === "asleep");
+});
+
+// (alone: those delays are for all the sessions there are)
+test("a question that nobody here knows, in the middle of a turn: the user is told to look, and nothing is typed into it", async () => {
+    const { look } = pace;
+    pace.look = 250;
+    try {
+        await using t = await agora();
+        const boo = t.a.hatch({ name: "Boo" });
+        t.a.write(boo, "!odd Shall I go on like that? (y/n)\n!say done");
+        await until(() => t.a.live(boo).needs === "look");
+        assert.deepEqual([t.a.live(boo).status, t.a.live(boo).line], ["asking", "May need you in its terminal"]);
+        t.a.write(boo, "!say more");
+        await new Promise((r) => setTimeout(r, 900));
+        assert.equal(t.a.live(boo).waiting.length, 1);
+        t.a.input(boo, "y");
+        await new Promise((r) => setTimeout(r, 400));
+        assert.equal(t.a.live(boo).needs, "look", "it still waits for the rest of the answer");
+        t.a.input(boo, "\r");
+        await until(() => t.lines(boo).some((l) => l.text === "more"));
+        assert.deepEqual([t.entries("Boo").find((e) => e.odd !== undefined)!.odd, t.a.live(boo).needs, t.lines(boo).filter((l) => l.from === boo).map((l) => l.text)], ["y", null, ["done", "more"]]);
+    } finally { pace.look = look; }
+});
+
 // (alone: those delays are for all the sessions there are)
 test("a program that was only slow has read it once, although it was sent twice", async () => {
     Object.assign(pace, { look: 500, lost: 700 });

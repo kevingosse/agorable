@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { which } from "../shared/times.ts";
 import { inOrder } from "../shared/types.ts";
 import type { Assistant, Line, RoomInfo, Time } from "../shared/types.ts";
+import type { Up } from "./home.ts";
 
 // ---------- a message ----------
 
@@ -183,6 +184,11 @@ export const onTime = (t: Time, late: string | null): string => `${toDo(t.what)}
 
 /** When the user said no to something, and its program stopped there. */
 export const refused = (what: string): string => `The user said no to this:\n\n${what}\n\nIt wasn't done. Don't try it again, nor the same thing another way. Go on with what's left to do without it, if there's anything, and say what you couldn't do.`;
+
+/** What somebody is told whose program ended too early. Null, when nothing was cut short. */
+export function cutShort(how: string, { busy, behind = [] }: Pick<Up, "busy" | "behind">): string | null {
+    return busy || behind.length ? `${how}${busy ? " while you were in the middle of something" : ""}. ${behind.length ? `What you had left going in the background has ended with it: ${behind.join(", ")}. ` : ""}Go on with it if it still makes sense.` : null;
+}
 
 /** What's asked of it when the user says that's all for now. */
 export const REST = "The user says that's all for now. Write in your memory what you'll need next time, if there's anything new, then call the sleep tool. You don't need to say goodbye.";

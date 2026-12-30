@@ -19,7 +19,7 @@ import type { KeptChat, Up } from "./home.ts";
 import { plain } from "./running.ts";
 import { isGone, ONCE_MORE } from "./session.ts";
 import type { Session } from "./session.ts";
-import { chatting, refused, withFiles } from "./words.ts";
+import { chatting, cutShort, refused, withFiles } from "./words.ts";
 
 /** A program costs memory while it's there, and a chat finds its way back without it. So it's ended once nobody has written
  *  for that long (milliseconds), and there are never more than so many waiting. */
@@ -50,14 +50,16 @@ export class Chats {
         this.a = a;
         for (const c of a.home.chats()) this.all.set(c.id, c);
     }
-    /** Those who were in the middle of an answer when Agorable was closed go on with it. */
+    /** Those who were in the middle of an answer when Agorable was closed go on with it. So do those who had left something going in
+     *  the background: that has ended, or it's something for later that only comes back with them. */
     start(before: Record<string, Up>): void {
         for (const c of [...this.all.values()]) {
-            const where = chatKey(c.id), cut = before[where]?.busy;
+            const where = chatKey(c.id), up = before[where];
             if (c.left) { const { left, ...rest } = c; this.a.waits.add(where, left.map((l) => ({ ...l, proof: l.text, at: c.at, direct: true }))); this.keep(rest); }
             const waits = this.a.waits.of(where).length;
-            if (!waits && !cut) continue;
-            if (this.rise(c.id) && !waits) this.a.note(where, "Agorable was closed while you were answering. Go on with that, if it still makes sense.");
+            if (!waits && !up?.busy && !up?.behind) continue;
+            const cut = !waits && up && cutShort("Agorable was restarted", up);
+            if (this.rise(c.id) && cut) this.a.note(where, cut);
         }
     }
 
@@ -250,11 +252,11 @@ export class Chats {
         return s;
     }
 
-    /** Ends the programs that nobody has needed for a while. */
+    /** Ends the programs that nobody has needed for a while. (What one has left going in the background would end with it) */
     tidy(now: number): void {
         // (unless somebody is signing in there)
         if (this.ahead && now - this.ahead.at > UNUSED && !this.a.isShown(AHEAD)) this.ahead.s.stop();
-        const idle = [...this.all.values()].flatMap((c) => { const where = chatKey(c.id), s = this.a.awake.get(where); return s?.listened && s.live.status === "idle" && !s.live.waiting.length && !this.a.isShown(where) ? [{ c, s }] : []; }).sort((x, y) => y.c.at - x.c.at);
+        const idle = [...this.all.values()].flatMap((c) => { const where = chatKey(c.id), s = this.a.awake.get(where); return s?.listened && s.live.status === "idle" && !s.live.waiting.length && !s.live.behind.length && !this.a.isShown(where) ? [{ c, s }] : []; }).sort((x, y) => y.c.at - x.c.at);
         idle.forEach(({ c, s }, i) => { if (i >= IDLE || now - c.at > QUIET) s.stop(); });
     }
 }

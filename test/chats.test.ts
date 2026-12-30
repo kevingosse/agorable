@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { IDLE, QUIET, titleOf } from "../src/core/chats.ts";
+import { claude } from "../src/core/claude.ts";
 import { chatKey, inOrder } from "../src/shared/types.ts";
 import { agora, until } from "./help.ts";
 
@@ -112,6 +113,43 @@ test("its program ends when nobody needs it, and it goes on where it was", async
     assert.deepEqual([last[last.indexOf("--model") + 1], last.includes("--resume")], ["opus", true]);
 });
 
+test("what it has left going in the background isn't cut off, and it's told when that had to be", async () => {
+    const t = await agora(), id = t.a.begins("!later 0 Counting the cakes\n!text I'll tell you"), where = chatKey(id), other = t.a.begins("!later 400 Baking one more"), its = chatKey(other);
+    await t.idle(where);
+    assert.deepEqual(t.a.live(where).behind, ["Counting the cakes"]);
+    assert.ok(t.a.busy().includes(`“${t.a.chats.get(id).title}”`), "who quits is told");
+    await until(() => t.lines(its).at(-1)?.text === "You said: <task-notification>Baking one more: it's done</task-notification>");
+    await t.idle(its);
+    assert.deepEqual(t.a.live(its).behind, []);
+    t.a.clock(Date.now() + QUIET + 5000);
+    await until(() => t.a.live(its).status === "asleep");
+    assert.equal(t.a.live(where).status, "idle", "somebody still waits for that");
+
+    await using u = await t.again();
+    await until(() => u.entries("chat").some((e) => e.got?.includes("Agorable was restarted. What you had left going in the background has ended with it: Counting the cakes. Go on with it if it still makes sense.")));
+    await u.idle(where);
+    assert.deepEqual([u.a.live(where).behind, u.a.live(its).status], [[], "asleep"]);
+});
+
+test("what Claude Code says about that", () => {
+    const at = new Date(2030, 0, 1, 20, 5).getTime(), says = (background_tasks: unknown, session_crons: unknown = []): unknown => (claude.report!("Stop", { last_assistant_message: ".", background_tasks, session_crons }) as { behind: unknown }).behind;
+    assert.deepEqual(says([{ id: "a", type: "shell", status: "running", description: "ping -n 45 127.0.0.1", command: "ping -n 45 127.0.0.1" }, { id: "b", type: "shell", status: "running", description: "Build it", command: "npm run build" }, { id: "c", type: "subagent", status: "running", description: "Run ping and report done", agent_type: "general-purpose" }, { id: "d", type: "shell", status: "completed", description: "Old" }],
+        [{ id: "e", schedule: "5 20 1 1 *", recurring: false, prompt: "tea is ready", next_fire_at: at }]),
+    [{ id: "a", what: "`ping -n 45 127.0.0.1`" }, { id: "b", what: "Build it" }, { id: "c", what: "Run ping and report done" }, { id: "e", what: "something at 20:05", keeps: true }]);
+    assert.deepEqual([says(undefined, undefined), says([null, 3])], [[], []], "an older one says nothing");
+});
+
+test("what it has set for later itself only comes back with its program, so that's started again, and there's nothing to say", async () => {
+    const t = await agora(), at = new Date(2030, 0, 1, 8, 5).getTime(), id = t.a.begins(`!timer ${at}`), where = chatKey(id);
+    await t.idle(where);
+    assert.deepEqual(t.a.live(where).behind, ["something at 8:05"]);
+    const said = t.lines(where).length;
+    await using u = await t.again();
+    await until(() => u.a.live(where).status === "idle");
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual([u.lines(where).length, u.entries("chat").filter((e) => e.got).length], [said, 1]);
+});
+
 test("there are never many programs waiting for nothing", async () => {
     await using t = await agora();
     const all = Array.from({ length: IDLE + 1 }, (_, i) => t.a.begins(`question ${i}`));
@@ -148,7 +186,7 @@ test("closed in the middle of an answer, it goes on with it", async () => {
     await until(() => t.a.snapshot().saying[where]);
     await using u = await t.again();
     assert.equal(u.lines(where).at(-1)?.text, "And so", "what it had written is kept");
-    await until(() => u.entries("chat").some((e) => e.got?.includes("Agorable was closed while you were answering")));
+    await until(() => u.entries("chat").some((e) => e.got?.includes("Agorable was restarted while you were in the middle of something. Go on with it")));
     await until(() => u.lines(where).at(-1)?.text.startsWith("You said: --- Note, from Agorable"));
 });
 

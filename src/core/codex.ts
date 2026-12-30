@@ -140,7 +140,7 @@ export function means({ method, params: p }: Message, k: Known): Report[] {
         case "turn/completed":
             if (!mine) return [];
             k.turn = null;
-            return [turn!.status === "interrupted" ? { is: "stopped" } : turn!.status === "failed" ? failed(turn!.error, k.account) : { is: "done", last: k.last }];
+            return [turn!.status === "interrupted" ? { is: "stopped" } : turn!.status === "failed" ? failed(turn!.error, k.account) : { is: "done", last: k.last, ...([...k.items.values()].some((i) => i.type === "commandExecution") ? { behind: "open" as const } : {}) }];
         case "item/agentMessage/delta": {
             if (!mine) return [];
             const id = str(p.itemId), text = str(p.delta);

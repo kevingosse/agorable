@@ -161,7 +161,7 @@ test("what an extension says about one, and what's wrong with that", () => {
 
 // ---------- on a stand-in ----------
 
-await works(its, { goesOn: true, screen: false, waits: true, start: () => begin() });
+await works(its, { goesOn: true, screen: false, waits: true, leaves: false, start: () => begin() });
 
 const started = (t: { all(): Entry[] }): Entry[] => t.all().filter((e) => e.started), prompts = (t: { all(): Entry[] }): string[][] => t.all().flatMap((e) => (e.prompt ? [e.prompt as string[]] : [])), says = (t: Awaited<ReturnType<typeof begin>>, who: string, text: string): Promise<unknown> => until(() => t.lines(who).some((l) => l.from === (who.startsWith("chat:") ? "it" : who) && l.text === text));
 

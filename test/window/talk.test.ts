@@ -79,6 +79,21 @@ test("questions: answered in the conversation or in the room, and what was answe
     } finally { await t.close(); }
 });
 
+test("what it has left going in the background is shown under what it said, until that's over", async () => {
+    const t = await start(), { page } = t;
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
+        await t.write("!later 2500 Counting the cakes\n!later 0 Baking\n!later 0 Cooling\n!say I'll tell you.");
+        await page.waitForSelector(".now-behind >> text=In the background: Counting the cakes · Baking · 1 more");
+        assert.equal(await page.locator(".now-behind").getAttribute("title"), "Counting the cakes\nBaking\nCooling");
+        await page.waitForSelector(".now-behind >> text=/^In the background: Baking · Cooling$/");
+        await t.call("stop", "boo");
+        await page.waitForSelector(".now-behind", { state: "detached" });
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("a file shows what would change, and what's blocked can be allowed in the user's own words", async () => {
     const t = await start(), { page } = t;
     try {

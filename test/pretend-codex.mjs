@@ -103,7 +103,7 @@ const make = () => pretend({
     get server() { return { url: mcp.url, headers: { Authorization: `Bearer ${process.env[mcp.bearer_token_env_var]}` } }; },
     get chat() { return !named; },
     model: () => from(runsOn),
-    joins: true, together: true,
+    joins: true, together: true, open: true, deafened: true,
     async hook(what, x = {}) {
         if (what === "step") { const all = others.splice(0); for (const t of all) item(false, { type: "functionCallOutput", id: randomUUID(), name: "agorable_message", namespace: null, output: t }); return all; }
         if (what === "tool") item(false, tool(x, "inProgress"));

@@ -134,6 +134,8 @@ Three reviews went over all of it: what a program or an assistant could do witho
 - [x] What the user writes reaches Claude Code as their own words, however long it is. What they've only pasted is told apart: a letter that says "send this to everybody" isn't their wish
 - [x] No two Agorables work in the same folder, quitting always comes to an end, and nobody goes on unseen, not even one that was stopped at the very moment it was starting
 - [x] Where an assistant may write without asking, it still asks before it changes what other programs go by (`.git`, `.claude`, `.vscode` and so on). Where it decides by itself, that's looked at by its judge first. And what's on its card isn't in a file that it could change
+- [x] These programs change with every week. When one asks something in words that nobody here knows yet, its terminal stands still: after half a minute the user is told to have a look, and nothing is typed into it
+- [x] What somebody has left going in the background (a command, a helper, a reminder of its own) is shown, isn't cut off, and is named before Agorable is closed. After a restart it's told what ended. Claude Code, Codex, Antigravity, Copilot and Grok were all watched doing it; programs from extensions don't say so
 - [x] A question begins with what a yes gives away, and long texts come last. A yes to an extension is a yes to what was shown. Nobody can be called like somebody else, or "You"
 - [x] No message can hold up the window, whatever it's made of
 - [x] A question takes no answer before anybody could have read it: not from the click that answered the one before, nor before a long one was read to its end

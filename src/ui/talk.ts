@@ -430,6 +430,7 @@ export class Talk {
         const { status, line: doing, stuck, waiting, needs } = p.live, program = programOf(p.harness, "the program it runs on");
         // (its terminal comes up by itself: this is for whoever went back)
         if (needs === "terminal") return h("div.now-line.warn", icon("warn", 14), h("b", `${program} has something for you to do first`), h("span.grow"), h("button.btn.small.main", { onclick: () => home.terminal(p.id) }, "Show me"));
+        if (needs === "look") return h("div.now-line.warn", icon("warn", 14), h("b", `Nothing moves in ${program} any more. It may be asking you something`), h("span.grow"), h("button.btn.small.main", { onclick: () => home.terminal(p.id) }, "Have a look"), this.stop(p));
         if (needs === "browser") return h("div.now-line.warn", icon("warn", 14), h("b", `Sign in on the page that ${program} has opened`), h("span.grow"), h("button.btn.small", { title: "If it's closed, or if there's none", onclick: () => ask.signIn(p.id) }, "Open it again"));
         // (it's being asked how, right above)
         if (p.live.ask?.kind === "choice") return h("div.now-line");
@@ -439,8 +440,9 @@ export class Talk {
             status === "starting" ? null : h("button.btn.small", { onclick: () => ask.again(p.id) }, "Send again"), p.live.terminal ? h("button.btn.small", { onclick: () => home.terminal(p.id) }, "See why") : null);
         if (status === "thinking" || status === "starting") return h("div.now-line", h("i.dots3"), this.now ? "Writing" : this.chat && status === "starting" ? "Starting" : doing, h("span.grow"), status === "thinking" ? this.stop(p) : null);
         if (status === "working") return h("div.now-line", h("b", { html: inline(doing) }), h("span.grow"), this.stop(p));
-        const enough = status === "idle" && p.rests;
-        return h("div.now-line", enough ? [h("span.grow"), h("button.chip.enough", { title: "It writes down what it'll need, and goes to sleep", onclick: () => ask.rest(p.id) }, icon("moon", 13), "That's all for now")] : null);
+        // (it may be waiting for that itself, and nothing else would show it)
+        const enough = status === "idle" && p.rests, behind = status === "idle" ? p.live.behind : [], more = behind.length - 2;
+        return h("div.now-line", behind.length ? [icon("clock", 14), h("span.now-behind", { html: inline(`In the background: ${[...behind.slice(0, 2), ...(more > 0 ? [`${more} more`] : [])].join(" · ")}`), title: behind.join("\n") })] : null, enough ? [h("span.grow"), h("button.chip.enough", { title: "It writes down what it'll need, and goes to sleep", onclick: () => ask.rest(p.id) }, icon("moon", 13), "That's all for now")] : null);
     }
     private stop(p: Other): HTMLElement { return h("button.btn.small", { onclick: () => ask.interrupt(p.id) }, icon("stop", 12), "Stop"); }
     private inRoom(r: RoomInfo): (HTMLElement | null)[] {

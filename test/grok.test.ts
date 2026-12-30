@@ -48,7 +48,9 @@ test("what its hooks tell", () => {
     assert.match(String(what(14)[2]), /^Create sub\.txt with yes\nCreate a file named sub\.txt/);
     assert.deepEqual(what(17).slice(0, 2), [null, "Write a file"], "what a helper does isn't said, but it may be asked about");
     assert.deepEqual(told[23], { is: "failed", why: "permission-denied: I'm sorry, I can't help with that request.", out: false });
-    assert.deepEqual(told[24], { is: "done", last: "done" });
+    assert.deepEqual(told[24], { is: "done", last: "done", behind: [] });
+    assert.deepEqual(grok.report("Stop", { reason: "end_turn", lastAssistantMessage: "It runs.", backgroundTasks: [{ id: "a", type: "shell", status: "running", command: "ping -n 30 127.0.0.1" }, { id: "b", type: "subagent", status: "running", description: "Read all of it", agentType: "general" }], sessionCrons: [{ id: "c", schedule: "every 5 minutes", recurring: true, prompt: "Look again" }] }),
+        { is: "done", last: "It runs.", behind: [{ id: "a", what: "`ping -n 30 127.0.0.1`" }, { id: "b", what: "Read all of it" }, { id: "c", what: "something every 5 minutes", keeps: true }] });
     assert.deepEqual(grok.report("Stop", { reason: "channel_closed" }), { is: "nothing" }, "there's one more when it's closed");
     assert.equal((grok.report("StopFailure", { error: "authentication_failed" }) as { out: boolean }).out, true);
 });

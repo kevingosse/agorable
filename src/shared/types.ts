@@ -199,10 +199,12 @@ export interface Live {
     waiting: string[];
     /** They should have by now. */
     stuck: boolean;
+    /** What it has left going in the background when its last turn was over, each in a few words. All of that ends with its program. */
+    behind: string[];
     /** The program it runs on needs the user. terminal: there's something to do in its own terminal now, to set it up or to sign
      *  in. sign-in: nobody's signed in, and that has to be begun. browser: they're signing in where it has opened that, and it
-     *  waits until they have. */
-    needs: "terminal" | "sign-in" | "browser" | null;
+     *  waits until they have. look: nothing moves in its terminal any more, so it may be asking something there that isn't known. */
+    needs: "terminal" | "sign-in" | "browser" | "look" | null;
     /** Whether it has a terminal to look at. */
     terminal: boolean;
     /** What it runs with now, whatever was chosen since. */

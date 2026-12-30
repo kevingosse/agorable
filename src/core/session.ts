@@ -22,7 +22,8 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Answer, Ask, Live, Permissions, Saying } from "../shared/types.ts";
-import type { Gate, Harness, Launch, Link, Report, Seen, Served, Way } from "./harness.ts";
+import type { Behind, Gate, Harness, Launch, Link, Report, Seen, Served, Way } from "./harness.ts";
+import type { Up } from "./home.ts";
 import { paste, plain, short, typing } from "./running.ts";
 import type { Ears, Terminal, Terminals } from "./terminals.ts";
 
@@ -79,6 +80,9 @@ export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 3
 export const ONCE_MORE = [2500, 10_000];
 /** Unless it says that there's no such session any more. */
 export const isGone = (why: string): boolean => /\bno\b[^.:]{0,40}\b(conversation|session|thread|rollout)\b|\b(conversation|session|thread|rollout)\b[^.]{0,80}\b(not found|unknown|expired|missing|(isn't|is not|doesn't|does not|wasn't|was not|couldn't be|could not be) (there|exist|found))\b|\bcan't go on with a conversation\b/i.test(why);
+/** How many times in a row its screen may look the same while it works. (With its animations off, Claude Code stands still for up to
+ *  ten seconds before it begins to count them) */
+const STILL = 15;
 /** For how long something that was sent twice may still come a second time. */
 const LATE_TWICE = 60_000;
 /** Nobody has read what a tool said and begun to answer in less than that. */
@@ -103,6 +107,8 @@ export class Session {
     did: string[] = [];
     /** It asked to go to sleep once this turn is over. */
     sleepy = false;
+    /** It knows by now that what it has left going ends when it does. */
+    warned = false;
     /** How many turns came to an end by themselves. */
     turns = 0;
     /** The program's own name for this session, to go on with it another time. One in which nothing was said yet can't be found again:
@@ -156,6 +162,8 @@ export class Session {
      *  began, with how much it had done before. */
     private tools = new Map<string, string | null>();
     private ran = 0;
+    /** What it has left going when its last turn was over. */
+    private behind: Behind[] = [];
     private batch: { at: number; did: number } | null = null;
     private asks: { ask: Ask; answer: (a: Answer | number) => void }[] = [];
     /** What it's writing now, and the last thing it wrote before that. */
@@ -168,6 +176,11 @@ export class Session {
     private reading: Promise<void> = Promise.resolve();
     /** What it wrote last in this turn, as it's written down there. Null: nothing since the last thing it did. */
     private words: string | null = null;
+    /** What was on its screen while it worked, how often it was the same, and since when it has moved again. frozen: that was too often. */
+    private lately = { screen: "", same: 0, moved: 0 };
+    private frozen = false;
+    /** When the user has typed there last. */
+    private typed = 0;
     /** What runs, and may ask something on its screen. */
     private may = new Map<string, Seen>();
     private watching = false;
@@ -211,13 +224,15 @@ export class Session {
         this.cwd = how.cwd;
         this.screen = !served || !!served.at;
         this.terminal = served ? this.joins(terminals, how, served, ears) : terminals.start(this.key, how, ears);
-        this.clock = setInterval(() => { doors.changed(); void this.lost(); if (this.ready && !this.busy) void this.dialog(); }, pace.look);
+        this.clock = setInterval(() => { doors.changed(); void this.lost(); void this.moves(); if (this.ready && !this.busy) void this.dialog(); }, pace.look);
         if (!served) void this.begin();
     }
 
     /** Whether it ever got as far as listening. */
     get listened(): boolean { return this.ready; }
     get working(): boolean { return this.busy; }
+    /** Where it is, to go on with that another time. */
+    get up(): Up { return { talk: this.talk, busy: this.busy || this.wondering, ...(this.behind.length ? { behind: this.behind.filter((b) => !b.keeps).map((b) => b.what) } : {}) }; }
     /** What it runs on. */
     get on(): string { return this.harness.info.id; }
     /** The user has said that it never has to ask. (What it says about itself can take that back. But anything that runs there can
@@ -225,13 +240,13 @@ export class Session {
     get free(): boolean { return this.level === "never" && this.permissions === "never"; }
     get live(): Live {
         const ask = this.asks[0]?.ask ?? null;
-        const status = ask || this.setting || this.elsewhere ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
-        const line = { asking: ask ? "Needs your OK" : this.setting ? "Needs you in its terminal" : "Waits until you've signed in", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
-        return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, needs: this.setting ? "terminal" : this.elsewhere ? "browser" : this.out ? "sign-in" : null, terminal: this.screen || this.setting, permissions: this.permissions };
+        const status = ask || this.setting || this.elsewhere || this.frozen ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
+        const line = { asking: ask ? "Needs your OK" : this.setting ? "Needs you in its terminal" : this.frozen ? "May need you in its terminal" : "Waits until you've signed in", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
+        return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, behind: this.behind.map((b) => b.what), needs: this.setting ? "terminal" : this.elsewhere ? "browser" : this.out ? "sign-in" : this.frozen ? "look" : null, terminal: this.screen || this.setting, permissions: this.permissions };
     }
     /** Something should have arrived by now, or it should have started. */
     private get stuck(): boolean {
-        if (this.asked || this.setting || this.elsewhere || this.ended) return false;
+        if (this.asked || this.setting || this.elsewhere || this.frozen || this.ended) return false;
         if (!this.ready) return Date.now() - this.began > pace.start;
         return this.halfTyped ? this.letters.length > 0 : !this.tools.size && this.sent.some((l) => !forShell(l) && Date.now() - l.sent > pace.late);
     }
@@ -266,6 +281,7 @@ export class Session {
         const screen = await this.terminal.look();
         if (this.ended) return false;
         if (this.harness.setup(screen)) { this.sets(); return true; }
+        if (this.harness.leaves && this.ready && !this.busy) this.behind = this.harness.leaves(screen).map((what) => ({ id: "", what }));
         // (that's known before anything was asked then. Later on, the end of a turn says it)
         if (this.fresh && !this.out && this.harness.out(screen)) { this.out = true; this.doors.changed(); }
         else if (this.out && this.harness.drops && this.ready && !this.setting && this.harness.rests?.(screen) && !this.harness.out(screen)) { this.isIn(); this.doors.changed(); void this.pump(); }
@@ -551,7 +567,7 @@ export class Session {
     private get asked(): boolean { return this.asks.some((a) => a.ask.kind !== "wake" && a.ask.kind !== "change"); }
     /** Whether it has asked for something in Agorable, and the user hasn't said anything yet. */
     get wondering(): boolean { return this.asks.some((a) => a.ask.kind === "wake" || a.ask.kind === "change"); }
-    private get mayType(): boolean { return !this.asked && !this.setting && !this.choosing && !this.tools.size && !this.halfTyped; }
+    private get mayType(): boolean { return !this.asked && !this.setting && !this.frozen && !this.choosing && !this.tools.size && !this.halfTyped; }
     private get halfTyped(): boolean { return !!this.half.trim(); }
 
     /** The next one that can go now: what others wrote may have to wait for a hook that takes it along (see gives), and all that
@@ -646,6 +662,7 @@ export class Session {
     private async hears(r: Report, gone: AbortSignal): Promise<unknown> {
         // (whatever it still begins with now comes to nothing)
         if (this.stopping) return r.answer ?? null;
+        if (r.is !== "nothing") this.goesOn();
         switch (r.is) {
             case "ready":
                 this.push = r.push;
@@ -688,6 +705,7 @@ export class Session {
                 this.halted = null;
                 if (this.about === r.id) this.gone();
                 this.tools.delete(r.id);
+                this.behind = this.behind.filter((b) => b.id !== r.id);
                 this.ran = Date.now();
                 this.may.delete(r.id);
                 if (!this.tools.size) this.doing = "";
@@ -726,7 +744,7 @@ export class Session {
                 return said === null ? null : r.reply(typeof said === "number" ? "yes" : said);
             }
             case "done": case "failed": case "stopped":
-                if (r.is === "done" && r.last === null) this.ends(); else this.over(r);
+                if (r.is === "done" && r.last === null) this.ends(r); else this.over(r);
                 break;
         }
         this.doors.changed();
@@ -768,11 +786,17 @@ export class Session {
         this.settle(false, last);
         const { did, owed } = this;
         this.busy = false;
+        this.goesOn();
         this.doing = "";
         this.did = [];
         this.owed = false;
         const { turn } = this;
         this.turn = [];
+        if (r.is === "done") {
+            const open = [...this.tools].flatMap(([id, what]) => (what ? [{ id, what: what.replace(/^Running (?=`)/, "") }] : []));
+            this.behind = r.behind !== "open" ? r.behind ?? [] : open.length ? open : [{ id: "", what: "something" }];
+            if (!this.behind.length) this.warned = false;
+        }
         this.tools.clear();
         this.may.clear();
         this.asks = this.asks.filter((a) => a.ask.kind !== "tool");
@@ -794,14 +818,35 @@ export class Session {
     }
     /** The same, for one that only writes down what it wrote last. It isn't kept waiting for that: the last line may come only
      *  once its hook has been answered. */
-    private ends(): void {
+    private ends(r: Extract<Report, { is: "done" }> = { is: "done", last: null }): void {
         if (this.ending) return;
         this.ending = (async () => {
             for (let left = 20; left && this.words === null && !this.wrong && !this.ended; left--) { await wait(150); await this.follow(); }
-        })().then(() => { this.ending = null; if (this.ended) return; this.over(this.wrong ?? { is: "done", last: this.words ?? "" }); this.doors.changed(); });
+        })().then(() => { this.ending = null; if (this.ended) return; this.over(this.wrong ?? { ...r, last: this.words ?? "" }); this.doors.changed(); });
     }
 
     // ---------- what it doesn't tell ----------
+
+    // Its screen always moves while it works, if only for the seconds that it counts. When nothing has moved there for a while, it may
+    // well be waiting for an answer: these programs change with every week, and a question in other words isn't one that's known
+    // here. Nobody would ever hear of it, so the user is told to look.
+    private async moves(): Promise<void> {
+        const works = (): boolean => !this.link && this.ready && this.busy && !this.ended && !this.asks.length && !this.choosing && !this.setting;
+        if (!works()) { this.goesOn(); return; }
+        const screen = await this.terminal.look(), { lately } = this, same = screen === lately.screen;
+        if (!works()) return;
+        // (what they type there moves it, too)
+        this.lately = { screen, same: same ? lately.same + 1 : 0, moved: same || Date.now() - this.typed < pace.look ? 0 : lately.moved + 1 };
+        if (this.frozen ? this.lately.moved > 1 : this.lately.same < STILL) this.goesOn(false); else if (!this.frozen) { this.frozen = true; this.doors.changed(); }
+    }
+    /** It does something again. */
+    private goesOn(anew = true): void {
+        if (anew) this.lately = { screen: "", same: 0, moved: 0 };
+        if (!this.frozen) return;
+        this.frozen = false;
+        this.doors.changed();
+        void this.pump();
+    }
 
     // Some have hooks for most of what they do, and not for all of it. A question that they only ask on their screen, a turn
     // that was stopped, what they write: for as long as they work, that's looked for.
@@ -915,6 +960,7 @@ export class Session {
     size(cols: number, rows: number): void { this.terminal.size(cols, rows); }
     /** The user types there. What they began and haven't sent isn't to be mixed with a message. */
     input(data: string): void {
+        this.typed = Date.now();
         this.terminal.write(data);
         // (a question takes those keys for itself)
         if (!this.asked && !this.choosing) this.half = typing(this.half, data);

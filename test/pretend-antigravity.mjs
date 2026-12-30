@@ -35,7 +35,7 @@ await pretend({
     server: { url: server.serverUrl, headers: server.headers },
     chat: !Object.keys(server.tools ?? {}).length,
     connected: () => connected,
-    joins: true, refusing: true, stopKey: "\x1b",
+    joins: true, refusing: true, stopKey: "\x1b", open: true,
     interrupted: "  ⎿  Interrupted · What should Antigravity CLI do instead?",
     title: (t) => (t ? `Antigravity CLI · ${t}` : "C:\\bin\\agy.exe"),
     async hook(what, x = {}) {
@@ -43,7 +43,7 @@ await pretend({
         if (what === "step") return (await tell("PreInvocation", { invocationNum: invocation++ })).injectSteps?.map((s) => { write({ source: "SYSTEM_SDK", type: "USER_INPUT", content: `<USER_REQUEST>\n${s.userMessage}\n</USER_REQUEST>` }); return s.userMessage; });
         if (what === "tool") { write({ source: "MODEL", type: "PLANNER_RESPONSE", tool_calls: [its(x)] }); await tell("PreToolUse", { stepIdx: steps, toolCall: { id: x.id, ...its(x) } }); }
         if (what === "tool-over") await tell("PostToolUse", { stepIdx: steps, toolCall: { id: x.id, ...its(x) }, error: "", result: "" });
-        if (what === "done") await tell("Stop", { terminationReason: "NO_TOOL_CALL", error: "", fullyIdle: true });
+        if (what === "done") await tell("Stop", { terminationReason: "NO_TOOL_CALL", error: "", fullyIdle: !x.left.length });
         if (what === "failed") await tell("Stop", { terminationReason: "ERROR", error: x.why });
         return [];
     },

@@ -9,7 +9,7 @@ import * as cp from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Gate, Launch, Seen } from "./harness.ts";
+import type { Behind, Gate, Launch, Seen } from "./harness.ts";
 
 export const WINDOWS = process.platform === "win32";
 /** In seconds: a question can wait for the user that long. */
@@ -127,6 +127,20 @@ export const str = (v: unknown): string => (typeof v === "string" ? v : "");
 export const short = (s: string, n = 80): string => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one; };
 export const base = (file: string): string => file.split(/[\\/]/).pop() ?? file;
 const LONG = 20_000, some = (s: string): string => (s.length > LONG ? `${s.slice(0, LONG)}\n(and ${s.length - LONG} more characters)` : s);
+
+/** What one has left in the background when its turn is over, and what it has set for later itself, the way Claude Code and Grok
+ *  tell it. */
+export function behind(tasks: unknown, timers: unknown): Behind[] {
+    const all = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
+    const when = (t: Record<string, unknown>): string => { const d = new Date(Number(t.next_fire_at)); return Number(t.next_fire_at) ? `at ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}` : /^(every|in|at) /.test(str(t.schedule)) ? str(t.schedule) : "later"; };
+    return [
+        ...all(tasks).filter((t) => !/^(completed|failed|killed|stopped)$/.test(str(t.status))).map((t) => {
+            const about = str(t.description), command = str(t.command) || (t.type === "monitor" ? about : "");
+            return { id: str(t.id), what: about && about !== command ? short(about) : command ? `\`${short(command, 60)}\`` : "something" };
+        }),
+        ...all(timers).map((t) => ({ id: str(t.id), what: `something ${when(t)}`, keeps: true })),
+    ];
+}
 
 /** Something that a program does with one of its tools. Each has names of its own for those. */
 export type Act = Does & {

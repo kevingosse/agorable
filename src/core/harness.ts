@@ -70,6 +70,10 @@ export interface Start {
 /** What the user is shown when it asks about something. */
 export type Seen = Pick<Ask, "what" | "detail" | "change">;
 
+/** Something that goes on once the turn is over, in a few words: a command, somebody who helps, or what it has set for later itself.
+ *  All of that ends with the program. keeps: it comes back with the session, by itself. */
+export interface Behind { id: string; what: string; keeps?: boolean }
+
 /** What a program tells, in Agorable's words. answer: what this hook is answered, whatever happens. give: its answer can carry
  *  what others wrote in the meantime, and this makes one with that in it. */
 export type Report = Told & { answer?: unknown; give?(texts: string[]): unknown };
@@ -91,8 +95,9 @@ type Told =
     /** It's writing. text: what comes after the piece before. Another id is another message. more: it goes on after that, with a
      *  tool, so those aren't its last words. */
     | { is: "writes"; id: string; text: string; more?: boolean }
-    /** Its turn is over. last: what it wrote at the end. Null: that's in what it writes down (see log). */
-    | { is: "done"; last: string | null }
+    /** Its turn is over. last: what it wrote at the end. Null: that's in what it writes down (see log). behind: what it has left
+     *  going in the background. "open": whatever hasn't come to its end yet. */
+    | { is: "done"; last: string | null; behind?: Behind[] | "open" }
     /** out: because nobody's signed in. */
     | { is: "failed"; why: string; out?: boolean }
     /** In what it writes down (see log): something was cancelled, and its turn is over once it's at rest. (The same goes for one
@@ -223,6 +228,8 @@ export interface Harness {
     /** Whether its screen shows that it waits for the user, and does nothing else. Only for those whose hooks don't always tell that
      *  they've started, that they were stopped, or that something went wrong. */
     rests?(screen: string): boolean;
+    /** What it has left going in the background, as far as its screen shows that once its turn is over. For one that doesn't tell. */
+    leaves?(screen: string): string[];
     /** What has to be done in its terminal once it's there, before anybody writes to it. If that can't be done, it can't start: then
      *  it's what's wrong. */
     prepare?(terminal: { look(): Promise<string>; write(keys: string): void; wait(ms: number): Promise<void> }, permissions: Permissions): Promise<string | null>;
