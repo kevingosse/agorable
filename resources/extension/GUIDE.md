@@ -76,7 +76,7 @@ than what they agreed to, it's off until they agree again.
 | `rows` | Rows of its own in the list at the left: what's written above them, as in `"Services"`. A program or a page says which ones there are |
 | `mascots` | More bodies for assistants to have, a list of files: `["fox.json"]`. `MASCOTS.md`, next to this file, says how they're drawn |
 | `places` | More places for rooms: `["clearing.json"]`. `PLACES.md` says how they're drawn |
-| `style` | A style sheet for Agorable's own window. Its colours are variables (`--bg`, `--side`, `--t1`, `--a`...), on `[data-look="light"]` and `[data-look="dark"]` |
+| `style` | A style sheet for Agorable's own window. Its colours are variables (`--bg`, `--side`, `--t1`, `--a`...), on `[data-look="light"]` and `[data-look="dark"]`. It applies to everything there, and the user is told that before they turn it on: leave what an assistant asks (`.ask-card`, `.ask-bar`) easy to read |
 | `program` | A program that runs as long as Agorable does: `["node", "program.js"]`, or anything else that's on this computer. Node is always there |
 | `runsOn` | A program that assistants and chats can run on, besides those that Agorable knows: see "Something to run on", further down |
 | `tools` | What it lets assistants do: a list of `{ "name", "description", "inputSchema" }`, as in MCP. Its program answers them. Assistants find a new one the next time they wake up, as `<folder>_<name>` |
@@ -127,7 +127,8 @@ agorable.on("row", (id) => {});                // one of them was clicked. agora
 agorable.open("https://example.com");          // in the user's browser. Links with target="_blank" do the same
 await agorable.copy("some text");
 agorable.go("room:garden");                    // shows a conversation
-agorable.draft("obol", "Look at this");        // puts that in the box of a conversation, for the user to send. "new": a new chat
+agorable.draft("obol", "Look at this");        // puts that in the box of a conversation, after what they were writing there, and
+                                               // says who did. They read it, and send it or not. "new": a new chat
 agorable.popover("more.html", { width: 420 }); // from a glance: another page of its own, under it
 await agorable.attach({ text: "Look at this:", files: ["D:\\notes\\may.md", { name: "list.md", text: "- eggs" }] });
                                                // from attach: into the box, and it closes. What it has made itself is { name, text },

@@ -22,7 +22,7 @@ export const ails = (x: ExtensionInfo): boolean => (x.on && !!x.wrong) || x.more
 const NEEDS: Record<string, string> = {
     people: "See who's there, and what they're doing", read: "Read what's said in the rooms", talks: "Read what's said in private, between you and your assistants", post: "Speak in the rooms, under its own name", rooms: "Make rooms, and change who's in them",
     write: "Write to your assistants", wake: "Wake them up, and put them to sleep", tasks: "Have tasks done by assistants of its own, on your plan", notify: "Tell you something when you're looking elsewhere",
-    finds: "See what you look for in the search box, and add what it finds", program: "Run a program on this computer, that can do all that you can", style: "Change how Agorable looks",
+    finds: "See what you look for in the search box, and add what it finds", program: "Run a program on this computer, that can do all that you can", style: "Change how everything in Agorable looks, its questions too",
 };
 const WHEN: Record<Permissions, string> = { ask: "when it asks first", edits: "when it asks, except for files", auto: "when it decides by itself", never: "when it never asks" };
 /** The program it brings to run on, and all that it's started with: that's what decides whether it asks about anything. */

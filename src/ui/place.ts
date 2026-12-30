@@ -255,7 +255,7 @@ export class Place {
     }
 
     // ---------- what's said ----------
-    private says(f: Folk, o: { words: HTMLElement; offers?: Offer[]; seconds?: number; quick?: boolean }): Bubble {
+    private says(f: Folk, o: { words: HTMLElement; offers?: Offer[]; ask?: string; seconds?: number; quick?: boolean }): Bubble {
         f.bubble?.close(true);
         const log = this.around.log, b: Bubble = new Bubble(f.body, {
             // (a question can wait above the box, where it hides nobody)

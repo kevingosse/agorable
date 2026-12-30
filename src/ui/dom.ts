@@ -36,14 +36,15 @@ export function fill(el: HTMLElement, ...children: Child[]): void {
     el.replaceChildren(...(children.flat(Infinity as 1) as Child[]).filter((c) => c != null && c !== false).map((c) => (c instanceof Node ? c : String(c))));
 }
 
-/** Draws something in there again, and what had the keyboard has it still: the same row, or the same button. */
+/** Draws something in there again, and what had the keyboard has it still: the same row, or the same button. When what it belonged
+ *  to is gone (data-id), nobody gets it: what looks the same may be the answer to something else. */
 export function redraws(el: HTMLElement, draw: () => void): void {
     const on = document.activeElement as HTMLElement | null, was = on && on !== el && el.contains(on) ? on : null;
     const id = was?.closest<HTMLElement>("[data-id]")?.dataset.id, same = (x: HTMLElement): boolean => (was!.dataset.id !== undefined ? x.dataset.id === id : [x.tagName, x.title, x.textContent].join() === [was!.tagName, was!.title, was!.textContent].join());
     draw();
     if (!was || was.isConnected) return;
-    const at = (id !== undefined && el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)) || el;
-    [at, ...at.querySelectorAll<HTMLElement>("*")].find((x) => x !== el && same(x))?.focus({ preventScroll: true });
+    const at = id === undefined ? el : el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+    if (at) [at, ...at.querySelectorAll<HTMLElement>("*")].find((x) => x !== el && same(x))?.focus({ preventScroll: true });
 }
 
 // ---------- icons: 16 x 16 line drawings ----------
@@ -132,6 +133,8 @@ export function when(at: number, short = true): string {
 }
 /** The same for what's to come, within a week: "tomorrow at 08:00". */
 export const ahead = (at: number): string => `${sameDay(at, Date.now()) ? "today" : sameDay(at, Date.now() + DAY) ? "tomorrow" : `on ${new Date(at).toLocaleDateString("en", { weekday: "long" })}`} at ${time(at)}`;
+/** The letter that's pressed along with Ctrl or ⌘. Where the keys write others (Russian, Greek), it's the one at that place. */
+export const letter = (e: KeyboardEvent): string => (/^Key[A-Z]$/.test(e.code) && !/^[ -~]$/.test(e.key) ? e.code.slice(3) : e.key).toLowerCase();
 export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const list = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 

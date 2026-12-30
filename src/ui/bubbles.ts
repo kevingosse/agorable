@@ -6,6 +6,7 @@
 // moves; then come the buttons, if it asks something. Like bodies.ts, it knows nothing of the window it's in.
 
 import "./css/bubbles.css";
+import { ripens } from "./asks.ts";
 import { now, still } from "./bodies.ts";
 import type { Body } from "./bodies.ts";
 import { h } from "./dom.ts";
@@ -22,6 +23,8 @@ export interface Said {
     host: HTMLElement;
     words: HTMLElement;
     offers?: Offer[];
+    /** The question that those answer, if they do: they only work once it's been said, and could be read. */
+    ask?: string;
     /** How long it stays, once all of it is said. Without that, until somebody closes it. */
     seconds?: number;
     /** All of it at once. */
@@ -73,8 +76,9 @@ export class Bubble {
         this.o = o;
         this.px = px;
         this.asks = offers.length > 0;
+        const buttons = offers.map((b) => h("button", { type: "button", class: b.main ? "main" : "", title: b.title, onclick: (e: Event) => { e.stopPropagation(); b.act(); } }, b.label) as HTMLButtonElement);
         this.el = h("div.bubble", { style: { "--px": `${px}px` }, role: offers.length ? "group" : "status" },
-            h("div.bubble-box", h("div.bubble-text", words), offers.length ? h("div.bubble-buttons", offers.map((b) => h("button", { type: "button", class: b.main ? "main" : "", title: b.title, onclick: (e: Event) => { e.stopPropagation(); b.act(); } }, b.label))) : null),
+            h("div.bubble-box", h("div.bubble-text", words), offers.length ? h("div.bubble-buttons", buttons) : null),
             this.tail);
         drawTail(this.tail, px, 0);
         this.el.addEventListener("pointerenter", () => { this.held = true; });
@@ -90,6 +94,7 @@ export class Bubble {
         host.append(this.el);
         body.speaking = true;
         if (all) this.el.classList.add("typed"); else { body.talk(this.long / SPEED); this.type(); }
+        if (o.ask) ripens(o.ask, buttons, () => !this.parts.length);
         this.wait();
     }
 

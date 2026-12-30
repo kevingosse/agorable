@@ -82,6 +82,13 @@ export function fromGuide(home: string, id: string): void {
     if (!all.length) throw new Error(`The guide has no example called ${id}`);
     extension(home, id, Object.fromEntries(all.map((m) => [m[2]!, m[3]!])));
 }
+/** What a folder of Agorable's had in it before it's started: who's there, rooms, and what was said (where: "boo", "room:garden"). */
+export function before(home: string, { people = [], rooms = [], lines = {} }: { people?: { id: string; name: string; [k: string]: unknown }[]; rooms?: { id: string; name: string; members: string[] }[]; lines?: Record<string, object[]> }): void {
+    const put = (file: string, text: string): void => { const at = path.join(home, file); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); };
+    for (const { id, ...p } of people) put(`assistants/${id}/assistant.json`, JSON.stringify({ job: "", species: "boo", coat: "mint", pinned: true, ...p }));
+    for (const { id, ...r } of rooms) put(`rooms/${id}/room.json`, JSON.stringify({ about: "", color: "#4E73D2", scene: "square", ...r }));
+    for (const [where, all] of Object.entries(lines)) put(where.startsWith("room:") ? `rooms/${where.slice(5)}/log.jsonl` : `assistants/${where}/talk.jsonl`, all.map((l) => `${JSON.stringify(l)}\n`).join(""));
+}
 /** Files of an extension, saved one after the other as an editor does. */
 export function extension(home: string, id: string, files: Record<string, unknown>): void {
     const dir = path.join(home, "extensions", id);
@@ -91,8 +98,8 @@ export function extension(home: string, id: string, files: Record<string, unknow
 
 type Truthy<T> = Exclude<T, false | null | undefined | 0 | "">;
 /** (when a lot goes on at once, Windows holds up whole programs for up to ten seconds) */
-export async function until<T>(what: () => T, ms = LONG): Promise<Truthy<T>> {
-    for (const end = Date.now() + ms; Date.now() < end;) { const r = what(); if (r) return r as Truthy<T>; await new Promise((r) => setTimeout(r, 25)); }
+export async function until<T>(what: () => T, ms = LONG): Promise<Truthy<Awaited<T>>> {
+    for (const end = Date.now() + ms; Date.now() < end;) { const r = await what(); if (r) return r as Truthy<Awaited<T>>; await new Promise((r) => setTimeout(r, 25)); }
     throw new Error(`That never happened: ${what.toString()}`);
 }
 

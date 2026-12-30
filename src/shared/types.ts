@@ -467,7 +467,8 @@ export type News =
     /** Another program has something to tell the user. */
     | { type: "notify"; title: string; body: string; where: string | null }
     /** Another program brings the window up, with something for the user to send, or not. */
-    | { type: "open"; where: string | null; text: string; files: string[] };
+    /** by: who asked for that. */
+    | { type: "open"; where: string | null; text: string; files: string[]; by: string };
 
 export const roomKey = (id: string): string => `room:${id}`;
 export const chatKey = (id: string): string => `chat:${id}`;

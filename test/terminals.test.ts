@@ -59,6 +59,23 @@ test("whatever was still starting when it all closes doesn't go on by itself", a
     } finally { for (const pid of pids()) if (runs(pid)) process.kill(pid); await remove(dir); }
 });
 
+test("what a shell was just starting doesn't go on without it", { skip: process.platform !== "win32" }, async () => {
+    const dir = folder(), t = new Terminals(() => port()), pids = (): number[] => fs.readdirSync(dir).map(Number).filter(Boolean), runs = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    fs.writeFileSync(path.join(dir, "stays.js"), `require("fs").writeFileSync(${JSON.stringify(dir)} + "/" + process.pid, ""); setInterval(() => {}, 1000)`);
+    fs.writeFileSync(path.join(dir, "stays.cmd"), `@"${process.execPath}" "${path.join(dir, "stays.js")}"\r\n`);
+    try {
+        let over = 0;
+        const start = (id: string) => t.start(id, { file: path.join(dir, "stays.cmd"), args: [], cwd: dir, env: process.env as Record<string, string> }, { data: () => {}, title: () => {}, exit: () => { over++; } });
+        start("before").kill();
+        await until(() => over === 1);
+        // (nobody can say when that moment is, so it's tried many times)
+        await Promise.all(Array.from({ length: 40 }, async (_, i) => { const one = start(String(i)); await new Promise((r) => setTimeout(r, i * 4)); one.kill(); }));
+        await until(() => over === 41);
+        await new Promise((r) => setTimeout(r, 1000));
+        assert.deepEqual(pids().filter(runs), []);
+    } finally { for (const pid of pids()) if (runs(pid)) process.kill(pid); await t.close(); await remove(dir); }
+});
+
 test("when they're all lost, that's said, and the next one is there again", async () => {
     const made: Port[] = [], t = new Terminals(() => { const p = port(); made.push(p); return p; });
     try {

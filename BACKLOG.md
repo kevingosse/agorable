@@ -131,14 +131,18 @@ around it. Then what it's for in the first place. One commit for each piece, and
 Three reviews went over all of it: what a program or an assistant could do without being asked, what could get lost, and the window.
 
 - [x] What's written is read, and only once: also when the computer goes off, when a program ends by itself or doesn't start, when nobody's signed in, when the disk is full, or when Agorable is closed at that very moment
-- [x] No two Agorables work in the same folder, and quitting always comes to an end
+- [x] No two Agorables work in the same folder, quitting always comes to an end, and nobody goes on unseen, not even one that was stopped at the very moment it was starting
 - [x] Where an assistant may write without asking, it still asks before it changes what other programs go by (`.git`, `.claude`, `.vscode` and so on). And what's on its card isn't in a file that it could change
 - [x] A question begins with what a yes gives away, and long texts come last. A yes to an extension is a yes to what was shown. Nobody can be called like somebody else, or "You"
 - [x] No message can hold up the window, whatever it's made of
-- [ ] A question takes no answer before anybody could have read it, and what's typed stays where it was typed
+- [x] A question takes no answer before anybody could have read it: not from the click that answered the one before, nor before a long one was read to its end
+- [x] What's typed stays where it's typed, whoever wakes up or asks something meanwhile. What's half typed is still there once the window has been closed. What an extension or a program puts in a box says so, and isn't sent by whoever was just typing
+- [x] A page of an extension reaches the sites that were agreed to, and nothing else
+- [x] Pages stay as wide as the window, days are right past midnight, going far back in a long conversation stays quick, other alphabets are read from their own side, and what's chosen can be told with high contrast
 - What stays as it is, and is good to know:
   - What's said about files holds for the tools that write them. A command can write anywhere: that's why commands are asked about, or judged
   - A task (what an extension has done by an AI, with nobody there) can't ask. So it isn't allowed to do what it would have to ask about
+  - An extension's program can do all that the user can, and a look (its style sheet) can change everything in the window, questions included. Both are said before they're turned on
 
 ## What takes something that isn't here
 

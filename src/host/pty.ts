@@ -14,11 +14,12 @@ import * as pty from "node-pty";
 import type { FromHost, ToHost } from "../core/terminals.ts";
 
 const HISTORY = 5000;   // lines
+const NEW = 3000;       // ms
 const WINDOWS = process.platform === "win32";
 
-interface One { p: pty.IPty; term: InstanceType<typeof headless.Terminal>; all: InstanceType<typeof addon.SerializeAddon>; watched: boolean; over: boolean }
+interface One { p: pty.IPty; term: InstanceType<typeof headless.Terminal>; all: InstanceType<typeof addon.SerializeAddon>; watched: boolean; over: boolean; /** When it was started, if a shell starts the program. */ shell: number | null }
 /** What node-pty has inside, on Windows. There's a test for each thing that's done with it here. */
-interface Agent { exitCode: number | undefined; innerPid: number; inSocket: { destroy(): void }; _conoutSocketWorker: { dispose(): void }; _getConsoleProcessList(): Promise<number[]> }
+interface Agent { exitCode: number | undefined; innerPid: number; inSocket: { destroy(): void }; _conoutSocketWorker: { dispose(): void }; _getConsoleProcessList(): Promise<number[]>; kill(): void }
 const inside = (p: pty.IPty): Agent | undefined => (WINDOWS ? (p as unknown as { _agent?: Agent })._agent : undefined);
 
 /** Closes its console. The program is told, so it has the time to end what it has started. */
@@ -29,6 +30,9 @@ function end(one: One): void {
     // and 5 s later end whatever has the program's number by then. It's only sure to be the program's until that has ended)
     const agent = inside(one.p);
     if (agent) agent._getConsoleProcessList = () => new Promise((done) => setTimeout(() => done(agent.exitCode === undefined ? [agent.innerPid] : []), 5000));
+    // (a shell may be starting the program at this very moment. That can't be told before it has found its console, and would go on
+    // without one, unseen. So only the shell is ended here, and the console closes a second later, as when it ends by itself)
+    if (agent && one.shell && Date.now() - one.shell < NEW) agent.kill = () => { if (agent.exitCode === undefined) process.kill(agent.innerPid); };
     one.p.kill();
 }
 /** Its terminal is closed. On Windows, that may be a moment before it has ended; and the console of one that ended by itself would stay, with a thread here that listens to it. */
@@ -57,7 +61,7 @@ export function host(send: (m: FromHost) => void): (m: ToHost) => void {
             send({ t: "exit", id, code: -1, why: err instanceof Error ? err.message : String(err) });
             return;
         }
-        const one: One = { p, term, all: serial, watched: false, over: false };
+        const one: One = { p, term, all: serial, watched: false, over: false, shell: WINDOWS && launch.file === "cmd.exe" ? Date.now() : null };
         all.set(id, one);
         // (sent on once it's drawn here, so that nothing falls between the screen as it was and what follows)
         p.onData((data) => term.write(data, () => { if (one.watched) send({ t: "data", id, data }); }));

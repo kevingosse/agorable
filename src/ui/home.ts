@@ -5,10 +5,10 @@
 // The right side of the window: a conversation, somebody who's asleep, everybody there is, or a box for something new; and
 // somebody's card next to it, if it's asked for.
 
-import { button, closeMenus, fill, h, hasIcon, icon, list, menu, near, redraws } from "./dom.ts";
+import { button, closeMenus, fill, h, hasIcon, icon, letter, list, menu, near, redraws } from "./dom.ts";
 import type { Icon, Items } from "./dom.ts";
 import { stamp, tile } from "./look.ts";
-import { draft } from "./composer.ts";
+import { draft, tidy } from "./composer.ts";
 import { asleep, beginning, everybody } from "./pages.ts";
 import { Card } from "./card.ts";
 import { above, Bar, brings, Drawn, Offer, shown as asShown, tabs, ways } from "./extensions.ts";
@@ -56,13 +56,13 @@ export function build(root: HTMLElement): void {
     root.append(h("div.window", bar.el, app, pages));
     around.where = () => (isThere(at) ? at : null);
     around.go = (where) => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); show(where); };
-    around.draft = (to, text) => { if (to !== "new" && !isThere(to)) throw new Error(`There's no conversation called "${to}".`); sheets.close(); draftTo(to, text); };
+    around.draft = (to, text, by) => { if (to !== "new" && !isThere(to)) throw new Error(`There's no conversation called "${to}".`); sheets.close(); draftTo(to, text, by); };
     on("extensions", follow);
     whatIsRead((where) => where === at && !front && kind === "talk" && document.hasFocus());
     window.addEventListener("focus", () => { if (kind === "talk" && !front) read(at); });
     on("cast", () => {
         // (whoever was shown may be gone)
-        if (at !== "new" && at !== "all" && !isThere(at)) return open(first());
+        if (at !== "new" && at !== "all" && !isThere(at)) return open(first(), undefined, false);
         dressHead();
         page?.refresh?.();
     });
@@ -71,15 +71,16 @@ export function build(root: HTMLElement): void {
         const p = person() ?? chat();
         if (!p) return;
         // Its page gives way to the conversation when it wakes up. The other way round, what it said last stays there to be read.
-        if ((kind === "asleep" && awake(p)) || (kind === "terminal" && !p.live.terminal)) return open(at, "talk");
-        if (p.live.needs === "terminal" && shown !== id) { shown = id; if (kind !== "terminal") return open(id, "terminal"); }
-        if (p.live.needs !== "terminal" && shown === id) { shown = null; if (kind === "terminal") return open(id, "talk"); }
+        if ((kind === "asleep" && awake(p)) || (kind === "terminal" && !p.live.terminal)) return open(at, "talk", false);
+        if (p.live.needs === "terminal" && shown !== id) { shown = id; if (kind !== "terminal") return open(id, "terminal", false); }
+        if (p.live.needs !== "terminal" && shown === id) { shown = null; if (kind === "terminal") return open(id, "talk", false); }
         dressHead();
     });
-    on("look", () => { if (kind === "asleep" || kind === "other") open(at); else dressHead(); });
+    on("look", () => { if (kind === "asleep" || kind === "other") open(at, undefined, false); else dressHead(); });
     on("error", (text) => toast(text));
     // (an assistant has added it, and the key is between that service and the user)
     on("wants-key", (id) => { const s = sources.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name} wants a key. It goes in the settings, under “Other services”.`); else sourceSheet(s); });
+    on("day", () => page?.refresh?.());
     bridge.problem(toast);
     bridge.onDesk((what, data) => {
         if (what === "over") comesOver(data as Parameters<typeof comesOver>[0]);
@@ -89,11 +90,12 @@ export function build(root: HTMLElement): void {
     });
     bridge.go((where, begun) => {
         const to = where !== null && (where === "new" || isThere(where)) ? where : at;
-        if (begun && (begun.text || begun.files.length) && (to === "new" || isThere(to))) { tab(null); draft(to, begun.text, begun.files); open(to); } else if (to === where) show(to);
+        if (begun && (begun.text || begun.files.length) && (to === "new" || isThere(to))) { tab(null); draft(to, begun.text, begun.files, begun.by); open(to); } else if (to === where) show(to);
     });
     const keys: Record<string, () => void> = { b: side.fold, n: () => show("new"), k: () => find(), f: () => { if (!isOpen()) find(front ? null : at); } };
     around.key = (key) => keys[key]?.();
-    window.addEventListener("keydown", (e) => { const act = keys[e.key.toLowerCase()]; if (act && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal" && !document.querySelector(".sheet-wrap")) { e.preventDefault(); act(); } });
+    window.addEventListener("keydown", (e) => { const act = keys[letter(e)]; if (act && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal" && !document.querySelector(".sheet-wrap")) { e.preventDefault(); act(); } });
+    tidy(isThere);
     const last = localStorage.getItem("at") ?? "";
     open(isThere(last) || last === "new" ? last : first());
     follow();
@@ -149,8 +151,8 @@ function panel(id: string | null): void {
 }
 /** With the tabs, also when there are none: that's where one would be. */
 export function whole(is: boolean): void { bar.always = is; bar.dress(); }
-/** Puts something in the box of a conversation, for the user to go on with. */
-export function draftTo(id: string, text: string): void { draft(id, text, []); tab(null); open(id, people.has(id) ? "write" : "talk"); }
+/** Puts something in the box of a conversation, for the user to go on with. by: who does that, when it isn't the user. */
+export function draftTo(id: string, text: string, by: string | null = null): void { draft(id, text, [], by); tab(null); open(id, people.has(id) ? "write" : "talk"); }
 
 export function show(id: string): void {
     if (front) tab(null);
@@ -168,7 +170,10 @@ export const again = (): void => open(at);
 /** Its terminal instead of its conversation, or the other way round. */
 export const terminal = (id: string, shown = true): void => open(id, shown ? "terminal" : "talk");
 
-function open(id: string, as?: "talk" | "terminal" | "write"): void {
+/** mine: the user has asked for it. Otherwise it only gets the keyboard if what it takes the place of had it: they may be typing in
+ *  the list, or in a sheet. */
+function open(id: string, as?: "talk" | "terminal" | "write", mine = true): void {
+    const had = main.contains(document.activeElement) ? document.activeElement : null, caret = had instanceof HTMLTextAreaElement && id === at ? [had.selectionStart, had.selectionEnd] as const : null;
     page?.dispose?.();
     at = id;
     // (the window opens again where it was: anywhere else, something would be marked as read that nobody looked at)
@@ -191,7 +196,11 @@ function open(id: string, as?: "talk" | "terminal" | "write"): void {
     card(wantsCard);
     moved();
     side.dress();
-    if (!front) page.focus?.();
+    // (a program's own terminal never gets it by itself: the next Enter would be an answer to what it asks)
+    if (front || (!mine && (!had || kind === "terminal"))) return;
+    page.focus?.();
+    const now = document.activeElement;
+    if (caret && now instanceof HTMLTextAreaElement && now.value === (had as HTMLTextAreaElement).value) now.setSelectionRange(...caret);
 }
 
 /** The card of whoever's open, for as long as it's wanted there. */
@@ -221,7 +230,7 @@ function drawHead(): void {
     } else if (c) {
         // (not while another title is being written there)
         if (head.querySelector("input.title")) return;
-        fill(head, h("button.title", { title: "Another title", onclick: () => rename(c) }, c.title), h("span.grow"),
+        fill(head, h("button.title", { title: "Another title", dir: "auto", onclick: () => rename(c) }, c.title), h("span.grow"),
             kind === "terminal" ? h("button.btn.small.main", { onclick: () => terminal(at, false) }, icon("chat", 14), h("span.label", "Conversation")) : null, outOrBack(at),
             button("More", "dots", (e) => menu(chatMenu(c), near(e, { right: true }))));
     } else if (p) {

@@ -67,7 +67,7 @@ window.agorable = (() => {
     addEventListener("click", (e) => { const a = e.target.closest?.('a[target="_blank"]'); if (a && !e.defaultPrevented) { e.preventDefault(); void api.open(a.href); } });
     addEventListener("keydown", (e) => { if (e.key === "Escape" && ["popover", "attach", "clock"].includes(api.me.place)) void api.close(); });
     // (the window's own keys go on working in here, unless the page has something else to do with them)
-    addEventListener("keydown", (e) => { const key = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !e.defaultPrevented && ["k", "n", "b"].includes(key)) { e.preventDefault(); post({ do: "key", args: { key } }); } });
+    addEventListener("keydown", (e) => { const key = (/^Key[A-Z]$/.test(e.code) && !/^[ -~]$/.test(e.key) ? e.code.slice(3) : e.key).toLowerCase(); if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !e.defaultPrevented && ["k", "n", "b"].includes(key)) { e.preventDefault(); post({ do: "key", args: { key } }); } });
     addEventListener("error", (e) => wrong(e.error ?? e.message));
     addEventListener("unhandledrejection", (e) => wrong(e.reason));
 

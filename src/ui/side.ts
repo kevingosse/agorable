@@ -118,7 +118,7 @@ const count = (id: string): HTMLElement => h("i.unread", unread.has(id) ? String
 function personRow(p: Person): HTMLElement {
     const items = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
     const el = row(p.id, "agent", () => home.show(p.id), items,
-        h("span.row-pic", tile(p, 26, p.live.status)), h("span.row-words", h("b.row-name", p.name), h("span.row-line", awake(p) ? uncoded(p.live.line) : p.job)),
+        h("span.row-pic", tile(p, 26, p.live.status)), h("span.row-words", h("b.row-name", { dir: "auto" }, p.name), h("span.row-line", { dir: "auto" }, awake(p) ? uncoded(p.live.line) : p.job)),
         h("span.row-end", outside(p.id), count(p.id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = p.live.status;
     el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? uncoded(p.live.line) : p.job}` : p.job;
@@ -129,7 +129,7 @@ function personRow(p: Person): HTMLElement {
 function chatRow(c: Asked): HTMLElement {
     const id = chatKey(c.id), { status, line } = c.live, busy = ["thinking", "working", "starting"].includes(status), items = (e: MouseEvent): void => menu(home.chatMenu(c), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
     const el = row(id, "chat", () => home.show(id), items,
-        h("b.row-name", c.title), status === "asking" ? h("span.row-line", line) : busy ? h("i.dots3", { title: line }) : null, h("span.row-end", outside(id), c.pinned ? icon("pin", 12) : null, count(id)), h("span.row-more", button("More", "dots", items)));
+        h("b.row-name", { dir: "auto" }, c.title), status === "asking" ? h("span.row-line", { dir: "auto" }, line) : busy ? h("i.dots3", { title: line }) : null, h("span.row-end", outside(id), c.pinned ? icon("pin", 12) : null, count(id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = status;
     el.title = c.title;
     lifts(el, id, () => ({ species: "egg", coat: c.shell }));
@@ -139,12 +139,12 @@ function chatRow(c: Asked): HTMLElement {
 function addedRow(ext: string, r: Row): HTMLElement {
     const x = get(ext)!, act = (): void => follow(ext, r);
     const el = row(`${partOf(ext)}/${r.id}`, "added", act, (e) => menu(its(x), { x: e.clientX, y: e.clientY }),
-        h("span.row-mark", icon((hasIcon(r.icon) ? r.icon : hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)), h("span.row-words", h("b.row-name", r.text), h("span.row-line", r.note)), h("span.row-end", r.busy ? h("i.dots3") : null, h("i.unread", r.count ? String(r.count) : "")));
+        h("span.row-mark", icon((hasIcon(r.icon) ? r.icon : hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)), h("span.row-words", h("b.row-name", { dir: "auto" }, r.text), h("span.row-line", { dir: "auto" }, r.note)), h("span.row-end", r.busy ? h("i.dots3") : null, h("i.unread", r.count ? String(r.count) : "")));
     el.title = settings.side === "rail" && r.note ? `${r.text}: ${r.note}` : r.note || r.text;
     return el;
 }
 function roomRow(r: RoomInfo): HTMLElement {
-    const id = roomKey(r.id), el = row(id, "channel", () => home.show(id), (e) => menu([{ label: "Settings…", icon: "gear", act: () => sheets.room(r) }, unread.has(id) ? { label: "Mark as read", icon: "check", act: () => read(id) } : null, { label: "Find what was said…", icon: "search", act: () => find(id) }, { label: "Clear what was said…", icon: "close", act: () => sheets.clear(id, r.name) }], { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(r.scene, r.color)), h("b.row-name", r.name), h("span.grow"), count(id));
+    const id = roomKey(r.id), el = row(id, "channel", () => home.show(id), (e) => menu([{ label: "Settings…", icon: "gear", act: () => sheets.room(r) }, unread.has(id) ? { label: "Mark as read", icon: "check", act: () => read(id) } : null, { label: "Find what was said…", icon: "search", act: () => find(id) }, { label: "Clear what was said…", icon: "close", act: () => sheets.clear(id, r.name) }], { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(r.scene, r.color)), h("b.row-name", { dir: "auto" }, r.name), h("span.grow"), count(id));
     el.title = settings.side === "rail" ? r.name : r.about;
     paint(el, r.color);
     return el;

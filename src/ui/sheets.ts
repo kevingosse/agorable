@@ -31,7 +31,9 @@ let sheet: { wrap: HTMLElement; from: Element | null; off?: () => void } | null 
 export function open(title: string, body: HTMLElement, buttons: (HTMLElement | null)[], { width = 560, cls = "" } = {}): HTMLElement {
     close();
     const el = h("div.sheet", { class: cls, role: "dialog", "aria-modal": "true", "aria-label": title, style: { width: `${width}px` } }, h("h2", title), body, h("footer.sheet-foot", buttons));
-    const wrap = h("div.sheet-wrap", { onpointerdown: (e: Event) => { if (e.target === wrap) close(); } }, el);
+    // (a click that just misses it doesn't throw away what was typed)
+    let typed = false;
+    const wrap = h("div.sheet-wrap", { oninput: () => { typed = true; }, onpointerdown: (e: Event) => { const out = el.querySelector(".cancels"); if (e.target !== wrap) return; if (!typed || !out) return close(); out.classList.remove("here-it-is"); requestAnimationFrame(() => out.classList.add("here-it-is")); } }, el);
     sheet = { wrap, from: document.activeElement };
     document.body.append(wrap);
     // (Tab stays in the dialog)
@@ -55,11 +57,21 @@ export function close(): void {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } });
 
 const field = (label: string, ...inside: (HTMLElement | null)[]): HTMLElement => h("div.field", h("span.field-label", label), inside);
-const cancel = (): HTMLElement => h("button.btn", { onclick: close }, "Cancel");
+const cancel = (): HTMLElement => h("button.btn.cancels", { onclick: close }, "Cancel");
+/** One of a few: with the arrow keys too, as any choice of that kind. */
 function choice<T>(options: [T, string][], value: T, change: (v: T) => void): HTMLElement {
-    const el = h("div.seg", { role: "radiogroup" }), draw = (): void => fill(el, options.map(([v, name]) => h("button", { type: "button", role: "radio", "aria-checked": String(v === value), class: v === value ? "on" : "", onclick: () => { value = v; draw(); change(v); } }, name)));
-    draw();
-    return el;
+    const all = options.map(([v, name]) => h("button", { type: "button", role: "radio", onclick: () => take(v) }, name));
+    const mark = (): void => { const at = options.findIndex(([v]) => v === value); all.forEach((b, i) => { b.classList.toggle("on", i === at); b.setAttribute("aria-checked", String(i === at)); b.tabIndex = i === Math.max(at, 0) ? 0 : -1; }); };
+    const take = (v: T): void => { value = v; mark(); change(v); };
+    mark();
+    return h("div.seg", { role: "radiogroup", onkeydown: (e: KeyboardEvent) => {
+        const by = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[e.key];
+        if (!by) return;
+        e.preventDefault();
+        const i = (all.indexOf(document.activeElement as HTMLElement) + by + all.length) % all.length;
+        all[i]!.focus();
+        take(options[i]![0]);
+    } }, all);
 }
 
 /** A path that fits on one line: how it begins, and above all how it ends. */
@@ -357,8 +369,8 @@ declare const VERSION: string, HOMEPAGE: string;   // (see build.mjs)
 let next: { home: string; title: string; owl: string }[] = [];
 let starts: boolean | null = null, within: boolean | null = null;
 export function settingsSheet(): void {
-    const body = h("div.set-main"), row = (name: string, note: string | null, end: Node | null): HTMLElement => h("div.set-row", h("span", h("b", name), note ? h("small", note) : null), end);
-    const draw = (): void => fill(body,
+    const body = h("div.set-main"), row = (name: string, note: string | null, end: Node | null): HTMLElement => h("div.set-row", { data: { id: name } }, h("span", h("b", name), note ? h("small", note) : null), end);
+    const draw = (): void => redraws(body, () => fill(body,
         row("Look", null, choice<Settings["look"]>([["system", "As the system"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
         row(installed().length ? "Assistants and chats run on" : "Something to run on", installedNames() || missingNames(), h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, installed().length ? "Something else" : "Where to get it")),
         ...models(row),
@@ -377,7 +389,7 @@ export function settingsSheet(): void {
         row("Another Agorable", next.length ? null : "For work, or to try things in. With a folder and assistants of its own", h("div.chips", next.map((o) => h("button.btn.small.other", { title: o.home, onclick: () => void bridge.openOther(o.home) }, owl(o.owl), o.title || "Agorable")), h("button.btn.small", { onclick: () => agorable(false) }, icon("plus", 13), "New"))),
         settings.title || next.length ? row("This one", "Its name, and the colour of its owl", h("button.btn.small", { onclick: () => agorable(true) }, owl(), settings.title || "Agorable")) : null,
         ...extensions.rows(),
-        h("p.version", `Agorable ${VERSION}. It's free, and so is its `, h("a", { href: HOMEPAGE, target: "_blank" }, "source code"), "."));
+        h("p.version", `Agorable ${VERSION}. It's free, and so is its `, h("a", { href: HOMEPAGE, target: "_blank" }, "source code"), ".")));
     draw();
     void ask.lookAround().catch(() => {});
     void bridge.starts().then((is) => { starts = is; draw(); });

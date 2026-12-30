@@ -62,7 +62,7 @@ function dress(): void {
 
 const LONG = 280;
 let bubble: Bubble | null = null, about: "ask" | "said" | "needs" = "said", asked = "", missed = false, needed: string | null = null, frame: { others: Area[]; taken: Area[] } = { others: [], taken: [] };
-function say(words: HTMLElement, is: typeof about, { offers = [], seconds }: { offers?: Offer[]; seconds?: number } = {}): void {
+function say(words: HTMLElement, is: typeof about, { offers = [], ask: asks, seconds }: { offers?: Offer[]; ask?: string; seconds?: number } = {}): void {
     const from = now(), then = (act: () => void) => () => { seen = true; b.close(); act(); }, was = bubble;
     let seen = false;
     // (nobody had the time to read that one to its end: it's still to be read, whatever comes after it)
@@ -72,7 +72,7 @@ function say(words: HTMLElement, is: typeof about, { offers = [], seconds }: { o
     untag();
     closeMenus();
     const b: Bubble = new Bubble(body, {
-        host: room, words, offers: offers.map((o) => ({ ...o, act: then(o.act) })), seconds,
+        host: room, words, offers: offers.map((o) => ({ ...o, act: then(o.act) })), ask: asks, seconds,
         others: () => frame.others.map((o) => ({ here: true, half: o.width / 2, tall: o.height, feet: () => ({ x: o.x + o.width / 2, y: o.y + o.height }) }) as Body),
         closed: () => {
             if (bubble !== b) return;
@@ -120,7 +120,7 @@ function waits(): void {
     if (!q) { asked = ""; if (about === "ask") bubble?.close(); }
     if (!needs) { needed = null; if (about === "needs") bubble?.close(); }
     if (quiet) return;
-    if (q && q.id !== asked) { asked = q.id; const { words, offers } = may(who, q, talk); say(words, "ask", { offers }); }
+    if (q && q.id !== asked) { asked = q.id; const { words, ...its } = may(who, q, talk); say(words, "ask", its); }
     else if (!q && needs && needs !== needed) {
         needed = needs;
         const program = programOf(x.harness, "The program I run on");

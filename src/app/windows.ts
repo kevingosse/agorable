@@ -14,6 +14,11 @@ const BAR = 46;
 /** Where a window was, for the next time. */
 export interface Was { x?: number; y?: number; width: number; height: number; max?: boolean }
 export const now = (w: BrowserWindow): Was => ({ ...w.getNormalBounds(), max: w.isMaximized() });
+/** As big as it was, or as what it's on lets it be: it may have been on a bigger screen. */
+export function sized(was: Was | null | undefined, width: number, height: number, or = screen.getPrimaryDisplay().workArea): { width: number; height: number } {
+    const at = there(was), a = at && was ? screen.getDisplayMatching({ ...at, width: was.width, height: was.height }).workArea : or;
+    return { width: Math.min(was?.width ?? width, a.width), height: Math.min(was?.height ?? height, a.height) };
+}
 /** There again: unless the screen it was on is gone. */
 export function there(was: Was | null | undefined): { x: number; y: number } | null {
     if (was?.x === undefined || was.y === undefined) return null;

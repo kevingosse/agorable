@@ -38,6 +38,8 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
     const is = app.process();
     let cries = "";
     is.stderr!.on("data", (d) => { cries += d; });
+    let over = false;
+    is.on("exit", (code, signal) => { if (!over) console.error(`The app ended by itself: ${signal ?? code}\n${cries.slice(-2000)}`); });
     page.on("pageerror", (e) => errors.push(e.stack ?? e.message));
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     await page.waitForSelector(".pane .head", { state: "attached" });
@@ -62,6 +64,7 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
         entries: (who?: string): Entry[] => (fs.existsSync(journal) ? fs.readFileSync(journal, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Entry).filter((e) => !who || e.who === who) : []),
         until,
         async close(keep = false) {
+            over = true;
             if (is.exitCode === null) await app.close();
             if (!keep) await remove(home);
             // (that's when it's most likely to happen, and nobody would see it)

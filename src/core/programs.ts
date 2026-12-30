@@ -154,7 +154,7 @@ export class Programs {
                 return { text: "The user is told." };
             }
             case "open": {
-                a.tell({ type: "open", where: args.to === undefined ? null : this.where(args.to), text: text(args.text), files: this.files(args.files) });
+                a.tell({ type: "open", where: args.to === undefined ? null : this.where(args.to), text: text(args.text), files: this.files(args.files), by: as?.name ?? (text(args.as) || "A program on this computer") });
                 return { text: "It's in front." };
             }
             case "extensions": {

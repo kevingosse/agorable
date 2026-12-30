@@ -224,7 +224,8 @@ export const copilot: Harness = {
 
     reads: ["AGENTS.md", ".github/copilot-instructions.md", "CLAUDE.md", ".claude/CLAUDE.md", "GEMINI.md"],
     once({ cwd, model, lent, permissions, options, env, plain }) {
-        const may = plain ? ["--available-tools=none", "--no-custom-instructions", "--disable-builtin-mcps"] : permissions === "auto" ? ["--assisted-approval"] : level(permissions, cwd);
+        // (Agorable isn't asked during a task: what it would have been asked about there is simply not allowed)
+        const may = plain ? ["--available-tools=none", "--no-custom-instructions", "--disable-builtin-mcps"] : permissions === "auto" ? ["--assisted-approval"] : [...level(permissions, cwd), ...(permissions === "edits" ? mayNot(setupIn(cwd)) : [])];
         return {
             file: there(program, NAME), args: ["--output-format", "json", "--no-ask-user", ...may, ...(lent || model === "default" ? [] : ["--model", model]), ...options], cwd,
             env: { ...withEnv(cleanEnv(), env), ...(lent ? { COPILOT_PROVIDER_BASE_URL: `${lent.url}/v1`, COPILOT_PROVIDER_TYPE: "openai", COPILOT_PROVIDER_WIRE_API: lent.asks === "responses" ? "responses" : "completions", COPILOT_PROVIDER_API_KEY: lent.key, COPILOT_MODEL: called(lent), ...alone(lent) } : {}) },

@@ -231,6 +231,13 @@ test("a file whose words are those of a harmless command isn't taken for it", as
     assert.deepEqual(t.lines(boo).flatMap((l) => (l.asked ? [[/start\.cmd/.test(l.asked.detail), l.asked.answer]] : [])), [[true, "yes"], [false, "yes"]]);
 });
 
+test("a task isn't asked about anything: it can't write what programs go by, and nothing at all where it would have to ask", () => {
+    const cwd = path.resolve("/cake"), how = (permissions: "auto" | "edits" | "ask" | "never"): string[] => copilot.once({ cwd, model: "default", permissions, options: [], env: {} }).args.filter((x) => /tool|allow|approval/.test(x));
+    assert.equal(how("edits")[0], `--allow-tool=write(${path.join(cwd, "**")})`);
+    for (const f of [".git", ".claude", path.join(".github", "hooks")]) assert.ok(how("edits").includes(`--deny-tool=write(${path.join(cwd, f, "**")})`), f);
+    assert.deepEqual([how("ask"), how("auto"), how("never")], [[], ["--assisted-approval"], ["--allow-all"]]);
+});
+
 test("what's too long to go along with a hook is typed once its turn is over", async () => {
     await using t = await begin(copilot);
     const boo = t.hatch(), long = `The word is plum. ${"Nothing more. ".repeat(900)}`;

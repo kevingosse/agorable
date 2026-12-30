@@ -9,7 +9,7 @@ import { BrowserWindow, screen } from "electron";
 import type { BrowserWindowConstructorOptions, NativeImage } from "electron";
 import { readJson, writeJson } from "../core/files.ts";
 import type { ExtensionInfo, News } from "../shared/types.ts";
-import { bare, now, steady, there } from "./windows.ts";
+import { bare, now, sized, steady, there } from "./windows.ts";
 import type { Was } from "./windows.ts";
 
 interface Around {
@@ -64,7 +64,7 @@ export class Apart {
 
     private open(x: ExtensionInfo): void {
         const { id, name: title } = x, was = readJson<Record<string, Was>>(this.o.file)?.[id], main = this.o.window()?.getNormalBounds(), area = (main ? screen.getDisplayMatching(main) : screen.getPrimaryDisplay()).workArea;
-        const width = Math.min(was?.width ?? 860, area.width), height = Math.min(was?.height ?? 600, area.height), from = main ?? area, within = (v: number, least: number, room: number): number => Math.round(Math.max(least, Math.min(v, least + room)));
+        const { width, height } = sized(was, 860, 600, area), from = main ?? area, within = (v: number, least: number, room: number): number => Math.round(Math.max(least, Math.min(v, least + room)));
         const at = there(was) ?? { x: within(from.x + 70, area.x, area.width - width), y: within(from.y + 54, area.y, area.height - height) };
         const w = new BrowserWindow({ ...bare(), width, height, ...(this.o.aside ? { x: -9000, y: 0, skipTaskbar: true, focusable: false } : at), minWidth: 420, minHeight: 300, show: false, title, icon: this.o.icon(), webPreferences: this.o.pages.preferences() });
         this.all.set(id, w);

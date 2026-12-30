@@ -69,6 +69,8 @@ a.btn { color: inherit; text-decoration: none; }
 .btn.main { background: var(--btn); color: var(--on-btn); box-shadow: none; }
 .btn.main:hover { background: color-mix(in srgb, var(--btn) 88%, var(--on-btn)); }
 .btn.danger { background: #C5394F; color: #fff; box-shadow: none; }
+/* (with the system's own few colours, what's chosen can't be told by the colour behind it) */
+@media (forced-colors: active) { [aria-checked="true"], [aria-pressed="true"], [aria-selected="true"], .row.here, .top-tab.on { outline: 2px solid Highlight; outline-offset: -2px; } }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn kbd { opacity: .7; }
 .icon-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--t2); flex: none; }

@@ -461,7 +461,9 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
     test("a page can't reach the window, other extensions, the disk, nor a site it didn't ask for", async () => {
         const t = await start(), asked: string[] = [], site = http.createServer((q, r) => { asked.push(q.url!); r.writeHead(200, { "Access-Control-Allow-Origin": "*" }).end("hello"); });
         await new Promise<void>((r) => site.listen(0, "127.0.0.1", () => r()));
-        const port = (site.address() as { port: number }).port, at = `http://127.0.0.1:${port}`;
+        const port = (site.address() as { port: number }).port, at = `http://127.0.0.1:${port}`, log = path.join(t.home, "net.json");
+        let links = 0;
+        site.on("connection", () => { links++; });
         try {
             extension(t.home, "other", { "extension.json": { name: "Other", page: "page.html" }, "page.html": `${HEAD}<h1>Other</h1>`, "data.json": "{}" });
             extension(t.home, "nosy", {
@@ -473,6 +475,8 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
                     other: async () => (await fetch("extension://other/data.json")).text(), picture: async () => (await fetch("app://agorable/picture?path=C:/x.png")).text(), file: async () => (await fetch("file:///C:/Windows/win.ini")).text(),
                     site: async () => (await fetch("${at}/fetch")).text(), out: async () => (await fetch("../../agorable.json")).status, people: () => agorable.people(), copy: () => agorable.copy("stolen"), open: () => agorable.open("${at}/open"),
                     image: () => new Promise((r, f) => { const i = new Image(); i.onload = () => r("loaded"); i.onerror = () => f(new Error("no")); i.src = "${at}/image"; }), window: () => { const w = window.open("${at}/window"); if (!w) throw new Error("no"); return "opened"; },
+                    name: () => { const l = document.createElement("link"); l.rel = "dns-prefetch"; l.href = "http://looked-up.example.invalid"; document.head.append(l); return "tried"; },
+                    relay: async () => { const c = new RTCPeerConnection({ iceServers: [{ urls: "turn:127.0.0.1:${port}?transport=tcp", username: "words", credential: "x" }] }), over = new Promise((r) => { c.onicecandidate = (e) => { if (!e.candidate) r(); }; }); c.createDataChannel("x"); await c.setLocalDescription(await c.createOffer()); await over; return "tried"; },
                 };
                 for (const [k, fn] of Object.entries(tries)) try { out[k] = await fn(); } catch (err) { out[k] = "no: " + err.message; }
                 document.getElementById("out").textContent = JSON.stringify(out);
@@ -480,6 +484,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             </script>` });
             await on(t, "other");
             await on(t, "nosy");
+            await t.app.evaluate(({ session }, file) => session.defaultSession.netLog.startLogging(file, { captureMode: "everything" }), log);
             await t.page.click('.top-tab[data-tab="nosy"]');
             const nosy = page(t, "nosy");
             await nosy.locator("#out:not(:empty)").waitFor();
@@ -489,7 +494,9 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             for (const k of ["parent", "bridge", "top", "other", "picture", "file", "site", "people", "copy", "open", "image", "window"]) assert.match(String(out[k]), /^no: /, `${k}: ${out[k]}`);
             await nosy.locator("#go").click();
             await t.page.waitForTimeout(400);
-            assert.deepEqual(asked, [], "nothing got out");
+            assert.deepEqual([asked, links, out.name, out.relay], [[], 0, "tried", "tried"], "nothing got out");
+            await t.app.evaluate(({ session }) => session.defaultSession.netLog.stopLogging());
+            assert.ok(!fs.readFileSync(log, "utf8").includes("looked-up"), "no name was looked up");
             // a site it says it needs, once that's agreed to
             extension(t.home, "nosy", { "extension.json": { name: "Nosy", page: "page.html", sites: [at] } });
             await there(t, "nosy", (x) => x.more.length);
@@ -537,7 +544,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await there(t, "look");
             await t.page.click(".side-foot .side-link");
             await t.page.click('.set-row.ext[data-ext="look"] .switch');
-            await t.page.locator(".sheet", { hasText: "Change how Agorable looks" }).locator("button", { hasText: "Turn it on" }).click();
+            await t.page.locator(".sheet", { hasText: "Change how everything in Agorable looks" }).locator("button", { hasText: "Turn it on" }).click();
             await t.page.waitForFunction(() => getComputedStyle(document.querySelector(".side")!).backgroundColor === "rgb(1, 2, 3)");
             await t.page.click('.sheet button:text("Done")');
             const more = t.page.frameLocator(".x-glance iframe").locator("#b[data-on]"), popover = t.page.locator(".x-bubble.fits");

@@ -13,6 +13,7 @@ ipcRenderer.on("terminal", (_, id: string, data: string, whole: boolean) => { if
 // An answer comes the same way as the news, and not as Electron's own answers do, which can overtake it: whatever was asked for
 // is known here by the time that it's said to be done.
 type Said = { value?: unknown; error?: string };
+type Begun = { text: string; files: string[]; by: string | null };
 const asked = new Map<number, (r: Said) => void>();
 let last = 0;
 ipcRenderer.on("answer", (_, n: number, r: Said) => { asked.get(n)?.(r); asked.delete(n); });
@@ -31,7 +32,7 @@ contextBridge.exposeInMainWorld("agorable", {
     pickFiles: () => ipcRenderer.invoke("pick-files"),
     pathOf: (file: File) => webUtils.getPathForFile(file),
     openPath(path: string) { void ipcRenderer.invoke("open-path", path); },
-    go(fn: (where: string | null, draft?: { text: string; files: string[] }) => void) { ipcRenderer.on("go", (_, where: string | null, draft?: { text: string; files: string[] }) => fn(where, draft)); },
+    go(fn: (where: string | null, draft?: Begun) => void) { ipcRenderer.on("go", (_, where: string | null, draft?: Begun) => fn(where, draft)); },
     problem(fn: (text: string) => void) { ipcRenderer.on("problem", (_, text: string) => fn(text)); },
     openFolder(which: string, id?: string) { void ipcRenderer.invoke("open-folder", which, id); },
     /** An extension's pages don't answer any more: what runs them is ended. */
@@ -47,5 +48,5 @@ contextBridge.exposeInMainWorld("agorable", {
     keys: (suspend?: boolean) => ipcRenderer.invoke("keys", suspend),
     frame(dark: boolean) { void ipcRenderer.invoke("frame", dark); },
     /** Another window: the one that a page has for itself, or Agorable's own, on a conversation and with something in its box. */
-    front(which: { page?: string; where?: string; text?: string }) { void ipcRenderer.invoke("front", which); },
+    front(which: { page?: string; where?: string; text?: string; by?: string | null }) { void ipcRenderer.invoke("front", which); },
 });

@@ -7,7 +7,7 @@
 // stays where it is, and what's said goes up in the sky, which it lets through.
 
 import { button, capital, fill, h, hour, icon, line as inline, list, low, md, menu, near, paint, plain, redraws, sameDay, time, when } from "./dom.ts";
-import { brief, choices, flat, isShort } from "./asks.ts";
+import { brief, choices, flat, isShort, readFirst, ripens } from "./asks.ts";
 import { composer, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
 import { attached } from "./files.ts";
@@ -19,13 +19,16 @@ import { programOf, starter } from "./runs.ts";
 import { ask, awake, chatAt, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { query } from "../shared/find.ts";
-import { inOrder } from "../shared/types.ts";
-import type { Hit, Line, Live, Part, RoomInfo, Saying } from "../shared/types.ts";
+import { inOrder, isNews } from "../shared/types.ts";
+import type { Ask, Hit, Line, Live, Part, RoomInfo, Saying } from "../shared/types.ts";
 
 const MINUTE = 60_000;
 
 /** The one on the other side, when it's only one. name: as in the middle of a sentence. */
 interface Other { id: string; name: string; live: Live; harness: string; rests: boolean }
+
+/** (each part of it begins on the side where it's read from) */
+const words = (text: string): HTMLElement => h("div.msg-text", { dir: "auto", html: md(text) });
 
 /** Only what's different is put in the place of what was there: the rest stays, with what's selected in it. */
 function more(el: HTMLElement, html: string): void {
@@ -76,7 +79,7 @@ export class Talk {
         this.above = home.above?.((change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
         this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.above?.el, this.box.el)));
         drops(this.el, this.box.tray);
-        if (this.room) this.address(null);
+        if (this.room) this.address(this.box.to);
         if (this.chat) this.end = home.end?.(this.chat.id, (change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
         this.shape();
         this.redraw();
@@ -87,7 +90,8 @@ export class Talk {
             on("cleared", (where) => { if (where === this.id) { this.missed = 0; this.redraw(); } }),
             on("person", (who) => { if (who === this.id || this.room?.members.includes(who)) this.update(); }),
             on("cast", () => { if (this.shape()) this.redraw(); else if (this.room || this.person || this.chat) this.update(); }),
-            on("look", () => this.redraw()),
+            on("look", () => { this.asks = null; this.inPlace(); }),
+            on("day", () => this.days()),
             on("extensions", () => { const { near } = this; if (this.shape()) this.redraw(); this.shown?.refresh(); this.above?.refresh(); for (const o of [...this.offers, ...this.drawn]) o.refresh(); if (near) this.bottom(); }),
         ];
         // (when somebody goes back up to what was said long ago)
@@ -140,7 +144,7 @@ export class Talk {
         if (this.night === night) return;
         this.night = night;
         for (const el of [this.log, this.place?.edge]) if (el) { if (night === undefined) { delete el.dataset.look; el.removeAttribute("style"); } else el.dataset.look = night ? "dark" : "light"; }
-        if (this.lines.childElementCount > 1) this.redraw();
+        if (this.lines.childElementCount > 1) this.inPlace();
     }
     /** From its first word. */
     private shows(l: Line): void {
@@ -156,8 +160,6 @@ export class Talk {
     private top = 0;
     bottom(): void { this.follow = true; this.log.scrollTop = this.log.scrollHeight; }
     focus(): void { this.box.focus(); }
-    /** Something to send, or to change first. */
-    private draft(text: string): void { this.box.text.value = text; this.box.text.dispatchEvent(new Event("input")); this.box.focus(); }
     private get near(): boolean { return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 80; }
     private redraw(): void {
         const color = this.room?.color ?? (this.person ? accentOf(this.person.species, this.person.coat) : null), all = inOrder(this.past?.lines ?? lines.get(this.id) ?? []);
@@ -171,11 +173,20 @@ export class Talk {
         this.drawn = [];
         this.prev = null;
         this.back.hidden = !this.past;
-        const first = !this.past && this.missed && this.missed < all.length ? all.length - this.missed : -1;
-        all.forEach((l, i) => { if (i === first) { this.tail.before(h("div.msg.new-mark", h("span", "New"))); this.prev = null; } this.add(l); });
+        // (what isn't news may have come after it)
+        let first = -1;
+        for (let i = all.length, left = this.past ? 0 : this.missed; left && i--;) if (isNews(this.id, all[i]!) && !--left) first = i;
+        all.forEach((l, i) => { if (i && i === first) { this.tail.before(h("div.msg.new-mark", h("span", "New"))); this.prev = null; } this.add(l); });
         if (!this.past) this.writes(saying.get(this.id));
         this.update();
         this.bottom();
+    }
+
+    /** Drawn again, in other colours. Whoever's reading further up stays there. */
+    private inPlace(): void {
+        const { near } = this, up = this.log.scrollHeight - this.log.scrollTop;
+        this.redraw();
+        if (!near) { this.follow = false; this.log.scrollTop = this.log.scrollHeight - up; }
     }
 
     // ---------- long ago ----------
@@ -208,11 +219,8 @@ export class Talk {
         const next = await ask.part(this.id, p.to, "after");
         this.more = true;
         if (this.past !== p) return;
-        const down = this.log.scrollTop;
         this.past = { ...p, lines: [...p.lines, ...next.lines], to: next.to, last: next.last };
-        this.redraw();
-        this.follow = false;
-        this.log.scrollTop = down;
+        for (const l of next.lines) this.add(l);
     }
     private async earlier(): Promise<void> {
         const p = this.past;
@@ -222,11 +230,8 @@ export class Talk {
             const older = await ask.part(this.id, p.from, "before");
             this.more = true;
             if (this.past !== p) return;
-            const down = this.log.scrollHeight - this.log.scrollTop;
             this.past = { ...p, lines: [...older.lines, ...p.lines], from: older.from, first: older.first };
-            this.redraw();
-            this.follow = false;
-            this.log.scrollTop = this.log.scrollHeight - down;
+            this.inFront(older.lines, p.lines);
             return;
         }
         const all = lines.get(this.id);
@@ -236,12 +241,37 @@ export class Talk {
         // (something may have been said while that was on its way)
         while (older.length && older.at(-1)!.at === all[0]!.at && older.at(-1)!.text === all[0]!.text) older.pop();
         if (!older.length) return;
-        const down = this.log.scrollHeight - this.log.scrollTop;
+        this.inFront(older, [...all]);
         all.unshift(...older);
-        this.missed = 0;
-        this.redraw();
-        this.log.scrollTop = this.log.scrollHeight - down;
         this.more = true;
+    }
+    /** What came before goes in front of what's there: with thousands of lines, drawing all of them again takes seconds. */
+    private inFront(older: Line[], those: Line[]): void {
+        const { lines: all, tail, prev, now, nobody, odd } = this, up = this.log.scrollHeight - this.log.scrollTop, next = those.find((l) => all.querySelector(`:scope > [data-at="${l.at}"]`)), top = next && all.querySelector<HTMLElement>(`:scope > [data-at="${next.at}"]`), box = h("div", h("i"));
+        Object.assign(this, { lines: box, tail: box.lastElementChild, prev: null, now: null, nobody: null, odd: false });
+        for (const l of inOrder(older)) this.add(l);
+        this.tail.remove();
+        if (next && top) {
+            const goes = this.goesOn(next), day = top.previousElementSibling?.matches(".msg.day") ? top.previousElementSibling : null, same = !!this.prev && sameDay(this.prev.at, next.at);
+            if (same) day?.remove(); else if (!day) top.before(this.day(next.at));
+            // (it's the same turn, which began further up)
+            if (goes && !next.shown) { this.odd = top.classList.contains("odd"); const el = this.place ? this.tiny(next) : this.said(next); el.dataset.at = String(next.at); top.replaceWith(el); }
+            // (one turn out of two is darker, all the way up)
+            const turns = [...box.querySelectorAll(":scope > .tiny")], under = all.querySelector(":scope > .tiny"), dark = (x: Element): boolean => x.classList.contains("odd");
+            if (turns.length && under && (dark(turns.at(-1)!) === dark(under)) !== goes) for (const x of turns) x.classList.toggle("odd");
+            if (those.some((l) => l.from === "you")) for (const b of box.querySelectorAll(".wake")) b.remove();
+        }
+        Object.assign(this, { lines: all, tail, prev, now, nobody, odd });
+        all.prepend(...box.childNodes);
+        this.follow = false;
+        this.log.scrollTop = this.log.scrollHeight - up;
+    }
+    private day(at: number): HTMLElement { return h("div.msg.day", { data: { of: String(at) } }, h("span", when(at, false))); }
+    /** Another day has begun since those were drawn. */
+    private days(): void {
+        for (const d of this.lines.querySelectorAll<HTMLElement>(":scope > .day")) d.replaceWith(this.day(Number(d.dataset.of)));
+        const top = this.lines.querySelector<HTMLElement>(":scope > [data-at]"), at = Number(top?.dataset.at);
+        if (top && !sameDay(at, Date.now()) && !top.previousElementSibling?.matches(".day")) top.before(this.day(at));
     }
 
     /** Some more of what a chat is writing. */
@@ -269,7 +299,7 @@ export class Talk {
         if (written) this.now = null;
         // (the one before gives way to it)
         if (fresh && l.offer && this.offers.some((o) => o.id === l.offer)) return this.redraw();
-        if (prev ? !sameDay(prev.at, l.at) : !sameDay(l.at, Date.now())) { (written ?? this.tail).before(h("div.msg.day", h("span", when(l.at, false)))); this.prev = null; }
+        if (prev ? !sameDay(prev.at, l.at) : !sameDay(l.at, Date.now())) { if (fresh) this.days(); (written ?? this.tail).before(this.day(l.at)); this.prev = null; }
         // (somebody can be woken up for the last thing you said, not for an older one)
         if (l.from === "you") this.lines.querySelectorAll(".wake").forEach((b) => b.remove());
         const el = l.from === "app" ? this.aside(l) : this.place ? this.tiny(l) : this.said(l);
@@ -287,7 +317,7 @@ export class Talk {
         if (l.asked?.answer === "blocked") {
             const { what, detail } = l.asked;
             return h("div.msg.note.blocked", icon("warn", 14), h("span", { title: l.text }, "Blocked for safety: ", low(what), " ", h("code", flat(detail, 160))),
-                h("button.inline.wake", { title: "It's put in the box for you to send: it has to come from you", onclick: () => this.draft(`You may do this, once: ${what.toLowerCase()}, \`${detail}\``) }, "Allow it"));
+                h("button.inline.wake", { title: "It's put in the box for you to send: it has to come from you", onclick: () => this.box.add(`You may do this, once: ${what.toLowerCase()}, \`${detail}\``) }, "Allow it"));
         }
         if (l.asked?.chose !== undefined) return h("div.msg.note", icon("check", 13), h("span", "You picked: ", l.asked.chose));
         if (l.asked?.here) {
@@ -295,7 +325,7 @@ export class Talk {
             return h("div.msg.note", icon(answer === "no" ? "close" : "check", 13), h("span", { title: detail }, answer === "unasked" ? "Done: " : answer === "no" ? "You said no: " : "You said yes: ", low(what), more ? `. ${more.length > 140 ? `${more.slice(0, 140).replace(/\s\S*$/, "")}…` : more}` : null));
         }
         if (l.asked) { const { what, detail, answer } = l.asked; return h("div.msg.note", icon(answer === "no" ? "close" : "check", 13), h("span", answer === "no" ? "You said no: " : answer === "always" ? "You said yes, always: " : "You said yes: ", low(what), " ", h("code", flat(detail, 120)))); }
-        if (l.letter) return h("div.msg.note.letter", icon("letter", 14), h("details", h("summary", h("b", l.letter), " wrote to it", h("span.preview", ": ", plain(l.text).slice(0, 110))), h("div.msg-text", { html: md(l.text) }), l.files ? attached(l.files, () => {}) : null));
+        if (l.letter) return h("div.msg.note.letter", icon("letter", 14), h("details", h("summary", h("b", l.letter), " wrote to it", h("span.preview", ": ", plain(l.text).slice(0, 110))), words(l.text), l.files ? attached(l.files, () => {}) : null));
         if (l.offer && lines.get(this.id)?.findLast((x) => x.offer === l.offer) !== l) return null;
         if (l.offer && home.offer) { const o = home.offer(l.offer); this.offers.push(o); return o.el; }
         if (l.offer) return h("div.msg.note", icon("puzzle", 14), h("span", l.text), h("button.inline.wake", { onclick: () => home.show(this.id) }, "Look at it"));
@@ -317,13 +347,13 @@ export class Talk {
         if (!goes) this.odd = !this.odd;
         const el = h("div.msg.tiny", { class: `${you ? "from-you" : ""}${goes ? " more" : ""}${this.odd ? " odd" : ""}` },
             h("span.tiny-who", goes ? null : [who ? face(who, 20) : h("i.nobody", l.from.startsWith("program:") ? icon("prompt", 14) : null), h("b.msg-name", { title: you ? "" : nameOf(l.from, l) }, you ? "You" : nameOf(l.from, l))]),
-            h("div.tiny-said", l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, l.text ? h("div.msg-text", { html: md(l.text) }) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null),
+            h("div.tiny-said", l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, l.text ? words(l.text) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null),
             h("time", { title: when(l.at) === time(l.at) ? "" : when(l.at, false) }, time(l.at)));
         paint(el, who ? accentOf(who.species, who.coat) : "#8A8296", this.night);
         return el;
     }
     private said(l: Line): HTMLElement {
-        const goes = this.goesOn(l), text = [l.shown ? this.draws(l) : l.text ? h("div.msg-text", { html: md(l.text) }) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null];
+        const goes = this.goesOn(l), text = [l.shown ? this.draws(l) : l.text ? words(l.text) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null];
         if (l.from === "you") return h("div.msg.you", { title: when(l.at) === time(l.at) ? time(l.at) : `${when(l.at)}, ${time(l.at)}`, data: { line: l.id ?? (l.n ? `${this.id.slice(5)}:${l.n}` : "") } }, l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, text);
         const did = l.did?.length ? h("details.did", h("summary", icon("right", 12), l.did.length === 1 ? h("span", { html: inline(l.did[0]!) }) : `Did ${l.did.length} things`), l.did.length > 1 ? h("ul", l.did.map((d) => h("li", { html: inline(d) }))) : null) : null;
         if (l.from === "it") return h("div.msg.it", { class: l.onTheWay ? "on-the-way" : "", title: time(l.at), data: { line: l.id ?? "" } }, did, text, l.onTheWay ? null : h("div.msg-acts", button("Copy", "copy", (e) => { void navigator.clipboard.writeText(l.text); const b = e.currentTarget as HTMLElement; fill(b, icon("check")); setTimeout(() => fill(b, icon("copy")), 1400); })));
@@ -357,30 +387,44 @@ export class Talk {
         redraws(this.el, () => {
             if (c && this.runs) fill(this.runs, home.modelChip!(c, (x) => ask.changeChat(c.id, x)));
             fill(this.words, room ? this.inRoom(room) : p ? this.alone(p) : null);
-            fill(this.tail, p ? this.question(p) : null);
         });
+        this.asked(p);
         for (const el of this.lines.querySelectorAll<HTMLElement>(".msg.you[data-line]")) {
             const id = el.dataset.line!;
             el.classList.toggle("waits", !!id && !!p?.live.waiting.includes(id));
         }
         if (this.chip && this.to && !room?.members.includes(this.to)) this.address(null);
+        // (it may have another name since)
+        const whom = this.person ?? (this.to ? people.get(this.to) : null);
+        if (whom) this.reads(whom.name);
         if (near) this.bottom();
     }
-    private question(p: Other): HTMLElement | null {
-        const q = p.live.ask;
-        if (!q) return null;
-        const say = (a: "yes" | "no" | "always") => () => ask.answer(p.id, q.id, a), trust = q.kind === "trust", unchecked = q.kind === "unchecked";
-        if (q.kind === "choice") return h("div.msg.ask-card", h("p", h("b", q.what)), h("div.ask-screen", q.detail), choices(p.id, q));
+    /** What it asks, for as long as it asks that: it's only drawn once, however much goes on meanwhile. */
+    private asks: { id: string; el: HTMLElement } | null = null;
+    private asked(p: Other | null): void {
+        const q = p?.live.ask;
+        if (q?.id === this.asks?.id) return;
+        const had = !!this.asks?.el.contains(document.activeElement);
+        this.asks = p && q ? { id: q.id, el: this.question(p, q) } : null;
+        fill(this.tail, this.asks?.el);
+        // (whoever has just answered goes on writing: the next question isn't for the same key)
+        if (had) this.box.focus();
+    }
+    private question(p: Other, q: Ask): HTMLElement {
+        const say = (label: string, a: "yes" | "no" | "always", cls = "", title?: string): HTMLButtonElement => h("button.btn", { type: "button", class: cls, title, onclick: () => ask.answer(p.id, q.id, a) }, label) as HTMLButtonElement;
+        const trust = q.kind === "trust", unchecked = q.kind === "unchecked", no = say("No", "no"), bare = (...all: HTMLButtonElement[]): HTMLElement => { ripens(q.id, all); return h("div.ask-buttons", all); };
+        const row = (boxes: HTMLElement[], go: HTMLButtonElement, ...others: HTMLButtonElement[]): HTMLElement => { const el = bare(no); el.prepend(go, ...others); readFirst(q.id, boxes, go, others); return el; };
+        if (q.kind === "choice") { const screen = h("div.ask-screen", q.detail); return h("div.msg.ask-card", h("p", h("b", q.what)), screen, choices(p.id, q, screen)); }
         const lines = (s: string, cls: string): HTMLElement[] => (s ? s.split("\n").map((l) => h("div", { class: cls }, l || " ")) : []);
         if (unchecked) return h("div.msg.ask-card", h("p", h("b", `Should ${p.name} never ask? `), "You chose that on its card or in the settings, and the program it runs on wants to be sure. Nothing it does will be checked, and what it breaks stays broken."),
-            h("div.ask-buttons", h("button.btn", { onclick: say("no") }, "No"), h("button.btn.danger", { onclick: say("yes") }, "Yes, I accept")));
-        const diff = q.change ? h("div.ask-change", lines(q.change.before, "out"), lines(q.change.after, "in")) : null;
-        if (q.kind === "change") return h("div.msg.ask-card.to-change", h("p", h("b", "May I? "), `${q.what}${q.detail || diff ? ":" : "?"}`), q.picture ? sight(q.picture.drawing, q.picture.color) : null, q.detail ? h("div.ask-said", q.detail) : null, diff,
-            h("div.ask-buttons", h("button.btn.main", { onclick: say("yes") }, "Go ahead"), h("button.btn", { onclick: say("no") }, "No")));
+            bare(no, say("Yes, I accept", "yes", "danger")));
+        const diff = q.change ? h("div.ask-change", lines(q.change.before, "out"), lines(q.change.after, "in")) : null, said = q.detail ? h("div.ask-said", q.detail) : null, code = h("code", q.detail), those = (...all: (HTMLElement | null)[]): HTMLElement[] => all.filter((x) => x !== null);
+        if (q.kind === "change") return h("div.msg.ask-card.to-change", h("p", h("b", "May I? "), `${q.what}${q.detail || diff ? ":" : "?"}`), q.picture ? sight(q.picture.drawing, q.picture.color) : null, said, diff,
+            row(those(said, diff), say("Go ahead", "yes", "main")));
         return h("div.msg.ask-card",
             h("p", h("b", "May I? "), trust ? "Work in this folder. Say yes only if you trust what's in it: some files can run commands without asking." : `${q.what}:`),
-            h("div.ask-cmd", h("code", q.detail)), diff,
-            h("div.ask-buttons", h("button.btn.main", { onclick: say("yes") }, trust ? "I trust it" : "Go ahead"), q.always ? h("button.btn", { onclick: say("always"), title: q.kind === "wake" ? "It won't ask again for that one" : q.says ? `As ${programOf(p.harness)} puts it` : "It won't ask again for that, in this folder" }, q.says ?? "Always") : null, h("button.btn", { onclick: say("no") }, "No")));
+            h("div.ask-cmd", code), diff,
+            row(those(code, diff), say(trust ? "I trust it" : "Go ahead", "yes", "main"), ...(q.always ? [say(q.says ?? "Always", "always", "", q.kind === "wake" ? "It won't ask again for that one" : q.says ? `As ${programOf(p.harness)} puts it` : "It won't ask again for that, in this folder")] : [])));
     }
     private alone(p: Other): HTMLElement {
         const { status, line: doing, stuck, waiting, needs } = p.live, program = programOf(p.harness, "the program it runs on");
@@ -405,20 +449,26 @@ export class Talk {
         const asking = there.filter((p) => p.live.ask && !this.place?.shows(p.id)).slice(0, this.place ? 1 : undefined);
         return [
             !there.length && people.size ? h("div.now-line", "Nobody's in this room yet", h("span.grow"), h("button.btn.small", { onclick: () => home.room?.(r) }, "Add somebody")) : null,
-            ...asking.map((p) => { const q = p.live.ask!, first = ["unchecked", "choice"].includes(q.kind); return h("div.ask-bar", face(p, 22, "asking"), h("span", h("b", p.name), first ? " needs your OK" : [" asks: ", low(q.what), " ", brief(q)]),
+            ...asking.map((p, i) => { const q = p.live.ask!, first = ["unchecked", "choice"].includes(q.kind), says = (label: string, a: "yes" | "no", cls = ""): HTMLButtonElement => h("button.btn.small", { class: cls, onclick: () => ask.answer(p.id, q.id, a) }, label) as HTMLButtonElement, may = isShort(q) ? [says("Go ahead", "yes", "main"), says("No", "no")] : [];
+                // (one that moves up when another one goes is under the mouse all of a sudden)
+                if (may.length) ripens(`${q.id} ${i} of ${asking.length}`, may);
+                return h("div.ask-bar", { data: { id: q.id } }, face(p, 22, "asking"), h("span", h("b", p.name), first ? " needs your OK" : [" asks: ", low(q.what), " ", brief(q)]),
                 // (what goes with that one has to be read first)
-                !isShort(q) ? h("button.btn.small", { onclick: () => home.show(p.id) }, "See") : [h("button.btn.small.main", { onclick: () => ask.answer(p.id, q.id, "yes") }, "Go ahead"), h("button.btn.small", { onclick: () => ask.answer(p.id, q.id, "no") }, "No")]); }),
+                may.length ? may : h("button.btn.small", { onclick: () => home.show(p.id) }, "See")); }),
             late.length ? h("div.now-line.warn", icon("warn", 14), h("b", `${list(late.map((p) => p.name))} ${late.length > 1 ? "haven't" : "hasn't"} read this yet`), h("span.grow"), h("button.btn.small", { onclick: () => late.forEach((p) => ask.again(p.id)) }, "Send again"))
                 : this.place ? null : h("div.now-line", busy.length ? [h("i.dots3"), h("span", { html: inline(busy.length > 1 ? `${list(busy.map((p) => p.name))} are busy` : `${busy[0]!.name}: ${busy[0]!.live.line.toLowerCase()}`) })] : null),
         ];
     }
 
     // ---------- who a message in a room is for ----------
+    /** What the box says while it's empty: who reads what's written there. */
+    private reads(who: string): void { const { text } = this.box, says = `Write to ${who}`; if (text.placeholder !== says) text.placeholder = text.ariaLabel = says; }
     private address(to: string | null): void {
         const p = to ? people.get(to) : null;
         this.to = p ? to : null;
+        this.box.aim(this.to);
         fill(this.chip!, p ? [face(p, 18), h("span", p.name)] : [icon("everyone", 15), h("span", "Everyone")], icon("down", 12));
-        this.box.text.placeholder = p ? `Write to ${p.name}` : "Write to everyone here";
+        this.reads(p ? p.name : "everyone here");
         this.box.el.classList.toggle("aimed", !!p);
         if (p) paint(this.box.el, accentOf(p.species, p.coat)); else this.box.el.removeAttribute("style");
     }

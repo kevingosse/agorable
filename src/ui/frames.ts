@@ -20,7 +20,8 @@ export interface Brings { text?: unknown; files?: unknown }
 export const around = {
     where: (): string | null => null,
     go(_where: string): void {},
-    draft(_to: string, _text: string): void {},
+    /** by: the extension whose page does that, when it isn't the user. */
+    draft(_to: string, _text: string, _by: string | null = null): void {},
     popover(_from: Frame, _file: string, _width: number): void {},
     /** One of the window's own keys, with Ctrl or ⌘, that was pressed in there. */
     key(_key: string): void {},
@@ -108,7 +109,7 @@ export class Frame {
             case "copy": await this.clicked(); await navigator.clipboard.writeText(String(args.text)); return null;
             case "open": await this.clicked(); if (!/^https?:\/\//i.test(String(args.url))) throw new Error("Only an address that begins with http:// or https:// can be opened."); window.open(String(args.url), "_blank"); return null;
             case "go": await this.clicked(); around.go(String(args.where)); return null;
-            case "draft": await this.clicked(); around.draft(String(args.to), String(args.text ?? "")); return null;
+            case "draft": await this.clicked(); around.draft(String(args.to), String(args.text ?? ""), this.of()?.name ?? this.id); return null;
             case "key": await this.clicked(); around.key(String(args.key)); return null;
             case "attach": if (!this.onattach) throw new Error("That's for the page that was opened from the box."); await this.onattach(args); return null;
             case "popover": await this.clicked(); around.popover(this, String(args.file), Number(args.width) || 0); return null;

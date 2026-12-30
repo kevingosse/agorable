@@ -71,9 +71,11 @@ export function beginning(): Page {
     box.el.after(first.el);
     if (justAnswered()) ask.getReady(run);
     const refresh = (): void => {
+        // (it may have been changed elsewhere since: in the settings, or by an assistant)
+        Object.assign(run, usual());
         chip();
         const before = [...chats.values()].sort((a, b) => b.at - a.at);
-        if (before.length) return fill(under, h("div.lately", h("h3", "Lately"), before.slice(0, all ? undefined : 5).map((c) => { const el = h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", c.title), h("time", when(c.at))); lifts(el, chatKey(c.id), () => ({ species: "egg", coat: c.shell })); return el; }),
+        if (before.length) return fill(under, h("div.lately", h("h3", "Lately"), before.slice(0, all ? undefined : 5).map((c) => { const el = h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", { dir: "auto" }, c.title), h("time", when(c.at))); lifts(el, chatKey(c.id), () => ({ species: "egg", coat: c.shell })); return el; }),
             !all && before.length > 5 ? h("button.more-of", { onclick: () => { all = true; refresh(); } }, `${before.length - 5} more`) : null));
         fill(under, people.size ? null : h("section.first-ideas", h("h3", "Or have an assistant"), h("p.dim", WHAT), h("div.ideas", ideas().slice(0, 4).map((x) => ideaTile(x, (i) => sheets.agent(null, i)))),
             h("div.other-ways", h("button.inline.more-ideas", { onclick: () => sheets.ideas() }, "More ideas"), h("button.inline.something", { onclick: () => sheets.agent() }, "Something else"), h("button.inline.brings", { onclick: sheets.brings }, "One that you have already"))));
@@ -92,9 +94,13 @@ function comeDown(from: DOMRect): void {
 /** It wakes up when it's written to, and begins with its memory. */
 export function asleep(p: Person, { read }: { read: () => void }): Page {
     // (or a letter, when so many came since that nothing else is at hand)
-    const id = p.id, last = home.lastSaid(id) ?? lines.get(id)?.findLast((l) => l.letter) ?? null, name = h("h2"), job = h("p.job"), own = h("p.dim"), { stage, body, dress } = nest(p, "asleep");
+    const id = p.id, name = h("h2"), job = h("p.job"), own = h("p.dim"), { stage, body, dress } = nest(p, "asleep");
     const box = composer({ id, placeholder: "", send: (text, files) => { ask.write(id, text, files); read(); } });
-    const times = last ? h("section.times", h("h3", "Last time"), h("button", { title: "Read what was said", onclick: read }, h("span", `${last.letter ? `${last.letter}: ` : last.from === "you" ? "You: " : ""}${plain(last.text)}`), h("time", when(last.at)))) : null;
+    const times = h("section.times"), before = (): void => {
+        const last = home.lastSaid(id) ?? lines.get(id)?.findLast((l) => l.letter) ?? null;
+        times.hidden = !last;
+        fill(times, last ? [h("h3", "Last time"), h("button", { title: "Read what was said", onclick: read }, h("span", { dir: "auto" }, `${last.letter ? `${last.letter}: ` : last.from === "you" ? "You: " : ""}${plain(last.text)}`), h("time", when(last.at)))] : null);
+    };
     const mail = h("p.dim.mail");
     lifts(body.grab, id, () => people.get(id) ?? p, () => body);
     const el = h("div.begin.asleep", h("div.begin-in", stage, name, job, box.el, mail, times, own));
@@ -113,6 +119,7 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
     const refresh = (): void => {
         const now = people.get(id);
         if (!now) return;
+        before();
         paint(el, accentOf(now.species, now.coat));
         // (there's only one of it: it isn't here while it's out there)
         if (id in out) { body.leave(); fill(stage, h("p.is-away", "On your desktop", h("button.inline", { onclick: () => ask.callBack(id) }, "Call it back"))); } else { stage.querySelector(".is-away")?.remove(); dress(now); }
@@ -125,7 +132,7 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
     refresh();
     letters();
     void ask.memory(id).then((m) => { if (m.files) fill(own, "It starts from ", h("button.inline", { onclick: () => { const p = people.get(id); if (p) void memory.inside(p); } }, "its memory"), "."); });
-    return { el, refresh, focus: box.focus, dispose: on("line", (where) => { if (where === id) letters(); }) };
+    return { el, refresh, focus: box.focus, dispose: on("line cleared", (where) => { if (where === id) { letters(); before(); } }) };
 }
 
 export function everybody(): Page {

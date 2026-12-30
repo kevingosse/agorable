@@ -30,7 +30,7 @@ import { notices } from "./notices.ts";
 import type { Notice } from "./notices.ts";
 import { another, FIRST, idOf, isFirst, openOther, others, shortcut } from "./others.ts";
 import { within, writeCommand } from "./reach.ts";
-import { bare, MAC, now, steady, there, tint } from "./windows.ts";
+import { bare, MAC, now, sized, steady, there, tint } from "./windows.ts";
 import type { Was } from "./windows.ts";
 import { written } from "../shared/keys.ts";
 import { afterwards } from "../shared/md.ts";
@@ -76,6 +76,8 @@ function findPath(): Promise<void> {
 
 // (the small windows on the desktop are pages of Agorable too: one process is enough for all of them)
 app.commandLine.appendSwitch("process-per-site");
+// (a page may have a name looked up before it's needed, whatever its policy says: and that name may have something in it)
+app.commandLine.appendSwitch("blink-settings", "dnsPrefetchingEnabled=false");
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true } }, { scheme: "extension", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src extension:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function serve(): void {
@@ -104,10 +106,24 @@ function serve(): void {
 function inside(dir: string, name: string): string | null {
     try { const file = fs.realpathSync(path.join(dir, name)); return file.startsWith(fs.realpathSync(dir) + path.sep) && fs.statSync(file).isFile() ? file : null; } catch { return null; }
 }
+/** Where pages of extensions may go is said by their policy, below. But that says nothing about WebRTC, which goes anywhere by way
+ *  of a relay: so everything but the sites that were agreed to is a dead end. Nothing else in Agorable goes out from here. */
+let agreed: string | null = null, opened: Promise<void> = Promise.resolve();
+function lets(a: Agora): Promise<void> {
+    const hosts = [...new Set(a.extensions.list().flatMap((x) => a.extensions.folder(x.id)?.sites ?? []).map((s) => s.replace(/^\w+:\/\//, "")))].sort(), now = hosts.join(";");
+    if (now !== agreed) { agreed = now; opened = opens(hosts); }
+    return opened;
+}
+async function opens(hosts: string[]): Promise<void> {
+    // (where there's a proxy on the way out, as in many companies, that's the only way to those)
+    const usual = hosts.length ? await session.fromPartition("usual").resolveProxy(`https://${hosts[0]!.replaceAll("*", "www")}`) : "DIRECT";
+    await session.defaultSession.setProxy(/^DIRECT/i.test(usual) ? { proxyRules: "http://127.0.0.1:1", proxyBypassRules: ["<-loopback>", ...hosts].join(";") } : { mode: "system" });
+}
 /** The files of extensions. Each has an address of its own, so its pages are apart from the window, and from each other's:
  *  they run in another process, and can't reach anything but what's said here. */
 function serveExtensions(): void {
     protocol.handle("extension", async (req) => {
+        if (agora) await lets(agora);
         const url = new URL(req.url), is = agora?.extensions.folder(url.host), name = decodeURIComponent(url.pathname).slice(1);
         const file = is && (["agorable.js", "agorable.css"].includes(name) ? path.join(RESOURCES, "extension", name) : inside(is.dir, name));
         if (!file) return new Response("Not found", { status: 404 });
@@ -172,7 +188,7 @@ const called = (): string => (agora?.settings.title ? `${agora.settings.title}: 
 function show(): void {
     const file = path.join(app.getPath("userData"), "window.json"), was = readJson<Was>(file);
     const w = win = new BrowserWindow({
-        ...bare(), width: was?.width ?? 1180, height: was?.height ?? 800, ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true, focusable: false } : there(was)), minWidth: 700, minHeight: 460, show: false, title: called(), icon: owl(64, false, agora?.settings.owl), webPreferences: preferences(),
+        ...bare(), ...sized(was, 1180, 800), ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true, focusable: false } : there(was)), minWidth: 700, minHeight: 460, show: false, title: called(), icon: owl(64, false, agora?.settings.owl), webPreferences: preferences(),
     });
     if (was?.max) w.maximize();
     w.on("page-title-updated", (e) => e.preventDefault());
@@ -188,14 +204,14 @@ function show(): void {
         // (that's leaving, if the user wants it to be. If somebody's at work and they'd rather stay after all, it's still there)
         if (agora && !agora.settings.stays && !leaving) { e.preventDefault(); app.quit(); }
     });
-    w.on("closed", () => { win = null; agora?.watch(null); if (agora && !leaving) { if (agora.settings.stays) stillThere(agora); else app.quit(); } });
+    w.on("closed", () => { if (win !== w) return; win = null; agora?.watch(null); if (agora && !leaving) { if (agora.settings.stays) stillThere(agora); else app.quit(); } });
     if (!app.isPackaged) w.webContents.on("before-input-event", (_, k) => { if (k.type === "keyDown" && k.key === "F12") w.webContents.toggleDevTools(); });
     void w.loadURL(`${ORIGIN}/`);
 }
 
 /** Brings the window to the front, on a conversation if there's one to show, and with something in its box. */
-function front(where?: string, draft?: { text: string; files: string[] }): void {
-    if (!win) show(); else { if (win.isMinimized()) win.restore(); ASIDE ? win.showInactive() : win.show(); if (!ASIDE) win.focus(); }
+function front(where?: string, draft?: { text: string; files: string[]; by: string | null }): void {
+    if (!win || win.isDestroyed()) show(); else { if (win.isMinimized()) win.restore(); ASIDE ? win.showInactive() : win.show(); if (!ASIDE) win.focus(); }
     const w = win!, go = (): void => { if (where || draft) w.webContents.send("go", where ?? null, draft); };
     if (w.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go();
 }
@@ -311,7 +327,7 @@ function listen(a: Agora): void {
     ipcMain.handle("open-other", (e, dir: string) => { mine(e); if (others(NEAR, home).some((o) => o.home === dir)) openOther(dir); });
     ipcMain.handle("starts", (e, on?: boolean) => { mine(e); return starts(on); });
     ipcMain.handle("frame", (e, dark: boolean) => { mine(e); const w = BrowserWindow.fromWebContents(e.sender); if (w && (w === win || apart?.has(w))) tint(w, dark); });
-    ipcMain.handle("front", (e, { page, where, text }: { page?: string; where?: string; text?: string }) => { mine(e); if (page) apart?.front(page); else front(where, text ? { text, files: [] } : undefined); });
+    ipcMain.handle("front", (e, { page, where, text, by = null }: { page?: string; where?: string; text?: string; by?: string | null }) => { mine(e); if (page) apart?.front(page); else front(where, text ? { text, files: [], by } : undefined); });
     const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id), chat: (id) => (a.chats.has(id) ? a.chats.get(id) : null) }));
     a.on((n) => {
         win?.webContents.send("news", n);
@@ -322,7 +338,7 @@ function listen(a: Agora): void {
         if (notice) tell(a, notice, n.type === "line" ? n.line : null);
         // (another program asked for those: the window may be right there)
         if (n.type === "notify" && a.settings.tell !== "nothing") tell(a, { where: n.where ?? "", title: n.title, body: n.body, mine: true }, null, true);
-        if (n.type === "open") front(n.where ?? undefined, { text: n.text, files: n.files });
+        if (n.type === "open") front(n.where ?? undefined, { text: n.text, files: n.files, by: n.by });
         if (["line", "read", "cleared", "assistant-gone", "room-gone", "chat-gone"].includes(n.type)) count(a);
         if (n.type === "settings" && win) { win.setTitle(called()); if (!MAC) win.setIcon(owl(64, false, a.settings.owl)); }
         if (n.type !== "line" && n.type !== "saying") dressTray(a);

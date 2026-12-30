@@ -23,7 +23,7 @@ export interface Bridge {
     /** Opens a file, or shows it in its folder when opening it could run something. */
     openPath(path: string): void;
     /** Somewhere to go, that was asked for outside of the window; and something for its box. */
-    go(fn: (where: string | null, draft?: { text: string; files: string[] }) => void): void;
+    go(fn: (where: string | null, draft?: { text: string; files: string[]; by: string | null }) => void): void;
     problem(fn: (text: string) => void): void;
     openFolder(which: "home" | "assistant" | "memory" | "extension", id?: string): void;
     /** Ends what runs the pages of an extension. */
@@ -31,7 +31,7 @@ export interface Bridge {
     frame(dark: boolean): void;
     /** Brings another window to the front: the one that a page has for itself, or Agorable's own, on a conversation and with
      *  something in its box. */
-    front(which: { page: string } | { where: string; text?: string }): void;
+    front(which: { page: string } | { where: string; text?: string; by?: string | null }): void;
     /** Whether terminals find the "agorable" command; or decides it. */
     within(on?: boolean): Promise<boolean>;
     /** The Agorables that are there besides this one. */
@@ -150,7 +150,7 @@ export const ask = {
 // line: something was said (where). saying: a chat goes on writing (where). person: somebody, or a chat, is up to something else
 // (where). cast: somebody, a room or a chat came, went or changed. look. ahead: what will answer the next question is up to
 // something else, or it ended (and why).
-type Kind = "line" | "saying" | "cleared" | "person" | "cast" | "look" | "unread" | "error" | "extensions" | "looks" | "ahead" | "wants-key";
+type Kind = "line" | "saying" | "cleared" | "person" | "cast" | "look" | "day" | "unread" | "error" | "extensions" | "looks" | "ahead" | "wants-key";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -243,6 +243,12 @@ export async function begin(): Promise<void> {
     dress();
     emit("looks", "");
     hears = hear;
+    // (a window stays open for days: past midnight, what was said today was said yesterday)
+    const date = (): string => new Date(Date.now()).toDateString();
+    let today = date();
+    const look = (): void => { const is = date(); if (is !== today) { today = is; emit("day", is); } };
+    setInterval(look, 20_000);
+    window.addEventListener("focus", look);
     // (a line that the picture has already isn't said twice)
     for (const n of late.splice(0)) if (n.type !== "line" || !lines.get(n.where)?.some((l) => l.at === n.line.at && l.text === n.line.text && l.from === n.line.from)) hear(n);
 }

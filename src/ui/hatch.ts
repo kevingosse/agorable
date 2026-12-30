@@ -165,6 +165,9 @@ export class End {
         requestAnimationFrame(stand);
 
         const hatch = async (): Promise<void> => {
+            // (what was typed there was meant to be kept too)
+            const also = other.value.trim();
+            if (also) { m.notes.push({ text: also, on: true }); other.value = ""; this.noted(); }
             const look = m.look ?? anyBody(c.harness);
             (document.activeElement as HTMLElement | null)?.blur();
             el.classList.add("hatching");

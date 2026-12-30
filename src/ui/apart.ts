@@ -16,7 +16,7 @@ import { begin, bridge, isThere, on } from "./state.ts";
 const id = new URLSearchParams(location.search).get("id")!;
 const there = (where: string): string => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); return where; };
 around.go = (where) => bridge.front({ where: there(where) });
-around.draft = (to, text) => bridge.front({ where: to === "new" ? to : there(to), text });
+around.draft = (to, text, by) => bridge.front({ where: to === "new" ? to : there(to), text, by });
 await begin();
 
 const head = h("header.topbar", { data: { drag: "" } }), slot = new Slot(id, "page");
