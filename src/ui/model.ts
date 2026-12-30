@@ -28,7 +28,8 @@ export async function model(id: string, file: string): Promise<void> {
         h("div.model-row", cell("From the front", large(species, coat, "idle", 240)), cell("From the side", large(species, coat, "side", 240)), cell("From behind", large(species, coat, "back", 240))),
         h("div.model-does", all.map((x) => cell(x.said, x.at))),
         h("div.model-row", coats.map((c) => cell(c, large(species, c, "idle", 84))))));
-    for (const x of all) { x.body.is("idle"); x.body.stand(x.at, "50%", "calc(100% - 10px)", x.body.fits(138, 3)); }
+    // (what's said about how it feels is at its right, and has to be in the picture)
+    for (const x of all) { x.body.is("idle"); x.body.stand(x.at, "38%", "calc(100% - 10px)", x.body.fits(138, 3)); }
     await wait(500);
     // (what's over in an instant is caught in the middle of it)
     for (const x of all) x.does(x.body);

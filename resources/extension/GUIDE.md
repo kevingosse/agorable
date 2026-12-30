@@ -64,7 +64,7 @@ than what they agreed to, it's off until they agree again.
 | `name` | What it's called: letters, digits and spaces |
 | `icon` | One of: calendar, chart, gauge, book, bell, bolt, globe, heart, star, list, chat, folder, gear, search, puzzle, prompt, check, clock, warn |
 | `what` | What it's for, in a few words. The user reads that before they say yes |
-| `page` | A page of its own, in a tab at the top of the window, with all the room there is. The user can have it in a window of its own, for another screen: from the menu of that tab, or you do it, with `change` and `{"window": true}` |
+| `page` | A page of its own, in a tab at the top of the window. What's in it is 920 px wide at most, in the middle. For something that needs all the room, such as a board: `body { padding: 22px 26px }`. The user can have it in a window of its own, for another screen: from the menu of that tab, or you do it, with `change` and `{"window": true}` |
 | `glance` | Something small that's always there, at the right end of the tabs. It's 30 px high, and as wide as what's in it, 320 px at most |
 | `panel` | Something beside a conversation, 300 px wide. The user opens it with a button above that conversation |
 | `view` | Another way to see a room, next to Chat and Place. What's said there stays beside it. `agorable.me.where` says which room |

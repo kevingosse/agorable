@@ -63,7 +63,10 @@ export async function manyEnds(make: () => Port): Promise<void> {
     } finally { await t.close(); }
 }
 
-export const folder = (): string => fs.mkdtempSync(path.join(os.tmpdir(), "agorable-test-"));
+const folders: string[] = [];
+export function folder(): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agorable-test-")); folders.push(dir); return dir; }
+// (nothing stays behind, also of a test that failed half-way)
+process.on("exit", () => { for (const dir of folders) try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }); } catch { /* somebody's still in there */ } });
 /** Windows keeps a folder for a moment after the last program that was in there has ended. */
 export async function remove(dir: string): Promise<void> {
     for (const end = Date.now() + 8000; ;) {

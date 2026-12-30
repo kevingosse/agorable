@@ -21,6 +21,8 @@
 * { box-sizing: border-box; }
 html { height: 100%; background: var(--bg); }
 body { min-height: 100%; margin: 0; padding: 22px 26px; font: 13.5px/1.5 var(--ui); color: var(--t1); -webkit-font-smoothing: antialiased; }
+/* (in a wide window, a page doesn't put a button a yard away from what it's about. One with a padding of its own has all the room) */
+:where([data-place="page"]) body { padding-inline: max(26px, calc((100vw - 920px) / 2)); }
 [data-place="glance"] { background: var(--side); overflow: hidden; } [data-place="glance"] body { display: inline-flex; align-items: center; gap: 8px; height: 30px; min-height: 0; padding: 0 9px; white-space: nowrap; font-size: 12.5px; color: var(--t2); border-radius: 8px; cursor: default; user-select: none; }
 [data-place="glance"] body:hover { background: var(--hover); }
 :is([data-place="popover"], [data-place="answer"], [data-place="attach"], [data-place="clock"]) { height: auto; background: var(--raised); } :is([data-place="popover"], [data-place="answer"], [data-place="attach"], [data-place="clock"]) body { min-height: 0; padding: 14px 16px; }

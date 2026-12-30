@@ -384,6 +384,17 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await errands.locator("#what").press("Enter");
             await errands.locator("li", { hasText: "Eggs" }).waitFor();
             await t.page.waitForSelector('.top-tab[data-tab="errands"] .unread:text("1")');
+            // (in a wide window it stays readable, unless it wants all the room)
+            const room = async (width: number, padding = ""): Promise<number> => {
+                await t.page.setViewportSize({ width, height: 800 });
+                return errands.locator("body").evaluate(async (el, [width, padding]) => {
+                    el.style.padding = padding;
+                    while (innerWidth !== width) await new Promise((r) => setTimeout(r, 20));
+                    const s = getComputedStyle(el);
+                    return innerWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+                }, [width, padding] as const);
+            };
+            assert.deepEqual([await room(1500), await room(1500, "22px 26px"), await room(900)], [920, 1448, 848]);
             await t.page.click('.top-tab[data-tab="tides"]');
             const tides = page(t, "tides");
             assert.equal(await tides.locator("#port").inputValue(), "Brest");
