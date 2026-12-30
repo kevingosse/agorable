@@ -15,10 +15,12 @@ import { bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.t
 import { keysOf, written } from "../shared/keys.ts";
 import { bare } from "../shared/names.ts";
 import { arranged, partOf, PARTS } from "../shared/parts.ts";
+import { effortName, modelIn } from "../shared/runs.ts";
+import type { Runs } from "../shared/runs.ts";
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
 import { roomKey } from "../shared/types.ts";
-import type { Assistant, Chat, RoomInfo, Settings, Time } from "../shared/types.ts";
+import type { Assistant, Chat, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
 
@@ -62,8 +64,8 @@ interface Field<T = unknown> {
     choices?: (x: { a: Agora; is: T }) => Record<string, string> | string[];
     /** Makes it out of what was given, or throws what's wrong with that. */
     as(v: unknown, x: { a: Agora; is: T }): unknown;
-    /** As it's shown to the user. given: what the assistant said, when that's what it comes from. */
-    show?: (v: never, a: Agora, given?: unknown) => string;
+    /** As it's shown to the user. given: what the assistant said, when that's what it comes from. is: what it's a part of. */
+    show?: (v: never, a: Agora, given: unknown, is: T) => string;
 }
 
 const words = (most: number) => (v: unknown): string => { const s = String(v ?? "").trim(); if (s.length > most) throw new Error(`that's too long: ${most} characters at most`); return s; };
@@ -85,14 +87,31 @@ const truth = (is: string, isnt: string) => (v: boolean): string => (v ? is : is
 /** Programs, and the models that one of them has. */
 const programs = (a: Agora): Record<string, string> => Object.fromEntries(a.harnesses.map((h) => [h.id, h.version === null ? `${h.program}, which isn't on this computer` : h.program]));
 /** Its own, and those that come from somewhere else: whoever can't run on one of those is changed for one that can (see `able`). */
-const models = (a: Agora, harness: string): Record<string, string> => Object.fromEntries([...(a.harnesses.find((h) => h.id === harness)?.models ?? []).map((m) => [m.id, m.name]), ...a.sources.all().flatMap((s) => (s.by.length ? s.models.filter((m) => m.tools).map((m) => [`${m.id}@${s.id}`, `${m.name}, ${s.here && !m.away ? "on this computer" : `at ${s.name}`}`]) : []))]);
-/** The program that goes with a model, when only the model was said. */
-const able = (a: Agora, given: Args, now: string, [harness, model]: [string, string] = ["harness", "model"]): void => { const is = model in given && !(harness in given) ? a.runsOn(String(given[model]), now) : now; if (is !== now) given[harness] = is; };
+const models = (a: Agora, harness: string): Record<string, string> => Object.fromEntries([["default", `as it's set up there: ${says(a, { harness, model: "default", effort: null })}`], ...(a.harnesses.find((h) => h.id === harness)?.models ?? []).map((m) => [m.id, m.name]), ...a.sources.all().flatMap((s) => (s.by.length ? s.models.filter((m) => m.tools).map((m) => [`${m.id}@${s.id}`, `${m.name}, ${s.here && !m.away ? "on this computer" : `at ${s.name}`}`]) : []))]);
+/** The one that's meant: by its id, by what it's called, or by what its kind is called ("opus"), and that's the newest then. */
+const model = (a: Agora, harness: string, v: unknown): string => { const its = modelsOf(a, harness), s = String(v ?? "").trim() || "default"; return modelIn(its, s)?.id ?? its.find((m) => m.name.toLowerCase().startsWith(`${s.toLowerCase()} `))?.id ?? one(models(a, harness), s); };
+const modelsOf = (a: Agora, harness: string): Model[] => a.harnesses.find((h) => h.id === harness)?.models ?? [];
+type On = Pick<Runs, "harness" | "model" | "effort">;
+/** What that comes down to, as the window says it. */
+const comes = (a: Agora, on: On): { model: string | null; effort: string | null } => { const { model, effort } = a.comesTo({ permissions: null, ...on }); return { model: model?.name ?? null, effort: effort && effortName(effort) }; };
+const says = (a: Agora, on: On): string => { const { model, effort } = comes(a, on); return [model ?? "nobody can say", effort].filter(Boolean).join(", "); };
+const usually = (s: string | null, chosen: boolean): string => (chosen ? s ?? "" : s ? `${s} (default)` : "default");
+/** How hard that model can think. */
+const strengths = (a: Agora, on: On): Record<string, string> => Object.fromEntries(a.comesTo({ permissions: null, ...on }).efforts.map((e) => [e, effortName(e)]));
+const strength = (v: unknown, a: Agora, on: On): string | null => { const all = strengths(a, on); if (v === null || v === "" || v === "default") return null; if (!Object.keys(all).length) throw new Error("that model has only one way to think"); return one(all, v); };
+const MODEL = "the model it runs on", EFFORT = "how hard that model thinks: more of that takes longer, and more of the user's plan. Empty: as it's set up for that model";
+/** The program that goes with a model, when only the model was said. And how hard one thinks, where that's in its name. */
+const able = (a: Agora, given: Args, now: string, [harness, model, effort]: [string, string, string] = ["harness", "model", "effort"]): void => {
+    const is = model in given && !(harness in given) ? a.runsOn(String(given[model]), now) : now, id = String(given[model] ?? ""), its = modelIn(modelsOf(a, String(given[harness] ?? is)), id)?.also?.[id];
+    if (is !== now) given[harness] = is;
+    if (its && !(effort in given)) given[effort] = its;
+};
 const ROOMS: Record<string, string> = { 16384: "16,000 tokens", 32768: "32,000 tokens", 65536: "64,000 tokens", 131072: "128,000 tokens", 262144: "256,000 tokens" };
 const looks = (a: Agora, harness: string): Record<string, string> => Object.fromEntries(bodies(harness, a.bodies).map((b) => [b, a.bodies[b]!.name]));
 const HOW_MUCH = { auto: "Auto: each action is checked, and what looks risky is blocked", edits: "Accept edits: it changes files, and asks for the rest", ask: "Ask first, before files and commands", never: "Never ask: nothing is checked" };
 /** As the window says it. */
 const LEVEL = { auto: "Auto", edits: "Accept edits", ask: "Ask first", never: "Never ask" };
+const level = (v: keyof typeof LEVEL | null, a: Agora): string => usually(LEVEL[v ?? a.settings.permissions], v !== null);
 
 /** Of a body that's said by its id, or by its name. Null: there's none like that, and that's said elsewhere. */
 const coatsOf = (a: Agora, species: unknown): string[] | null => { const all = a.bodies; try { return all[one(Object.fromEntries(Object.entries(all).map(([id, b]) => [id, b.name])), species)]?.coats ?? null; } catch { return null; } };
@@ -110,8 +129,9 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
     first: { about: "what it has to do when it starts with nobody writing to it. Empty: nothing", much: true, as: words(4000) },
     folder: { about: "the folder it works on, as a full path. Empty: nothing in particular", much: true, as: folder },
     harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v) },
-    model: { about: "the model it runs on", choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => one(models(a, is.harness), v) },
-    permissions: { about: "how much it asks before it does something. Empty: as in the settings. With a model that comes from somewhere else than its program's own plan, nobody can check what it does: auto is the same as edits then", much: true, choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: (v: keyof typeof LEVEL | null) => (v ? LEVEL[v] : "default") },
+    model: { about: MODEL, choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => model(a, is.harness, v), show: (v: string, a, _, is) => usually(comes(a, { ...is, model: v, effort: null }).model, v !== "default") },
+    effort: { about: EFFORT, choices: ({ a, is }) => strengths(a, is), as: (v, { a, is }) => strength(v, a, is), show: (v: string | null, a, _, is) => usually(comes(a, { ...is, effort: v }).effort, v !== null) },
+    permissions: { about: "how much it asks before it does something. Empty: as in the settings. With a model that comes from somewhere else than its program's own plan, nobody can check what it does: auto is the same as edits then", much: true, choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: level },
     wakes: {
         about: 'whom it may wake up without asking: a list of ids, or "anybody"', much: true,
         as: (v, { a, is }) => (v === "anybody" ? v : (Array.isArray(v) ? v : String(v ?? "").split(",").filter((x) => x.trim())).map((x) => { const who = a.find(x); if (!who || who.id === is.id) throw new Error(who ? "it can't be itself" : `there's no assistant called "${String(x)}"`); return who.id; })),
@@ -158,7 +178,9 @@ const CHAT: Record<Exclude<keyof Chat, "id" | "named" | "shell" | "began" | "at"
     title: { about: "what it's called in the list", own: true, as: name(60) },
     pinned: { about: "whether it stays in the list. If not, it's there for the day, and can be looked for after that", free: true, as: yes, show: truth("always", "for the day") },
     harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v) },
-    model: { about: "the model it runs on", choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => one(models(a, is.harness), v) },
+    model: { about: MODEL, choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => model(a, is.harness, v), show: (v: string, a, _, is) => usually(comes(a, { ...is, model: v, effort: null }).model, v !== "default") },
+    effort: { about: EFFORT, choices: ({ a, is }) => strengths(a, is), as: (v, { a, is }) => strength(v, a, is), show: (v: string | null, a, _, is) => usually(comes(a, { ...is, effort: v }).effort, v !== null) },
+    permissions: { about: "how much it asks before it does something. Empty: as in the settings", much: true, choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: level },
 };
 
 /** What the parts of the list are called: those that are always there, and those of extensions. */
@@ -177,6 +199,7 @@ const PLACE: Record<"out", Field<{ out: boolean }>> = {
     out: { about: "whether it's out on the user's desktop: it stands there, and what it says to the user is over its head too", free: true, as: yes, show: truth("on the desktop", "in the window") },
 };
 
+const ofChats = (a: Agora, s: Settings): On => ({ harness: s.chatsOn || a.usual, model: s.chatsModel, effort: s.chatsEffort });
 const SIZES: Record<string, string> = { 2: "Small", 3: "Medium", 4: "Big" };
 const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     look: { about: "light or dark", free: true, choices: () => ({ system: "As the system", light: "Light", dark: "Dark" }), as: (v) => one(["system", "light", "dark"], v) },
@@ -190,7 +213,8 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     permissions: { about: "how much the assistants ask before they do something, when their card doesn't say", much: true, choices: () => HOW_MUCH, as: (v) => one(HOW_MUCH, v), show: (v: keyof typeof LEVEL) => LEVEL[v] },
     stays: { about: "whether everybody stays at work when the window is closed. If not, that quits", as: yes, show: truth("yes", "no") },
     chatsOn: { about: "the program that new chats run on, and new assistants when nobody says which", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v), show: (v: string, a) => programs(a)[v] ?? "the first one that's there" },
-    chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || a.usual), as: (v, { a, is }) => one(models(a, is.chatsOn || a.usual), v) },
+    chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || a.usual), as: (v, { a, is }) => model(a, is.chatsOn || a.usual, v), show: (v: string, a, _, is) => usually(comes(a, { ...ofChats(a, is), model: v, effort: null }).model, v !== "default") },
+    chatsEffort: { about: "how hard that model thinks in new chats. Empty: as it's set up for that model", choices: ({ a, is }) => strengths(a, ofChats(a, is)), as: (v, { a, is }) => strength(v, a, ofChats(a, is)), show: (v: string | null, a, _, is) => usually(comes(a, { ...ofChats(a, is), effort: v }).effort, v !== null) },
     sources: {
         about: 'other services that models come from, or other computers, by name: {"OpenRouter": {"at": "https://openrouter.ai/api/v1", "models": ["qwen/qwen3-coder"]}}. Those you give are added or changed, and null takes one away. If it wants a key, the user is asked for that in the window. Never ask for it yourself. What runs in Ollama or LM Studio on this computer is there without that',
         as: (v, { is }) => {
@@ -220,14 +244,16 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     job: "Role", role: "Instructions", species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "On start", folder: "Folder", harness: "Program", options: "Launch options", wakes: "Can wake", ownMemory: "Memory", config: "Config folder", env: "Environment",
-    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", sources: "Other services", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Other services", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
 const list = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const all = (x: unknown): string[] => (Array.isArray(x) ? x : String(x ?? "").split(",")).map((s) => String(s).trim()).filter(Boolean);
 /** What counts only from the next time it wakes up. */
-const LATER = ["role", "personality", "name", "job", "folder", "harness", "model", "permissions", "config", "options", "env", "ownMemory"];
+const LATER = ["role", "personality", "name", "job", "folder", "config", "options", "env", "ownMemory"];
+/** What it starts again for, once its turn is over. */
+const AGAIN = ["harness", "model", "effort", "permissions"];
 
 export class Deeds {
     private a: Agora;
@@ -322,9 +348,9 @@ export class Deeds {
             const was = now[key];
             try { now[key] = f.as(to[key], { a: this.a, is: now as T }); } catch (err) { wrong.push(`${key}: ${err instanceof Error ? err.message : String(err)}`); continue; }
             if (JSON.stringify(was) === JSON.stringify(now[key])) continue;
-            const show = (v: unknown, given?: unknown): string => (f.show ? f.show(v as never, this.a, given) : v === null ? "" : String(v)) || "nothing";
+            const show = (v: unknown, of: T, given?: unknown): string => (f.show ? f.show(v as never, this.a, given, of) : v === null ? "" : String(v)) || "nothing";
             patch[key] = now[key];
-            const row = { key, before: named(called(key), show(was)), after: named(called(key), show(now[key], to[key])) };
+            const row = { key, before: named(called(key), show(was, is)), after: named(called(key), show(now[key], now as T, to[key])) };
             rows.push({ ...row, late: (row.after.length > LONG || row.after.includes("\n") ? 2 : 0) + (f.much ? 0 : 1) });
             free &&= !!f.free || (!!f.own && own);
         }
@@ -348,7 +374,7 @@ export class Deeds {
             a.check({ ...p, ...c.patch });
             return {
                 what: keys.length ? `Change ${p.name}` : o.patch.out ? `Put ${p.name} on the desktop` : `Bring ${p.name} back to the window`, detail: "", ...(keys.length ? { change: { before: [c.before, o.before].filter(Boolean).join("\n"), after } } : {}), free: c.free,
-                act: () => { const up = a.live(p.id).status !== "asleep"; this.go(p.id, o.patch); if (keys.length) a.change(p.id, "env" in c.patch ? { ...c.patch, env: CARD.env.as((to as Args).env, { a, is: a.get(p.id) }) as Record<string, string> } : c.patch); if (c.patch.always && !up) a.wake(p.id); return `It's done: ${after.replaceAll("\n", "; ")}.${up && later.length ? ` ${own ? "You" : "It"} will notice from the next time ${own ? "you wake" : "it wakes"} up.` : ""}`; },
+                act: () => { const up = a.live(p.id).status !== "asleep"; this.go(p.id, o.patch); if (keys.length) a.change(p.id, "env" in c.patch ? { ...c.patch, env: CARD.env.as((to as Args).env, { a, is: a.get(p.id) }) as Record<string, string> } : c.patch); if (c.patch.always && !up) a.wake(p.id); return `It's done: ${after.replaceAll("\n", "; ")}.${up && keys.some((k) => AGAIN.includes(k)) ? ` It counts once ${own ? "your" : "its"} turn is over.` : ""}${up && later.length ? ` ${own ? "You" : "It"} will notice from the next time ${own ? "you wake" : "it wakes"} up.` : ""}`; },
             };
         }
         if (m.kind === "room") {
@@ -393,7 +419,8 @@ export class Deeds {
             return { what: `Turn off ${x.name}`, detail: "", free: false, act: () => { a.turnExtension(x.id, false); return `${x.name} is off.`; } };
         }
         const given = { ...to as Args };
-        able(a, given, a.usual, ["chatsOn", "chatsModel"]);
+        able(a, given, a.usual, ["chatsOn", "chatsModel", "chatsEffort"]);
+        if ("chatsOn" in given && given.chatsOn !== a.usual) { given.chatsModel ??= "default"; given.chatsEffort ??= null; } else if ("chatsModel" in given) given.chatsEffort ??= null;
         const system = this.system ? Object.keys(SYSTEM).filter((k) => k in given) : [], is = system.length ? await this.isSet() : {} as Record<keyof System, boolean>;
         const c = this.patch(SETTINGS, a.settings, Object.fromEntries(Object.entries(given).filter(([k]) => !system.includes(k))), false, `Agorable's settings (${this.system ? `they also have ${Object.keys(SYSTEM).join(" and ")}` : "all of them"})`), s = this.patch(SYSTEM as Record<string, Field<object>>, is, Object.fromEntries(system.map((k) => [k, given[k]])), false, "");
         if (!Object.keys(c.patch).length && !Object.keys(s.patch).length) return SAME;
@@ -425,19 +452,21 @@ export class Deeds {
     }
 
     private hatch(me: string, args: Args): Deed {
-        const { a } = this, { rooms, message, memory, ...rest } = args, notes = (Array.isArray(memory) ? memory : memory ? [memory] : []).map((n) => String(n).replace(/\s+/g, " ").replace(/^[-*]\s/, "").trim()).filter(Boolean), harness = String(rest.harness ?? a.runsOn(String(rest.model ?? ""), rest.ownMemory && rest.folder ? a.movesIn(String(rest.folder)).harness : a.usual)), first = String(message ?? "").trim();
-        const blank = { ...a.blank(), harness, ...freshBody(harness, a.people(), a.bodies) }, given: Args = { ...rest };
+        const { a } = this, { rooms, message, memory, ...said } = args, rest: Args = { ...said }, notes = (Array.isArray(memory) ? memory : memory ? [memory] : []).map((n) => String(n).replace(/\s+/g, " ").replace(/^[-*]\s/, "").trim()).filter(Boolean), harness = String(rest.harness ?? a.runsOn(String(rest.model ?? ""), rest.ownMemory && rest.folder ? a.movesIn(String(rest.folder)).harness : a.usual)), first = String(message ?? "").trim();
+        able(a, rest, harness);
+        const from = a.blank(), blank = { ...from, harness, model: harness === from.harness ? from.model : "default", ...freshBody(harness, a.people(), a.bodies) }, given: Args = { ...rest };
         if (!String(given.name ?? "").trim()) throw new Error("It needs a name.");
         if ("species" in given && !("coat" in given)) given.coat = coatsOf(a, given.species)?.[0];
         const c = this.patch(CARD, blank, given, false, "A card"), into = all(rooms).map((x) => { const r = a.roomNamed(x); if (!r) throw new Error(`There's no room called "${x}".`); return r; }), who = { ...blank, ...c.patch } as Assistant;
         a.check(who);
         if (notes.length && who.ownMemory) throw new Error("It remembers in a way of its own (ownMemory), so what it should know goes in there.");
-        const seen = c.rows.filter((r) => !["name", "species", "coat"].includes(r.key)), known = who.folder && !who.ownMemory ? a.movesIn(who.folder).known : null, long = (r: Row): boolean => r.late > 1;
+        // (what it runs on and how much it asks are said in any case, and first)
+        const seen = c.rows.filter((r) => !["name", "species", "coat", "harness", "model", "effort", "permissions"].includes(r.key)), on = named("Model", [a.harnesses.filter((h) => h.version !== null).length > 1 ? programs(a)[who.harness] : "", says(a, who)].filter(Boolean).join(", ")), known = who.folder && !who.ownMemory ? a.movesIn(who.folder).known : null, long = (r: Row): boolean => r.late > 1;
         const wakes = first ? named("First message", first) : "", learned = known ? `Copies ${known.many ? `${known.many} ${known.many > 1 ? "memories" : "memory"}` : "the memory"} of ${known.from}` : "", short = wakes.length <= LONG;
         return {
             what: `Hatch ${who.name}`, free: false,
             detail: [
-                ...seen.filter((r) => !long(r)).map((r) => r.after), learned, into.length ? `Rooms: ${into.map((r) => r.name).join(", ")}` : "", short ? wakes : "",
+                on, named("Permissions", LEVEL[a.asks(who)]), ...seen.filter((r) => !long(r)).map((r) => r.after), learned, into.length ? `Rooms: ${into.map((r) => r.name).join(", ")}` : "", short ? wakes : "",
                 ...(notes.length ? ["Memory:", ...notes.map((n) => `- ${n}`)] : []), short ? "" : wakes, ...seen.filter(long).map((r) => r.after),
             ].filter(Boolean).join("\n"),
             act: () => {

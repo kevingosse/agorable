@@ -174,8 +174,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 .chip.lost span { text-decoration: line-through; }
 [data-look="dark"] .where.lost, [data-look="dark"] .chip.lost { color: #F2C766; }
 .first-ideas { display: grid; justify-items: center; width: 100%; margin-top: 2px; }
-.first-ideas h3 { font-size: 15px; }
-.first-ideas p { margin: 3px 0 13px; }
+.first-ideas h3 { margin-bottom: 11px; font-size: 15px; }
 
 /* what an assistant could be for */
 .ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 7px; width: 100%; }
@@ -517,7 +516,6 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .needs-first b { flex: 1; font-weight: 500; color: #9A6408; } [data-look="dark"] .needs-first b { color: #F2C766; }
 .first-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; } .shell-top { display: flex; align-items: center; gap: 12px; padding-right: 14px; background: var(--a-soft); } .shell-top .shell-why { flex: 1; background: none; } .shell-top .btn { flex: none; }
 .face { object-fit: contain; } .tile .face { object-position: bottom; }
-.for-now { margin-top: -9px; }
 .menu-item.danger small { color: inherit; opacity: .8; }
 .msg.note.blocked { color: #9A6408; } [data-look="dark"] .msg.note.blocked { color: #F2C766; }
 .msg.note code { overflow-wrap: anywhere; }

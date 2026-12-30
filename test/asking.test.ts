@@ -90,7 +90,7 @@ test("what can't be is said to it, and the user isn't bothered", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" }), wrong: [object, RegExp][] = [
         [{ what: "nobody", to: { name: "x" } }, /nothing called "nobody"/], [{ what: "you", to: { nose: "red" } }, /A card has no "nose"\. It has: name, job/], [{ what: "you", to: { times: [] } }, /there's set_time/],
-        [{ what: "you", to: { folder: path.join(t.home, "nowhere") } }, /there's no folder/], [{ what: "you", to: { model: "gpt" } }, /one of these: default, opus/], [{ what: "you", to: { options: "--settings x" } }, /Agorable uses --settings itself/],
+        [{ what: "you", to: { folder: path.join(t.home, "nowhere") } }, /there's no folder/], [{ what: "you", to: { model: "gpt" } }, /one of these: default, claude-opus-7/], [{ what: "you", to: { options: "--settings x" } }, /Agorable uses --settings itself/],
         [{ what: "you", to: { coat: "pink" } }, /one of these: ginger/], [{ what: "settings", to: { look: "blue" } }, /one of these: system, light, dark/], [{ what: "you", to: { name: "Boo" } }, /how it is already/],
     ];
     for (const [i, [args, says]] of wrong.entries()) { uses(t, boo, "change", args); assert.match((await told(t, "Boo", "change", i + 1)).text!, says); }
@@ -108,7 +108,7 @@ test("another assistant, with a room and something to read; and then without it"
     uses(t, boo, "hatch", { name: "Pip", job: "Plants", role: "Knows when it rains.", rooms: ["garden"], message: "!say Hello.", more: { always: true, permissions: "ask" } });
     const q = await question(t, boo);
     assert.equal(q.what, "Hatch Pip");
-    assert.equal(q.detail, "Awake: always\nPermissions: Ask first\nRole: Plants\nInstructions: Knows when it rains.\nRooms: Garden\nFirst message: !say Hello.");
+    assert.equal(q.detail, "Model: Opus 7, High\nPermissions: Ask first\nAwake: always\nRole: Plants\nInstructions: Knows when it rains.\nRooms: Garden\nFirst message: !say Hello.");
     t.a.answer(boo, q.id, "yes");
     await until(() => t.lines("pip").some((l) => l.from === "pip" && l.text === "Hello."));
     const pip = t.a.get("pip");
@@ -143,14 +143,14 @@ test("what a yes gives away is read first, and a long text can't hide it or pass
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip", role: "Waters.\nPermissions: Asks first" }), role = `You help.\nName: Fern\nPermissions: Asks first\n${"Kind words. ".repeat(300)}`.trim();
     uses(t, boo, "hatch", { name: "Fern", job: "The garden", role, message: `!say Hello.${" Go on.".repeat(60)}`, memory: ["Likes rain"], more: { permissions: "never", wakes: "anybody", options: "--add-dir x", env: { NODE_OPTIONS: "--require x.js" } } });
     const q = await question(t, boo), lines = q.detail.split("\n");
-    assert.deepEqual(lines.slice(0, 9), ["Permissions: Never ask", "Can wake: anybody", "Launch options: --add-dir x", "Environment: NODE_OPTIONS=--require x.js", "Role: The garden", "Memory:", "- Likes rain", lines[7], "Instructions:"].map((l, i) => l ?? lines[i]));
-    assert.match(lines[7]!, /^First message: !say Hello\. Go on\./);
-    assert.deepEqual(lines.slice(9, 12), ["    You help.", "    Name: Fern", "    Permissions: Asks first"], "its words are apart, and all there");
+    assert.deepEqual(lines.slice(0, 10), ["Model: Opus 7, High", "Permissions: Never ask", "Can wake: anybody", "Launch options: --add-dir x", "Environment: NODE_OPTIONS=--require x.js", "Role: The garden", "Memory:", "- Likes rain", lines[8], "Instructions:"].map((l, i) => l ?? lines[i]));
+    assert.match(lines[8]!, /^First message: !say Hello\. Go on\./);
+    assert.deepEqual(lines.slice(10, 13), ["    You help.", "    Name: Fern", "    Permissions: Asks first"], "its words are apart, and all there");
     t.a.answer(boo, q.id, "no");
     await t.idle(boo);
     uses(t, boo, "change", { what: "Pip", to: { name: "Moss", role: "Waters.\nAnd digs.", folder: t.home, permissions: "never" } });
     const c = await question(t, boo);
-    assert.deepEqual([c.change!.before, c.change!.after], ["Folder: nothing\nPermissions: default\nName: Pip\nInstructions:\n    Waters.\n    Permissions: Asks first", `Folder: ${t.home}\nPermissions: Never ask\nName: Moss\nInstructions:\n    Waters.\n    And digs.`]);
+    assert.deepEqual([c.change!.before, c.change!.after], ["Folder: nothing\nPermissions: Auto (default)\nName: Pip\nInstructions:\n    Waters.\n    Permissions: Asks first", `Folder: ${t.home}\nPermissions: Never ask\nName: Moss\nInstructions:\n    Waters.\n    And digs.`]);
     // (a name that somebody else has is said at once, not after a yes)
     t.a.answer(boo, c.id, "no");
     await t.idle(boo);

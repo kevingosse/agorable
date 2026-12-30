@@ -18,7 +18,13 @@ import { args, call, input, journal, option, options, pretend } from "./pretendi
 
 const home = process.env.GROK_HOME || path.join(os.homedir(), ".grok"), text = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
 if (args.includes("--version")) { console.log("grok 1.0.122 (6601fc1d2a9d)"); process.exit(0); }
-if (args[0] === "models") { console.log("You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.7-build-fast\n  - grok-4.6"); process.exit(0); }
+if (args[0] === "models") {
+    // (what each of them can do is only in a file of its own)
+    const reasoning_efforts = ["high", "medium", "low"].map((value) => ({ id: value, value, label: value }));
+    if (process.env.GROK_HOME) { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(path.join(home, "models_cache.json"), JSON.stringify({ models: { "grok-4.7": { info: { name: "Grok 4.7", reasoning_effort: "high", reasoning_efforts } }, "grok-4.6": { info: { name: "Grok 4.6", reasoning_effort: "medium", reasoning_efforts } } } })); }
+    console.log("You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.7-build-fast\n  - grok-4.6");
+    process.exit(0);
+}
 if (args.includes("--single")) {
     const words = await input(), broken = words.includes("!broken");
     journal({ task: words, args, cwd: process.cwd() });
@@ -42,8 +48,8 @@ if (!group) { console.error(`Error: No saved copy of session ${id} was found rem
 process.chdir(decodeURIComponent(group));
 if (group !== named(process.cwd())) { console.log(`Couldn't load session ${id}: The system cannot find the path specified.`); await new Promise(() => setInterval(() => {}, 1000)); }
 fs.mkdirSync(dir, { recursive: true });
-const { current_model_id: model } = resumed ? JSON.parse(text(its("summary.json"))) : { current_model_id: JSON.parse(process.env.GROK_CONFIG || "{}").models?.default ?? "grok-4.7" };
-fs.writeFileSync(its("summary.json"), JSON.stringify({ info: { id, cwd: process.cwd() }, current_model_id: model, agent_name: "agorable" }));
+const chosen = JSON.parse(process.env.GROK_CONFIG || "{}").models, { current_model_id: model, reasoning_effort: effort } = resumed ? JSON.parse(text(its("summary.json"))) : { current_model_id: chosen?.default ?? "grok-4.7", reasoning_effort: chosen?.default_reasoning_effort ?? "high" };
+fs.writeFileSync(its("summary.json"), JSON.stringify({ info: { id, cwd: process.cwd() }, current_model_id: model, reasoning_effort: effort, agent_name: "agorable" }));
 fs.writeFileSync(its("system_prompt.txt"), text(option("--system-prompt-file")) || (resumed ? text(its("system_prompt.txt")) : `You are Grok.\n\n${body}`));
 const write = (update) => fs.appendFileSync(its("updates.jsonl"), `${JSON.stringify({ timestamp: Date.now(), method: "session/update", params: { sessionId: id, update, _meta: { eventId: randomUUID() } } })}\n`);
 
@@ -116,6 +122,6 @@ await pretend({
             fs.mkdirSync(home, { recursive: true });
             fs.appendFileSync(file, `${here}\ntrusted = true\n`);
         }
-        journal({ told: text(its("system_prompt.txt")), model, mode: asked, works: process.cwd() });
+        journal({ told: text(its("system_prompt.txt")), model, effort, mode: asked, works: process.cwd() });
     },
 });

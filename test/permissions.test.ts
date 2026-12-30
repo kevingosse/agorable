@@ -134,9 +134,11 @@ test("how much it asks: its card first, then the settings, and auto when nobody 
     assert.equal(await mode(b, "Boo"), "default");
     t.a.change(c, { permissions: "edits" });
     assert.equal(await mode(c, "Moss"), "acceptEdits");
-    // it's told what runs now, whatever was chosen since
+    // another one counts at once
     t.a.change(c, { permissions: "auto" });
-    assert.equal(t.a.live(c).permissions, "edits");
+    assert.equal(t.a.live(c).permissions, "auto");
+    await until(() => t.entries("Moss").filter((e) => e.args).length === 2);
+    assert.equal(await mode(c, "Moss"), "auto");
 });
 
 test("never asking: the program wants to hear it from the user, and gets no yes by itself", async () => {

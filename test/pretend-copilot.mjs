@@ -31,7 +31,8 @@ if (args.includes("--headless")) {
             const { id, method } = JSON.parse(got.subarray(head + 4, end).toString());
             got = got.subarray(end);
             if (method === "connect") { say({ method: "account.authChanged", params: {} }); say({ id, result: { ok: true, protocolVersion: 4, version: "1.0.129" } }); }
-            if (method === "models.list") say({ id, result: { models: [{ id: "auto", name: "Auto", policy: null }, { id: "gpt-6-luna", name: "GPT-6 Luna", policy: { state: "enabled" } }, { id: "not-for-you", name: "Not for you", policy: { state: "disabled" } }] } });
+            if (method === "models.list") say({ id, result: { models: [{ id: "auto", name: "Auto", policy: null }, { id: "gpt-6-luna", name: "GPT-6 Luna", policy: { state: "enabled" }, supportedReasoningEfforts: ["low", "medium", "high"], defaultReasoningEffort: "medium" }, { id: "not-for-you", name: "Not for you", policy: { state: "disabled" } }] } });
+            if (method === "user.settings.get") say({ id, result: { settings: process.env.PRETEND_USUAL ? { model: { value: process.env.PRETEND_USUAL } } : {} } });
         }
     }
     process.exit(0);
@@ -52,7 +53,7 @@ const id = resumed ?? randomUUID(), log = path.join(process.env.COPILOT_HOME || 
 if (resumed && !fs.existsSync(log)) { console.error(`Error: No session or task matched '${id}'`); process.exit(1); }
 fs.mkdirSync(path.dirname(log), { recursive: true });
 const write = (type, data) => fs.appendFileSync(log, `${JSON.stringify({ type, data, id: randomUUID(), timestamp: new Date().toISOString(), parentId: null })}\n`);
-write(resumed ? "session.resume" : "session.start", { sessionId: id });
+write(resumed ? "session.resume" : "session.start", { sessionId: id, selectedModel: option("--model") ?? "gpt-6-luna", ...(option("--reasoning-effort") ? { reasoningEffort: option("--reasoning-effort") } : {}) });
 const tell = async (event, more = {}) => { let said = {}; for (const h of hooks[event] ?? []) said = await call(h, { sessionId: id, timestamp: Date.now(), cwd: process.cwd(), ...more }); return said; };
 const its = (x) => (x.ours ? { toolName: `agorable-${x.name}`, toolArgs: x.input } : x.run !== undefined ? { toolName: "powershell", toolArgs: { command: x.run, description: "Run something", shellId: "1", mode: "sync", initial_wait: 30 } } : { toolName: "create", toolArgs: { path: x.write, file_text: x.text } });
 

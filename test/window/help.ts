@@ -5,6 +5,7 @@
 // The whole app, driven from outside, in a folder of its own, with a stand-in for Claude Code. AGORABLE_APP is the program of
 // a packaged one, to try that instead: "release/win-unpacked/Agorable.exe". None of the programs of this computer is ever found.
 
+import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
@@ -30,7 +31,8 @@ const file = (dir: string, id: string): string => path.join(dir, process.platfor
 /** on: which programs there are, Claude Code if that isn't said. */
 export async function start(o: { home?: string; on?: string[]; trust?: "known" | "asks"; env?: Record<string, string> } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl"), errors: string[] = [];
-    // (a stand-in that writes down what it's told does that in a home of its own, not in that of whoever runs this)
+    // (a stand-in that writes down what it's told does that in a home of its own, not in that of whoever runs this. That one's a
+    // folder of the tests already: see ../help.ts)
     const env = { ...process.env, AGORABLE_HOME: home, COPILOT_HOME: path.join(home, "copilot"), GROK_HOME: path.join(home, "grok"), ...Object.fromEntries(harnesses.map(({ info: { id } }) => [saysWhere(id), (o.on ?? ["claude"]).includes(id) ? pretend(home, id) : file(nowhere(home), id)])), PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", AGORABLE_ASIDE: "1", ...o.env } as Record<string, string>;
     delete env.ELECTRON_RUN_AS_NODE;
     // (as when it's started from the desktop, and not from the terminal that the tests run in)
@@ -76,6 +78,16 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
         },
     };
 }
+
+/** Until that's what's shown: its model, how hard that one thinks if that can be chosen, and how much it asks. */
+export async function chips(page: Page, model: string, effort: string | null, permissions: string, inside = ".composer"): Promise<void> {
+    const want = [model, effort, permissions].filter((x) => x !== null);
+    let is: string[] = [];
+    for (const end = Date.now() + 25_000; Date.now() < end; await page.waitForTimeout(40)) { is = await page.locator(`${inside} :is(.runs-with, .chip.effort, .chip.permissions)`).allInnerTexts(); if (is.join("|") === want.join("|")) return; }
+    assert.deepEqual(is, want);
+}
+/** What can be picked in the menu that's open. */
+export const labels = (page: Page): Promise<string[]> => page.locator(".menu-item .menu-label").allInnerTexts();
 
 /** For page.evaluate: what of those who move can't be seen, because it's past the edge of what it's drawn on, of something around it, or of the window. */
 export const cut = (): string[] => [...document.querySelectorAll<HTMLCanvasElement>(".body canvas")].flatMap((c) => {

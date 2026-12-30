@@ -178,11 +178,14 @@ test("what somebody is started with, and another config folder", async () => {
         await page.waitForSelector(".wrong >> text=Agorable uses --settings itself");
         await page.fill('.sheet [aria-label="Options"]', "--effort high");
         await page.click(".sheet >> text=Save");
+        await page.waitForSelector(".wrong >> text=--effort is on its card already");
+        await page.fill('.sheet [aria-label="Options"]', "--betas cake");
+        await page.click(".sheet >> text=Save");
         await page.waitForSelector(".card .chip.started >> text=Config folder, options, 2 variables");
         await t.write("!say Here.");
         await page.waitForSelector(".msg.it >> text=Here.");
         const with_ = t.entries("Boo").find((e) => e.args)!;
-        assert.deepEqual([with_.env, with_.args!.slice(-2), with_.config], [{ TRY_A: "1", TRY_B: "" }, ["--effort", "high"], work]);
+        assert.deepEqual([with_.env, with_.args!.slice(-2), with_.config], [{ TRY_A: "1", TRY_B: "" }, ["--betas", "cake"], work]);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

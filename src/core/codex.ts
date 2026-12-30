@@ -18,8 +18,9 @@ import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { HarnessInfo, Permissions } from "../shared/types.ts";
-import type { Harness, Launch, Link, Report, Seen, Served, Start } from "./harness.ts";
+import { inOrder } from "../shared/runs.ts";
+import type { Model, Permissions } from "../shared/types.ts";
+import type { Harness, Has, Launch, Link, Place, Report, Seen, Served, Start } from "./harness.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
@@ -131,6 +132,8 @@ export function means({ method, params: p }: Message, k: Known): Report[] {
     switch (method) {
         case "account/updated": return k.account ? [{ is: "account", out: !p.authMode }] : [];
         case "thread/name/updated": return mine && str(p.threadName).trim() ? [{ is: "titled", title: short(str(p.threadName), 60) }] : [];
+        case "thread/settings/updated": { const s = (p.threadSettings ?? {}) as Json; return mine && str(s.model) ? [{ is: "runs", model: str(s.model), effort: str(s.effort) || null, chosen: true }] : []; }
+        case "model/rerouted": return mine && str(p.toModel) ? [{ is: "runs", model: str(p.toModel) }] : [];
         case "turn/started":
             if (!mine) return [];
             k.turn = turn!.id;
@@ -235,7 +238,7 @@ function connect(at: string, door: string, hear: (m: Message) => void, lost: () 
 const looksOnly = (...dirs: string[]): string[] => setupIn(...dirs).map((f) => (fs.existsSync(path.dirname(f)) ? f : path.dirname(f))).filter((f) => process.platform !== "linux" || fs.existsSync(f));
 
 async function join(at: string, door: string, s: Start, view: () => Launch, ears: Parameters<Served["join"]>[1]): Promise<Link> {
-    const { own, cwd, chat, name, model, lent, permissions, guarded, hidden, resume } = s, k = fresh("", cwd), open = new Map<string, AbortController>(), level = LEVELS[permissions];
+    const { own, cwd, chat, name, model, effort, lent, permissions, guarded, hidden, resume } = s, k = fresh("", cwd), open = new Map<string, AbortController>(), level = LEVELS[permissions];
     // (where its own sandbox isn't there, it asks about each file: Agorable knows what the user has said about those)
     const may = (all: Change[]): boolean => all.length > 0 && all.flatMap((c) => [c.path, ...(c.kind.move_path ? [c.kind.move_path] : [])]).every((f) => isFree(f, permissions === "edits" ? [own, cwd] : [own]) && ![...guarded, ...hidden].some((g) => isOrIn(f, g)));
     const wire = await connect(at, door, (m) => {
@@ -263,7 +266,7 @@ async function join(at: string, door: string, s: Start, view: () => Launch, ears
             mcp_servers: { agorable: { url: `${s.url}/mcp`, bearer_token_env_var: "AGORABLE_KEY", default_tools_approval_mode: "approve" } },
             // (the user has said so, or it's a folder of Agorable's. Codex would write it in their settings otherwise)
             projects: { [cwd]: { trust_level: "trusted" } },
-            ...(s.ownMemory ? {} : { memories: { use_memories: false, generate_memories: false } }),
+            ...(s.ownMemory ? {} : { memories: { use_memories: false, generate_memories: false } }), ...(effort && !lent ? { model_reasoning_effort: effort } : {}),
             ...(lent ? { model_context_window: lent.room, model_auto_compact_token_limit: Math.round(lent.room * 0.75) } : {}),
         };
         // (with files that it must never read. Not every sandbox can do that, and it doesn't start then. On Windows it's the one that
@@ -273,7 +276,9 @@ async function join(at: string, door: string, s: Start, view: () => Launch, ears
             permissions: { agorable: { extends: level.sandbox === "read-only" ? ":read-only" : ":workspace", filesystem: Object.fromEntries([[own, "write"], ...looksOnly(own, cwd).map((f) => [f, "read"]), ...guarded.map((f) => [f, "read"]), ...hidden.map((f) => [f, "deny"])]) } },
         } }, plain = { ...always, sandbox: level.sandbox, config: { ...config, sandbox_workspace_write: { writable_roots: [own] } } };
         const begin = (o: Json): Promise<Json> => (resume ? wire.ask("thread/resume", { threadId: resume, excludeTurns: true, ...o }) : wire.ask("thread/start", o));
-        k.talk = str(((level.sandbox === "danger-full-access" ? await begin(plain) : await begin(strict).catch(() => begin(plain))).thread as Json).id);
+        const is = level.sandbox === "danger-full-access" ? await begin(plain) : await begin(strict).catch(() => begin(plain));
+        k.talk = str((is.thread as Json).id);
+        if (!lent && str(is.model)) void ears.tell({ is: "runs", model: str(is.model), effort: str(is.reasoningEffort) || null });
         if (name && !resume) await wire.ask("thread/name/set", { threadId: k.talk, name });
         if (k.account && !who.account) void ears.tell({ is: "account", out: true });
     } catch (err) { wire.close(); throw err; }
@@ -302,13 +307,24 @@ async function join(at: string, door: string, s: Start, view: () => Launch, ears
     };
 }
 
-/** Its models. It only tells them to somebody who has joined, so that's done for a moment. */
-function models(file: string): Promise<HarnessInfo["models"]> {
+interface Told { id: string; displayName: string; hidden: boolean; isDefault?: boolean; upgradeInfo?: object | null; defaultReasoningEffort?: string; supportedReasoningEfforts?: { reasoningEffort: string }[] }
+/** Its models, and what it's set up for. It only tells that to somebody who has joined, so that's done for a moment. */
+function has(file: string, { cwd, env }: Place): Promise<Has> {
     return new Promise((done) => {
-        const p = piped({ file, args: ["app-server"], env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }), ask = (id: number, method: string, params: Json): void => { p.stdin.write(`${JSON.stringify({ id, method, params })}\n`); };
+        const p = piped({ file, args: ["app-server"], cwd, env: { ...withEnv(cleanEnv(), env), ELECTRON_RUN_AS_NODE: "1" } }), ask = (id: number, method: string, params: Json): void => { p.stdin.write(`${JSON.stringify({ id, method, params })}\n`); };
         let out = "";
         p.stderr.resume();
-        const late = setTimeout(() => p.stdin.end(), 15_000), end = (all: HarnessInfo["models"]): void => { clearTimeout(late); p.stdin.end(); done(all); };
+        let set: { model?: string | null; model_reasoning_effort?: string | null } = {};
+        const late = setTimeout(() => p.stdin.end(), 15_000), end = (all: Told[]): void => {
+            clearTimeout(late);
+            p.stdin.end();
+            const usual = all.find((x) => x.id === set.model) ?? (set.model ? null : all.find((x) => x.isDefault)), level = set.model_reasoning_effort;
+            const models = all.filter((x) => !x.hidden || x === usual).map((x): Model => {
+                const efforts = inOrder((x.supportedReasoningEfforts ?? []).map((e) => e.reasoningEffort)), effort = level && efforts.includes(level) ? level : x.defaultReasoningEffort;
+                return { id: x.id, name: x.displayName || x.id, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}), ...(x !== usual && (x.upgradeInfo || /\bdeprecated\b/i.test(x.displayName)) ? { less: true } : {}) };
+            });
+            done({ models, usual: usual || set.model ? { model: usual?.id ?? set.model!, effort: level ?? usual?.defaultReasoningEffort ?? null } : null });
+        };
         p.on("error", () => end([])).on("close", () => end([]));
         p.stdin.on("error", () => {});
         p.stdout.setEncoding("utf8").on("data", (d: string) => {
@@ -316,10 +332,11 @@ function models(file: string): Promise<HarnessInfo["models"]> {
             for (let n; (n = out.indexOf("\n")) >= 0;) {
                 const line = out.slice(0, n);
                 out = out.slice(n + 1);
-                let m: { id?: number; result?: { data?: { id: string; displayName: string; hidden: boolean }[] } };
+                let m: { id?: number; result?: { data?: Told[]; config?: typeof set } };
                 try { m = JSON.parse(line) as typeof m; } catch { continue; }
-                if (m.id === 1) ask(2, "model/list", {});
-                if (m.id === 2) end((m.result?.data ?? []).filter((x) => !x.hidden).map((x) => ({ id: x.id, name: x.displayName || x.id })));
+                if (m.id === 1) ask(2, "config/read", { cwd });
+                if (m.id === 2) { set = m.result?.config ?? {}; ask(3, "model/list", {}); }
+                if (m.id === 3) end(m.result?.data ?? []);
             }
         });
         ask(1, "initialize", WE);
@@ -346,7 +363,7 @@ function elsewhere(lent: Lent | null | undefined): string[] {
 const TAKES = new Set(["-c", "--config", "--enable", "--disable"]);
 
 export const codex: Harness = {
-    info: { id: "codex", name: "ChatGPT", program: NAME, plan: "Your ChatGPT plan", site: "https://learn.chatgpt.com/docs/codex/cli", config: "CODEX_HOME", models: [{ id: "default", name: "Your usual model" }] },
+    info: { id: "codex", name: "ChatGPT", program: NAME, plan: "Your ChatGPT plan", site: "https://learn.chatgpt.com/docs/codex/cli", config: "CODEX_HOME", models: [], usual: null },
 
     async find() {
         program = locate("codex", "AGORABLE_CODEX", WINDOWS ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "Programs", "OpenAI", "Codex", "bin")] : []);
@@ -355,7 +372,8 @@ export const codex: Harness = {
         boxed = WINDOWS && parts.has("prefer_mxc");
         return version;
     },
-    async models() { return [...this.info.models, ...(program ? await models(program) : [])]; },
+    has: (at) => (program ? has(program, at) : Promise.resolve({ models: [], usual: null })),
+    settles: ({ cwd, env }) => [path.join(env.CODEX_HOME || process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "config.toml"), path.join(cwd, ".codex", "config.toml")],
 
     asks: ["responses"],
     launch(start) {
@@ -374,17 +392,17 @@ export const codex: Harness = {
             const name = o.split("=")[0]!;
             if (!o.startsWith("-") || i && TAKES.has(options[i - 1]!)) continue;
             if (/^(-a|--ask-for-approval|-s|--sandbox|--approve-for-me|--dangerously-bypass-approvals-and-sandbox|--full-auto|--yolo)$/.test(name)) return `${name} is on its card already, under “Permissions”.`;
-            if (/^(-m|--model)$/.test(name)) return `${name} is on its card already: it's what it runs on.`;
+            if (/^(-m|--model)$/.test(name)) return `${name} is on its card already, under “Model”.`;
             if (!TAKES.has(name)) return `${name} can't be used here. The options are -c, --enable and --disable, and -c can set anything that Codex has a setting for.`;
         }
         return null;
     },
 
     reads: ["AGENTS.md", "AGENTS.override.md"],
-    once({ cwd, model, lent, permissions, options, env, plain }) {
+    once({ cwd, model, effort, lent, permissions, options, env, plain }) {
         const how = plain ? ["--sandbox", "read-only"] : { auto: ["--approve-for-me"], edits: ["--sandbox", "workspace-write"], ask: ["--sandbox", "read-only"], never: ["--dangerously-bypass-approvals-and-sandbox"] }[permissions];
         return {
-            file: there(program, NAME), args: ["exec", "--json", "--ephemeral", "--skip-git-repo-check", ...(boxed ? ["-c", "features.prefer_mxc=true"] : []), ...how, ...elsewhere(lent), ...(lent ? ["-c", `model_context_window=${lent.room}`, "--model", lent.name] : model === "default" ? [] : ["--model", model]), ...options, "-"], cwd, env: { ...withEnv(cleanEnv(), env), ...(lent ? { AGORABLE_KEY: lent.key } : {}) },
+            file: there(program, NAME), args: ["exec", "--json", "--ephemeral", "--skip-git-repo-check", ...(boxed ? ["-c", "features.prefer_mxc=true"] : []), ...how, ...elsewhere(lent), ...(lent ? ["-c", `model_context_window=${lent.room}`, "--model", lent.name] : model === "default" ? [] : ["--model", model]), ...(effort && !lent ? ["-c", `model_reasoning_effort=${effort}`] : []), ...options, "-"], cwd, env: { ...withEnv(cleanEnv(), env), ...(lent ? { AGORABLE_KEY: lent.key } : {}) },
             // (after a command in Windows' sandbox, it can take it most of a minute to end)
             whole: (out) => /^\{"type":"turn\.(completed|failed)"/m.test(out),
             read(out) {

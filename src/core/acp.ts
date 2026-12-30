@@ -23,9 +23,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { HarnessInfo, Level, Permissions, Started } from "../shared/types.ts";
+import { inOrder } from "../shared/runs.ts";
+import type { Level, Model, Permissions, Started } from "../shared/types.ts";
 import { readJson, writeJson } from "./files.ts";
-import type { Harness, Launch, Link, Report, Seen, Served, Start, Way } from "./harness.ts";
+import type { Harness, Has, Launch, Link, On, Report, Seen, Served, Start, Way } from "./harness.ts";
 import { around, asking, base, besides, byLine, cleanEnv, doing, endAll, isFree, isOrIn, locate, OURS_IS, piped, reason, short, str, whenOver, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 import type { Tool } from "./server.ts";
@@ -184,10 +185,15 @@ async function put(wire: Wire, t: Talk, what: string, value: string | boolean): 
     const [way, params] = setting(t, what, value), r = await wire.ask(way, { sessionId: t.id, ...params });
     if (Array.isArray(r.configOptions)) t.options = all(r.configOptions);
 }
-const modelsOf = (t: Talk): HarnessInfo["models"] => {
+/** What it runs on now. */
+const onNow = (t: Talk): On => { const model = str(optionFor(t, "model")?.currentValue) || str(t.models.currentModelId); return { ...(model ? { model } : {}), effort: str(optionFor(t, "thought_level")?.currentValue) || null }; };
+/** Its models. How hard they can think is only said for the one that it's on, and the others are taken to be the same: one that isn't
+ *  goes on as it is. */
+const hasOf = (t: Talk): Has => {
     const o = optionFor(t, "model"), found = o ? choices(o).map((x) => ({ id: str(x.value), name: str(x.name) || str(x.value) })) : all(t.models.availableModels).map((x) => ({ id: str(x.modelId), name: str(x.name) || str(x.modelId) }));
+    const efforts = inOrder(choices(optionFor(t, "thought_level")).map((x) => str(x.value)).filter(Boolean)), { model, effort } = onNow(t);
     // (one with that name is what it uses when nobody says anything)
-    return found.filter((m) => m.id && m.id !== "default");
+    return { models: found.filter((m) => m.id && m.id !== "default").map((m): Model => ({ ...m, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}) })), usual: model && model !== "default" ? { model, effort: effort ?? null } : null };
 };
 
 // ---------- what it says ----------
@@ -418,13 +424,13 @@ export interface Its {
     /** All of those that run now. */
     running: Set<Wire>;
 }
-interface Learned { of: string; version: string; models: HarnessInfo["models"] }
+interface Learned extends Has { of: string; version: string }
 
 /** Agorable's own tools, for a program that can ask a server, or else one that it starts itself. */
 const servers = ({ can }: Met, { url, key, bin }: Start): Json[] => (obj(can.mcpCapabilities).http === true ? [{ type: "http", name: "agorable", url: `${url}/mcp`, headers: [{ name: "Authorization", value: `Bearer ${key}` }] }]
     : [{ name: "agorable", command: process.execPath, args: [path.join(bin, "agorable.cjs"), "mcp"], env: Object.entries({ ELECTRON_RUN_AS_NODE: "1", AGORABLE_URL: url, AGORABLE_KEY: key }).map(([name, value]) => ({ name, value })) }]);
 
-async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: Launch, level: Level, s: Start, learned: (m: Met, t: Talk) => void, ears: Parameters<Served["join"]>[1]): Promise<Link> {
+async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: Launch, level: Level, s: Start, learned: (m: Met, t: Talk, again: boolean) => void, ears: Parameters<Served["join"]>[1]): Promise<Link> {
     const k = fresh(s.cwd, (c, options = []) => isOurs(c, options, s.tools())), open = new Set<AbortController>();
     const asks = async (id: number | string, p: Json): Promise<void> => {
         const { c, said, seen, options, always } = wonders(p, k, s), say = (yes: "yes" | "no" | "always"): void => wire.answer(id, answers(pick(options, yes)));
@@ -438,20 +444,27 @@ async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: 
         open.delete(gone);
         if (answer) say(answer as "yes" | "no" | "always"); else wire.answer(id, answers(undefined));
     };
+    const isOn = (t: Talk): void => { const now = onNow(t); if (now.model) void ears.tell({ is: "runs", ...now }); };
+    let talk: Talk | null = null;
     const wire = start((m) => {
         if (m.id !== undefined) { if (m.method === "session/request_permission") void asks(m.id, m.params); else wire.refuse(m.id); return; }
-        if (m.method === "session/update") for (const r of means(obj(m.params.update), k)) void ears.tell(r);
+        if (m.method !== "session/update") return;
+        const u = obj(m.params.update);
+        if (talk && u.sessionUpdate === "config_option_update" && Array.isArray(u.configOptions)) { talk.options = all(u.configOptions); return isOn(talk); }
+        for (const r of means(u, k)) void ears.tell(r);
     });
     void wire.ended.then((why) => ears.lost(`${its.name} isn't there any more: ${why}`));
     const met = await meet(wire), apart = !!obj(met.can.sessionCapabilities).systemPrompt;
     k.titles = apart;
     /** Whether it knows what it has to know about itself. */
-    let told = apart, talk: Talk | null = null;
+    let told = apart;
     const begin = async (): Promise<void> => {
         talk = await talkWith(wire, met, s.resume, { cwd: s.cwd, mcpServers: servers(met, s), ...(apart ? { systemPrompt: { mode: "append", content: [{ type: "text", text: s.instructions }] } } : {}) });
-        learned(met, talk);
+        learned(met, talk, !!s.resume);
         if (s.model !== "default") await put(wire, talk, "model", s.model);
+        if (s.effort) await put(wire, talk, "thought_level", s.effort).catch(() => { /* that model can't, and what it does instead is told */ });
         for (const [what, value] of Object.entries(level.set)) await put(wire, talk, what, value);
+        isOn(talk);
         link.talk = talk.id;
     };
     const over = (r: Report): void => { k.on = false; for (const o of open) o.abort(); open.clear(); void ears.tell(r); };
@@ -490,11 +503,12 @@ async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: 
 
 /** One of them, for the rest of Agorable: a program like any other. */
 export function brought(its: Its): Runner {
-    const { id, name, dir, is, log, running } = its, usual = { id: "default", name: "Your usual model" }, of = JSON.stringify([is.command, is.env]), says = `AGORABLE_${id.toUpperCase().replaceAll("-", "_")}`;
+    const { id, name, dir, is, log, running } = its, of = JSON.stringify([is.command, is.env]), says = `AGORABLE_${id.toUpperCase().replaceAll("-", "_")}`;
     // (one that isn't there for this command says nothing about it)
     const known = (): Learned | null => { const x = readJson<Learned>(its.keeps); return x?.of === of ? x : null; };
-    const learned = (m: Met, t: Talk | null): void => {
-        const was = known(), models = t ? modelsOf(t) : [], now: Learned = { of, version: m.version, models: models.length ? models : was?.models ?? [] };
+    // (a conversation that goes on is on what it was on, and not on what a new one would be)
+    const learned = (m: Met, t: Talk | null, again = false): void => {
+        const was = known(), has = t ? hasOf(t) : null, now: Learned = { of, version: m.version, models: has?.models.length ? has.models : was?.models ?? [], usual: (again ? null : has?.usual) ?? was?.usual ?? null };
         if (JSON.stringify(now) !== JSON.stringify(was)) { writeJson(its.keeps, now); its.news(); }
     };
     /** What starts it, or null when that isn't on this computer. */
@@ -534,7 +548,7 @@ export function brought(its: Its): Runner {
         } finally { wire.leave(); }
     };
     return {
-        info: { id, name, program: name, plan: is.plan || "What you've set up there", site: is.site, config: is.config, models: [usual], of: id, ...(is.levels.auto ? {} : { judges: false as const }) },
+        info: { id, name, program: name, plan: is.plan || "What you've set up there", site: is.site, config: is.config, models: [], usual: null, of: id, ...(is.levels.auto ? {} : { judges: false as const }) },
         // (it's looked for, and not started: that would be each time that Agorable is)
         async find() {
             const was = isThere;
@@ -544,9 +558,10 @@ export function brought(its: Its): Runner {
         },
         // (one that wasn't there may have come since)
         there() { if (isThere === null || !isThere && Date.now() - looked > 2000) { looked = Date.now(); isThere = !!command(); } return isThere; },
-        async models() {
-            if (!known()) try { await (trying ??= tries()); } catch (err) { its.fails(`${name} was tried out, and it doesn't work: ${err instanceof Error ? err.message : String(err)}`); } finally { trying = null; }
-            return [usual, ...(known()?.models ?? [])];
+        async has() {
+            if (!known()) try { await (trying ??= tries()); } catch (err) { its.fails(err instanceof Error ? err.message : String(err)); } finally { trying = null; }
+            const { models = [], usual = null } = known() ?? {};
+            return { models, usual };
         },
         launch(s) {
             const level = levelOf(s.permissions), how = launch(level, s.cwd, s.options, s.env, (env) => around(env, s));
@@ -555,7 +570,7 @@ export function brought(its: Its): Runner {
         },
         refuses: () => null,
         reads: is.reads,
-        once({ cwd, model, permissions, options, env, plain }) {
+        once({ cwd, model, effort, permissions, options, env, plain }) {
             const level = levelOf(plain ? "ask" : permissions);
             return {
                 ...launch(level, cwd, options, env), read: () => ({ wrong: "It ended without an answer." }),
@@ -569,6 +584,7 @@ export function brought(its: Its): Runner {
                     try {
                         const met = await meet(wire), talk = await talkWith(wire, met, null, { cwd, mcpServers: [] });
                         if (model !== "default") await put(wire, talk, "model", model);
+                        if (effort) await put(wire, talk, "thought_level", effort).catch(() => {});
                         for (const [what, value] of Object.entries(level.set)) await put(wire, talk, what, value);
                         begins(k);
                         const { stopReason } = await wire.ask("session/prompt", { sessionId: talk.id, prompt: [{ type: "text", text }] }), why = WHY[str(stopReason)];

@@ -17,7 +17,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { HarnessInfo, Permissions } from "../shared/types.ts";
+import { inOrder } from "../shared/runs.ts";
+import type { Model, Permissions } from "../shared/types.ts";
 import type { Gate, Harness, Mute, Report } from "./harness.ts";
 import { read, write } from "./files.ts";
 import { A_DAY, around, asking, behind, besides, cleanEnv, doing, folderIn, freeIn, freeOf, isFree, locate, MANAGED, mayIt, printed, really, repository, settingsIn, setupIn, short, str, strays, there, withEnv } from "./running.ts";
@@ -132,7 +133,7 @@ const OURS = new Set(["-p", "--single", "--prompt-json", "--prompt-file", "-r", 
 const [FROM, TO] = ["<agorable>", "</agorable>"];
 
 export const grok: Harness = {
-    info: { id: "grok", name: "Grok", program: NAME, plan: "Your Grok plan", site: "https://docs.x.ai/build/overview", config: "GROK_HOME", models: [{ id: "default", name: "Your usual model" }] },
+    info: { id: "grok", name: "Grok", program: NAME, plan: "Your Grok plan", site: "https://docs.x.ai/build/overview", config: "GROK_HOME", models: [], usual: null },
 
     async find() {
         program = locate("grok", "AGORABLE_GROK", [path.join(os.homedir(), ".grok", "bin")]);
@@ -141,11 +142,17 @@ export const grok: Harness = {
         const { ok, out } = await printed(program, ["--version"]);
         return ok ? /^grok (\d[\w.-]*) \(/m.exec(out)?.[1] ?? null : null;
     },
-    async models() {
-        const { out } = program ? await printed(program, ["models"], { ms: 30_000 }) : { out: "" };
-        const called = (settingsIn(path.join(homeOf(process.env), "models_cache.json")).models ?? {}) as Record<string, { info?: { name?: string } }>;
-        return [this.info.models[0]!, ...[...out.matchAll(/^\s+[*-] ([\w.:/-]+)/gm)].map(([, id]): HarnessInfo["models"][number] => ({ id: id!, name: called[id!]?.info?.name || id! }))];
+    async has({ env }) {
+        const { out } = program ? await printed(program, ["models"], { ms: 30_000, env }) : { out: "" }, home = homeOf({ ...process.env, ...env });
+        const known = (settingsIn(path.join(home, "models_cache.json")).models ?? {}) as Record<string, { info?: { name?: string; reasoning_effort?: string | null; reasoning_efforts?: { value?: string }[] } }>;
+        const level = settingOf(read(path.join(home, "config.toml")) ?? "", "models", "default_reasoning_effort"), usual = /^default model: ([\w.:/-]+)/im.exec(out)?.[1];
+        const models = [...out.matchAll(/^\s+[*-] ([\w.:/-]+)/gm)].map(([, id]): Model => {
+            const is = known[id!]?.info, efforts = inOrder((is?.reasoning_efforts ?? []).map((e) => str(e.value)).filter(Boolean)), effort = level && id === usual && efforts.includes(level) ? level : is?.reasoning_effort;
+            return { id: id!, name: is?.name || id!, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}) };
+        });
+        return { models, usual: usual ? { model: usual, effort: models.find((m) => m.id === usual)?.effort ?? null } : null };
     },
+    settles: ({ env }) => [path.join(homeOf({ ...process.env, ...env }), "config.toml")],
 
     // (it has one memory for all the copies of a repository, called as that is where they come from, and one for each other folder)
     knows(folder) {
@@ -155,7 +162,7 @@ export const grok: Harness = {
         return fs.existsSync(dir) ? { dir, about: from ? whole : at } : null;
     },
 
-    launch({ model, permissions, options, env, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
+    launch({ model, effort, permissions, options, env, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
         const file = there(program, NAME), agent = path.join(run, "agorable.md"), prompt = path.join(run, "prompt.md"), all = around(env, { bin, url, key }), free = permissions === "edits" ? [own, cwd] : [own];
         const words = `${FROM}
 ${instructions.trim()}
@@ -186,7 +193,8 @@ ${words}
         const home = homeOf({ ...process.env, ...all }), at = really(cwd) || cwd, was = resume ? kept(home, resume) : null, before = was && along(home, was, at), told = before && read(path.join(before, "system_prompt.txt"));
         if (before) {
             const summary = path.join(before, "summary.json"), s = settingsIn(summary), info = s.info as Json | undefined;
-            if (info && s.current_model_id && (before !== was || (model !== "default" && s.current_model_id !== model))) write(summary, JSON.stringify({ ...s, info: { ...info, cwd: at }, ...(model === "default" ? {} : { current_model_id: model }) }, null, 2));
+            const now = { ...(model === "default" ? {} : { current_model_id: model }), ...(effort ? { reasoning_effort: effort } : {}) };
+            if (info && s.current_model_id && (before !== was || Object.entries(now).some(([k, v]) => s[k] !== v))) write(summary, JSON.stringify({ ...s, info: { ...info, cwd: at }, ...now }, null, 2));
         }
         const again = !!told && told.includes(FROM) && told.includes(TO);
         if (again) write(prompt, told.slice(0, told.indexOf(FROM)) + words + told.slice(told.lastIndexOf(TO) + TO.length));
@@ -200,7 +208,7 @@ ${words}
         ];
         const theirs = settingsOf(all.GROK_CONFIG ?? process.env.GROK_CONFIG);
         return { file, args, cwd, env: { ...all,
-            ...(model === "default" ? {} : { GROK_CONFIG: JSON.stringify({ ...theirs, models: { ...theirs.models as Json | undefined, default: model } }) }),
+            ...(model === "default" && !effort ? {} : { GROK_CONFIG: JSON.stringify({ ...theirs, models: { ...theirs.models as Json | undefined, ...(model === "default" ? {} : { default: model }), ...(effort ? { default_reasoning_effort: effort } : {}) } }) }),
             // (it can have one process for all of its windows, and there the server in that file wouldn't count)
             GROK_SHARED_DAEMON: "0" } };
     },
@@ -213,7 +221,7 @@ ${words}
         for (const o of options) {
             const name = o.split("=")[0]!;
             if (/^(--permission-mode|--always-approve|--yolo)$/.test(name)) return `${name} is on its card already, under “Permissions”.`;
-            if (/^(-m|--model)$/.test(name)) return `${name} is on its card already, under “Model”.`;
+            if (/^(-m|--model|--reasoning-effort|--effort)$/.test(name)) return `${name} is on its card already, under “Model”.`;
             if (name === "--add-dir") return `${NAME} only works in one folder, and doesn't start with ${name}. It can still read files elsewhere, and it asks before it changes them.`;
             if (OURS.has(name)) return `Agorable uses ${name} itself, to talk with ${NAME}.`;
         }
@@ -228,13 +236,13 @@ ${words}
     },
 
     reads: ["AGENTS.md", "AGENT.md", "CLAUDE.md"],
-    once({ cwd, model, permissions, options, env, plain }) {
+    once({ cwd, model, effort, permissions, options, env, plain }) {
         // (nobody can be asked then: whatever it would have to ask about is a no, whoever would decide otherwise)
         const no = (...tools: string[]): string[] => tools.flatMap((t) => ["--deny", t]);
         const may = plain ? ["--no-memory", "--tools", "todo_write", "--disallowed-tools", "search_tool,use_tool"]
             : ["--permission-mode", MODES[permissions], ...(permissions === "edits" ? [...mayWrite([cwd]), ...mayNot(setupIn(cwd)), ...no("Bash", "WebFetch", "MCPTool")] : permissions === "ask" ? no("Edit", "Bash", "WebFetch", "MCPTool") : [])];
         return {
-            file: there(program, NAME), args: ["--output-format", "json", ...may, ...(model === "default" ? [] : ["--model", model]), ...options, "--single", "-"], cwd, env: withEnv(cleanEnv(), { ...env, GROK_SHARED_DAEMON: "0" }),
+            file: there(program, NAME), args: ["--output-format", "json", ...may, ...(model === "default" ? [] : ["--model", model]), ...(effort ? ["--reasoning-effort", effort] : []), ...options, "--single", "-"], cwd, env: withEnv(cleanEnv(), { ...env, GROK_SHARED_DAEMON: "0" }),
             read(out) {
                 const said = settingsOf(out.slice(out.search(/^\{/m), out.lastIndexOf("}") + 1)), text = str(said.text).trim();
                 return text && said.type !== "error" ? { text } : { wrong: short(str(said.message) || out, 400) || "It ended without an answer." };
@@ -271,6 +279,7 @@ ${words}
     gives: 10_000,
     log: {
         at: (body) => (body.subagentType ? null : str(body.transcriptPath) || null),
+        async on(file) { const s = settingsOf(await fs.promises.readFile(path.join(path.dirname(file), "summary.json"), "utf8")), model = str(s.current_model_id); return model ? { model, effort: str(s.reasoning_effort) || null } : null; },
         means(line) {
             const p = (line.params ?? {}) as { update?: Json; _meta?: Json }, u = p.update ?? {}, text = str((u.content as Json | undefined)?.text);
             // (one line for each thing it has written, once it's all there)
@@ -319,6 +328,16 @@ export function blake3(text: string): string {
     return own.map((w) => Buffer.from(Uint32Array.of(w).buffer).toString("hex")).join("");
 }
 /** Settings in one piece, as somebody has written them, or nothing. */
+/** One of its settings, as it writes them itself: on a line of its own, in its part of the file. */
+function settingOf(toml: string, part: string, key: string): string | null {
+    let at = "";
+    for (const line of toml.split(/\r?\n/)) {
+        at = /^\s*\[([^\[\]]+)\]/.exec(line)?.[1]?.trim() ?? at;
+        const [, k, v] = /^\s*([\w.]+)\s*=\s*["']([^"']*)["']/.exec(line) ?? [];
+        if (k && (at ? `${at}.${k}` : k) === `${part}.${key}`) return v!;
+    }
+    return null;
+}
 function settingsOf(text: string | undefined): Json {
     try { return (JSON.parse(text || "{}") ?? {}) as Json; } catch { return {}; }
 }

@@ -17,8 +17,9 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { HarnessInfo, Permissions } from "../shared/types.ts";
-import type { Harness, Report, Seen } from "./harness.ts";
+import { inOrder } from "../shared/runs.ts";
+import type { Model, Permissions } from "../shared/types.ts";
+import type { Harness, On, Place, Report, Seen } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
@@ -118,11 +119,11 @@ const LEFT = /waiting for background (shells|agents)/i;
 const OURS = new Set(["-p", "--prompt", "-i", "--interactive", "-r", "--resume", "--continue", "--session-id", "--connect", "--cloud", "--acp", "--server", "--headless", "--ui-server", "--stdio", "--port", "--output-format", "-s", "--silent", "-n", "--name", "-C", "--worktree", "--no-custom-instructions",
     "--mode", "--autopilot", "--plan", "--screen-reader", "--decision", "--choice", "--share", "--share-gist", "--trust-folder", "--blind", "-v", "--version", "-h", "--help"]);
 
-/** Asks its own server something, without any session. It says who's asking first. */
-function asked(method: string, ms = 20_000): Promise<Json> {
+/** Asks its own server a few things, without any session. It says who's asking first. */
+function asked<T extends string>(methods: T[], { cwd, env }: Place, ms = 20_000): Promise<Record<T, Json>> {
     return new Promise((done, fail) => {
-        const p = piped({ file: there(program, NAME), args: ["--headless", "--stdio", "--no-auto-update"], env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }), clock = setTimeout(() => over(new Error("It doesn't answer.")), ms);
-        const over = (err: Error | null, r?: Json): void => { clearTimeout(clock); p.stdin.end(); p.kill(); if (err) fail(err); else done(r ?? {}); };
+        const p = piped({ file: there(program, NAME), args: ["--headless", "--stdio", "--no-auto-update"], cwd, env: { ...withEnv(cleanEnv(), env), ELECTRON_RUN_AS_NODE: "1" } }), clock = setTimeout(() => over(new Error("It doesn't answer.")), ms), all = {} as Record<T, Json>;
+        const over = (err: Error | null, r?: Record<T, Json>): void => { clearTimeout(clock); p.stdin.end(); p.kill(); if (err) fail(err); else done(r ?? all); };
         p.stderr.resume();
         // (each message has its length in front)
         const say = (id: number, method: string): void => { const b = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params: {} })); p.stdin.write(`Content-Length: ${b.length}\r\n\r\n`); p.stdin.write(b); };
@@ -138,8 +139,11 @@ function asked(method: string, ms = 20_000): Promise<Json> {
                 try { m = JSON.parse(got.subarray(head + 4, end).toString()) as typeof m; } catch { /* not for here */ }
                 got = got.subarray(end);
                 if (m.method) continue;
-                if (m.error) return over(new Error(m.error.message ?? "It said no."));
-                if (m.id === 1) say(2, method); else if (m.id === 2) return over(null, m.result);
+                // (one that doesn't know the second one may still know the first)
+                if (m.error && (m.id ?? 0) < 3) return over(new Error(m.error.message ?? "It said no."));
+                if (m.id === 1) { for (const [i, x] of methods.entries()) say(i + 2, x); continue; }
+                all[methods[m.id! - 2]!] = m.result ?? {};
+                if (Object.keys(all).length === methods.length) return over(null);
             }
         });
         say(1, "connect");
@@ -154,7 +158,7 @@ const called = (l: Lent): string => l.name.replace(/[^\w.]+/g, "-");
 const alone = (l: Lent): Record<string, string> => (l.here ? { COPILOT_OFFLINE: "true" } : {});
 
 export const copilot: Harness = {
-    info: { id: "copilot", name: "GitHub Copilot", program: NAME, plan: "Your Copilot plan", site: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli", config: "COPILOT_HOME", models: [{ id: "default", name: "Your usual model" }, { id: "auto", name: "Auto" }] },
+    info: { id: "copilot", name: "GitHub Copilot", program: NAME, plan: "Your Copilot plan", site: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli", config: "COPILOT_HOME", models: [{ id: "auto", name: "Auto" }], usual: null },
 
     async find() {
         program = locate("copilot", "AGORABLE_COPILOT");
@@ -163,13 +167,21 @@ export const copilot: Harness = {
         const { ok, out } = await printed(program, ["--version"]);
         return ok && /github copilot/i.test(out) ? /\d[\d.]*\d/.exec(out)?.[0] ?? "" : null;
     },
-    async models() {
-        const all = ((await asked("models.list")).models ?? []) as { id: string; name: string; policy?: { state?: string } | null }[], its = all.filter((m) => m.id && (m.policy?.state ?? "enabled") === "enabled").map(({ id, name }): HarnessInfo["models"][number] => ({ id, name: name || id }));
-        return its.length ? [this.info.models[0]!, ...its] : this.info.models;
+    async has(at) {
+        const is = await asked(["models.list", "user.settings.get"], at), all = (is["models.list"].models ?? []) as { id: string; name: string; policy?: { state?: string } | null; supportedReasoningEfforts?: string[]; defaultReasoningEffort?: string }[];
+        const set = (is["user.settings.get"].settings ?? {}) as Record<string, { value?: unknown } | undefined>, mine = str(set.model?.value), level = str(set.effortLevel?.value) || null;
+        const models = all.filter((m) => m.id && (m.policy?.state ?? "enabled") === "enabled").map(({ id, name, supportedReasoningEfforts: can, defaultReasoningEffort: its }): Model => {
+            const efforts = inOrder(can ?? []), effort = level && efforts.includes(level) ? level : its;
+            return { id, name: name || id, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}) };
+        });
+        // (one that's chosen there may not be offered any more)
+        if (mine && models.length && !models.some((m) => m.id === mine)) models.push({ id: mine, name: all.find((m) => m.id === mine)?.name || mine });
+        return { models: models.length ? models : this.info.models, usual: mine ? { model: mine, effort: level } : null };
     },
+    settles: ({ cwd, env }) => [path.join(env.COPILOT_HOME || process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot"), "settings.json"), ...["settings.local.json", "settings.json"].map((f) => path.join(cwd, ".github", "copilot", f))],
 
     asks: ["responses", "chat/completions"],
-    launch({ name, model, lent, permissions, options, env, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
+    launch({ name, model, effort, lent, permissions, options, env, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
         const file = there(program, NAME), from = path.join(run, "models.json"), plugin = path.join(run, "plugin"), told = path.join(run, "told"), mcp = path.join(run, "mcp.json");
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer ${AGORABLE_KEY}" };
@@ -196,7 +208,7 @@ export const copilot: Harness = {
             ...mayNot(guarded), ...hidden.flatMap((f) => [`--deny-tool=${rule("read", f)}`, `--deny-tool=${rule("read", f, true)}`]),
             ...(without.length ? [`--excluded-tools=${without.join(",")}`] : []), ...(lent && isSmall(lent) ? ["--disable-builtin-mcps"] : []),
             ...(resume ? [`--resume=${resume}`] : name ? ["--name", name] : []),
-            ...(lent ? ["--model", `agorable/${called(lent)}`] : model === "default" ? [] : ["--model", model]), ...options,
+            ...(lent ? ["--model", `agorable/${called(lent)}`] : model === "default" ? [] : ["--model", model]), ...(effort && !lent ? ["--reasoning-effort", effort] : []), ...options,
         ];
         const all = around(env, { bin, url, key });
         return { file, args, cwd, env: { ...all, ...(lent ? { COPILOT_PROVIDERS_CONFIG: from, ...alone(lent) } : {}),
@@ -220,17 +232,18 @@ export const copilot: Harness = {
         for (const o of options) {
             const name = o.split("=")[0]!;
             if (/^(--allow-all|--yolo|--allow-all-tools|--assisted-approval)$/.test(name)) return `${name} is on its card already, under “Permissions”.`;
+            if (/^--(model|reasoning-effort|effort)$/.test(name)) return `${name} is on its card already, under “Model”.`;
             if (OURS.has(name)) return `Agorable uses ${name} itself, to talk with ${NAME}.`;
         }
         return null;
     },
 
     reads: ["AGENTS.md", ".github/copilot-instructions.md", "CLAUDE.md", ".claude/CLAUDE.md", "GEMINI.md"],
-    once({ cwd, model, lent, permissions, options, env, plain }) {
+    once({ cwd, model, effort, lent, permissions, options, env, plain }) {
         // (Agorable isn't asked during a task: what it would have been asked about there is simply not allowed)
         const may = plain ? ["--available-tools=none", "--no-custom-instructions", "--disable-builtin-mcps"] : permissions === "auto" ? ["--assisted-approval"] : [...level(permissions, cwd), ...(permissions === "edits" ? mayNot(setupIn(cwd)) : [])];
         return {
-            file: there(program, NAME), args: ["--output-format", "json", "--no-ask-user", ...may, ...(lent || model === "default" ? [] : ["--model", model]), ...options], cwd,
+            file: there(program, NAME), args: ["--output-format", "json", "--no-ask-user", ...may, ...(lent || model === "default" ? [] : ["--model", model]), ...(effort && !lent ? ["--reasoning-effort", effort] : []), ...options], cwd,
             env: { ...withEnv(cleanEnv(), env), ...(lent ? { COPILOT_PROVIDER_BASE_URL: `${lent.url}/v1`, COPILOT_PROVIDER_TYPE: "openai", COPILOT_PROVIDER_WIRE_API: lent.asks === "responses" ? "responses" : "completions", COPILOT_PROVIDER_API_KEY: lent.key, COPILOT_MODEL: called(lent), ...alone(lent) } : {}) },
             read(out) {
                 let text = "", wrong = "";
@@ -267,6 +280,14 @@ export const copilot: Harness = {
     gives: 10_000,
     trusts: "once",
     log: {
+        async on(file) {
+            let is: On | null = null;
+            for (const line of (await fs.promises.readFile(file, "utf8")).split("\n")) if (/"session\.(start|resume|model_change)"/.test(line)) try {
+                const e = JSON.parse(line) as { type?: string; agentId?: string; data?: Json }, d = e.data ?? {}, model = str(d.newModel) || str(d.selectedModel);
+                if (/^session\.(start|resume|model_change)$/.test(e.type ?? "") && !e.agentId && model) is = { model, ...(d.reasoningEffort ? { effort: str(d.reasoningEffort) } : {}) };
+            } catch { /* that's half a line */ }
+            return is;
+        },
         at: (body, env) => (body.agentId || !str(body.sessionId) ? null : path.join(env.COPILOT_HOME || path.join(os.homedir(), ".copilot"), "session-state", str(body.sessionId), "events.jsonl")),
         means(line) {
             const d = (line.data ?? {}) as Json, tools = Array.isArray(d.toolRequests) ? d.toolRequests.length : 0;

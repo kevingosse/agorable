@@ -414,12 +414,14 @@ a.on("stop", async () => { await new Promise((r) => setTimeout(r, 700)); await a
         await until(() => is(t, "echo"));
         t.turnOn("echo");
         await ready(t, "echo");
-        const does = (what: string, ...args: unknown[]): Promise<any> => t.a.extensionAsk("echo", "do", { what, args }), task = does("task", "!wait 600\nSum it up", { options: ["--effort", "low"] });
+        const does = (what: string, ...args: unknown[]): Promise<any> => t.a.extensionAsk("echo", "do", { what, args }), task = does("task", "!wait 600\nSum it up", { effort: "low" });
         await until(() => t.a.busy().includes("Echo"));
         assert.match(await task, /Sum it up/);
         assert.deepEqual(t.a.busy(), []);
         const e = t.entries().find((x) => x.args?.includes("--print"))!;
-        assert.ok(e.args!.includes("--effort") && !e.args!.some((x) => x === "--mcp-config"), "with nothing of Agorable's");
+        assert.ok(e.args!.join(" ").includes("--effort low") && !e.args!.some((x) => x === "--mcp-config"), "with nothing of Agorable's");
+        await assert.rejects(does("task", "x", { options: ["--effort", "low"] }), /--effort goes in "model" and "effort"\./);
+        await assert.rejects(does("task", "x", { options: ["--permission-mode", "plan"] }), /--permission-mode is for the user to say, in the settings\./);
         await assert.rejects(does("task", "!broken"), /It broke/);
         void does("busy", "Reading");
         await until(() => t.a.busy().includes("Echo"));

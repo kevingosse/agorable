@@ -27,7 +27,9 @@ export interface Launch {
 export interface Start {
     /** What it's called. Null: the program finds words of its own for what this is about. */
     name: string | null;
+    /** "default", and null: whatever it's set up for. */
     model: string;
+    effort: string | null;
     /** The model comes from somewhere else than the user's plan: that's where the program asks it. */
     lent?: Lent | null;
     /** The user reads what it writes, as it comes. If not, it's heard through its tools and nothing else. */
@@ -66,6 +68,13 @@ export interface Start {
     /** The tools that it finds there. */
     tools(): Tool[];
 }
+
+/** Which model it is, as the program calls it, and how hard that one thinks. Null: it has only one way to. */
+export interface On { model?: string; effort?: string | null; /** The user has just chosen that, in its terminal. */ chosen?: true }
+/** The models of a program, and what it runs on when nobody says. */
+export type Has = Pick<HarnessInfo, "models" | "usual">;
+/** Where it would be started, and with what in its environment: both can have settings of their own. */
+export interface Place { cwd: string; env: Record<string, string> }
 
 /** What the user is shown when it asks about something. */
 export type Seen = Pick<Ask, "what" | "detail" | "change">;
@@ -107,6 +116,8 @@ type Told =
     | { is: "account"; out: boolean }
     /** It found words for what this is about. */
     | { is: "titled"; title: string }
+    /** What it runs on now. Left out: it doesn't say. */
+    | ({ is: "runs" } & On)
     | { is: "nothing" };
 
 /** A question that the program asks on its screen, and that no hook tells about. Most come before it starts. */
@@ -165,7 +176,7 @@ export interface Link {
 }
 
 /** One task, and nothing else. lent: as in Start, with the key for it. */
-export interface Task { cwd: string; model: string; lent?: (Lent & { key: string }) | null; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }
+export interface Task { cwd: string; model: string; effort?: string | null; lent?: (Lent & { key: string }) | null; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }
 /** Something in its settings that turns its hooks off. managed: whoever looks after this computer has set that. */
 export interface Mute { setting: string; file: string; managed?: boolean }
 
@@ -242,9 +253,20 @@ export interface Harness {
     gives?: true | number;
     /** What it writes down as it goes, for what its hooks don't tell: which file that is, if this hook says so, and what a line of
      *  it means. */
-    log?: { at(body: Record<string, unknown>, env: Record<string, string>): string | null; means(line: Record<string, unknown>): Report[] };
-    /** The models it can run on, when it can say. */
-    models?(): Promise<HarnessInfo["models"]>;
+    log?: {
+        at(body: Record<string, unknown>, env: Record<string, string>): string | null;
+        means(line: Record<string, unknown>): Report[];
+        /** What it runs on, by what's written there or next to it. */
+        on?(file: string): Promise<On | null>;
+    };
+    /** What it runs on now, if this hook says so. */
+    runs?(body: Record<string, unknown>): On | null;
+    /** The models it can run on, and which one that is when nobody says. No model is asked anything for that. */
+    has?(at: Place): Promise<Has>;
+    /** The files that say what it runs on there when nobody does, whether they exist or not. */
+    settles?(at: Place): string[];
+    /** What a model is called that isn't in its list. */
+    calls?(id: string): string;
     /** What's written to its terminal, part after part, for that text to be in its box. pasted: those parts of it that the user has
      *  from somewhere else. Without it, all of it is one paste. */
     types?(text: string, pasted: string[]): string[];

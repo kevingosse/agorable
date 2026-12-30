@@ -72,6 +72,8 @@ export function printed(file: string, args: string[], { env = {}, ms = 15_000 }:
     const run = runWith(file, args);
     return new Promise((done) => { cp.execFile(run.file, [run.args].flat(), { ...asIs(run), timeout: ms, maxBuffer: 8 * 1024 * 1024, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1", ...env } }, (err, out) => done({ ok: !err, out })).stdin?.end(); });
 }
+/** Whether that version is one that already has what came with the other one. */
+export const since = (is: string | null, from: string): boolean => { const a = (is ?? "").split(".").map(Number), b = from.split(".").map(Number), i = b.findIndex((n, i) => (a[i] || 0) !== n); return i < 0 || (a[i] || 0) > b[i]!; };
 /** Its version, empty when it doesn't say, or null when it doesn't even start. */
 export async function versionOf(file: string): Promise<string | null> {
     const { ok, out } = await printed(file, ["--version"]);

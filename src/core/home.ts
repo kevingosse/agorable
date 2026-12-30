@@ -22,6 +22,7 @@
 //   seen.json                        how far the user has read, everywhere
 //   looked.json                      what they've seen of each memory, to tell what's new in there
 //   extensions/<id>/                 what was added to Agorable, and extension-data/<id>/ what each of those keeps
+//   models.json                      the models that each program had the last time, and what it was set up for
 //   extensions.json                  which ones are on, and what the user agreed to
 //   trusted.json                     the folders where the user has agreed that programs work, for those that don't remember it
 //   door.json                        how the "agorable" command gets in, while Agorable runs
@@ -37,7 +38,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { partOf, PARTS } from "../shared/parts.ts";
 import { reads } from "../shared/scene.ts";
-import type { Assistant, Chat, Out, RoomInfo, Settings } from "../shared/types.ts";
+import type { Assistant, Chat, HarnessInfo, Out, RoomInfo, Settings } from "../shared/types.ts";
 import { isSlug, note, read, readJson, write, writeJson } from "./files.ts";
 
 /** Something that somebody wrote to one assistant, in private. */
@@ -62,8 +63,8 @@ export type KeptChat = Chat & { talk: string | null; left?: { text: string; id: 
 
 type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "times" | "config" | "options" | "env">;
 /** What's in both. */
-type Runs = Pick<Assistant, "harness" | "model" | "folder" | "ownMemory" | "always">;
-const runs = ({ harness, model, folder, ownMemory, always }: Runs): Runs => ({ harness, model, folder, ownMemory, always });
+type Runs = Pick<Assistant, "harness" | "model" | "effort" | "folder" | "ownMemory" | "always">;
+const runs = ({ harness, model, effort, folder, ownMemory, always }: Runs): Runs => ({ harness, model, effort, folder, ownMemory, always });
 export const NOTHING: Allowed = { permissions: null, wakes: [], first: "", times: [], config: null, options: "", env: {} };
 type Kept = Omit<Assistant, "id" | "role" | "personality" | keyof Allowed>;
 
@@ -99,7 +100,7 @@ export class Home {
         if (door) fs.writeFileSync(file, JSON.stringify(door), { mode: 0o600 }); else fs.rmSync(file, { force: true });
     }
     /** The files that no assistant may write in, wherever it works. */
-    get guarded(): string[] { return ["agorable.json", "keys.json", "allowed.json", "seen.json", "looked.json", "awake.json", "waiting.json", "door.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
+    get guarded(): string[] { return ["agorable.json", "keys.json", "allowed.json", "seen.json", "looked.json", "models.json", "awake.json", "waiting.json", "door.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
     /** What an assistant can't write in its own folder either: who it is, and what was said to it. */
     recordsOf(id: string): string[] { return ["assistant.json", "talk.jsonl", "mail.json"].map((f) => path.join(this.folderOf(id), f)); }
     private allowed(): Record<string, Allowed & Partial<Runs>> { return readJson<Record<string, Allowed & Partial<Runs>>>(path.join(this.root, "allowed.json")) ?? {}; }
@@ -113,7 +114,7 @@ export class Home {
     trusts(folder: string): boolean { return (readJson<string[]>(path.join(this.root, "trusted.json")) ?? []).includes(path.resolve(folder)); }
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
-    settings(): Settings { return { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", sources: [], room: 32_768, offers: true, size: 3, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings { return { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
 
     up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }
@@ -122,6 +123,9 @@ export class Home {
     out(): Out { return readJson<Out>(path.join(this.root, "desktop.json")) ?? {}; }
     /** (without those who are only there for a moment) */
     saveOut(all: Out): void { note(path.join(this.root, "desktop.json"), Object.fromEntries(Object.entries(all).filter(([, at]) => !at?.visit))); }
+
+    models(): Record<string, Pick<HarnessInfo, "models" | "usual">> { return readJson<Record<string, Pick<HarnessInfo, "models" | "usual">>>(path.join(this.root, "models.json")) ?? {}; }
+    saveModels(all: Record<string, Pick<HarnessInfo, "models" | "usual">>): void { note(path.join(this.root, "models.json"), all); }
 
     /** When each thing that was set for a time was last done, by assistant. */
     done(): Record<string, Record<string, number>> { return readJson<Record<string, Record<string, number>>>(path.join(this.root, "times.json")) ?? {}; }
@@ -154,8 +158,8 @@ export class Home {
             if (!kept) return [];
             const { role, personality } = parts(read(path.join(this.folderOf(id), "instructions.md")) ?? ""), its = { ...NOTHING, ...allowed[id] };
             const a: Assistant = {
-                name: id, job: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", folder: null, ownMemory: false, always: false, resumes: true, pinned: true,
-                ...kept, ...its, id, role, personality,
+                name: id, job: "", species: "mochi", coat: "ginger", harness: "claude", model: "default", effort: null, folder: null, ownMemory: false, always: false, resumes: true, pinned: true,
+                ...kept, ...its, ...(its.harness === undefined ? {} : { effort: its.effort ?? null }), id, role, personality,
             };
             // (one that comes from somewhere else, or from a version that had this in its folder only)
             if (its.harness === undefined) this.allow(id, { ...its, ...runs(a) });
@@ -183,7 +187,7 @@ export class Home {
         if (!fs.existsSync(path.join(this.root, "chats"))) return [];
         return this.inside("chats").flatMap((id) => {
             const kept = readJson<Partial<KeptChat>>(path.join(this.chatOf(id), "chat.json"));
-            return kept ? [{ title: id, named: false, harness: "claude", model: "default", shell: "cream", began: 0, at: 0, pinned: false, talk: null, ...kept, id }] : [];
+            return kept ? [{ title: id, named: false, harness: "claude", model: "default", effort: null, permissions: null, shell: "cream", began: 0, at: 0, pinned: false, talk: null, ...kept, id }] : [];
         });
     }
     saveChat({ id, ...kept }: KeptChat): void { note(path.join(this.chatOf(id), "chat.json"), kept); }

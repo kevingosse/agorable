@@ -11,12 +11,12 @@ import { lifts } from "./drag.ts";
 import { onCard } from "./extensions.ts";
 import { accentOf, face } from "./look.ts";
 import * as memory from "./memory.ts";
-import { infoOf, programOf } from "./runs.ts";
+import { effortChip, infoOf, modelChip, permissionsChip } from "./runs.ts";
+import type { Run } from "./runs.ts";
 import * as sheets from "./sheets.ts";
 import { ask, awake, on, people, rooms, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
 import { which } from "../shared/times.ts";
-import { checks, lentOf } from "../shared/types.ts";
 
 export class Card {
     /** Who it is; what extensions have about it; and how it's set. Those of the middle would begin again if they were drawn again. */
@@ -51,7 +51,7 @@ export class Card {
         const p = people.get(this.id);
         if (!p) return;
         this.body.is(p.live.status);
-        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.permissions] }, settings.permissions, sources, infoOf(p.harness) ?? null, this.memory, [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
+        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.model, p.live.effort, p.live.permissions] }, settings.permissions, sources, infoOf(p.harness) ?? null, this.memory, [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
         if (is === this.shown || (at instanceof HTMLTextAreaElement && this.el.contains(at))) return;
         if (JSON.stringify(p.live.status) !== this.status) { this.status = JSON.stringify(p.live.status); void this.remember(); }
         this.shown = is;
@@ -91,19 +91,17 @@ export class Card {
                 h("section", h("h3", "Personality"), this.area(p, "personality", "Personality", { placeholder: "Any" })),
                 p.ownMemory ? h("section.card-line", h("h3", "Memory"), this.keeper(p)) :
                 h("section", h("h3", "Memory"), h("button.its-memory", { onclick: () => void memory.inside(p) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Empty"), files ? h("small", when(at)) : null), icon("right", 12)), p.folder ? this.keeper(p) : null)));
-        const asks = checks(p.permissions ?? settings.permissions, p.model, infoOf(p.harness));
+        const runs = (x: Partial<Run>): void => set(x), how = { live: p.live, follows: true };
         fill(this.rest,
+            h("section.card-line", h("h3", "Model"), h("div.chips", modelChip(p, runs, how), effortChip(p, runs, how))),
+            h("section.card-line", h("h3", "Permissions"), permissionsChip(p, runs, how)),
             h("section", h("h3", "Awake"), seg,
                 p.always || p.first ? [h("h4", "On start"), this.area(p, "first", "On start", { placeholder: "Nothing" })] : null),
             h("section.times-set", h("h3", "Schedule"), p.times.length ? h("div.time-rows", [...p.times].sort((a, b) => a.at.localeCompare(b.at)).map((t) => h("button.time-row", { onclick: () => sheets.atTime(p, t) }, h("b", hour(t.at)), h("span", h("span.time-what", t.what), h("small", capital(which(t))))))) : null,
                 h("div.chips", h("button.chip.add-time", { onclick: () => sheets.atTime(p) }, icon("plus", 12), "Add…"))),
             others.length ? this.wakes(p, others) : null,
             rooms.size ? h("section", h("h3", "Rooms"), h("div.chips", [...rooms.values()].map((r) => { const in_ = r.members.includes(p.id); return h("button.chip", { class: in_ ? "on" : "", "aria-pressed": String(in_), onclick: () => (in_ ? ask.leave : ask.join)(r.id, p.id) }, r.name); }))) : null,
-            h("section.card-line", h("h3", "Permissions"), sheets.permissionsChip(p.permissions, (permissions) => set({ permissions }), settings.permissions, p.model, p.harness)),
-            p.live.permissions && p.live.permissions !== asks ? h("p.dim.for-now", `Now: ${sheets.PERMISSIONS[p.live.permissions].name}`)
-                : asks !== (p.permissions ?? settings.permissions) ? h("p.dim.for-now", `No Auto ${lentOf(p.model) ? "with this model" : `on ${programOf(p.harness)}`}`) : null,
             h("section.card-line", h("h3", "Folder"), sheets.folderChip(p.folder, (folder) => set({ folder }), 22)),
-            h("section.card-line", h("h3", "Model"), sheets.modelChip(p, (x) => set(x))),
             h("section.card-line", h("h3", "After a restart"), h("button.chip.resumes", { onclick: (e: MouseEvent) => menu([
                 { label: "Goes on", check: p.resumes, act: () => set({ resumes: true }) }, { label: "Begins again", check: !p.resumes, act: () => set({ resumes: false }) }], near(e, { up: true, right: true })) }, p.resumes ? "Goes on" : "Begins again", icon("down", 12))),
             h("section.card-line", h("h3", "In the list"), h("button.chip", { "aria-pressed": String(p.pinned), onclick: () => set({ pinned: !p.pinned }) }, icon("pin", 14), p.pinned ? "Always" : "When awake")),

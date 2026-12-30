@@ -157,6 +157,8 @@ test("whoever draws one looks at it, also the moment it's saved, and is told all
         assert.ok(seen, `${place.out}${place.err}`);
         assert.ok(Math.abs(size(seen)[0] / size(seen)[1] - 360 / 400) < 0.01);
         assert.ok(await has(seen, "#D9B889"));
+        // one that's larger than any screen is drawn smaller, and all of it is there
+        for (let i = 0; i < 3; i++) { const large = await sh("agorable look outdoors --place clearing.json --width 5400 --height 6000"); assert.ok(await has(/: (.*clearing\.png)/.exec(large.out!)![1]!, "#D9B889"), large.out); }
         assert.match((await sh("agorable look outdoors --place wood.json")).err!, /no mascot or place called "wood\.json"\. There's clearing\.json\./);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }

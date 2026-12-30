@@ -82,7 +82,7 @@ test("cleared, a room starts from nothing, and its numbers go on", async () => {
     first.a.open({ name: "kitchen", members: [] });
     for (let i = 0; i < 3; i++) first.a.speak("kitchen", `day one, ${i}`);
     await first.a.clear("room:kitchen");
-    assert.deepEqual(first.lines("room:kitchen").map((l) => l.text), ["What was said before was cleared"]);
+    assert.deepEqual(first.lines("room:kitchen").map((l) => l.text), ["Cleared"]);
     await first.a.close();
     await using t = await agora({ home: first.home });
     t.a.speak("kitchen", "day two");

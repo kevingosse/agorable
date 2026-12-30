@@ -64,7 +64,7 @@ test("it's read back by a program that can do nothing else, and what's left once
     assert.match(start.instructions!, /Finds something to cook[\s\S]*Ana is allergic to nuts/);
     // What it answered makes no sense: that's said, and there's no harm done.
     const odd = t.a.begins("!draft nothing");
-    await assert.rejects(t.a.draft(odd), /can't be read/);
+    await assert.rejects(t.a.draft(odd), /can't be used/);
 });
 
 test("it can be asked for in the chat itself, with what it should know: that's shown first", async () => {

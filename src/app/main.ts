@@ -184,9 +184,10 @@ async function picture(a: Agora, { id, place, dark, width, height, file, data }:
     const v = new BrowserWindow({ show: false, frame: false, useContentSize: true, width: wide, height: high, webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: true } });
     try {
         await v.loadURL(`${ORIGIN}/picture.html?${new URLSearchParams({ id, place, look: dark ? "dark" : "light", ...(file ? { file } : {}) })}`);
-        // (no window is larger than the screen. What doesn't fit is all there and drawn smaller, instead of cut)
+        // (no window is larger than the screen. What doesn't fit is all there and drawn smaller, instead of cut. One that only misses
+        // a pixel does because of how the screen is scaled)
         const [w = wide, h = high] = v.getContentSize(), scale = Math.min(w / wide, h / high), view = { width: wide, height: high };
-        if (scale < 1) { v.webContents.enableDeviceEmulation({ screenPosition: "desktop", screenSize: view, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: view, scale }); v.setContentSize(Math.round(wide * scale), Math.round(high * scale)); }
+        if (scale < 0.98) { v.webContents.enableDeviceEmulation({ screenPosition: "desktop", screenSize: view, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: view, scale }); v.setContentSize(Math.round(wide * scale), Math.round(high * scale)); }
         await v.webContents.executeJavaScript(`window.shows(${JSON.stringify(data ?? null)})`);
         return a.home.keep(`${id}-${place === "mascot" || place === "scene" ? path.basename(file!, ".json") : place}${dark ? "-dark" : ""}.png`, (await v.webContents.capturePage()).toPNG());
     } finally { posing.splice(posing.indexOf(id), 1); v.destroy(); }   // (and nothing more: the same process may run its pages in the window that the user has)

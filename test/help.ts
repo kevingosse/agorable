@@ -23,7 +23,7 @@ const ROOT = path.join(import.meta.dirname, "..");
 export const nobody = { AGORABLE_OLLAMA_AT: "http://127.0.0.1:9", AGORABLE_LMSTUDIO_AT: "http://127.0.0.1:9", AGORABLE_OLLAMA: path.join(ROOT, "no-such-program"), AGORABLE_LMS: path.join(ROOT, "no-such-program") };
 Object.assign(process.env, nobody);
 // (as when it's started from the desktop: whatever terminal the tests run in doesn't count)
-for (const k of Object.keys(process.env)) if (/^(TERM|COLORTERM|TERM_PROGRAM|WT_SESSION|WAVETERM|VSCODE_)/i.test(k)) delete process.env[k];
+for (const k of Object.keys(process.env)) if (/^(TERM|COLORTERM|TERM_PROGRAM|WT_SESSION|WAVETERM|VSCODE_|CLAUDE_CONFIG_DIR|ANTHROPIC_)/i.test(k)) delete process.env[k];
 
 /** electron: that process as it is in the app, run by Electron. Its memory isn't managed in the same way as Node's, so what breaks there isn't the same. */
 export function port(electron?: string): Port & { pid: number } {
@@ -68,6 +68,8 @@ export async function manyEnds(make: () => Port): Promise<void> {
 
 const folders: string[] = [];
 export function folder(): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agorable-test-")); folders.push(dir); return dir; }
+// (what whoever runs these tests has set up is nobody's business)
+process.env.HOME = process.env.USERPROFILE = folder();
 // (nothing stays behind, also of a test that failed half-way)
 process.on("exit", () => { for (const dir of folders) try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }); } catch { /* somebody's still in there */ } });
 /** Windows keeps a folder for a moment after the last program that was in there has ended. */

@@ -15,16 +15,17 @@ import type { Idea } from "./ideas.ts";
 import { freshColor } from "../shared/looks.ts";
 import { OWLS } from "../shared/owl.ts";
 import { accentOf, anyBody, brought as places, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
-import { infoOf, installed, modelChip, programOf, starter, toGet, usual } from "./runs.ts";
+import { effortChip, infoOf, installed, keepUsual, modelChip, permissionsChip, programOf, runChips, starter, toGet, usual } from "./runs.ts";
+import type { Run } from "./runs.ts";
 import { sourceSheet } from "./source.ts";
 import { undress } from "./slot.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, Brought, Chat, ExtensionInfo, Permissions, RoomInfo, Settings, SourceInfo, Time } from "../shared/types.ts";
+import type { Assistant, Brought, Chat, ExtensionInfo, RoomInfo, Settings, SourceInfo, Time } from "../shared/types.ts";
 import { pressed, written } from "../shared/keys.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
-import { checks, lentOf, roomKey } from "../shared/types.ts";
+import { lentOf, roomKey } from "../shared/types.ts";
 
 // ---------- a dialog ----------
 
@@ -90,7 +91,6 @@ export function folderChip(folder: string | null, change: (folder: string | null
         { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) change(f); }); } }];
     return h("button.chip.folder", { type: "button", title: folder ?? "", onclick: (e: MouseEvent) => menu(items(), near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.6 })) }, icon("folder", 14), h("span", folder ? inShort(folder, long) : "None"), icon("down", 12));
 }
-export { modelChip };
 
 /** Its own options and environment, and another place for what the program has set up. For few people. */
 export function startedWith(p: Person): void {
@@ -112,21 +112,6 @@ export function startedWith(p: Person): void {
         try { await ask.changing(p.id, { options: options.value.replace(/\s*\n\s*/g, " ").trim(), env: all, config }); close(); } catch (err) { wrong.textContent = err instanceof Error ? err.message : String(err); }
     };
     open(`${p.name}: launch options`, h("div", field(program, options), field("Environment", env), runs?.config ? field("Config folder", where) : null, wrong), [cancel(), h("button.btn.main", { onclick: () => void save() }, "Save")]);
-}
-
-/** How much it asks. */
-export const PERMISSIONS: Record<Permissions, { name: string; note: string }> = {
-    auto: { name: "Auto", note: "Blocks what looks risky" },
-    edits: { name: "Accept edits", note: "Asks for all but files" },
-    ask: { name: "Ask first", note: "Asks before files and commands" },
-    never: { name: "Never ask", note: "Nothing is checked" },
-};
-export function permissionsChip(now: Permissions | null, change: (p: Permissions | null) => void, usual: Permissions | null = null, model = "", harness = ""): HTMLElement {
-    const on_ = infoOf(harness), is = checks(now ?? usual ?? "auto", model, on_);
-    return h("button.chip.permissions", { type: "button", title: PERMISSIONS[is].note, onclick: (e: MouseEvent) => menu([
-        usual ? { label: `Default (${PERMISSIONS[checks(usual, model, on_)].name})`, check: now === null, act: () => change(null) } : null, usual ? "-" : null,
-        ...(Object.keys(PERMISSIONS) as Permissions[]).filter((p) => checks(p, model, on_) === p).map((p) => ({ label: PERMISSIONS[p].name, tip: PERMISSIONS[p].note, check: now === p || now !== null && is === p, danger: p === "never", act: () => change(p) }))], near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.5, right: true })) },
-        PERMISSIONS[is].name, icon("down", 12));
 }
 
 // ---------- somebody new; or another name and body for somebody who's there ----------
@@ -152,9 +137,9 @@ export function toneField(is: () => string, set: (to: string) => void, enter: ()
     return [tones, own];
 }
 export function agent(who: Person | null = null, idea: Idea | null = null, brought: Brought | null = null): void {
-    const runs = usual() ?? { harness: harnesses[0]!.id, model: "default" }, program = brought?.harness ?? runs.harness;
+    const runs = usual() ?? { harness: harnesses[0]!.id, model: "default", effort: null, permissions: null }, program = brought?.harness ?? runs.harness;
     const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : anyBody(program));
-    const d = { species: look.species, coat: look.coat, name: who?.name ?? (brought?.name || freshName()), harness: who?.harness ?? program, model: who?.model ?? (!brought?.harness && lentOf(runs.model) ? runs.model : "default"), job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: brought?.folder ?? null as string | null, ownMemory: !!brought };
+    const d = { species: look.species, coat: look.coat, name: who?.name ?? (brought?.name || freshName()), harness: who?.harness ?? program, model: who?.model ?? (!brought?.harness && lentOf(runs.model) ? runs.model : "default"), effort: who?.effort ?? null, permissions: who?.permissions ?? null, job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: brought?.folder ?? null as string | null, ownMemory: !!brought };
     const into = new Set<string>();
 
     const go = h("button.btn.main", { onclick: () => (who ? save() : void create()) }) as HTMLButtonElement;
@@ -185,7 +170,7 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
     let known = brought?.known ?? null;
     const drawAlong = (): void => { along.hidden = !known || !d.folder || d.ownMemory; if (known) along.textContent = `Copies ${known.many ? `${known.many} ${known.many === 1 ? "memory" : "memories"}` : "the memory"} of ${known.from}`; };
     const drawFolder = (): void => { fill(folder, folderChip(d.folder, (f) => { d.folder = f; known = null; if (f) void ask.movesIn(f).then((b) => { if (d.folder === f) { known = b.known; drawAlong(); } }); if (f && !d.job) { d.job = job.value = f.split(/[\\/]/).filter(Boolean).pop() ?? ""; label(); } drawFolder(); })); drawAlong(); };
-    const drawModel = (): void => fill(model, modelChip(d, (x) => { Object.assign(d, x); dress(); drawModel(); }));
+    const drawModel = (): void => fill(model, ...runChips(d, (x) => { Object.assign(d, x); dress(); drawModel(); }, { follows: true }));
     const drawRooms = (): void => fill(where, [...rooms.values()].map((r) => h("button.chip", { type: "button", class: into.has(r.id) ? "on" : "", "aria-pressed": String(into.has(r.id)), onclick: () => { if (!into.delete(r.id)) into.add(r.id); drawRooms(); } }, r.name)));
     dress(); drawFolder(); drawModel(); drawRooms(); label();
 
@@ -371,12 +356,13 @@ let starts: boolean | null = null, within: boolean | null = null;
 type Row = (name: string, end: Node | null, note?: string | null) => HTMLElement;
 export function settingsSheet(): void {
     const body = h("div.set-main"), row: Row = (name, end, note = null) => h("div.set-row", { data: { id: name } }, h("span", h("b", name), note ? h("small", note) : null), end), switched = (name: string, is: boolean, change: (is: boolean) => void): HTMLElement => row(name, toggle(name, is, change));
+    const chats = (x: Partial<Run>): void => keepUsual({ ...usual()!, ...x });
     const draw = (): void => redraws(body, () => fill(body,
         row("Look", choice<Settings["look"]>([["system", "System"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
         row("Programs", h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, icon("plus", 13), "Add…"), list(installed().map((x) => x.program)) || "None"),
         ...models(row),
-        installed().length ? row("New chats", modelChip(usual()!, (x) => ask.set({ chatsOn: x.harness, chatsModel: x.model }))) : null,
-        row("Permissions", permissionsChip(settings.permissions, (p) => ask.set({ permissions: p ?? "auto" }))),
+        installed().length ? row("New chats", h("div.chips", modelChip(usual()!, chats, { follows: true }), effortChip(usual()!, chats, { follows: true }))) : null,
+        row("Permissions", permissionsChip({ harness: "", model: "", permissions: settings.permissions }, ({ permissions }) => ask.set({ permissions: permissions ?? "auto" }))),
         switched("Chats offer to become assistants", settings.offers, (offers) => ask.set({ offers })),
         row("Notifications", choice<Settings["tell"]>([["mine", "For me"], ["all", "All"], ["nothing", "None"]], settings.tell, (tell) => ask.set({ tell }))),
         settings.tell === "nothing" ? null : row("Shown by", choice<boolean>([[false, "The system"], [true, "The mascots"]], settings.visits, (visits) => ask.set({ visits }))),

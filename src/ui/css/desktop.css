@@ -40,7 +40,7 @@ body.out > .body > canvas { filter: drop-shadow(0 2px 3px rgba(20, 12, 30, .22))
 .ask-line textarea { flex: 1; min-width: 0; min-height: 32px; max-height: 180px; padding: 4px 0; border: 0; background: none; resize: none; font-size: 16px; line-height: 24px; } .ask-line textarea:focus-visible { outline: none; } .ask-line textarea::placeholder { color: var(--t3); }
 .ask-line .whom { height: 32px; background: var(--a-soft); color: var(--t1); }
 .ask-line .add-file { height: 32px; color: var(--t3); }
-.ask-line .runs-with { height: 32px; flex: none; color: var(--t3); }
+.ask-line .runs-on .chip { height: 32px; flex: none; } .ask-line .runs-on .chip:not(.never) { color: var(--t3); }
 .ask-hint { display: flex; align-items: center; gap: 5px; height: 32px; color: var(--t3); font-size: 12.5px; white-space: nowrap; } .ask-hint kbd { padding: 3px 5px; border-radius: 5px; background: var(--hover); } .ask-hint kbd + kbd, .ask-hint span + kbd { margin-left: 7px; }
 .ask-list { margin-top: 8px; padding: 5px; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line2), 0 8px 24px rgba(14, 8, 26, .3); } .ask-list:empty { display: none; }
 .ask-option { display: flex; align-items: center; gap: 9px; width: 100%; height: 36px; padding: 0 9px; border-radius: 8px; text-align: left; } .ask-option.on, .ask-option:hover { background: var(--hover); } .ask-option .dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

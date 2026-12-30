@@ -9,18 +9,19 @@ import * as net from "node:net";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Permissions } from "../shared/types.ts";
-import type { Harness, Report } from "./harness.ts";
+import { modelIn } from "../shared/runs.ts";
+import type { Model, Permissions } from "../shared/types.ts";
+import type { Harness, Has, Place, Report } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_DAY, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, paste, repository, settingsIn, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, paste, piped, repository, settingsIn, setupIn, short, since, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
 
-let program: string | null = null;
+let program: string | null = null, version: string | null = null;
 
 const MODES: Record<Permissions, string> = { auto: "auto", edits: "acceptEdits", ask: "default", never: "bypassPermissions" };
 
@@ -81,6 +82,68 @@ function elsewhere({ url, room, here }: Lent, key: string): Record<string, strin
     };
 }
 
+// ---------- its models ----------
+
+const ALIASES = ["fable", "opus", "sonnet", "haiku"];
+/** What a model is called: "claude-opus-5-6" is Opus 5.6. shown: as Claude Code says it, for one that isn't called like that. */
+function nameOf(id: string, shown = ""): string {
+    const now = /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/i.exec(id), old = /claude-(\d+)(?:-(\d{1,2}))?-([a-z]+)/i.exec(id), [name, n, dot] = now ? now.slice(1) : old ? [old[3], old[1], old[2]] : [];
+    return name ? `${name.charAt(0).toUpperCase()}${name.slice(1)} ${n}${dot ? `.${dot}` : ""}` : shown.replace(/^Claude /, "") || id;
+}
+/** Where it reads what it's set up for, what counts most first. */
+const settingsOf = ({ cwd, env }: Place): string[] => [MANAGED, path.join(cwd, ".claude", "settings.local.json"), path.join(cwd, ".claude", "settings.json"), path.join(env.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json")];
+
+/** It says which models it has to whoever speaks with it, and what it would really use with all that's set up: no model is asked
+ *  anything for that. Which strength a model would have, it says once it's on that one. */
+async function has(at: Place): Promise<Has> {
+    const p = piped({ file: there(program, "Claude Code"), args: ["--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--no-session-persistence", "--settings", JSON.stringify({ disableAllHooks: true })], cwd: at.cwd, env: withEnv({ ...cleanEnv(), DISABLE_AUTOUPDATER: "1" }, at.env) });
+    const waits = new Map<string, (r: Record<string, unknown> | null) => void>(), late = setTimeout(() => p.kill(), 20_000);
+    let out = "", n = 0, gone = false;
+    const over = (): void => { gone = true; for (const w of waits.values()) w(null); waits.clear(); };
+    const ask = (subtype: string, more: object = {}): Promise<Record<string, unknown> | null> => new Promise((done) => { if (gone) return done(null); waits.set(String(++n), done); p.stdin.write(`${JSON.stringify({ type: "control_request", request_id: String(n), request: { subtype, ...more } })}\n`); });
+    p.on("error", over).on("close", over);
+    p.stdin.on("error", () => {});
+    p.stderr.resume();
+    p.stdout.setEncoding("utf8").on("data", (d: string) => {
+        out += d;
+        for (let i; (i = out.indexOf("\n")) >= 0;) {
+            const line = out.slice(0, i);
+            out = out.slice(i + 1);
+            let r: { request_id?: string; subtype?: string; response?: Record<string, unknown> } | undefined;
+            try { r = (JSON.parse(line) as { response?: typeof r }).response; } catch { continue; }
+            const w = waits.get(String(r?.request_id));
+            waits.delete(String(r?.request_id));
+            w?.(r!.subtype === "success" ? r!.response ?? {} : null);
+        }
+    });
+    try {
+        const init = (await ask("initialize", { hooks: null }))?.models, said = (Array.isArray(init) ? init : []) as Record<string, unknown>[], judged = said.some((m) => m.supportsAutoMode), now = async (): Promise<{ model?: string; effort?: string | null } | null> => (await ask("get_settings"))?.applied ?? null, usual = await now(), models: Model[] = [];
+        let first: string | null = null;
+        for (const m of said) {
+            const id = str(m.value), full = str(m.resolvedModel) || id, efforts = (Array.isArray(m.supportedEffortLevels) ? m.supportedEffortLevels : []).map(String), one = modelIn(models, full);
+            if (id === "default") { first = full; continue; }
+            if (one) { one.also = { ...one.also, [id]: null }; continue; }
+            models.push({ id, name: nameOf(full, str(m.displayName)), ...(efforts.length ? { efforts } : {}), ...(m.overflow ? { less: true } : {}), ...(judged && !m.supportsAutoMode ? { judges: false } : {}), ...(full === id ? {} : { also: { [full]: null } }) });
+        }
+        const files = settingsOf(at).map(settingsIn), theirs = (key: string): string | undefined => files.map((f) => f[key]).find((v): v is string => typeof v === "string" && !!v), set = theirs("model");
+        if (!models.length) return { models: MEANWHILE.models, usual: set ? { model: set, effort: theirs("effortLevel") ?? null } : null };
+        const its = str(usual?.model) || at.env.ANTHROPIC_MODEL || process.env.ANTHROPIC_MODEL || set || first, level = usual ? usual.effort ?? null : theirs("effortLevel") ?? null;
+        if (its && !modelIn(models, its)) models.push({ id: its, name: nameOf(its), ...(level ? { efforts: ["low", "medium", "high", "xhigh", "max"], effort: level } : {}) });
+        // (a card may have one of those names, and they don't have to be in its list)
+        if (usual) for (const id of [...models.filter((m) => m.efforts).map((m) => m.id), ...ALIASES.filter((x) => !modelIn(models, x))]) if (await ask("set_model", { model: id })) {
+            const is = await now(), m = modelIn(models, id) ?? modelIn(models, str(is?.model));
+            if (m && m.id !== id && ALIASES.includes(id)) m.also = { ...m.also, [id]: null };
+            else if (m && is?.effort) m.effort = is.effort;
+        }
+        // (of each kind, the first one is the newest)
+        const kinds = new Set<string>();
+        for (const m of models) { const kind = /^([A-Z][a-z]+) \d+(\.\d+)?$/.exec(m.name)?.[1]; if (kind && kinds.has(kind) && m !== modelIn(models, its ?? "")) m.less = true; else if (kind && !m.less) kinds.add(kind); }
+        return { models, usual: its ? { model: its, effort: level } : null };
+    } finally { clearTimeout(late); p.stdin.end(); p.kill(); }
+}
+/** What there is until it has said more. */
+const MEANWHILE: Has = { models: ALIASES.map((id) => ({ id, name: `${id.charAt(0).toUpperCase()}${id.slice(1)}` })), usual: null };
+
 const WHY: Record<string, string> = {
     rate_limit: "Your plan's limit is reached for now.",
     authentication_failed: "Not signed in to Claude Code.",
@@ -113,7 +176,7 @@ function pieces(text: string): string[] {
 export const claude: Harness = {
     info: {
         id: "claude", name: "Claude", program: "Claude Code", plan: "Your Claude plan", site: "https://claude.com/claude-code", config: "CLAUDE_CONFIG_DIR",
-        models: [{ id: "default", name: "Your usual model" }, { id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }, { id: "fable", name: "Fable" }],
+        ...MEANWHILE,
     },
 
     // (it has one memory for a whole repository)
@@ -124,11 +187,14 @@ export const claude: Harness = {
 
     async find() {
         program = locate("claude", "AGORABLE_CLAUDE", [path.join(os.homedir(), ".claude", "local")]);
-        return program && versionOf(program);
+        return version = program && await versionOf(program);
     },
+    has,
+    settles: settingsOf,
+    calls: (id) => nameOf(id),
 
     asks: ["messages"],
-    launch({ name, model, lent, chat, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
+    launch({ name, model, effort, lent, chat, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
         const file = there(program, "Claude Code"), small = !!lent && isSmall(lent);
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
@@ -137,7 +203,7 @@ export const claude: Harness = {
         const settings = path.join(run, "settings.json"), mcp = path.join(run, "mcp.json"), told = path.join(run, "instructions.md");
         writeJson(settings, {
             // (it waits for an answer before it shows a line of what it writes: nobody else needs to be told about those)
-            hooks: { SessionStart: [{ hooks: [{ type: "command", ...hello }] }], ...Object.fromEntries([...HOOKS, ...(chat ? ["MessageDisplay"] : [])].map((e) => [e, web(e)])) },
+            hooks: { SessionStart: [{ hooks: [{ type: "command", ...hello }] }], ...Object.fromEntries([...HOOKS, ...(chat ? ["MessageDisplay"] : []), ...(since(version, "2.1.251") ? ["PostModelSwitch"] : [])].map((e) => [e, web(e)])) },
             crossSessionInbound: "accept",
             // (what it remembers is in its own folder, whatever it runs on. One that came with a way of its own keeps it)
             ...(ownMemory ? {} : { autoMemoryEnabled: false }),
@@ -151,7 +217,7 @@ export const claude: Harness = {
             // (it asks its questions in its own words, where the user is)
             "--disallowedTools", "AskUserQuestion,EnterPlanMode,ExitPlanMode",
             ...(resume ? ["--resume", resume] : []),
-            ...(lent ? ["--model", lent.name] : model === "default" ? [] : ["--model", model]),
+            ...(lent ? ["--model", lent.name] : model === "default" ? [] : ["--model", model]), ...(effort && !lent ? ["--effort", effort] : []),
             ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? []),
         ];
         return { file, args, cwd, env: { ...around(more, { bin, url, key }), ...(lent ? elsewhere(lent, key) : {}) } };
@@ -176,16 +242,17 @@ export const claude: Harness = {
         for (const o of options) {
             const name = o.split("=")[0]!;
             if (/^(--permission-mode|--(allow-)?dangerously-skip-permissions)$/.test(name)) return `${name} is on its card already, under “Permissions”.`;
+            if (/^--(model|effort)$/.test(name)) return `${name} is on its card already, under “Model”.`;
             if (OURS.has(name)) return `Agorable uses ${name} itself, to talk with Claude Code.`;
         }
         return null;
     },
 
     reads: ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
-    once({ cwd, model, lent, permissions, options, env, plain }) {
+    once({ cwd, model, effort, lent, permissions, options, env, plain }) {
         const file = there(program, "Claude Code"), small = !!lent && isSmall(lent);
         // (with nothing but what it's asked: no server, no memory)
-        const args = ["--print", "--output-format", "json", "--permission-mode", MODES[permissions] ?? MODES.auto, "--strict-mcp-config", "--settings", JSON.stringify({ autoMemoryEnabled: false }), ...(plain ? ["--tools", ""] : small ? ["--tools", FEW] : []), ...(small ? ["--system-prompt", HANDS] : []), ...(lent ? ["--model", lent.name] : model === "default" ? [] : ["--model", model]), ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? [])];
+        const args = ["--print", "--output-format", "json", "--permission-mode", MODES[permissions] ?? MODES.auto, "--strict-mcp-config", "--settings", JSON.stringify({ autoMemoryEnabled: false }), ...(plain ? ["--tools", ""] : small ? ["--tools", FEW] : []), ...(small ? ["--system-prompt", HANDS] : []), ...(lent ? ["--model", lent.name] : model === "default" ? [] : ["--model", model]), ...(effort && !lent ? ["--effort", effort] : []), ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? [])];
         return {
             file, args, cwd, env: { ...withEnv(cleanEnv(), env), ...(lent ? elsewhere(lent, lent.key) : {}) },
             read(out) {
@@ -234,6 +301,12 @@ export const claude: Harness = {
     permissions(body) {
         const mode = body.permission_mode === "manual" ? "default" : body.permission_mode;
         return body.agent_id ? null : (Object.keys(MODES) as Permissions[]).find((p) => MODES[p] === mode) ?? null;
+    },
+    // (which strength that is, only what its tools and the end of a turn are about says. And a helper may have another one)
+    runs(body) {
+        const model = str(body.to_model) || str(body.model), level = str((body.effort as { level?: string } | undefined)?.level);
+        // (it may also change it by itself, when there's too much to do for the other one)
+        return body.agent_id || !model && !level ? null : { ...(model ? { model } : {}), ...(level ? { effort: level } : {}), ...(body.to_model && /^(command|picker)$/.test(str(body.source)) ? { chosen: true as const } : {}) };
     },
     // (before it has one, a terminal is called after the program in it)
     title: (t) => (/^claude( code)?$|^([a-z]:)?[\\/]/i.test(t) ? null : short(t, 60) || null),

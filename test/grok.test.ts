@@ -123,7 +123,7 @@ test("what its screen says", () => {
 test("how it's started: nothing is written where it works, nor in its settings", async () => {
     const dir = folder(), run = path.join(dir, "run"), work = path.join(dir, "work"), home = path.join(dir, "home"), kept = path.join(home, "sessions", encodeURIComponent(work), "abc");
     fs.mkdirSync(work);
-    const start: Start = { name: "Boo", model: "default", chat: false, own: path.join(dir, "own (1) [a]"), cwd: work, permissions: "auto", options: [], env: { GROK_HOME: home }, reads: [], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "data")], run, trusted: true, keeps: path.join(dir, "keeps"), bin: path.join(dir, "bin"), resume: null, instructions: "Your name is \"Boo\".\n---\n${HOME}", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [] };
+    const start: Start = { name: "Boo", model: "default", effort: null, chat: false, own: path.join(dir, "own (1) [a]"), cwd: work, permissions: "auto", options: [], env: { GROK_HOME: home }, reads: [], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "data")], run, trusted: true, keeps: path.join(dir, "keeps"), bin: path.join(dir, "bin"), resume: null, instructions: "Your name is \"Boo\".\n---\n${HOME}", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [] };
     await grok.find();
     const go = (o: Partial<Start> = {}): ReturnType<typeof grok.launch> => grok.launch({ ...start, ...o }), args = (o: Partial<Start> = {}): string[] => go(o).args, all = (a: string[], n: string): string[] => a.flatMap((x, i) => (x === n ? [a[i + 1]!] : []));
     const at = (f: string): string => f.replaceAll("\\", "/"), own = `Edit(${at(dir)}/own ?1? ?a?/**)`, a = args(), file = (): string => fs.readFileSync(path.join(run, "agorable.md"), "utf8");
@@ -145,6 +145,7 @@ test("how it's started: nothing is written where it works, nor in its settings",
     assert.ok(!args({ model: "grok-4.6" }).some((x) => /^(-m|--model)$/.test(x)));
     assert.equal(go().env.GROK_CONFIG, undefined);
     assert.deepEqual(JSON.parse(go({ model: "grok-4.6", env: { GROK_CONFIG: '{"features":{"a":true},"models":{"b":1}}' } }).env.GROK_CONFIG!), { features: { a: true }, models: { b: 1, default: "grok-4.6" } });
+    assert.deepEqual(JSON.parse(go({ effort: "low" }).env.GROK_CONFIG!), { models: { default_reasoning_effort: "low" } });
     // one that goes on: it's told what's true now, and nothing else changes in what it was told
     fs.mkdirSync(kept, { recursive: true });
     fs.writeFileSync(path.join(kept, "summary.json"), JSON.stringify({ info: { id: "abc", cwd: work }, current_model_id: "grok-4.7", more: 1 }));
@@ -168,7 +169,8 @@ test("how it's started: nothing is written where it works, nor in its settings",
     assert.match(grok.refuses(["--yolo"])!, /under “Permissions”/);
     assert.match(grok.refuses(["-m", "grok-4.6"])!, /under “Model”/);
     assert.match(grok.refuses(["--add-dir", "/a"])!, /only works in one folder/);
-    assert.equal(grok.refuses(["--effort", "low"]), null);
+    assert.match(grok.refuses(["--effort", "low"])!, /under “Model”/);
+    assert.equal(grok.refuses(["--no-alt-screen"]), null);
 });
 
 test("what it has learned about a folder: there's one memory for a repository, by where it comes from, and one for each other folder", async () => {
@@ -310,4 +312,4 @@ test("whoever looks after this computer has turned its hooks off: it says so, in
     await until(() => t.lines(chat).some((l) => l.text === "You said: Hello again"));
 });
 
-void works(grok, { always: false, judges: true });
+void works(grok, { always: false, judges: true, start: () => begin(grok, { env: { GROK_HOME: folder() } }) });

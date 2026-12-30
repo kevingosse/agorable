@@ -10,11 +10,13 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { freshShell, SHELLS } from "../shared/looks.ts";
-import { AHEAD, chatKey, isRecent } from "../shared/types.ts";
-import type { Chat, Draft, Line, Live, Offered, Permissions, Saying } from "../shared/types.ts";
+import { AHEAD, chatKey, isRecent, lentOf } from "../shared/types.ts";
+import type { Runs } from "../shared/runs.ts";
+import type { Chat, Draft, Line, Live, Offered, Saying } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
 import { reading, transcript, understood } from "./hatching.ts";
+import type { On as Told } from "./harness.ts";
 import type { KeptChat, Up } from "./home.ts";
 import { plain } from "./running.ts";
 import { isGone, ONCE_MORE } from "./session.ts";
@@ -34,7 +36,7 @@ export function titleOf(text: string, files: string[] = []): string {
     return cut.charAt(0).toUpperCase() + cut.slice(1);
 }
 
-type On = { harness?: string; model?: string; shell?: string };
+type On = Partial<Runs> & { shell?: string };
 /** Which chat a program is there for. Empty: for the next one, that nobody has begun yet. */
 interface Whose { id: string }
 
@@ -44,7 +46,7 @@ export class Chats {
     private told = new Map<string, string>();
     /** What's being written right now, by conversation. */
     readonly saying = new Map<string, Saying>();
-    private ahead: { whose: Whose; s: Session; harness: string; model: string; permissions: Permissions; at: number } | null = null;
+    private ahead: { whose: Whose; s: Session; on: Runs; at: number } | null = null;
 
     constructor(a: Agora) {
         this.a = a;
@@ -96,11 +98,15 @@ export class Chats {
 
     // ---------- what's written ----------
 
-    /** What a new one runs on, when nobody says. */
-    private usual({ harness, model }: On): { harness: string; model: string } {
-        const { harnesses, settings } = this.a, there = harnesses.filter((h) => h.version !== null), h = harness ?? (there.find((x) => x.id === settings.chatsOn) ?? there[0] ?? harnesses[0])!.id;
-        return { harness: h, model: model ?? (h === settings.chatsOn || !settings.chatsOn ? settings.chatsModel : "default") };
+    /** What a new one runs on, when nobody says. The user is shown which model that is and how hard it thinks, so it's really started
+     *  with those, and it stays with them. */
+    private usual({ harness, model, effort, permissions = null }: On): Runs {
+        const { harnesses, settings } = this.a, there = harnesses.filter((h) => h.version !== null), h = harness ?? (there.find((x) => x.id === settings.chatsOn) ?? there[0] ?? harnesses[0])!.id, theirs = h === settings.chatsOn || !settings.chatsOn;
+        const on = { harness: h, model: model ?? (theirs ? settings.chatsModel : "default"), effort: effort ?? (model === undefined && theirs ? settings.chatsEffort : null), permissions }, is = this.a.comesTo(on);
+        return { ...on, model: is.model?.id ?? on.model, effort: is.effort };
     }
+    /** What was chosen for it. */
+    choice(where: string): Runs | null { return where === AHEAD ? this.ahead?.on ?? null : this.all.get(where.slice(5)) ?? null; }
     /** A new one begins with something to say. */
     begin(text: string, files: string[] = [], on: On = {}, pasted: string[] = []): string {
         if (!text.trim() && !files.length) throw new Error("There's nothing to ask in that.");
@@ -119,14 +125,22 @@ export class Chats {
     }
 
     /** offer: null, for a no. */
-    change(id: string, patch: Partial<Pick<Chat, "title" | "pinned" | "harness" | "model" | "offer">>): void {
+    change(id: string, patch: Partial<Pick<Chat, "title" | "pinned" | "harness" | "model" | "effort" | "permissions" | "offer">>): void {
         const before = this.get(id), c = { ...before, ...patch, title: patch.title?.trim() || before.title };
         if (patch.title?.trim()) c.named = true;
-        if (patch.harness !== undefined && patch.harness !== before.harness) { c.talk = null; c.model = patch.model ?? "default"; }
+        if (patch.harness !== undefined && patch.harness !== before.harness) { c.talk = null; c.model = patch.model ?? "default"; c.effort = patch.effort ?? null; }
+        else if (patch.model !== undefined && patch.effort === undefined) c.effort = this.a.keeps(c);
         this.keep(c);
-        // (another model counts from what's written next. What it's answering now, it ends first)
-        const s = this.a.awake.get(chatKey(id));
-        if (s && (c.harness !== before.harness || c.model !== before.model)) { if (s.working) s.sleepy = true; else s.stop(true); }
+        // (what it's answering now, it ends first)
+        this.a.fits(chatKey(id), patch);
+    }
+    /** Its program says what it runs on: the user has chosen that in its terminal, or nobody could say so before. */
+    private takes(id: string, s: Session, { model, effort, chosen }: Told): void {
+        const c = this.all.get(id);
+        if (!c || !model || lentOf(c.model) || !chosen && c.model !== "default") return;
+        const is = this.a.comesTo({ ...c, model, effort: effort ?? null }), now = { model: is.model!.id, effort: chosen ? effort ?? null : c.effort };
+        s.chosen = { ...s.chosen, ...now };
+        this.keep({ ...c, ...now });
     }
     /** Whether it can still say that it could go on as an assistant. */
     mayOffer(id: string): boolean { return this.a.settings.offers && this.all.get(id)?.offer === undefined; }
@@ -145,9 +159,9 @@ export class Chats {
     }
     /** What it would be as an assistant, as it's read back by a program that can do nothing else. */
     async draft(id: string): Promise<Draft> {
-        const c = this.get(id), log = this.a.log(chatKey(id)), said = transcript(log.page(log.size, 2000, true).lines), { harness, model } = this.a.harnesses.find((h) => h.id === c.harness && h.version !== null) ? c : this.usual({});
+        const c = this.get(id), log = this.a.log(chatKey(id)), said = transcript(log.page(log.size, 2000, true).lines), { harness, model, effort } = this.a.harnesses.find((h) => h.id === c.harness && h.version !== null) ? c : this.usual({});
         if (!said) throw new Error("Nothing was said in there yet.");
-        const d = understood(await this.a.think(reading(said), { harness, model, cwd: this.a.home.scratch }));
+        const d = understood(await this.a.think(reading(said), { harness, model, effort, cwd: this.a.home.scratch }));
         if (!d) throw new Error("Its answer can't be used.");
         return d;
     }
@@ -169,20 +183,22 @@ export class Chats {
 
     /** Somebody's about to ask something: what will answer is started now, so that it's there when they have. */
     ready(on: On = {}): void {
-        const o = this.usual(on), { permissions } = this.a.settings;
-        if (this.ahead && this.ahead.harness === o.harness && this.ahead.model === o.model && this.ahead.permissions === permissions) { this.ahead.at = Date.now(); this.saidAhead = ""; return this.aheadIs(); }
+        const o = this.usual(on);
+        if (this.ahead && this.isOn(this.ahead.on, o) && this.ahead.s.chosen.permissions === this.a.asks(o)) { this.ahead.at = Date.now(); this.saidAhead = ""; return this.aheadIs(); }
         this.ahead?.s.stop();
         const whose = { id: "" };
         // (if it can't be, that's said when something is really asked)
-        try { this.ahead = { whose, s: this.run(whose, { ...o, talk: null }, []), ...o, permissions, at: Date.now() }; } catch { this.ahead = null; }
+        try { this.ahead = { whose, s: this.run(whose, { ...o, talk: null }, []), on: o, at: Date.now() }; } catch { this.ahead = null; }
         this.aheadIs();
     }
+    /** (what a program is set up for may only be known once one of them was started without a word about it) */
+    private isOn(a: Runs, b: Runs): boolean { const [x, y] = [a, b].map((r) => this.a.comesTo(r)); return a.harness === b.harness && (a.model === b.model || !!x!.model && x!.model.id === y!.model?.id) && (a.effort === b.effort || x!.effort === y!.effort) && a.permissions === b.permissions; }
     /** Somebody may have to sign in first, and it's better to know that before anything is asked. */
     private aheadIs(why?: string): void {
-        const x = this.ahead, now = JSON.stringify([x?.harness, x?.s.live]);
+        const x = this.ahead, live = x ? this.a.live(AHEAD) : null, now = JSON.stringify([x?.on.harness, live]);
         if (now === this.saidAhead && !why) return;
         this.saidAhead = now;
-        this.a.tell({ type: "ahead", harness: x?.harness ?? "", live: x?.s.live ?? null, ...(why ? { why } : {}) });
+        this.a.tell({ type: "ahead", harness: x?.on.harness ?? "", live, ...(why ? { why } : {}) });
     }
     private saidAhead = "[null,null]";
 
@@ -193,7 +209,7 @@ export class Chats {
         if (was) return was;
         const waits = this.a.waits.of(where), before = c.talk ? [] : this.a.log(where).lines.filter((l) => !waits.some((w) => w.id === l.id));
         let s: Session;
-        if (x && !c.talk && !before.length && x.harness === c.harness && x.model === c.model && x.permissions === this.a.settings.permissions && this.a.awake.get(AHEAD) === x.s) {
+        if (x && !c.talk && !before.length && this.isOn(x.on, c) && x.s.chosen.permissions === this.a.asks(c) && this.a.awake.get(AHEAD) === x.s) {
             this.ahead = null;
             this.aheadIs();
             x.whose.id = id;
@@ -201,23 +217,26 @@ export class Chats {
             s.who.id = where;
             this.a.awake.delete(AHEAD);
             this.a.awake.set(where, s);
+            s.chosen = { ...s.chosen, model: c.model, effort: c.effort };
+            this.takes(id, s, s.told);
         } else try { s = this.run({ id }, c, before, tries); } catch (err) { this.a.add(where, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) }); this.changed(id); return null; }
         this.a.hands(where, s);
         this.changed(id);
         return s;
     }
-    private run(whose: Whose, { harness, model, talk }: Pick<KeptChat, "harness" | "model" | "talk">, before: Line[], tries = 0): Session {
+    private run(whose: Whose, { harness, model, effort, permissions, talk }: Runs & Pick<KeptChat, "talk">, before: Line[], tries = 0): Session {
         const { a } = this, { home } = a, run = path.join(home.run, `chat.${whose.id || randomUUID().slice(0, 8)}`), where = (): string => chatKey(whose.id);
         fs.mkdirSync(home.scratch, { recursive: true });
         const s: Session = a.begin(where(), {
-            called: "This chat", folder: null, config: null, harness, permissions: a.settings.permissions,
-            start: { name: null, model, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before, path.join(a.extensions.dir, "GUIDE.md"), this.mayOffer(whose.id)) },
+            called: "This chat", folder: null, config: null, harness, permissions: permissions ?? a.settings.permissions,
+            start: { name: null, model, effort, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before, path.join(a.extensions.dir, "GUIDE.md"), this.mayOffer(whose.id)) },
         }, {
             changed: () => { if (!whose.id) return this.aheadIs(); a.noteUp(); this.changed(whose.id); },
             data: (d, whole) => a.shows(where(), d, whole),
             writing: (w) => { this.saying.set(where(), { ...w }); a.tell({ type: "saying", where: where(), saying: { ...w } }); },
             wrote: ({ id, text, did, at }, more) => { this.saying.delete(where()); if (this.has(whose.id)) this.add(whose.id, { from: "it", id, text, ...(did.length ? { did } : {}), ...(more ? { onTheWay: true } : {}), ...((a.log(where()).lines.at(-1)?.at ?? 0) > at ? { began: at } : {}) }); },
             titled: (title) => { const c = this.all.get(whose.id); if (c && !c.named && c.title !== title) this.keep({ ...c, title }); },
+            runs: (on) => { if (whose.id) this.takes(whose.id, s, on); },
             done: () => {},
             got: (ids) => a.hasRead(where(), ids),
             missed: (letters) => a.hasMissed(where(), letters),
@@ -231,7 +250,7 @@ export class Chats {
                 if (a.awake.get(where()) !== s) return;
                 a.awake.delete(where());
                 fs.rmSync(run, { recursive: true, force: true });
-                if (ahead) { if (back && !a.closing) this.ready({ harness, model }); else this.aheadIs(why ?? undefined); return; }
+                if (ahead) { if (back && !a.closing) this.ready({ harness, model, effort, permissions }); else this.aheadIs(why ?? undefined); return; }
                 const { id } = whose;
                 if (!this.has(id)) return;
                 if (a.closing) return this.changed(id);

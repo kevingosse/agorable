@@ -15,7 +15,7 @@ import type { Page } from "./home.ts";
 import { ideas, ideaTile } from "./ideas.ts";
 import { accentOf, face, tile } from "./look.ts";
 import * as sheets from "./sheets.ts";
-import { modelChip, usual } from "./runs.ts";
+import { keepUsual, runChips, usual } from "./runs.ts";
 import { ask, awake, chats, failed, lines, on, out, people } from "./state.ts";
 import type { Person } from "./state.ts";
 import { asksFirst, justAnswered, needs, welcome } from "./welcome.ts";
@@ -44,7 +44,7 @@ export function askNew(text: string, files: string[] = [], run = usual(), done: 
 export function beginning(): Page {
     const run = usual(), runs = h("span.runs-on"), hint = h("div.hint"), under = h("div.under");
     if (!run || asksFirst()) { const first = welcome(nest(EGG, "attentive").stage, home.again); paint(first.el, accentOf(EGG.species, EGG.coat)); return first; }
-    const chip = (): void => fill(runs, modelChip(run, (x) => { Object.assign(run, x); ask.set({ chatsOn: x.harness, chatsModel: x.model }); chip(); ready(true); }));
+    const chip = (): void => fill(runs, ...runChips(run, (x) => { Object.assign(run, x); if (!("permissions" in x)) keepUsual(run); chip(); ready(true); }));
     // (what will answer is started with the first letter: it's there by the time the question is)
     let told = 0, all = false;
     const ready = (anew = false): void => { if (box.text.value.trim() && (anew || Date.now() - told > 60_000)) { told = Date.now(); ask.getReady(run); } };
@@ -71,7 +71,7 @@ export function beginning(): Page {
     if (justAnswered()) ask.getReady(run);
     const refresh = (): void => {
         // (it may have been changed elsewhere since: in the settings, or by an assistant)
-        Object.assign(run, usual());
+        Object.assign(run, usual(), { permissions: run.permissions });
         chip();
         const before = [...chats.values()].sort((a, b) => b.at - a.at);
         if (before.length) return fill(under, h("div.lately", h("h3", "Recent"), before.slice(0, all ? undefined : 5).map((c) => { const el = h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", { dir: "auto" }, c.title), h("time", when(c.at))); lifts(el, chatKey(c.id), () => ({ species: "egg", coat: c.shell })); return el; }),
@@ -94,7 +94,7 @@ function comeDown(from: DOMRect): void {
 export function asleep(p: Person, { read }: { read: () => void }): Page {
     // (or a letter, when so many came since that nothing else is at hand)
     const id = p.id, name = h("h2"), job = h("p.job"), { stage, body, dress } = nest(p, "asleep");
-    const box = composer({ id, placeholder: "", send: (text, files) => { ask.write(id, text, files); read(); } });
+    const runs = h("span.runs-on"), box = composer({ id, placeholder: "", chips: [runs], send: (text, files) => { ask.write(id, text, files); read(); } });
     const times = h("section.times"), before = (): void => {
         const last = home.lastSaid(id) ?? lines.get(id)?.findLast((l) => l.letter) ?? null;
         times.hidden = !last;
@@ -123,6 +123,7 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
         // (there's only one of it: it isn't here while it's out there)
         if (id in out) { body.leave(); fill(stage, h("p.is-away", "On your desktop", h("button.inline", { onclick: () => ask.callBack(id) }, "Back to the window"))); } else { stage.querySelector(".is-away")?.remove(); dress(now); }
         name.textContent = now.name;
+        redraws(runs, () => fill(runs, ...runChips(now, (x) => ask.change(id, x), { live: now.live, follows: true })));
         box.text.placeholder = box.text.ariaLabel = `Write to ${now.name}`;
         fill(job, now.job, now.folder ? h("span.where", { title: "Folder" }, icon("folder", 13), now.folder) : null,
             now.times.length ? h("span.where.when-next", { title: "Schedule" }, icon("clock", 13), `Wakes up ${ahead(Math.min(...now.times.map((t) => nextDue(t, Date.now()))))}`) : null);

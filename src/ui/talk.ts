@@ -15,7 +15,7 @@ import { accentOf, face, sight, tile } from "./look.ts";
 import { there as home } from "./there.ts";
 import type { Part as Piece } from "./there.ts";
 import { Place } from "./place.ts";
-import { programOf, starter } from "./runs.ts";
+import { programOf, runChips, starter } from "./runs.ts";
 import { ask, awake, chatAt, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { query } from "../shared/find.ts";
@@ -48,7 +48,7 @@ export class Talk {
     private tail: HTMLElement;
     private words: HTMLElement;
     private chip: HTMLElement | null = null;
-    /** What a chat runs on. */
+    /** What it runs on. */
     private runs: HTMLElement | null = null;
     /** What it's writing now. */
     private now: HTMLElement | null = null;
@@ -74,7 +74,7 @@ export class Talk {
         this.log = h("div.talk-log", { role: "log", tabindex: "-1" }, this.lines = h("div.talk-lines", this.tail));
         this.words = h("div.talk-now");
         if (this.room) this.chip = h("button.chip.to", { type: "button", title: "To", onclick: (e: MouseEvent) => this.aim(e) });
-        if (this.chat && home.modelChip) this.runs = h("span.runs-on");
+        else this.runs = h("span.runs-on");
         this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone", chips: [this.chip, this.runs].filter((x) => x !== null), send: (text, files) => { if (this.past) this.toNow(); if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
         this.above = home.above?.((change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
         this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.above?.el, this.box.el)));
@@ -385,7 +385,8 @@ export class Talk {
         const { near, other: p, room, chat: c } = this;
         if (c) { const all = this.lines.querySelectorAll(".msg.it"); all.forEach((el, i) => el.classList.toggle("last", i === all.length - 1)); }
         redraws(this.el, () => {
-            if (c && this.runs) fill(this.runs, home.modelChip!(c, (x) => ask.changeChat(c.id, x)));
+            const who = this.person;
+            if (this.runs) fill(this.runs, ...(c ? runChips(c, (x) => ask.changeChat(c.id, x), { live: c.live }) : who ? runChips(who, (x) => ask.change(who.id, x), { live: who.live, follows: true }) : []));
             fill(this.words, room ? this.inRoom(room) : p ? this.alone(p) : null);
         });
         this.asked(p);

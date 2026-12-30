@@ -21,8 +21,9 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { Runs } from "../shared/runs.ts";
 import type { Answer, Ask, Live, Permissions, Saying } from "../shared/types.ts";
-import type { Behind, Gate, Harness, Launch, Link, Report, Seen, Served, Way } from "./harness.ts";
+import type { Behind, Gate, Harness, Launch, Link, On, Report, Seen, Served, Way } from "./harness.ts";
 import type { Up } from "./home.ts";
 import { paste, plain, short, typing } from "./running.ts";
 import type { Ears, Terminal, Terminals } from "./terminals.ts";
@@ -65,6 +66,8 @@ export interface Doors {
     wrote?(s: Saying, more: boolean): void;
     /** The user stopped it halfway. */
     stopped?(): void;
+    /** They chose another model in its terminal, or it's told now which one it runs on. */
+    runs?(on: On): void;
     /** They said no to that, and the program left everything there, without a word to its model. */
     refused?(what: string): void;
     /** The program found words for what this is about. */
@@ -107,6 +110,11 @@ export class Session {
     did: string[] = [];
     /** It asked to go to sleep once this turn is over. */
     sleepy = false;
+    /** Something else was chosen for it meanwhile: it starts again with that once this turn is over, and goes on where it was. */
+    private stale = false;
+    /** What it was started with, and what it says about that itself. */
+    chosen: Runs;
+    told: On = {};
     /** It knows by now that what it has left going ends when it does. */
     warned = false;
     /** How many turns came to an end by themselves. */
@@ -206,10 +214,11 @@ export class Session {
 
     /** trusted: whether its folder is Agorable's own, or one that the user has agreed to before, so that nobody has to be asked about
      *  it. trust: they do now. */
-    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch & { served?: Served }, { permissions, trusted, trust, talk = null }: { permissions: Permissions; trusted: boolean; trust: () => void; talk?: string | null }, doors: Doors) {
+    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch & { served?: Served }, { chosen, trusted, trust, talk = null }: { chosen: Runs & { permissions: Permissions }; trusted: boolean; trust: () => void; talk?: string | null }, doors: Doors) {
         this.who = who;
         this.harness = harness;
-        this.level = this.permissions = permissions;
+        this.chosen = chosen;
+        this.level = this.permissions = chosen.permissions;
         this.trusted = trusted;
         this.trust = trust;
         this.given = talk;
@@ -238,11 +247,13 @@ export class Session {
     /** The user has said that it never has to ask. (What it says about itself can take that back. But anything that runs there can
      *  say the opposite in its name, so that gives it nothing) */
     get free(): boolean { return this.level === "never" && this.permissions === "never"; }
-    get live(): Live {
+    /** How much it asks now. The user can change that in its terminal too. */
+    get asking(): Permissions { return this.permissions; }
+    get live(): Omit<Live, "model" | "effort" | "permissions"> {
         const ask = this.asks[0]?.ask ?? null;
         const status = ask || this.setting || this.elsewhere || this.frozen ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
         const line = { asking: ask ? "Needs your OK" : this.setting ? "Needs an answer" : this.frozen ? "May need an answer" : "Signing in", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
-        return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, behind: this.behind.map((b) => b.what), needs: this.setting ? "terminal" : this.elsewhere ? "browser" : this.out ? "sign-in" : this.frozen ? "look" : null, terminal: this.screen || this.setting, permissions: this.permissions };
+        return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, behind: this.behind.map((b) => b.what), needs: this.setting ? "terminal" : this.elsewhere ? "browser" : this.out ? "sign-in" : this.frozen ? "look" : null, terminal: this.screen || this.setting };
     }
     /** Something should have arrived by now, or it should have started. */
     private get stuck(): boolean {
@@ -656,12 +667,23 @@ export class Session {
         const r = this.harness.report(event, body);
         this.permissions = this.harness.permissions(body) ?? this.permissions;
         this.called = this.harness.session(body) ?? this.called;
+        this.isOn(this.harness.runs?.(body));
         return this.hears(r, gone);
+    }
+    /** What it says that it runs on. (Another model has another strength, until that's told too) */
+    private isOn(on: On | null | undefined): void {
+        if (!on) return;
+        const { chosen, ...is } = on, now = is.model && is.model !== this.told.model ? is : { ...this.told, ...is }, news = JSON.stringify(now) !== JSON.stringify(this.told);
+        this.told = now;
+        if (!news) return;
+        this.doors.runs?.({ ...now, ...(chosen ? { chosen } : {}) });
+        this.doors.changed();
     }
     /** One thing that it tells, and what it's answered. gone: nobody waits for that any more. */
     private async hears(r: Report, gone: AbortSignal): Promise<unknown> {
         // (whatever it still begins with now comes to nothing)
         if (this.stopping) return r.answer ?? null;
+        if (r.is === "runs") { const { is: _, ...on } = r; this.isOn(on); return null; }
         if (r.is !== "nothing") this.goesOn();
         switch (r.is) {
             case "ready":
@@ -813,8 +835,9 @@ export class Session {
         if (r.is === "done") { this.turns++; this.doors.got(this.unheard.splice(0).map((l) => l.id)); this.doors.done(last, did, owed); }
         if (r.is === "stopped") this.doors.stopped?.();
         // (one that has asked for something hears what the user says first)
-        if (this.sleepy && !this.wondering) this.stop(true);
+        if (this.sleepy && !this.wondering) this.stop(true); else if (this.stale) this.renew();
         void this.pump();
+        void this.follow();
     }
     /** The same, for one that only writes down what it wrote last. It isn't kept waiting for that: the last line may come only
      *  once its hook has been answered. */
@@ -879,7 +902,8 @@ export class Session {
         return (this.reading = this.reading.then(async () => {
             const file = body && log.at(body, this.env);
             // (what was in there before is over)
-            if (file && file !== this.log?.file) { this.log = { file, at: await fs.promises.stat(file).then((s) => s.size, () => 0) }; return; }
+            if (file && file !== this.log?.file) { this.log = { file, at: await fs.promises.stat(file).then((s) => s.size, () => 0) }; this.isOn(await log.on?.(file).catch(() => null)); return; }
+            if (!this.busy && this.log) this.isOn(await log.on?.(this.log.file).catch(() => null));
             const l = this.log, size = l ? await fs.promises.stat(l.file).then((s) => s.size, () => 0) : 0;
             if (!l || size <= l.at) return;
             const f = await fs.promises.open(l.file, "r");
@@ -978,6 +1002,8 @@ export class Session {
     // ---------- the end ----------
 
     /** again: what the user has just written to it, and that it hasn't read, wakes it up again. */
+    /** What was chosen for it is something else now. */
+    renew(): void { if (this.stopping || this.ended) return; if (this.busy || this.wondering) { this.stale = true; return; } this.back = true; this.stop(true); }
     stop(again = false): void {
         if (this.stopping) { this.resumes ||= again; return; }
         this.stopping = true;

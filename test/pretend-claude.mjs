@@ -20,6 +20,8 @@
 //   !timer <ms>             has something set for that time itself
 //   !fail <error>           the turn ends with an error
 //   !ask <text>             asks its model that, when it was told where that is, and writes what it says
+//   !model <id>             the user picks that one in its terminal
+//   !effort <level>         and how hard it thinks
 //   !menu <a>,<b>,<c>       a question that no hook tells about, once the turn is over
 //
 // In a chat, where what it writes is what the user reads, it says what it was told, unless it's told something else:
@@ -29,6 +31,8 @@
 //   !title <text>           what it calls this, in the title of its terminal
 //
 // Somebody's signed in, unless PRETEND_SIGNED says "out"; or "fresh", and then it wants to be set up first.
+// It has four models, and is set up for the one that settings.json in CLAUDE_CONFIG_DIR says, if there's such a folder. Whoever
+// speaks with it without a word for its model is told that, unless PRETEND_OLD is set.
 // What it's asked just once, with --print, takes PRETEND_THINKS ms. The answer can be given to it: !draft <json>, or !draft-from
 // <file> when that's long.
 // With PRETEND_SLOW, its box doesn't listen to Enter for that many ms: what's typed stays in there.
@@ -53,6 +57,27 @@ const config = process.env.CLAUDE_CONFIG_DIR ?? null;
 const ask = (words, signal) => model({ signal, at: `${process.env.ANTHROPIC_BASE_URL}/v1`, key: process.env.ANTHROPIC_AUTH_TOKEN, way: "messages", name: option("--model"), words });
 let signed = !["fresh", "out"].includes(process.env.PRETEND_SIGNED);
 
+const LEVELS = ["low", "medium", "high", "xhigh", "max"], MODELS = {
+    "claude-opus-7": { supportedEffortLevels: LEVELS, supportsAutoMode: true, effort: "high" }, "claude-sonnet-7": { supportedEffortLevels: LEVELS.slice(0, 4), supportsAutoMode: true, effort: "medium" },
+    "claude-haiku-6": { supportsAutoMode: true }, "claude-opus-6": { supportedEffortLevels: LEVELS, supportsAutoMode: true, effort: "high" }, "claude-haiku-4-5-20251001": { overflow: true },
+}, KINDS = { opus: "claude-opus-7", sonnet: "claude-sonnet-7", haiku: "claude-haiku-6" };
+const theirs = () => { try { return JSON.parse(fs.readFileSync(path.join(config, "settings.json"), "utf8")); } catch { return {}; } };
+/** What it runs on: that, or what it's set up for. */
+const runsOn = (id = theirs().model ?? "opus", level = theirs().effortLevel) => { const model = KINDS[id] ?? id, all = MODELS[model]?.supportedEffortLevels; return { model, effort: all ? (all.includes(level) ? level : MODELS[model].effort) : null }; };
+if (args.includes("--print") && option("--input-format") === "stream-json") {
+    if (process.env.PRETEND_OLD) process.exit(1);
+    let left = "", on = runsOn();
+    if (process.env.PRETEND_JOURNAL) fs.appendFileSync(`${process.env.PRETEND_JOURNAL}.asked`, `${process.cwd()}\n`);
+    for await (const d of process.stdin.setEncoding("utf8")) for (left += d; left.includes("\n"); left = left.slice(left.indexOf("\n") + 1)) {
+        const { request_id, request: r } = JSON.parse(left.slice(0, left.indexOf("\n"))), say = (response) => console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id, response } }));
+        if (r.subtype === "initialize") say({ models: [["default", "claude-opus-7"], ...Object.keys(MODELS).map((id) => [id, id])].map(([value, resolvedModel]) => { const { effort: _, ...m } = MODELS[resolvedModel]; return { value, resolvedModel, displayName: value, ...m }; }) });
+        else if (r.subtype === "get_settings") say({ applied: on });
+        else if (r.subtype === "set_model" && (KINDS[r.model] ?? MODELS[r.model])) { on = runsOn(r.model); say({}); }
+        else console.log(JSON.stringify({ type: "control_response", response: { subtype: "error", request_id, error: "Not that" } }));
+    }
+    process.exit(0);
+}
+
 // For one task: it's read from the input, and what's printed is the answer.
 if (args.includes("--print")) {
     let text = "";
@@ -74,6 +99,7 @@ const talks = `${process.env.PRETEND_JOURNAL}.sessions`, resumed = args.includes
 if (resumed && !(fs.existsSync(talks) && fs.readFileSync(talks, "utf8").includes(resumed))) { console.log(`No conversation found with session ID: ${resumed}`); process.exit(1); }
 if (!resumed && process.env.PRETEND_JOURNAL) fs.appendFileSync(talks, `${session}\n`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let now = runsOn(args.includes("--model") ? option("--model") : undefined, args.includes("--effort") ? option("--effort") : undefined);
 const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? "");
 const print = (s) => process.stdout.write(`${s.replaceAll("\n", "\r\n")}\r\n`);
 
@@ -82,7 +108,7 @@ async function hook(event, body = {}, signal) {
     const out = [];
     if (event === "PostToolUse") ran = Date.now();
     for (const { hooks } of settings.hooks[event] ?? []) for (const x of hooks) {
-        const input = JSON.stringify({ hook_event_name: event, session_id: session, permission_mode: mode, ...body });
+        const input = JSON.stringify({ hook_event_name: event, session_id: session, permission_mode: mode, model: now.model, ...(now.effort && /Tool|Stop/.test(event) ? { effort: { level: now.effort } } : {}), ...body });
         if (x.type === "command") await new Promise((done) => { const p = spawn(x.command, x.args, { env: { ...process.env, CLAUDE_CODE_MESSAGING_SOCKET: inbox, CLAUDE_CODE_MESSAGING_TOKEN: token }, stdio: ["pipe", "ignore", "ignore"] }); p.on("close", done).on("error", done); p.stdin.end(input); });
         else try { const r = await fetch(x.url, { method: "POST", body: input, signal, headers: Object.fromEntries(Object.entries(x.headers).map(([k, v]) => [k, known(v)])) }); if (r.ok) out.push(await r.json()); else journal({ hook: event, status: r.status }); } catch { /* as the real one: it goes on */ }
     }
@@ -210,6 +236,8 @@ async function run() {
             if (order === "sh") await tool("Bash", { command: rest }, async () => { const r = spawnSync(rest, { shell: true, encoding: "utf8" }); journal({ sh: rest, code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }); });
             if (order === "text") await writes(last = rest.replaceAll("\\n", "\n"), { on: TOOLS.includes(all[i + 1]?.[1]) });
             if (order === "half") { await writes(`${rest.replaceAll("\\n", "\n")}\n`, { whole: false }); while (!turn.stop) await wait(30); }
+            if (order === "model") { now = runsOn(a); await hook("PostModelSwitch", { to_model: now.model, source: "picker" }); }
+            if (order === "effort") now.effort = a;
             if (order === "title") process.stdout.write(`\x1b]0;◐ ${rest}\x07`);
             if (order === "deaf") deaf = true;
             // (as a whole program is when the computer has far too much to do)

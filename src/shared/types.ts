@@ -24,7 +24,10 @@ export interface Assistant {
     species: string;
     coat: string;
     harness: string;
+    /** "default": as that program is set up (see runs.ts). */
     model: string;
+    /** How hard it thinks, as that program calls it. Null: as it's set up there. */
+    effort: string | null;
     /** The folder it works on, if any. Its own folder is something else. */
     folder: string | null;
     /** It has a way of its own to remember, from before it came here. If not, Agorable keeps its memory for it. */
@@ -97,8 +100,11 @@ export interface Chat {
     title: string;
     /** The user chose that title, so nothing else changes it. */
     named: boolean;
+    /** As on a card. */
     harness: string;
     model: string;
+    effort: string | null;
+    permissions: Permissions | null;
     /** Which egg it is. */
     shell: string;
     began: number;
@@ -207,8 +213,27 @@ export interface Live {
     needs: "terminal" | "sign-in" | "browser" | "look" | null;
     /** Whether it has a terminal to look at. */
     terminal: boolean;
-    /** What it runs with now, whatever was chosen since. */
-    permissions: Permissions | null;
+    /** What it runs with, or would if it was awake: what was chosen, and then what its program says about that. model: null when
+     *  nobody can say. effort: null when that one has none, or nobody can say. */
+    model: { id: string; name: string } | null;
+    effort: string | null;
+    permissions: Permissions;
+}
+
+/** A model that a program has. */
+export interface Model {
+    id: string;
+    name: string;
+    /** How hard it can think, from the least, as the program calls that. Left out: that can't be chosen. */
+    efforts?: string[];
+    /** How hard it thinks when nobody says. */
+    effort?: string;
+    /** An older one, or one for few people: it's further down. */
+    less?: true;
+    /** What else it's called, and how hard it thinks then, for a program that has that in its names. */
+    also?: Record<string, string | null>;
+    /** As for a whole program (see below): nobody judges what this one does. */
+    judges?: false;
 }
 
 export interface HarnessInfo {
@@ -218,7 +243,9 @@ export interface HarnessInfo {
     program: string;
     /** What the user has for it, as they'd say it: "Your Claude plan". */
     plan: string;
-    models: { id: string; name: string }[];
+    models: Model[];
+    /** What it runs on when nobody says which: that's as the user has set it up there. Null: nobody can say. */
+    usual: { model: string; effort: string | null } | null;
     /** Null when it isn't on this computer. */
     version: string | null;
     /** Where to get it. */
@@ -285,10 +312,6 @@ export function lentOf(model: string): { id: string; source: string } | null {
     const m = /^(.+)@([a-z][a-z0-9-]*)$/.exec(model);
     return m ? { id: m[1]!, source: m[2]! } : null;
 }
-/** How much it really asks, on that model and on that program. What looks risky is judged by another model of the same plan, and with
- *  one from somewhere else there's nobody for that (a small one was tried: it takes minutes, and then nothing is allowed). Some
- *  programs have nobody for it either. So it's asked instead. */
-export const checks = (p: Permissions, model: string, on?: Pick<HarnessInfo, "judges">): Permissions => (p === "auto" && (lentOf(model) || on?.judges === false) ? "edits" : p);
 
 export interface Settings {
     look: "system" | "light" | "dark";
@@ -311,6 +334,7 @@ export interface Settings {
     /** What new chats run on. Empty: the first program that's there. */
     chatsOn: string;
     chatsModel: string;
+    chatsEffort: string | null;
     /** Where models come from that the user has added. */
     sources: Source[];
     /** How much of a conversation those on this computer keep in mind, in tokens. More takes more of its memory. */

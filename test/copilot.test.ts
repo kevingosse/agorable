@@ -110,7 +110,7 @@ test("what's on its screen", () => {
 test("how it's started: nothing is written where it works, nor in its settings, and no key is on the disk", async () => {
     const dir = folder(), run = path.join(dir, "run"), work = path.join(dir, "work"), all = path.sep + "**";
     fs.mkdirSync(work);
-    const start: Start = { name: "Boo", model: "default", chat: false, own: path.join(dir, "own (1) [a]"), cwd: work, permissions: "auto", options: [], env: { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: "D:\\theirs" }, reads: [path.join(dir, "files")], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "door.json")], run, trusted: true, keeps: dir, bin: dir, resume: null, instructions: "You're Boo.", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [] };
+    const start: Start = { name: "Boo", model: "default", effort: null, chat: false, own: path.join(dir, "own (1) [a]"), cwd: work, permissions: "auto", options: [], env: { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: "D:\\theirs" }, reads: [path.join(dir, "files")], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "door.json")], run, trusted: true, keeps: dir, bin: dir, resume: null, instructions: "You're Boo.", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [] };
     await copilot.find();
     const args = (o: Partial<Start> = {}): string[] => copilot.launch({ ...start, ...o }).args, { env } = copilot.launch(start), a = args();
     const own = path.join(dir, "own ?1? ?a?");
@@ -124,7 +124,7 @@ test("how it's started: nothing is written where it works, nor in its settings, 
     assert.ok(args({ permissions: "edits" }).includes(`--allow-tool=write(${work}${all})`));
     assert.ok(args({ permissions: "never" }).includes("--allow-all") && !a.includes("--allow-all"));
     assert.ok(!args({ ownMemory: true }).some((x) => x.startsWith("--excluded-tools")));
-    assert.deepEqual(args({ resume: "abc", model: "m", options: ["--effort", "low"] }).slice(-5), ["--resume=abc", "--model", "m", "--effort", "low"]);
+    assert.deepEqual(args({ resume: "abc", model: "m", effort: "low", options: ["--banner"] }).slice(-6), ["--resume=abc", "--model", "m", "--reasoning-effort", "low", "--banner"]);
     assert.deepEqual([env.AGORABLE_KEY, env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS], ["s3cret", `D:\\theirs,${path.join(run, "told")}`]);
     const files = fs.readdirSync(run, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => [f.name, fs.readFileSync(path.join(f.parentPath, f.name), "utf8")] as const);
     assert.deepEqual(files.map(([name]) => name).sort(), ["agorable.instructions.md", "hooks.json", "mcp.json", "plugin.json"]);
@@ -132,7 +132,8 @@ test("how it's started: nothing is written where it works, nor in its settings, 
     assert.deepEqual(fs.readdirSync(work), []);
     assert.match(copilot.refuses(["--resume=abc"])!, /Agorable uses --resume itself/);
     assert.match(copilot.refuses(["--yolo"])!, /under “Permissions”/);
-    assert.equal(copilot.refuses(["--effort=low"]), null);
+    assert.match(copilot.refuses(["--effort=low"])!, /under “Model”/);
+    assert.equal(copilot.refuses(["--banner"]), null);
 });
 
 test("a command that's longer than its screen: the user sees all of it, and their answer gets there", async () => {
@@ -152,7 +153,7 @@ test("a command that's longer than its screen: the user sees all of it, and thei
 test("what begins with a \"!\" is for its own shell: it runs once, and the user is told where to look", async () => {
     await using t = await begin(copilot);
     const chat = t.chat("!sh echo hello"), ran = (): number => t.all().filter((e) => e.shell).length;
-    await until(() => ran() && !t.a.live(chat).waiting.length, 20_000);
+    await until(() => ran() && !t.a.live(chat).waiting.length);
     assert.match(t.lines(chat).at(-1)!.text, /^Run as a command/);
     t.a.write(chat, "Hello");
     await until(() => t.lines(chat).some((l) => l.text === "You said: Hello"));

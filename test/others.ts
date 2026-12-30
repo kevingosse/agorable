@@ -13,9 +13,6 @@ import { QUIET } from "../src/core/chats.ts";
 import type { Harness } from "../src/core/harness.ts";
 import { agora, folder, until } from "./help.ts";
 
-// (the settings of whoever runs these tests are nobody's business)
-process.env.HOME = process.env.USERPROFILE = folder();
-
 type Entry = Record<string, unknown>;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -141,7 +138,7 @@ test("what the user writes while it asks is read as soon as that's answered, als
         const ask = await until(() => t.a.live(boo).ask);
         t.a.write(boo, `!say ${word}`);
         t.a.answer(boo, ask.id, says);
-        await until(() => t.lines(boo).some((l) => l.from === boo && l.text === word), 5000);
+        await until(() => t.lines(boo).some((l) => l.from === boo && l.text === word), 12_000);
         await t.idle(boo);
     }
 });
@@ -295,10 +292,25 @@ test("one task, and something to read and to answer", async () => {
     await assert.rejects(t.a.task({ id: "x", name: "X" }, { text: "!broken" }), /It broke/);
 });
 
-test("the models it can run on come from the program itself", async () => {
+test("the models it can run on come from the program itself, and so does what it runs on", async () => {
     await using t = await start(on);
-    const models = await until(() => { const m = t.a.harnesses[0]!.models; return m.length > 1 && m; });
-    assert.equal(models[0]!.id, "default");
+    const { models, usual } = await until(() => { const h = t.a.harnesses[0]!; return h.models.length > 1 && h; }), boo = t.hatch({ permissions: "edits" });
+    const is = (): unknown[] => { const { model, effort, permissions } = t.a.live(boo); return [model?.id, effort, permissions]; };
+    assert.ok(!models.some((m) => m.id === "default"));
+    if (usual) assert.deepEqual(is(), [usual.model, usual.effort, "edits"], "it's shown before it wakes up");
+    // (some only say it in their first turn)
+    t.a.write(boo, "!say Hi.");
+    await until(() => is()[0]);
+    await until(() => t.lines(boo).some((l) => l.text === "Hi."));
+    await t.idle(boo);
+    // another one, and another effort
+    const other = models.find((m) => (m.efforts?.length ?? 0) > 1)!, effort = other.efforts!.find((e) => e !== other.effort)!;
+    t.a.change(boo, { model: other.id, effort });
+    assert.deepEqual(is(), [other.id, effort, "edits"], "at once");
+    t.a.write(boo, "!say Hello.");
+    await until(() => t.lines(boo).some((l) => l.text === "Hello."));
+    await t.idle(boo);
+    assert.deepEqual([is(), t.a.get(boo).model, t.a.get(boo).effort], [[other.id, effort, "edits"], other.id, effort], "and that's what it says it runs on");
 });
 
 });

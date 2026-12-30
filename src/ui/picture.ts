@@ -17,6 +17,10 @@ const at = new URLSearchParams(location.search), id = at.get("id")!, place = at.
 document.documentElement.dataset.look = at.get("look") ?? "light";
 document.documentElement.dataset.os = bridge.platform === "darwin" ? "mac" : "windows";
 
+// (when all of it is drawn smaller, what the graphics card has drawn on a canvas is missing half of the time)
+const draws = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, o?: object) => unknown;
+HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return draws.call(this, kind, kind === "2d" ? { ...o, willReadFrequently: true } : o); } as typeof HTMLCanvasElement.prototype.getContext;
+
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** What's there by now is on the screen as well: on a busy computer that takes longer than any wait. */
 const painted = async (): Promise<void> => { for (let i = 0; i < 3; i++) await Promise.race([new Promise((r) => requestAnimationFrame(r)), wait(2000)]); };

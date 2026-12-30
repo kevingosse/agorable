@@ -28,7 +28,7 @@ export const justAnswered = (): boolean => { const was = answered; answered = fa
 export function welcome(nest: HTMLElement, next: () => void): Page {
     const runs = h("div.runs"), missing = h("div.run-missing", { role: "status" });
     let want: string | null = null, looking = false;
-    const take = (id: string, model = "default"): void => { answered = true; ask.set({ chatsOn: id, chatsModel: model }); };
+    const take = (id: string, model = "default"): void => { answered = true; ask.set({ chatsOn: id, chatsModel: model, chatsEffort: null }); };
     // (some have models of their own, that cost nothing and that nobody else hears. One of the programs does the work for those too)
     const HERE = "here", own = (): SourceInfo[] => sources.filter((s) => s.here && !s.added && (s.on ? s.models.some((m) => m.tools && !m.away) : s.starts));
     const all = (): { s: SourceInfo; m: LentModel }[] => own().flatMap((s) => (s.on ? s.models.filter((m) => m.tools && !m.away).map((m) => ({ s, m })) : [])), takeThat = ({ s, m }: { s: SourceInfo; m: LentModel }): void => take(s.by[0]!, `${m.id}@${s.id}`);

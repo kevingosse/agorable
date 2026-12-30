@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { folder } from "../help.ts";
-import { nowhere, pretend, start } from "./help.ts";
+import { chips, labels, nowhere, pretend, start } from "./help.ts";
 
 suite("begin", { concurrency: 3 }, () => {
 
@@ -66,7 +66,8 @@ test("with nothing to run on, it asks what you use already, and goes on once tha
         // they install it, and come back
         pretend(nowhere(home), "antigravity");
         await page.click("text=Look again");
-        await page.waitForSelector(".chip.runs-with:has-text('Google AI, your usual model')");
+        // (what it runs on is there by its name, and nothing else has to be said about it)
+        await chips(page, "Gemini Neon", "High", "Auto");
         await t.write("Hello");
         await page.waitForSelector(".msg.it >> text=You said: Hello");
         assert.deepEqual(t.errors, []);
@@ -77,30 +78,38 @@ test("with more than one, it asks which one, once; and any of them can be picked
     const home = folder(), on = ["claude", "antigravity"], env = { USERPROFILE: home, HOME: home }, t = await start({ home, on, env }), { page } = t;
     try {
         await page.click('.run[data-id="antigravity"]');
-        await page.waitForSelector(".chip.runs-with:has-text('Google AI, your usual model')");
-        // (its models come once it has said which there are, and the strengths of one are together)
-        while ((await t.call("snapshot")).harnesses.find((h: { id: string }) => h.id === "antigravity").models.length < 2) await page.waitForTimeout(50);
+        await chips(page, "Google AI Gemini Neon", "High", "Auto");
         await page.click(".chip.runs-with");
-        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude", "Others", "New service…"]);
-        await page.click(".menu-item:has-text('Gemini Neon')");
+        assert.deepEqual(await labels(page), ["Gemini Neon", "Gemini Hydrogen", "Claude", "Others", "New service…"]);
+        assert.deepEqual(await page.locator(".menu-item.on .menu-label").allInnerTexts(), ["Gemini Neon"]);
+        await page.keyboard.press("Escape");
+        await page.click(".chip.effort");
+        assert.deepEqual(await labels(page), ["Low", "High"]);
         await page.click(".menu-item:has-text('Low')");
-        await page.waitForSelector(".chip.runs-with:has-text('Google AI, Gemini Neon (Low)')");
+        await chips(page, "Google AI Gemini Neon", "Low", "Auto");
         await page.click(".chip.runs-with");
         await page.click(".menu-item:has-text('Claude')");
-        await page.click(".menu-item:has-text('Opus')");
-        await page.waitForSelector(".chip.runs-with:has-text('Claude, Opus')");
-        // (a new assistant runs on the same program, with its usual model)
+        assert.deepEqual(await labels(page), ["Opus 7", "Sonnet 7", "Haiku 6", "More"]);
+        await page.click(".menu-item:has-text('Sonnet 7')");
+        await chips(page, "Claude Sonnet 7", "Medium", "Auto");
+        await page.click(".chip.effort");
+        await page.click(".menu-item:has-text('Extra high')");
+        await chips(page, "Claude Sonnet 7", "Extra high", "Auto");
+        // (a new assistant runs on the same program, and goes along with what's set up there)
         await page.click(".something");
-        await page.waitForSelector(".sheet .chip.runs-with:has-text('Claude, your usual model')");
+        await chips(page, "Claude Opus 7", "High", "Auto", ".sheet");
+        await page.click(".sheet .chip.runs-with");
+        assert.deepEqual((await labels(page)).slice(0, 2), ["Default (Opus 7)", "Opus 7"]);
+        await page.keyboard.press("Escape");
         await page.click(".sheet >> text=Cancel");
         await page.click("text=Settings");
         await page.waitForSelector(".sheet .set-row:has-text('Programs'):has-text('Antigravity CLI')");
-        await page.waitForSelector(".sheet .set-row:has-text('New chats') .runs-with:has-text('Claude, Opus')");
+        assert.deepEqual(await page.locator(".sheet .set-row:has-text('New chats') .chip").allInnerTexts(), ["Claude Sonnet 7", "Extra high"]);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(true); }
     const again = await start({ home, on, env });
     try {
-        await again.page.waitForSelector(".chip.runs-with:has-text('Claude, Opus')");
+        await chips(again.page, "Claude Sonnet 7", "Extra high", "Auto");
         assert.deepEqual(again.errors, []);
     } finally { await again.close(); }
 });

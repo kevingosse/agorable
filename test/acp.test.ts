@@ -161,7 +161,7 @@ test("what an extension says about one, and what's wrong with that", () => {
 
 // ---------- on a stand-in ----------
 
-await works(its, { goesOn: true, screen: false, waits: true, leaves: false, start: () => begin() });
+await works(its, { goesOn: true, screen: false, waits: true, leaves: false, start: () => begin({ acp: { thinks: true } }) });
 
 const started = (t: { all(): Entry[] }): Entry[] => t.all().filter((e) => e.started), prompts = (t: { all(): Entry[] }): string[][] => t.all().flatMap((e) => (e.prompt ? [e.prompt as string[]] : [])), says = (t: Awaited<ReturnType<typeof begin>>, who: string, text: string): Promise<unknown> => until(() => t.lines(who).some((l) => l.from === (who.startsWith("chat:") ? "it" : who) && l.text === text));
 
@@ -238,7 +238,7 @@ test("one that only knows tools that it starts itself has Agorable's too", async
 
 test("an older one: it has modes and models, and no list of options", async () => {
     await using t = await begin({ acp: { old: true }, runsOn: { levels: { ask: { set: { mode: "careful" } } } } });
-    assert.deepEqual((await until(() => { const m = t.a.harnesses[0]!.models; return m.length > 1 && m; })).map((m) => m.id), ["default", "nova-2", "nova-2-mini"], "what it calls default is what it does by itself");
+    assert.deepEqual((await until(() => { const m = t.a.harnesses[0]!.models; return m.length > 1 && m; })).map((m) => m.id), ["nova-2", "nova-2-mini"], "what it calls default is what it does by itself");
     const boo = t.hatch({ model: "nova-2" });
     t.a.write(boo, "!say Hello.");
     await says(t, boo, "Hello.");
@@ -422,11 +422,11 @@ test("a task only does what needs no question", async () => {
 test("it's tried out once, and one that doesn't work says so where it was added", async () => {
     await using t = await begin({ on: undefined, acp: { wrong: "Your key is too old" } });
     const x = await until(() => { const e = t.a.extensions.list()[0]!; return e.wrong && e; });
-    assert.equal(x.wrong, "Nova was tried out, and it doesn't work: Your key is too old");
+    assert.equal(x.wrong, "Your key is too old");
     await until(() => t.a.harnesses.length === 1);
     const boo = t.a.hatch({ name: "Boo", harness: "nova" });
     t.a.write(boo, "!say Hello.");
-    await until(() => t.lines(boo).some((l) => l.text === "Boo runs on “Nova”, an extension, and something's wrong with that one. Nova was tried out, and it doesn't work: Your key is too old"));
+    await until(() => t.lines(boo).some((l) => l.text === "“Nova” doesn't work: Your key is too old"));
     assert.equal(t.all().filter((e) => e.tried).length, 0);
 });
 
@@ -436,7 +436,7 @@ test("what was learned about it is still known the next time, until it's started
     assert.deepEqual([t.a.harnesses[0]!.version, t.all().filter((e) => e.tried).length], ["7.1.0", 1]);
     assert.ok(t.all().some((e) => e.closed), "nothing of that is left in there");
     await using u = await t.again();
-    assert.deepEqual([u.a.harnesses[0]!.version, u.a.harnesses[0]!.models.length], ["7.1.0", 3]);
+    assert.deepEqual([u.a.harnesses[0]!.version, u.a.harnesses[0]!.models.length], ["7.1.0", 2]);
     const tried = (): number => u.entries().filter((e) => (e as unknown as Entry).tried).length;
     assert.equal(tried(), 1);
     // (another command takes another yes, and nobody runs on it before that)

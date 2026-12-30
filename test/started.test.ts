@@ -59,17 +59,17 @@ test("wherever Agorable was started from it can start one, and never with what s
 
 test("it gets its options and its environment, and what's empty is there and empty", async () => {
     await using t = await agora();
-    const boo = t.a.hatch({ name: "Boo", options: '--effort high --note "two words"', env: { TRY_ONE: "a=b c", TRY_NOTHING: "" } });
+    const boo = t.a.hatch({ name: "Boo", options: '--betas cake --note "two words"', env: { TRY_ONE: "a=b c", TRY_NOTHING: "" } });
     t.a.wake(boo);
     await t.idle(boo);
     const { args, env } = t.entries("Boo").find((e) => e.args)!;
-    assert.deepEqual(args!.slice(-4), ["--effort", "high", "--note", "two words"]);
+    assert.deepEqual(args!.slice(-4), ["--betas", "cake", "--note", "two words"]);
     assert.deepEqual(env, { TRY_ONE: "a=b c", TRY_NOTHING: "" });
     // what would cut it off from Agorable, and what's on its card already
     assert.throws(() => t.a.change(boo, { options: "--settings mine.json" }), /Agorable uses --settings itself/);
-    assert.throws(() => t.a.change(boo, { options: "--dangerously-skip-permissions" }), /on its card already/);
+    for (const options of ["--dangerously-skip-permissions", "--model opus", "--effort=high"]) assert.throws(() => t.a.change(boo, { options }), /on its card already/);
     assert.throws(() => t.a.change(boo, { env: { "A B": "1" } }), /can't be the name/);
-    assert.equal(t.a.get(boo).options, '--effort high --note "two words"');
+    assert.equal(t.a.get(boo).options, '--betas cake --note "two words"');
     // none of it is in a file that it may write in
     const own = fs.readFileSync(path.join(t.a.home.folderOf(boo), "assistant.json"), "utf8");
     for (const word of ["options", "env", "config", "first", "permissions"]) assert.ok(!own.includes(`"${word}"`), word);

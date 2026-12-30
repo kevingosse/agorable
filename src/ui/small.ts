@@ -13,7 +13,7 @@ import { Body, caretOf } from "./bodies.ts";
 import { button, fill, h, icon, paint } from "./dom.ts";
 import { Tray } from "./files.ts";
 import { accentOf, face, stamp } from "./look.ts";
-import { modelChip, usual } from "./runs.ts";
+import { keepUsual, runChips, usual } from "./runs.ts";
 import { ask, awake, begin, bridge, chatAt, chats, mac, on, people, read, rooms, settings, whatIsRead } from "./state.ts";
 import type { Person } from "./state.ts";
 import { Talk } from "./talk.ts";
@@ -43,7 +43,7 @@ function line(): void {
     const text = h("textarea", { rows: "1", "aria-label": "Ask anything", spellcheck: "false" }) as HTMLTextAreaElement, go = h("button.send", { type: "submit", title: "Send", "aria-label": "Send" }, icon("up")) as HTMLButtonElement;
     const whom = h("button.chip.whom", { type: "button", title: "Remove", onclick: () => { aim(null); text.focus(); } }), hint = h("span.ask-hint", people.size ? [h("kbd", "@"), "somebody"] : null, rooms.size ? [h("kbd", "#"), "a room"] : null);
     const tray = new Tray(() => { typed(); }), run = usual() ?? undefined, runs = h("span.runs-on");
-    const chip = (): void => { if (run) fill(runs, modelChip(run, (x) => { Object.assign(run, x); ask.set({ chatsOn: x.harness, chatsModel: x.model }); chip(); text.focus(); }, { brief: true })); };
+    const chip = (): void => { if (run) fill(runs, ...runChips(run, (x) => { Object.assign(run, x); if (!("permissions" in x)) keepUsual(run); chip(); text.focus(); }, { brief: true })); };
     const el = h("div.ask", { role: "dialog", "aria-label": "Ask anything" }, perch, h("form.ask-line", { onsubmit: (e: Event) => { e.preventDefault(); void send(); } }, whom, text, hint, runs, go), tray.el, list, why);
 
     /** For somebody in particular: the egg isn't needed, it goes back down. */

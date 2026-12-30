@@ -5,6 +5,7 @@
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
 import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, HarnessInfo, Hit, Leaf, LeafText, Line, Live, Looks, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
+import type { Runs } from "../shared/runs.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
 import { pasted } from "./pasted.ts";
@@ -68,7 +69,7 @@ export let sources: SourceInfo[] = [];
 export let out: Out = {};
 /** The program that was started ahead, for the next thing that's asked. */
 export let ahead: { harness: string; live: Live } | null = null;
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", sources: [], room: 32_768, offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
 /** Whether there's such a conversation: an assistant's, a room's, or a chat. */
@@ -107,8 +108,8 @@ export const ask = {
     /** Whose job that sounds like, or null. */
     suits: (text: string) => bridge.call("suits", text) as Promise<string | null>,
     /** To nobody in particular: that begins a chat, and says which. */
-    begins: (text: string, files: string[], on: { harness?: string; model?: string; shell?: string }) => bridge.call("begins", text, files, on, pasted(text)) as Promise<string>,
-    getReady: call("getReady") as (on: { harness?: string; model?: string }) => void,
+    begins: (text: string, files: string[], on: Partial<Runs> & { shell?: string }) => bridge.call("begins", text, files, on, pasted(text)) as Promise<string>,
+    getReady: call("getReady") as (on: Partial<Runs>) => void,
     takeOut: call("takeOut") as (who: string, at?: Point) => void,
     callBack: call("callBack") as (who: string) => void,
     changeChat: call("changeChat") as (id: string, patch: Partial<Chat>) => void,

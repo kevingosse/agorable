@@ -103,14 +103,14 @@ test("its program ends when nobody needs it, and it goes on where it was", async
     assert.equal(first!.args!.includes("--resume"), false);
     assert.equal(second!.args![second!.args!.indexOf("--resume") + 1], t.a.chats.get(id).talk);
 
-    // Another model counts from what's written next, and it's still the same conversation.
+    // Another model counts at once, and it's still the same conversation.
     await t.idle(where);
-    t.a.changeChat(id, { model: "opus" });
-    await until(() => t.a.live(where).status === "asleep");
+    t.a.changeChat(id, { model: "sonnet" });
+    await until(() => starts(t).length === 3);
     t.a.write(where, "three");
     await until(() => t.lines(where).at(-1)?.text === "You said: three");
     const last = starts(t).at(-1)!.args!;
-    assert.deepEqual([last[last.indexOf("--model") + 1], last.includes("--resume")], ["opus", true]);
+    assert.deepEqual([last[last.indexOf("--model") + 1], last.includes("--resume"), starts(t).length], ["sonnet", true, 3]);
 });
 
 test("what it has left going in the background isn't cut off, and it's told when that had to be", async () => {
@@ -282,7 +282,7 @@ test("one that's started ahead answers whoever comes first, and only them", asyn
     // It isn't there for good, and not for another model.
     t.a.getReady();
     await until(() => starts(t).length === 3);
-    t.a.getReady({ model: "opus" });
+    t.a.getReady({ model: "sonnet" });
     await until(() => starts(t).length === 4);
     await until(() => [...t.a.awake.keys()].filter((k) => k === chatKey("")).length === 1);
     t.a.clock(Date.now() + 4 * 60_000);

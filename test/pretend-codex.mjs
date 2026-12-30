@@ -34,8 +34,9 @@ const sessions = `${process.env.PRETEND_JOURNAL}.threads`, signedIn = `${process
 if (args[0] === "app-server" && !args.includes("--listen")) {
     let left = "";
     for await (const d of process.stdin.setEncoding("utf8")) for (left += d; left.includes("\n"); left = left.slice(left.indexOf("\n") + 1)) {
-        const { id, method } = JSON.parse(left.slice(0, left.indexOf("\n"))), all = [["gpt-7-sol", "GPT-7-Sol", false], ["gpt-7-luna", "GPT-7-Luna", false], ["gpt-old", "GPT-Old", true]];
-        console.log(JSON.stringify({ id, result: method === "model/list" ? { data: all.map(([id, displayName, hidden]) => ({ id, displayName, hidden })), nextCursor: null } : {} }));
+        const { id, method } = JSON.parse(left.slice(0, left.indexOf("\n"))), [model = null, effort = null] = process.env.PRETEND_USUAL?.split(" ") ?? [], some = (all) => all.map((reasoningEffort) => ({ reasoningEffort, description: "" }));
+        const all = [["gpt-7-sol", "GPT-7-Sol", { isDefault: true, defaultReasoningEffort: "medium", supportedReasoningEfforts: some(["low", "medium", "high", "xhigh"]) }], ["gpt-7-luna", "GPT-7-Luna", { defaultReasoningEffort: "low", supportedReasoningEfforts: some(["low", "medium"]) }], ["gpt-6", "GPT-6", { upgradeInfo: { model: "gpt-7-sol" } }], ["gpt-old", "GPT-Old", { hidden: true }]];
+        console.log(JSON.stringify({ id, result: method === "model/list" ? { data: all.map(([id, displayName, more]) => ({ id, displayName, hidden: false, ...more })), nextCursor: null } : method === "config/read" ? { config: { model, model_reasoning_effort: effort } } : {} }));
     }
     process.exit(0);
 }
@@ -161,7 +162,7 @@ async function answer(who, { id, method, params: p, result }) {
         first = method === "thread/start";
         journal({ started: true, args: [method, ...(p.threadId ? [p.threadId] : [])], options: args, params: p, cwd: process.cwd(), env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|CODEX_|AGORABLE_DOOR)/.test(k))) });
         its = await make();
-        return say({ thread: { id: thread, name: null }, sandbox: { type: "workspaceWrite" } });
+        return say({ thread: { id: thread, name: null }, sandbox: { type: "workspaceWrite" }, model: p.model ?? "gpt-7-sol", reasoningEffort: p.config?.model_reasoning_effort ?? "medium" });
     }
     if (method === "thread/resume") { say({ thread: { id: thread } }); for (const { ask } of open.values()) who.send(ask); return; }
     if (p.threadId !== thread) return no("thread not found");

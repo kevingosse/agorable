@@ -190,7 +190,7 @@ test("a chat gets the words that it finds for it, and its models are those that 
     const chat = t.chat("!title The plum cake\n!text Yes.");
     await until(() => t.a.chats.list().some((c) => c.title === "The plum cake"));
     await t.idle(chat);
-    assert.deepEqual((await until(() => { const m = t.a.harnesses[0]!.models; return m.length > 1 && m; })).map((m) => m.name), ["Your usual model", "GPT-7-Sol", "GPT-7-Luna"]);
+    assert.deepEqual((await until(() => { const m = t.a.harnesses[0]!.models; return m.length > 1 && m; })).map((m) => m.name), ["GPT-7-Sol", "GPT-7-Luna", "GPT-6"]);
 });
 
 test("a task: how it's started, and what can't be given with it", async () => {

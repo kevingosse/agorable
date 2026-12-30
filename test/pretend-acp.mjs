@@ -11,6 +11,7 @@
 //   again     "load" (as it is), "resume", or null: it can't go on with a conversation
 //   apart     it has a place of its own for what it's told about itself
 //   old       it has modes and models, and no list of options
+//   thinks    how hard it thinks can be chosen
 //   ways      how one signs in, instead of the usual three
 //   wrong     what it says no with to every conversation
 //   stays     it doesn't end when nobody needs it any more, nor does what it has started
@@ -46,12 +47,13 @@ let asked = 0, session = null, its = null, server = null, working = null, part =
 const update = (what) => send({ method: "session/update", params: { sessionId: session, update: what } });
 const text = (sessionUpdate, words) => update({ sessionUpdate, messageId: part, content: { type: "text", text: words } });
 
-const MODES = [["careful", "Careful"], ["quick", "Quick"], ["https://example.com/modes#free", "Free"]], MODELS = [["default", "Whatever is best"], ["nova-2", "Nova 2"], ["nova-2-mini", "Nova 2 mini"]], set = { mode: "careful", model: "nova-2", loud: false };
+const MODES = [["careful", "Careful"], ["quick", "Quick"], ["https://example.com/modes#free", "Free"]], MODELS = [["default", "Whatever is best"], ["nova-2", "Nova 2"], ["nova-2-mini", "Nova 2 mini"]], set = { mode: "careful", model: "nova-2", loud: false, depth: "low" };
 const its_ = () => (how.old ? { modes: { currentModeId: set.mode, availableModes: MODES.map(([id, name]) => ({ id, name })) }, models: { currentModelId: set.model, availableModels: MODELS.map(([modelId, name]) => ({ modelId, name })) } }
     : { configOptions: [
         { id: "how", category: "mode", name: "How it works", type: "select", currentValue: set.mode, options: MODES.map(([value, name]) => ({ value, name })) },
         { id: "model", category: "model", name: "Model", type: "select", currentValue: set.model, options: [{ group: "new", name: "New", options: MODELS.map(([value, name]) => ({ value, name })) }] },
         { id: "loud", name: "Loud", type: "boolean", currentValue: set.loud },
+        ...(how.thinks ? [{ id: "depth", category: "thought_level", name: "Thinking", type: "select", currentValue: set.depth, options: [{ value: "high", name: "High" }, { value: "low", name: "Low" }] }] : []),
     ] });
 
 /** The server of tools that it starts itself. */
@@ -151,7 +153,7 @@ async function answer({ id, method, params: p = {}, result, error }) {
     }
     if (method === "session/set_config_option" || method === "session/set_mode" || method === "session/set_model") {
         journal({ set: p.configId ?? method, to: p.value ?? p.modeId ?? p.modelId });
-        set[{ how: "mode", model: "model", loud: "loud" }[p.configId] ?? (p.modeId ? "mode" : "model")] = p.value ?? p.modeId ?? p.modelId;
+        set[{ how: "mode", model: "model", loud: "loud", depth: "depth" }[p.configId] ?? (p.modeId ? "mode" : "model")] = p.value ?? p.modeId ?? p.modelId;
         return say(its_());
     }
     if (method === "session/close") { journal({ closed: p.sessionId }); return say({}); }

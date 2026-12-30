@@ -12,8 +12,10 @@ import { button, fill, h, icon, paint } from "./dom.ts";
 import * as home from "./home.ts";
 import { kit } from "./kit.ts";
 import { accentOf, anyBody, choices, still as picture } from "./look.ts";
+import { installed, runChips, usual } from "./runs.ts";
+import type { Run } from "./runs.ts";
 import { freshName, toneField } from "./sheets.ts";
-import { ask, chats, failed, harnesses, people } from "./state.ts";
+import { ask, chats, failed, people } from "./state.ts";
 import type { Asked } from "./state.ts";
 import { chatKey } from "../shared/types.ts";
 import type { Offered } from "../shared/types.ts";
@@ -23,6 +25,8 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, sti
 /** Somebody who isn't there yet. It's kept with the chat until it hatches, or until the user has changed their mind. */
 interface Making {
     name: string; job: string; role: string; personality: string;
+    /** What it will run on: the same as the chat, if they don't want anything else. */
+    on: Run;
     /** Null: a surprise. */
     look: { species: string; coat: string } | null;
     notes: { text: string; on: boolean }[];
@@ -39,7 +43,8 @@ export function start(id: string): void {
     const c = chats.get(id);
     if (!c) return;
     if (!making.has(id)) {
-        making.set(id, { name: freshName(), job: "", role: "", personality: "", look: null, notes: [], left: "", is: "reading", why: "" });
+        const { harness, model, effort, permissions } = c, on = installed().some((x) => x.id === harness) ? null : usual();
+        making.set(id, { name: freshName(), job: "", role: "", personality: "", on: on ?? { harness, model, effort, permissions }, look: null, notes: [], left: "", is: "reading", why: "" });
         void read(id);
     }
     home.show(chatKey(id));
@@ -109,11 +114,11 @@ export class End {
     // ---------- who it's going to be ----------
     // The egg on one side, and on the other the three things that make an assistant.
     private panel(c: Asked, m: Making): HTMLElement {
-        const body = this.body = new Body({ species: "egg", coat: c.shell }), stage = h("div.keep-stage"), list = h("ul.keep-notes"), status = h("div.keep-status"), looks = h("div.keep-looks"), tones = h("div"), size = (under = 16): number => body.fits((stage.clientHeight || 172) - under);
+        const body = this.body = new Body({ species: "egg", coat: c.shell }), stage = h("div.keep-stage"), list = h("ul.keep-notes"), runs = h("div.chips"), status = h("div.keep-status"), looks = h("div.keep-looks"), tones = h("div"), size = (under = 16): number => body.fits((stage.clientHeight || 172) - under);
         const go = h("button.btn.main", { onclick: () => void hatch() }) as HTMLButtonElement;
         const name = h("input", { type: "text", maxlength: "18", spellcheck: "false", "aria-label": "Its name", value: m.name, oninput: () => { m.name = name.value.trim(); label(); } }) as HTMLInputElement;
-        const job = h("input", { type: "text", maxlength: "60", spellcheck: "false", "aria-label": "Role", placeholder: "Role", oninput: () => { m.job = job.value.trim(); label(); } }) as HTMLInputElement;
-        const role = h("textarea", { rows: "2", spellcheck: "false", "aria-label": "Instructions", placeholder: "Instructions", oninput: () => { m.role = role.value.trim(); } }) as HTMLTextAreaElement;
+        const job = h("input", { type: "text", maxlength: "60", spellcheck: "false", "aria-label": "Role", oninput: () => { m.job = job.value.trim(); label(); } }) as HTMLInputElement;
+        const role = h("textarea", { rows: "2", spellcheck: "false", "aria-label": "Instructions", oninput: () => { m.role = role.value.trim(); } }) as HTMLTextAreaElement;
         const other = h("input", { type: "text", placeholder: "Add…", "aria-label": "Something to remember", onkeydown: (e: KeyboardEvent) => { if (e.key !== "Enter" || !other.value.trim()) return; e.preventDefault(); m.notes.push({ text: other.value.trim(), on: true }); other.value = ""; this.noted(); } }) as HTMLInputElement;
         // (not before everything that it would keep has been seen)
         const label = (): void => { fill(go, icon("hatch", 15), `Hatch ${m.name || "it"}`); go.disabled = !m.name || !m.job || m.is === "reading"; go.title = m.is === "reading" || m.job ? "" : "It needs a role"; };
@@ -121,9 +126,11 @@ export class End {
         const el = h("section.keep", { "aria-label": "Hatch into an assistant" },
             h("div.keep-side", stage, h("div.keep-name", name, button("Another name", "dice", () => { m.name = name.value = freshName(); label(); body.boop(); })), looks),
             h("div.keep-main", h("h3", "New assistant"),
-                part("Role", job, role),
+                part("Role", job),
+                part("Instructions", role),
                 part("Personality", tones),
-                part("Memory", list, h("label.keep-add", icon("plus", 13), other), status)),
+                part("Memory", list, h("label.keep-add", icon("plus", 13), other), status),
+                part("Model", runs)),
             h("footer", h("button.btn", { onclick: () => stop(c.id) }, "Cancel"), go));
 
         const row = (n: Making["notes"][number]): HTMLElement => {
@@ -135,7 +142,7 @@ export class End {
         };
         // Who's in there: a surprise, or somebody they pick.
         const drawLooks = (): void => fill(looks, h("button.dress.unknown", { type: "button", class: m.look ? "" : "on", title: "A surprise", "aria-label": "A surprise", onclick: () => { m.look = null; drawLooks(); body.boop(); } }, "?"),
-            choices(c.harness).map((s) => {
+            choices(m.on.harness).map((s) => {
                 const on = m.look?.species === s.id, coat = on ? m.look!.coat : s.coats[0]!.id;
                 return h("button.dress", { type: "button", class: on ? "on" : "", title: s.label, "aria-label": s.label, onclick: () => { m.look = { species: s.id, coat: on ? s.coats[(s.coats.findIndex((x) => x.id === coat) + 1) % s.coats.length]!.id : coat }; drawLooks(); body.boop(); } }, h("img.face", { src: picture(s.id, coat).url, alt: "", draggable: "false" }));
             }));
@@ -155,7 +162,10 @@ export class End {
             body.is(m.is === "reading" ? "thinking" : "attentive");
             label();
         };
+        // (some bodies only come with one program)
+        const drawRuns = (): void => fill(runs, ...runChips(m.on, (x) => { m.on = { ...m.on, ...x }; if (m.look && !choices(m.on.harness).some((s) => s.id === m.look!.species)) m.look = null; drawRuns(); drawLooks(); }, { follows: true }));
         drawLooks();
+        drawRuns();
         fill(list, m.notes.map(row));
         this.dress();
         paint(el, accentOf("egg", c.shell));
@@ -167,14 +177,14 @@ export class End {
             // (what was typed there was meant to be kept too)
             const also = other.value.trim();
             if (also) { m.notes.push({ text: also, on: true }); other.value = ""; this.noted(); }
-            const look = m.look ?? anyBody(c.harness);
+            const look = m.look ?? anyBody(m.on.harness);
             (document.activeElement as HTMLElement | null)?.blur();
             el.classList.add("hatching");
             body.is("attentive");
             for (const n of [1, 2, 3]) { body.cracked = n; body.boop(); body.shaking = n === 3; await wait(n === 3 ? 640 : 430); }
-            const { name, job, role, personality } = m, there = harnesses.some((x) => x.id === c.harness && x.version !== null);
+            const { name, job, role, personality, on } = m;
             let id: string;
-            try { id = await ask.hatch({ name, job, role, personality, ...look, ...(there ? { harness: c.harness, model: c.model } : {}) }, { notes: m.notes.filter((n) => n.on).map((n) => n.text), chat: c.id }); } catch (err) { failed(err); body.cracked = 0; body.shaking = false; el.classList.remove("hatching"); return; }
+            try { id = await ask.hatch({ name, job, role, personality, ...look, ...on }, { notes: m.notes.filter((n) => n.on).map((n) => n.text), chat: c.id }); } catch (err) { failed(err); body.cracked = 0; body.shaking = false; el.classList.remove("hatching"); return; }
             body.shaking = false;
             body.cracked = 0;
             shards(stage, body, shellOf(c.shell));

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { start } from "./help.ts";
+import { chips, labels, start } from "./help.ts";
 
 suite("chats", { concurrency: 3 }, () => {
 
@@ -121,13 +121,53 @@ test("a question in a chat is answered in it, and its terminal is there for who 
         await page.click(".head >> text=Conversation");
         await page.waitForSelector(".talk .composer");
         // What it runs on is on its box.
-        await page.click(".runs-on .chip");
+        await page.click(".runs-on .chip.runs-with");
         await page.click(".menu >> text=Haiku");
         await page.waitForSelector(".runs-on .chip:has-text('Haiku')");
         await t.write("Still there?");
         await page.waitForSelector('.msg.it:has-text("You said: Still there?")');
         const starts = t.entries("chat").filter((e) => e.args);
         assert.equal(starts.length, 2);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("its model, how hard that one thinks and how much it asks are always there by their names, wherever they were chosen", async () => {
+    const t = await start(), { page } = t, picks = async (chip: string, label: string): Promise<void> => { await page.click(`.composer .chip.${chip}`); await page.click(`.menu-item:has-text("${label}")`); };
+    try {
+        await chips(page, "Opus 7", "High", "Auto");
+        // How much this one asks is only about this one.
+        await picks("permissions", "Ask first");
+        await chips(page, "Opus 7", "High", "Ask first");
+        await t.write("one");
+        await page.waitForSelector(".msg.it >> text=You said: one");
+        await chips(page, "Opus 7", "High", "Ask first");
+        await picks("effort", "Max");
+        await chips(page, "Opus 7", "Max", "Ask first");
+        await picks("runs-with", "Haiku 6");
+        await chips(page, "Haiku 6", null, "Ask first");
+        await picks("permissions", "Never ask");
+        assert.ok(await page.locator(".composer .chip.permissions.never").count());
+        const [chat] = (await t.call("snapshot")).chats;
+        assert.deepEqual([chat.model, chat.effort, chat.permissions], ["claude-haiku-6", null, "never"]);
+        await page.click('[aria-label^="New chat"]');
+        await chips(page, "Opus 7", "High", "Auto");
+
+        // Somebody's: what's set up, by its name, and what they pick in its terminal.
+        await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
+        await chips(page, "Opus 7", "High", "Auto");
+        await t.write("!model sonnet\n!effort low\n!say Done.");
+        await page.waitForSelector(".msg.it >> text=Done.");
+        await chips(page, "Sonnet 7", "Low", "Auto");
+        await page.click(".composer .chip.effort");
+        assert.deepEqual(await labels(page), ["Default (Medium)", "Low", "Medium", "High", "Extra high"]);
+        await page.keyboard.press("Escape");
+        await page.click(".head >> text=About");
+        await chips(page, "Sonnet 7", "Low", "Auto", ".card");
+        // (all others follow the settings)
+        await t.call("set", { permissions: "edits" });
+        await chips(page, "Sonnet 7", "Low", "Accept edits");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

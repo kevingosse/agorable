@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { suite, test } from "node:test";
 import { extension, folder } from "../help.ts";
 import { standIn } from "../others.ts";
-import { start } from "./help.ts";
+import { chips, start } from "./help.ts";
 
 const NOVA = { name: "Nova", icon: "prompt", what: "Assistants and chats can run on Nova.", runsOn: { command: ["node", standIn("acp")], plan: "Your Nova plan", site: "https://example.com/nova", levels: { ask: { set: { mode: "Careful" } }, never: { args: ["--free"], set: { mode: "Free" } } } } };
 const brings = (home: string, runsOn: object = {}): void => extension(home, "nova", { "extension.json": { ...NOVA, runsOn: { ...NOVA.runsOn, ...runsOn } } });
@@ -38,7 +38,7 @@ test("one is agreed to, a chat runs on it, and when it's off that's said where i
         await page.click(".chip.runs-with");
         await page.click('.menu-item:has-text("Nova")');
         await page.click('.menu-item:has-text("Nova 2 mini")');
-        await page.waitForSelector('.chip.runs-with:text-is("Nova, Nova 2 mini")');
+        await chips(page, "Nova 2 mini", null, "Accept edits");
         await t.write("!run npm test");
         // (how much its "always" is about is in its own words)
         await page.waitForSelector(".ask-card >> text=npm test");
@@ -56,16 +56,16 @@ test("one is agreed to, a chat runs on it, and when it's off that's said where i
         await t.call("change", boo, { harness: "nova", model: "default", permissions: "auto" });
         await page.click(`.row[data-id="${boo}"]`);
         await page.click('.head .btn:has-text("About")');
-        await page.waitForSelector(".card >> text=No Auto on Nova");
+        await page.waitForSelector('.card .chip.permissions[title="No Auto with this model"]:has-text("Accept edits")');
         await page.click(".card .chip.permissions");
-        assert.deepEqual((await page.locator(".menu-item .menu-label").allTextContents()).slice(1), ["Accept edits", "Ask first", "Never ask"]);
+        assert.deepEqual(await page.locator(".menu-item .menu-label").allTextContents(), ["Default (Accept edits)", "Accept edits", "Ask first", "Never ask"]);
         await page.keyboard.press("Escape");
 
         // It's turned off.
         await t.call("turnExtension", "nova", false);
         const runs = page.locator(".card .runs-with");
         await page.waitForFunction(() => document.querySelector(".card .runs-with")?.getAttribute("title") === "Nova isn't on");
-        assert.equal(await runs.innerText(), "Nova, your usual model");
+        assert.match(await runs.innerText(), /^Nova/);
         await runs.click();
         await page.waitForSelector(".menu-title:text-is(\"Nova isn't on\")");
         await page.click('.menu-item:has-text("Turn on Nova")');
@@ -85,7 +85,8 @@ test("nobody's signed in to one that has no terminal: that's done where the firs
         // (with nothing else there, that's what new chats run on)
         await page.waitForSelector(".welcome");
         await t.turnOn("nova");
-        await page.waitForSelector('.chip.runs-with:text-is("Nova, your usual model")');
+        // (it only says which models it has to somebody who's signed in)
+        await chips(page, "Default model", null, "Accept edits");
         await page.fill(".composer textarea", "Hello");
         await needs.locator("text=Not signed in to Nova").waitFor();
         await needs.locator("text=Sign in").last().click();

@@ -87,7 +87,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await t.idle(boo);
             await t.write(Array.from({ length: 9 }, (_, i) => `!tool charts_draw {"many":${100 + i},"high":600}`).join("\n"));
             await p.waitForFunction(() => document.querySelectorAll(".x-drawn").length === 10);
-            await p.waitForFunction(() => [...document.querySelectorAll<HTMLElement>(".x-drawing")].slice(-3).every((el) => el.offsetHeight === 640));
+            await p.waitForFunction(() => [...document.querySelectorAll<HTMLElement>(".x-drawing")].slice(-9).every((el) => el.offsetHeight === 640));
             await p.waitForFunction(() => !document.querySelector(".x-drawn iframe") || document.querySelectorAll(".x-drawn iframe").length < 6);
             const all = (): Promise<number> => p.locator(".talk-log").evaluate((el) => el.scrollHeight), was = await all();
             await p.locator(".talk-log").evaluate((el) => { el.scrollTop = 0; });

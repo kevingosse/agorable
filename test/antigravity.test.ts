@@ -85,7 +85,7 @@ test("how it's started: nothing is written where it works, nor in the user's set
     fs.mkdirSync(work);
     fs.mkdirSync(theirs, { recursive: true });
     fs.writeFileSync(path.join(theirs, "settings.json"), JSON.stringify({ trustedWorkspaces: ["D:\\theirs"], permissions: { deny: ["command(rm)"] } }));
-    const start: Start = { name: "Boo", model: "default", chat: false, own: path.join(dir, "own"), cwd: work, permissions: "ask", options: [], env: {}, reads: [path.join(dir, "files")], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "door.json")], run, trusted: false, keeps: dir, bin: "bin", resume: null, instructions: `${"Many words. ".repeat(80)}\n`.repeat(60), url: "http://127.0.0.1:1", key: "k", tools: () => [] };
+    const start: Start = { name: "Boo", model: "default", effort: null, chat: false, own: path.join(dir, "own"), cwd: work, permissions: "ask", options: [], env: {}, reads: [path.join(dir, "files")], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "door.json")], run, trusted: false, keeps: dir, bin: "bin", resume: null, instructions: `${"Many words. ".repeat(80)}\n`.repeat(60), url: "http://127.0.0.1:1", key: "k", tools: () => [] };
     return agy.find().then(() => {
         const setup = (...dirs: string[]): string[] => setupIn(...dirs).map((f) => `write_file(${f})`), settings = (o: Partial<Start> = {}) => { const { args } = agy.launch({ ...start, ...o }); return { args, s: JSON.parse(fs.readFileSync(path.join(run, "settings.json"), "utf8")) as { trustedWorkspaces: string[]; permissions: Record<string, string[]> } }; };
         const { args, s } = settings();

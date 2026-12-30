@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { start } from "./help.ts";
+import { chips, start } from "./help.ts";
 
 const DRAFT = { job: "What's for dinner", role: "Finds something to cook. Never nuts.", personality: "Short.", notes: ["Ana is allergic to nuts.", "Tonight it's pasta."], left: "the price of the pan" };
 const OFFER = '!text Pasta, then.\n!tool offer_to_stay {"told":"who\'s allergic to what","next":"you wonder what\'s for dinner"}\n!last .';
@@ -37,6 +37,11 @@ test("a chat offers to stay, what it would keep is corrected, and somebody hatch
         await field("Something to remember").fill("There are four of you.");
         await field("Something to remember").press("Enter");
         await page.click('.keep-looks [aria-label="Ghost"]');
+        // (it runs on what the chat runs on, if they don't want anything else)
+        await chips(page, "Opus 7", "High", "Auto", ".keep");
+        await page.click(".keep .chip.effort");
+        await page.click(".menu-item:has-text('Low')");
+        await chips(page, "Opus 7", "Low", "Auto", ".keep");
         assert.equal(await go.textContent(), "Hatch Boo");
         // (it's still there after a look elsewhere)
         await page.keyboard.press(process.platform === "darwin" ? "Meta+n" : "Control+n");
@@ -52,6 +57,8 @@ test("a chat offers to stay, what it would keep is corrected, and somebody hatch
         assert.equal(await page.textContent(".row.here .row-name"), "Boo");
         const dir = path.join(t.home, "assistants", "boo"), kept = (await t.call("snapshot")).assistants[0];
         assert.deepEqual([kept.job, kept.role, kept.personality, kept.species], [DRAFT.job, DRAFT.role, "Kind and patient. Asks how it went.", "boo"]);
+        assert.deepEqual([kept.model, kept.effort, kept.permissions], ["claude-opus-7", "low", null]);
+        await chips(page, "Opus 7", "Low", "Auto", ".card");
         assert.match(fs.readFileSync(path.join(dir, "memory", "from-the-chat.md"), "utf8"), /:\n\n- Ana is allergic to nuts and to eggs\.\n- There are four of you\.\n- Fish on Fridays\.\n$/);
         // The chat stays as it was, and says who came out of it.
         await page.click(".row.chat");

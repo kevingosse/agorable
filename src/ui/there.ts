@@ -8,7 +8,6 @@
 import type { Who } from "./bodies.ts";
 import type { Box } from "./composer.ts";
 import type { Items, Where } from "./dom.ts";
-import type { Run } from "./runs.ts";
 import type { Person } from "./state.ts";
 import type { ExtensionInfo, Line, RoomInfo, SourceInfo } from "../shared/types.ts";
 
@@ -25,8 +24,6 @@ export interface There {
     lifts?(el: HTMLElement, what: string, who: () => Who): void;
     /** What a room is, and who's in it. */
     room?(r: RoomInfo): void;
-    /** What it runs on, to be changed. */
-    modelChip?(d: Run, change: (x: Run) => void): HTMLElement;
     /** Somewhere else that models can come from: to be added, or changed. */
     source?(s: SourceInfo | null): void;
     /** Another program to run on, that somebody is asked to add. at: where the menu for that goes. */

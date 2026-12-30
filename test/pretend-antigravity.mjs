@@ -27,7 +27,7 @@ const id = option("--conversation") ?? randomUUID(), log = `${process.env.PRETEN
 if (option("--conversation") && !fs.existsSync(log)) { console.log(`Error: conversation ${id} not found`); process.exit(1); }
 let steps = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").length : 0, invocation = 0, lastInput = "", connected = false, trusted = false;
 const write = (what) => fs.appendFileSync(log, `${JSON.stringify({ step_index: steps++, created_at: new Date().toISOString(), status: "DONE", ...what })}\n`);
-const tell = async (event, more = {}) => { const all = (hooks[event] ?? []).flatMap((h) => h.hooks ?? [h]); let said = {}; for (const h of all) said = await call(h, { conversationId: id, rootConversationId: id, transcriptPath: log, cwd: process.cwd(), hookEventName: event, lastUserInput: lastInput, modelName: option("--model") ?? "", ...more }); return said; };
+const tell = async (event, more = {}) => { const all = (hooks[event] ?? []).flatMap((h) => h.hooks ?? [h]); let said = {}; for (const h of all) said = await call(h, { conversationId: id, rootConversationId: id, transcriptPath: log, cwd: process.cwd(), hookEventName: event, lastUserInput: lastInput, modelName: option("--model") ?? "gemini-4-neon-high", ...more }); return said; };
 const its = (x) => (x.ours ? { name: `mcp_agorable_${x.name}`, args: x.input } : x.run !== undefined ? { name: "run_command", args: { CommandLine: x.run, WaitMsBeforeAsync: 5000 } } : { name: "write_file", args: { Path: x.write, Content: x.text, Overwrite: true } });
 const rule = "─".repeat(100), signed = () => process.env.PRETEND_SIGNED !== "out" || fs.existsSync(signedOut);
 

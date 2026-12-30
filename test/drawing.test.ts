@@ -96,8 +96,6 @@ test("it's drawn by what's on this computer, that can do nothing else meanwhile"
 });
 
 test("it's drawn by the program that they've picked, on the model that this one runs on", async () => {
-    // (it reads what the user has set for it, and that's nobody's business here)
-    process.env.HOME = process.env.USERPROFILE = folder();
     process.env.AGORABLE_ANTIGRAVITY = path.join(import.meta.dirname, "pretend-antigravity.mjs");
     await using t = await agora({ on: [claude, antigravity] });
     t.a.set({ chatsOn: "antigravity" });

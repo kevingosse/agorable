@@ -152,7 +152,8 @@ await agorable.send("obol", "Can you look?");  // write. It reads that when it w
 await agorable.wake("obol", "There's mail");   // wake. Nothing happens if it's awake already
 await agorable.room("Garden", { members: ["obol"] });   // rooms: made, or changed
 await agorable.notify("It's done");            // notify
-await agorable.task("Sum up this page: ...", { folder: "D:\\notes", minutes: 20 });   // tasks: what was answered
+await agorable.task("Sum up this page: ...", { folder: "D:\\notes", minutes: 20 });   // tasks: what was answered. It runs on what
+                                               // that program is set up for, or say it: { model: "sonnet", effort: "low" }
 
 // with a program
 await agorable.ask("list", { of: "papers" });  // whatever its program answers

@@ -15,7 +15,7 @@ import { nowhere, pretend, start } from "./help.ts";
 
 const KEY = "sk-secret-1234567890";
 const CAKES = () => ({ "cake:8b": { room: 262_144 }, "tiny:1b": { tools: false } });
-const chosen = (page: Page, text: string): Promise<unknown> => page.waitForSelector(`.chip.runs-with:text-is("${text}")`);
+const chosen = (page: Page, text: string): Promise<unknown> => page.waitForSelector(`.chip.runs-with >> text="${text}"`);
 
 suite("models from elsewhere", { concurrency: 3 }, () => {
 
@@ -46,7 +46,7 @@ test("a chat runs on a model of this computer, and so does whoever's hatched aft
         // An assistant that's hatched now has the same.
         await page.click('[aria-label="New assistant"]');
         await page.click(".sheet .idea >> nth=1");
-        await page.waitForSelector('.sheet .runs-with:text-is("cake:8b, on this computer")');
+        await page.waitForSelector('.sheet .runs-with >> text="cake:8b, on this computer"');
         await page.keyboard.press("Escape");
         // It has ended in the meantime. That's said where it matters, it's started from there, and then what was asked is answered.
         o.off = true;
