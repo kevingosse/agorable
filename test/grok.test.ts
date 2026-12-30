@@ -308,4 +308,4 @@ test("whoever looks after this computer has turned its hooks off: it says so, in
     await until(() => t.lines(chat).some((l) => l.text === "You said: Hello again"));
 });
 
-void works(grok, { always: false });
+void works(grok, { always: false, judges: true });

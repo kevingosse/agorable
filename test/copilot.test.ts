@@ -79,11 +79,13 @@ test("what it writes down", () => {
 });
 
 test("what's on its screen", () => {
-    const names = ["at-rest", "works", "waits", "list", "page", "signed-out", "sign-in", "asks-trust", "asks-change", "asks-new-file", "asks-command", "asks-path", "asks-hook", "asks-long", "asks-long-middle", "asks-long-end"];
+    const names = ["at-rest", "works", "waits", "list", "page", "signed-out", "sign-in", "asks-trust", "asks-change", "asks-new-file", "asks-command", "asks-path", "asks-hook", "asks-long", "asks-long-middle", "asks-long-end", "judged-hook", "judged-change", "judged-command", "judged-long", "judged-path"];
     const seen = Object.fromEntries(names.map((name) => { const s = screen(name); return [name, [copilot.rests!(s) && "rests", copilot.busy(s) && "busy", copilot.setup(s) && "set up", copilot.out(s) && "out", copilot.gate(s)?.what].filter(Boolean).join(", ")]; }));
     assert.deepEqual(seen, {
         "at-rest": "rests", works: "busy", waits: "busy", list: "", page: "", "signed-out": "rests, out", "sign-in": "set up, other",
         "asks-trust": "trust", "asks-change": "tool", "asks-new-file": "tool", "asks-command": "tool", "asks-path": "tool", "asks-hook": "tool", "asks-long": "tool", "asks-long-middle": "tool", "asks-long-end": "tool",
+        // (what its own judge didn't say yes to: that's asked in fewer words)
+        "judged-hook": "tool", "judged-change": "tool", "judged-command": "tool", "judged-long": "tool", "judged-path": "tool",
     });
     assert.ok(!copilot.out(screen("signed-out").replace(/^(Please use .*)$/m, "$1\n● Signed in successfully as somebody!")), "what it said before is still there");
     const means = (name: string): unknown => copilot.gate(screen(name))!.means;
@@ -91,10 +93,12 @@ test("what's on its screen", () => {
     assert.deepEqual(means("asks-change"), { yes: 0, no: 2, always: -1 });
     assert.deepEqual(means("asks-path"), { yes: 0, no: 3, always: 1 }, "but there's one that's only for this session");
     assert.deepEqual(means("asks-hook"), { yes: 0, no: 1, always: -1 });
+    assert.deepEqual(["judged-hook", "judged-change", "judged-command", "judged-long", "judged-path"].map(means), [{ yes: 0, no: 1, always: -1 }, { yes: 0, no: 2, always: -1 }, { yes: 0, no: 1, always: -1 }, { yes: 0, no: 1, always: -1 }, { yes: 0, no: 3, always: 1 }]);
     assert.match(copilot.gate(screen("asks-command"))!.detail, /^\s*node -e "console\.log\(1 \+ 2\)"$/m, "without what's drawn around it");
     assert.match(copilot.gate(screen("asks-trust"))!.detail, /^D:\\/);
     // a long command takes no answer before all of it was shown
     const long = (name: string): unknown => copilot.gate(screen(name))!.long;
+    assert.deepEqual(long("judged-long"), { moved: false, more: "\x1b[6~\x1b[6~" });
     assert.deepEqual([long("asks-command"), long("asks-long"), long("asks-long-middle"), long("asks-long-end")], [undefined, undefined, { moved: true, more: "\x1b[6~\x1b[6~" }, { moved: true, more: null }]);
     assert.equal(copilot.title("A cake for Friday - GitHub Copilot"), "A cake for Friday");
     assert.deepEqual([copilot.title("GitHub Copilot"), copilot.title("C:\\copilot.exe")], [null, null]);

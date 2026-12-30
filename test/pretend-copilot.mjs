@@ -59,7 +59,8 @@ const its = (x) => (x.ours ? { toolName: `agorable-${x.name}`, toolArgs: x.input
 const signed = () => process.env.PRETEND_SIGNED !== "out" || fs.existsSync(signedOut), wasOut = !signed();
 const MODES = { manual: "Manual Approval", assisted: "Assisted Permissions", "allow-all": "Allow All" };
 let mode = args.includes("--allow-all") ? "allow-all" : process.env.PRETEND_MODE ?? "manual", begun = false;
-const rule = "─".repeat(100), foot = "↑/↓ to navigate · enter to select · esc to cancel";
+// (once its judge has looked at something, it can explain that too, and says all of it in fewer words)
+const rule = "─".repeat(100), foot = () => (mode === "assisted" ? "↑/↓ navigate · ctrl+e explain · enter select · esc cancel" : "↑/↓ to navigate · enter to select · esc to cancel");
 const boxed = (all) => [`╭${"─".repeat(98)}╮`, ...all.flatMap((l) => l.match(/[\s\S]{1,96}/g) ?? [""]).map((l) => `│ ${l.padEnd(96)} │ ┃`), `╰${"─".repeat(98)}╯`].join("\n");
 
 await pretend({
@@ -101,7 +102,7 @@ await pretend({
         if (q) {
             const all = q.lines ?? [], below = all.length - q.from - SHOWN;
             const about = [...all.slice(q.from, q.from + SHOWN), ...(q.from || below > 0 ? [[q.from ? `↑ ${q.from} ${below > 0 ? "above" : "lines above"}` : "", below > 0 ? `↓ ${below} more lines below · pgdn/space to view before approving` : "pgup to scroll up"].filter(Boolean).join(" · ")] : [])];
-            return `${above}\n\n ! Something · awaiting approval\n${boxed([q.title, "", ...about, "", q.ask, "", ...q.options.map((o, i) => `${i === q.at ? "❯" : " "} ${i + 1}. ${o}`), "", foot])}`;
+            return `${above}\n\n ! Something · awaiting approval\n${boxed([q.title, "", ...about, "", q.ask, "", ...q.options.map((o, i) => `${i === q.at ? "❯" : " "} ${i + 1}. ${o}`), "", foot()])}`;
         }
         const under = busy ? ` ◎ Working · 2.7 KiB ctrl+c interrupt${typed ? " · ctrl+q enqueue" : ""}` : list ? ` Interactive · ${MODES[mode]} · /help show help` : ` ← open sidebar · Interactive · ${MODES[mode]} · / commands · ? help · tab next tab`;
         return `${above}\n${waiting.length ? `\n ❯ ${waiting[0]}\n   └ [pending · ↑ recall]\n` : ""}${list ? "\n┃ ❯ /add-dir              Allow file access to a directory\n    /agents               List what helps it" : ""}\n ~/cake                                                        Session: 0 AIC used\n${rule}\n❯ ${typed.replaceAll("\n", "\n  ")}\n${rule}\n${under}                     GPT-6 Luna`;
@@ -114,7 +115,7 @@ await pretend({
         const to = /^\/permissions (\S+)$/.exec(text)?.[1], say = (what) => { s.said.push(what); draw(); return true; };
         if (to) { mode = to; journal({ mode }); return say(`● ${MODES[mode]} is enabled for this session.`); }
         if (text === "/login") {
-            void (async () => { while (!signed()) if (await page(`What account do you want to log into?\n\n❯ 1. GitHub.com\n  2. GitHub Enterprise Cloud with data residency (*.ghe.com)\n  3. Your organization (Microsoft Entra)\n\n${foot}`) === "1234") fs.writeFileSync(signedOut, ""); draw(); })();
+            void (async () => { while (!signed()) if (await page(`What account do you want to log into?\n\n❯ 1. GitHub.com\n  2. GitHub Enterprise Cloud with data residency (*.ghe.com)\n  3. Your organization (Microsoft Entra)\n\n${foot()}`) === "1234") fs.writeFileSync(signedOut, ""); draw(); })();
             return true;
         }
         if (!signed()) { journal({ dropped: text }); return say("✗ You must be logged in to send messages. Please run /login"); }

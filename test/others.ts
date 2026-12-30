@@ -36,8 +36,8 @@ export async function shown(t: Awaited<ReturnType<typeof begin>>, id: string): P
 
 /** goesOn: whether it goes on by itself when it isn't allowed to do something. Those that don't are told. always: whether a yes can
  *  be meant for all that comes until it goes to sleep. (With some, it could only be meant for good) screen: whether it has a terminal.
- *  waits: it takes nothing while it works. start: how Agorable begins with it, when that isn't with this one only. */
-export const works = (on: Pick<Harness, "info" | "keys">, { goesOn = false, always = true, screen = true, waits = false, start = () => begin(on as Harness) }: { goesOn?: boolean; always?: boolean; screen?: boolean; waits?: boolean; start?: (on: Pick<Harness, "info" | "keys">) => ReturnType<typeof begin> } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
+ *  waits: it takes nothing while it works. judges: its own judge decides alone, and leaves nothing to the user. start: how Agorable begins with it, when that isn't with this one only. */
+export const works = (on: Pick<Harness, "info" | "keys">, { goesOn = false, always = true, screen = true, waits = false, judges = false, start = () => begin(on as Harness) }: { goesOn?: boolean; always?: boolean; screen?: boolean; waits?: boolean; judges?: boolean; start?: (on: Pick<Harness, "info" | "keys">) => ReturnType<typeof begin> } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
 
 test("an assistant gets the user's words as they are, and says something back in its first turn", async () => {
     await using t = await start(on);
@@ -101,6 +101,19 @@ test("it asks in the window: yes, always, and no, which it's told about", async 
     assert.equal(t.lines(boo).some((l) => l.text === "not that far"), goesOn);
 });
 
+test("it asks in the window at each level where it asks, also what its own judge leaves to the user", async () => {
+    await using t = await start(on);
+    const all = (["auto", "edits", "ask"] as const).slice(judges ? 1 : 0).map((permissions, i) => t.hatch({ name: ["Boo", "Pip", "Moss"][i]!, permissions }));
+    for (const id of all) t.a.write(id, `!run echo ${id}\n!say done`);
+    await Promise.all(all.map(async (id) => {
+        const ask = await until(() => t.a.live(id).ask);
+        assert.deepEqual([ask.what, ask.detail], ["Run a command", `echo ${id}`]);
+        t.a.answer(id, ask.id, "yes");
+        await until(() => t.lines(id).some((l) => l.from === id && l.text === "done"));
+    }));
+    assert.deepEqual(t.all().flatMap((e) => (e.ran ? [e.yes] : [])), all.map(() => true));
+});
+
 test("two questions that look the same are two questions, and two at once each say what they're about", async () => {
     await using t = await start(on);
     const boo = t.hatch({ permissions: "ask" });
@@ -117,6 +130,19 @@ test("two questions that look the same are two questions, and two at once each s
         t.a.answer(boo, q.id, "yes");
     }
     assert.deepEqual(seen, ["echo same", "echo same", "ls first", "ls second"]);
+});
+
+test("what the user writes while it asks is read as soon as that's answered, also when its turn is over at once", async () => {
+    await using t = await start(on);
+    const boo = t.hatch({ permissions: "ask" });
+    for (const [says, word] of [["yes", "one"], ["no", "two"], ["yes", "three"]] as const) {
+        t.a.write(boo, `!run echo ${word}`);
+        const ask = await until(() => t.a.live(boo).ask);
+        t.a.write(boo, `!say ${word}`);
+        t.a.answer(boo, ask.id, says);
+        await until(() => t.lines(boo).some((l) => l.from === boo && l.text === word), 5000);
+        await t.idle(boo);
+    }
 });
 
 if (screen) test("a question can be answered in its terminal too", async () => {

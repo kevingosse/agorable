@@ -1,0 +1,34 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+   Approval check                                                                                            ┃
+     └ ✓ You approved hook (create)                                                                          ┃
+       Reviewer requested confirmation: It looks risky to me.                                                ┃
+                                                                                                             ┃
+ All done.                                                                                                   ┃
+                                                                                                             ┃
+ ❯ GO EDIT please (no)                                                                                 07:54 ┃
+                                                                                                             ┃
+ ○ Edit cake.txt                                                                                             ┃
+   Approval check                                                                                            ┃
+     └ ! Confirmation required for write (D:\cake\cake.txt)                                                  ┃
+                                                                                                             ┃
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Edit file                                                                                                  │
+│ ────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│ cake.txt +1 -1                                                                                             │
+│ D:\cake                                                                                                    │
+│                                                                                                            │
+│ 1     flour                                                                                                │
+│ 2 -   sugar                                                                                                │
+│ 2 +   honey                                                                                                │
+│ 3     butter                                                                                               │
+│ 4                                                                                                          │
+│                                                                                                            │
+│ Do you want to edit D:\cake\cake.txt?                                                                      │
+│                                                                                                            │
+│ ❯ 1. Yes                                                                                                   │
+│   2. Yes, and don't ask again for file operations when in this directory (D:\cake)                         │
+│   3. No (Esc)                                                                                              │
+│                                                                                                            │
+│ ↑/↓ navigate · ctrl+e explain · enter select · esc cancel                                                  │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

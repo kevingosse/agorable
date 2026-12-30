@@ -281,7 +281,7 @@ export const copilot: Harness = {
     },
 
     gate(screen) {
-        const m = menu(lines(screen).join("\n"), "❯", /↑\/↓ to navigate.*enter to select/i);
+        const m = menu(lines(screen).join("\n"), "❯", /↑\/↓ (to )?navigate.*enter (to )?select/i);
         if (!m) return null;
         if (/do you trust the files in this folder/i.test(m.text)) return { what: "trust", detail: folderIn(m.text), options: m.options, at: m.at };
         // (Page Down shows sixteen more. A long file can be answered from its beginning, a long command only from its end)

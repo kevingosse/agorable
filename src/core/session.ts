@@ -291,9 +291,8 @@ export class Session {
                 }
             }
             if (pick >= 0) await this.pick(g, pick);
-        } finally { this.choosing = false; }
-        this.doors.changed();
-        void this.pump();
+        // (what was written meanwhile waits for that, and its turn may be over by now)
+        } finally { this.choosing = false; this.doors.changed(); void this.pump(); }
         return true;
     }
     /** The user has something to do in its terminal. It's followed until that's over. */

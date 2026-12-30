@@ -14,6 +14,7 @@
 //   !busy <ms>              a tool that takes that long
 //   !sh <command>           runs that for real, as an assistant does in its terminal
 //   !last <text>            what it writes at the end of its turn, in its terminal
+//   !wide                   how wide that is, with a line across it
 //   !fail <error>           the turn ends with an error
 //   !ask <text>             asks its model that, when it was told where that is, and writes what it says
 //   !menu <a>,<b>,<c>       a question that no hook tells about, once the turn is over
@@ -208,6 +209,7 @@ async function run() {
             // (as a whole program is when the computer has far too much to do)
             if (order === "freeze") setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, +a), 300);
             if (order === "last") last = rest;
+            if (order === "wide") { journal({ wide: process.stdout.columns }); print(`${"─".repeat(process.stdout.columns - 9)}its end`); }
             if (order === "busy") await tool("Bash", { command: "sleep", description: "Wait a little" }, async () => { for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); });
             if (order === "block") {
                 const about = { tool_name: "Bash", tool_input: { command: rest }, tool_use_id: randomUUID() };

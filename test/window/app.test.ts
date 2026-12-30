@@ -34,6 +34,37 @@ test("the terminal: what's on its screen, and what's typed there goes to the pro
     } finally { await t.close(); }
 });
 
+test("a terminal is as wide as its program needs, however narrow the window is", async () => {
+    const t = await start(), { app, page } = t;
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
+        await t.write("!say One");
+        await t.idle("boo");
+        await page.click('.head [aria-label="More"]');
+        await page.click("text=Its terminal");
+        await page.waitForSelector(".shell .xterm-rows >> text=One");
+        const seen: { wide: number; letters: number; aside: boolean; whole: boolean }[] = [];
+        for (const width of [1500, 1000, 700]) {
+            await app.evaluate(({ BrowserWindow }, w) => { BrowserWindow.getAllWindows()[0]!.setSize(w, 700); }, width);
+            await page.waitForFunction((w) => Math.abs(innerWidth - w) < 40, width);
+            await page.waitForTimeout(500);
+            await t.call("write", "boo", "!wide");
+            const wide = (await t.until(() => t.entries("Boo").filter((e) => e.wide)[seen.length]))!.wide!;
+            await page.waitForFunction(() => /its end/.test(document.querySelector(".shell .xterm-rows")!.textContent!));
+            seen.push({ wide, ...await page.evaluate(() => {
+                const shell = document.querySelector<HTMLElement>(".shell")!, aside = shell.scrollWidth > shell.clientWidth + 1, line = [...shell.querySelectorAll(".xterm-rows > div")].findLast((l) => /its end/.test(l.textContent!))!;
+                shell.scrollLeft = 1e4;
+                const end = line.lastElementChild!.getBoundingClientRect().right, at = shell.getBoundingClientRect();
+                return { letters: parseFloat(getComputedStyle(shell.querySelector(".xterm-rows")!).fontSize), aside, whole: /^─+its end/.test(line.textContent!) && end <= at.right && end > at.left };
+            }) });
+        }
+        assert.ok(seen.every((s) => s.whole && s.wide >= 110), JSON.stringify(seen));
+        assert.deepEqual(seen.map((s) => [s.letters < 13, s.aside]), [[false, false], [true, false], [true, true]], JSON.stringify(seen));
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("the window can't do more than it was given", async () => {
     const t = await start(), { page, app } = t;
     try {

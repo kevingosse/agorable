@@ -10,6 +10,10 @@ import "@xterm/xterm/css/xterm.css";
 import { h } from "./dom.ts";
 import { ask, bridge, chatAt, on, people } from "./state.ts";
 
+/** As wide as those programs were tried. In less, what tells what one of them does, or asks, isn't all on one line of its screen, and
+ *  nobody would hear that it needs something. */
+const WIDE = 110;
+
 export class Shell {
     readonly el = h("div.shell");
     private id: string;
@@ -41,9 +45,12 @@ export class Shell {
     focus(): void { this.term.focus(); }
     dispose(): void { this.off(); this.size.disconnect(); bridge.watch(null); this.term.dispose(); this.el.remove(); }
 
+    // (where there's no room for that many columns, its letters get smaller, and after that one goes sideways)
     private adjust(): void {
-        if (!this.el.clientWidth) return;
-        this.fit.fit();
+        let size: { cols: number; rows: number } | undefined;
+        if (this.el.clientWidth) for (let px = 13; px >= 10 && !(size && size.cols >= WIDE); px--) { this.term.options.fontSize = px; size = this.fit.proposeDimensions(); }
+        if (!size?.cols) return;
+        this.term.resize(Math.max(WIDE, size.cols), Math.max(20, size.rows));
         ask.size(this.id, this.term.cols, this.term.rows);
     }
     // It ends and starts again with the assistant.

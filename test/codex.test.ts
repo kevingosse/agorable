@@ -207,4 +207,4 @@ test("a task: how it's started, and what can't be given with it", async () => {
     assert.ok(!fs.existsSync("x"));
 });
 
-void works(codex, { goesOn: true });
+void works(codex, { goesOn: true, judges: true });
