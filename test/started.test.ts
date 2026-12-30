@@ -38,6 +38,25 @@ test("whatever its folder is called and whatever it's told, that's what it gets:
     } finally { await t.close(); await remove(home); }
 });
 
+test("wherever Agorable was started from it can start one, and never with what somebody put in a folder under a name of Windows'", { skip: process.platform !== "win32" }, async () => {
+    const home = folder(), dir = path.join(home, "from somebody"), system = path.join(process.env.SystemRoot!, "System32"), file = path.join(home, "other.cmd"), before = process.cwd(), said = process.env.NoDefaultCurrentDirectoryInExePath;
+    const launch = (told: string) => ({ file, args: [path.join(home, told)], cwd: dir, env: { ...process.env } as Record<string, string> }), ran = (told: string) => until(() => fs.existsSync(path.join(home, told)));
+    fs.mkdirSync(dir);
+    fs.writeFileSync(file, `@"${process.execPath}" -e "require('fs').writeFileSync(process.argv[1], '')" %*\r\n`);
+    fs.copyFileSync(path.join(system, "hostname.exe"), path.join(dir, "cmd.exe"));
+    let t: Terminals | undefined;
+    try {
+        // (Claude Code sets that for all that it starts, and then Windows doesn't look there. Nobody else does)
+        delete process.env.NoDefaultCurrentDirectoryInExePath;
+        try { piped(launch("over pipes")).stdin.end(); } finally { if (said) process.env.NoDefaultCurrentDirectoryInExePath = said; }
+        await ran("over pipes");
+        // (that's where one is that has started with the computer)
+        process.chdir(system);
+        try { t = new Terminals(() => port()); t.start("other", launch("in a terminal"), { data: () => {}, title: () => {}, exit: () => {} }); } finally { process.chdir(before); }
+        await ran("in a terminal");
+    } finally { await t?.close(); await remove(home); }
+});
+
 test("it gets its options and its environment, and what's empty is there and empty", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo", options: '--effort high --note "two words"', env: { TRY_ONE: "a=b c", TRY_NOTHING: "" } });
@@ -133,9 +152,13 @@ test("one that had a folder before keeps its instructions and its own way to rem
     for (const id of [bee, boo]) { t.a.wake(id); await t.idle(id); }
     const settings = (id: string) => JSON.parse(fs.readFileSync(path.join(t.home, "run", id, "settings.json"), "utf8"));
     assert.deepEqual([settings(bee).autoMemoryEnabled, settings(boo).autoMemoryEnabled], [undefined, false]);
+    assert.ok(path.isAbsolute(settings(bee).hooks.SessionStart[0].hooks[0].command), "it's run in that folder, and mustn't be looked for there");
     const start = t.entries("Old friend").find((e) => e.args)!;
     assert.equal(start.cwd, dir);
     assert.match(start.instructions!, /You have a way of your own/);
+    // (what the user calls its folder is the one it works in, and not the one it has in Agorable)
+    assert.ok(start.instructions!.includes(`You work in ${dir}, a folder of the user's`));
+    assert.doesNotMatch(t.entries("Boo").find((e) => e.args)!.instructions!, /You work in/);
     assert.ok(!start.instructions!.includes(t.a.home.memoryOf(bee)) && t.entries("Boo").find((e) => e.args)!.instructions!.includes(t.a.home.memoryOf(boo)));
     assert.deepEqual([fs.readdirSync(dir), t.a.movesIn(dir).there], [["CLAUDE.md"], ["Old friend"]]);
     await t.a.letGo(bee);

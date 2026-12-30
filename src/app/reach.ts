@@ -9,8 +9,7 @@ import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-
-const WINDOWS = process.platform === "win32";
+import { inWindows, WINDOWS } from "../core/running.ts";
 
 /** exe: this program, that can be used as Node. bin: where the command comes from. */
 export function writeCommand(home: string, exe: string, bin: string): string {
@@ -27,14 +26,16 @@ const PS = `
 $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($env:AGORABLE_AT, $true)
 $was = [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
 $all = @($was -split ';' | Where-Object { $_ -ne '' })
-$here = @($all | Where-Object { $_.TrimEnd('\\') -ieq $env:AGORABLE_DIR }).Count -gt 0
+$ours = @($env:AGORABLE_DIR -split ';')
+$here = @($all | Where-Object { $ours -contains $_.TrimEnd('\\') }).Count -gt 0
 if ($env:AGORABLE_DO -eq 'on' -and -not $here) { $k.SetValue('Path', (($all + $env:AGORABLE_DIR) -join ';'), 'ExpandString'); $here = $true; $changed = $true }
-if ($env:AGORABLE_DO -eq 'off' -and $here) { $k.SetValue('Path', (@($all | Where-Object { $_.TrimEnd('\\') -ine $env:AGORABLE_DIR }) -join ';'), 'ExpandString'); $here = $false; $changed = $true }
+if ($env:AGORABLE_DO -eq 'off' -and $here) { $k.SetValue('Path', (@($all | Where-Object { $ours -notcontains $_.TrimEnd('\\') }) -join ';'), 'ExpandString'); $here = $false; $changed = $true }
 if ($changed -and $env:AGORABLE_AT -eq 'Environment') { [Environment]::SetEnvironmentVariable('AGORABLE_NOTHING', $null, 'User') }
 Write-Output $here`;
-/** Whether terminals find it; or decides it. at: the registry key, another one for tests. */
+/** Whether terminals find it; or decides it. dir: on Windows, several with ; between them can be taken away at once. at: the registry
+ *  key, another one for tests. */
 export function within(dir: string, on?: boolean, at = "Environment"): Promise<boolean> {
-    if (WINDOWS) return new Promise((done, fail) => execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", PS], { windowsHide: true, timeout: 20_000, env: { ...process.env, AGORABLE_DIR: dir, AGORABLE_DO: on === undefined ? "" : on ? "on" : "off", AGORABLE_AT: at } }, (err, out) => (err ? fail(err) : done(/true/i.test(out)))));
+    if (WINDOWS) return new Promise((done, fail) => execFile(inWindows("WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", PS], { windowsHide: true, timeout: 20_000, env: { ...process.env, AGORABLE_DIR: dir, AGORABLE_DO: on === undefined ? "" : on ? "on" : "off", AGORABLE_AT: at } }, (err, out) => (err ? fail(err) : done(/true/i.test(out)))));
     // (elsewhere: a link in the usual place for one's own commands)
     const link = path.join(os.homedir(), ".local", "bin", "agorable"), mine = path.join(dir, "agorable"), here = (): boolean => { try { return fs.readlinkSync(link) === mine; } catch { return false; } };
     if (on && !here()) { fs.mkdirSync(path.dirname(link), { recursive: true }); fs.symlinkSync(mine, link); }

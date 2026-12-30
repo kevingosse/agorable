@@ -14,6 +14,9 @@ import type { Behind, Gate, Launch, Seen } from "./harness.ts";
 export const WINDOWS = process.platform === "win32";
 /** In seconds: a question can wait for the user that long. */
 export const A_DAY = 86_400;
+/** What comes with Windows, by its full path. A name alone is looked for in the folder that's worked in first, and whoever made that
+ *  folder may have put something of theirs there under that name. */
+export const inWindows = (...name: string[]): string => path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", ...name);
 
 // ---------- finding it, and starting it ----------
 
@@ -37,7 +40,7 @@ function forCmd(a: string): string {
     const quote = /[&|<>^()%!]/.test(a) || a.split('"').length % 2 === 0 ? '""' : '\\"';
     return `"${a.replace(/[\r\n]+/g, " ").replace(/(\\*)("|$)/g, (_, b: string, q: string) => b + b + (q && quote)).replaceAll("%", "%%cd:~,%")}"`;
 }
-const byCmd = (file: string, args: string[]): Run => ({ file: "cmd.exe", args: `/d /e:ON /v:OFF /s /c "${[file, ...args].map(forCmd).join(" ")}"` });
+const byCmd = (file: string, args: string[]): Run => ({ file: inWindows("cmd.exe"), args: `/d /e:ON /v:OFF /s /c "${[file, ...args].map(forCmd).join(" ")}"` });
 
 /** What runs that: a script needs Node, and a .cmd needs cmd.exe. But what npm writes in one only says which script Node is to run,
  *  and nothing has to be in between for that. */
@@ -117,7 +120,7 @@ export function whenOver(child: cp.ChildProcess, then: (code: number | null) => 
     child.on("close", over).on("exit", (code) => { setTimeout(() => { if (!told) for (const s of [child.stdout, child.stderr]) s?.destroy(); over(code); }, 1000); });
 }
 export function endAll(pid: number): void {
-    if (WINDOWS) { cp.spawn("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" }).on("error", () => {}); return; }
+    if (WINDOWS) { cp.spawn(inWindows("taskkill.exe"), ["/pid", String(pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" }).on("error", () => {}); return; }
     try { process.kill(-pid, "SIGKILL"); } catch { /* it ended meanwhile */ }
 }
 

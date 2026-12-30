@@ -479,7 +479,7 @@ async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: 
             const more = obj(obj(m._meta)["terminal-auth"]), name = str(m.name) || str(m.id), about = str(m.description), env = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries(obj(v)).filter((e): e is [string, string] => typeof e[1] === "string"));
             if (m.type === "terminal") return [{ name, about, run: { ...how, args: [...how.args.slice(0, how.args.length - level.args.length - s.options.length), ...(Array.isArray(m.args) ? m.args.map(String) : [])], env: withEnv(how.env, env(m.env)) } }];
             // (one that's written for Node says it's to be done with what it runs on itself, and that's Agorable)
-            if (str(more.command)) return [{ name, about, run: { file: str(more.command), args: [...(more.command === process.execPath ? ["-r", its.plain] : []), ...(Array.isArray(more.args) ? more.args.map(String) : [])], cwd: how.cwd, env: withEnv(how.env, env(more.env)) } }];
+            if (str(more.command)) return [{ name, about, run: { file: path.isAbsolute(str(more.command)) ? str(more.command) : locate(str(more.command), "") ?? str(more.command), args: [...(more.command === process.execPath ? ["-r", its.plain] : []), ...(Array.isArray(more.args) ? more.args.map(String) : [])], cwd: how.cwd, env: withEnv(how.env, env(more.env)) } }];
             // (it does that by itself, and then the conversation can begin. Others want something that nobody can give them from here)
             return m.type === undefined || m.type === "agent" ? [{ name, about, async go() { await wire.ask("authenticate", { methodId: m.id }); if (!talk) await begin(); } }] : [];
         }),

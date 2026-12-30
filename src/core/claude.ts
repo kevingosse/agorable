@@ -15,7 +15,7 @@ import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_DAY, around, asking, base, behind, besides, cleanEnv, doing, folderIn, locate, MANAGED, menu, paste, repository, settingsIn, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, paste, repository, settingsIn, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
@@ -132,7 +132,7 @@ export const claude: Harness = {
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
         const web = (event: string) => [{ hooks: [{ type: "http", url: `${url}/hook/${event}`, headers, allowedEnvVars, ...(event === "PermissionRequest" ? { timeout: A_DAY } : {}) }] }];
-        const hello = WINDOWS ? { command: "cmd.exe", args: ["/d", "/c", "agorable", "hello"] } : { command: "/bin/sh", args: [path.join(bin, "agorable"), "hello"] };
+        const hello = WINDOWS ? { command: inWindows("cmd.exe"), args: ["/d", "/c", "agorable", "hello"] } : { command: "/bin/sh", args: [path.join(bin, "agorable"), "hello"] };
         const settings = path.join(run, "settings.json"), mcp = path.join(run, "mcp.json"), told = path.join(run, "instructions.md");
         writeJson(settings, {
             // (it waits for an answer before it shows a line of what it writes: nobody else needs to be told about those)

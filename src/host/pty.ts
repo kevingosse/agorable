@@ -61,7 +61,7 @@ export function host(send: (m: FromHost) => void): (m: ToHost) => void {
             send({ t: "exit", id, code: -1, why: err instanceof Error ? err.message : String(err) });
             return;
         }
-        const one: One = { p, term, all: serial, watched: false, over: false, shell: WINDOWS && launch.file === "cmd.exe" ? Date.now() : null };
+        const one: One = { p, term, all: serial, watched: false, over: false, shell: WINDOWS && /[\\/]cmd\.exe$/i.test(launch.file) ? Date.now() : null };
         all.set(id, one);
         // (sent on once it's drawn here, so that nothing falls between the screen as it was and what follows)
         p.onData((data) => term.write(data, () => { if (one.watched) send({ t: "data", id, data }); }));

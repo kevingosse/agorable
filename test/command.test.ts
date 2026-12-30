@@ -155,7 +155,13 @@ test("within reach of any terminal", async (c) => {
         assert.equal(await within(dir, true, key), true);
         assert.match(reg("query", `HKCU\\${key}`, "/v", "Path").stdout, new RegExp(`REG_EXPAND_SZ\\s+%USERPROFILE%\\\\bin;C:\\\\Other;${dir.replace(/[\\.]/g, "\\$&")}\\r?\\n`));
         assert.equal(await within(dir, false, key), false);
-        assert.match(reg("query", `HKCU\\${key}`, "/v", "Path").stdout, /REG_EXPAND_SZ\s+%USERPROFILE%\\bin;C:\\Other\r?\n/);
+        const others = /REG_EXPAND_SZ\s+%USERPROFILE%\\bin;C:\\Other\r?\n/;
+        assert.match(reg("query", `HKCU\\${key}`, "/v", "Path").stdout, others);
+        // (those of all Agorables at once, for when it's taken off the computer)
+        const second = path.join(t.home, "second", "bin");
+        for (const d of [dir, second]) assert.equal(await within(d, true, key), true);
+        assert.equal(await within(`${dir};${second};${path.join(t.home, "third", "bin")}`, false, key), false);
+        assert.match(reg("query", `HKCU\\${key}`, "/v", "Path").stdout, others);
     } finally { reg("delete", `HKCU\\${key}`, "/f"); }
 });
 
