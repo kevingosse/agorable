@@ -55,7 +55,7 @@ export function build(root: HTMLElement): void {
     bar = new Bar(() => front);
     root.append(h("div.window", bar.el, app, pages));
     around.where = () => (isThere(at) ? at : null);
-    around.go = (where) => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); show(where); };
+    around.go = (where) => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); sheets.close(); show(where); };
     around.draft = (to, text, by) => { if (to !== "new" && !isThere(to)) throw new Error(`There's no conversation called "${to}".`); sheets.close(); draftTo(to, text, by); };
     on("extensions", follow);
     whatIsRead((where) => where === at && !front && kind === "talk" && document.hasFocus());
@@ -221,7 +221,7 @@ function drawHead(): void {
     main.classList.toggle("in-place", kind === "talk" && room()?.view === "place");
     const p = person(), r = room(), c = chat(), panels = extensions.filter((x) => x.on && x.panel && !x.wrong).map((x) => { const on_ = beside?.slot.id === x.id; return h("button.icon-btn.to-panel", { title: x.name, "aria-label": x.name, "aria-pressed": String(on_), class: on_ ? "on" : "", onclick: () => panel(x.id) }, icon((hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)); });
     if (r) {
-        const views: [string, string, string, Icon][] = [["chat", "Chat", "As a chat", "chat"], ["place", "Place", "As a place, where they stand and speak in bubbles", "place"], ...ways().map((x): [string, string, string, Icon] => [partOf(x.id), x.name, x.what || x.name, (hasIcon(x.icon) ? x.icon : "puzzle") as Icon])], as = views.some(([v]) => v === r.view) ? r.view : "chat";
+        const views: [string, string, string, Icon][] = [["chat", "Chat", "As a chat", "chat"], ["place", "Place", "As a place, where they stand and speak in bubbles", "place"], ...ways(r).map((x): [string, string, string, Icon] => [partOf(x.id), x.name, x.what || x.name, (hasIcon(x.icon) ? x.icon : "puzzle") as Icon])], as = views.some(([v]) => v === r.view) ? r.view : "chat";
         const there = members(r), up = there.filter(awake).length, listening = guests.filter((g) => g.rooms === "all" || g.rooms.includes(r.id));
         fill(head, h("button.title", { title: "Its settings", onclick: () => sheets.room(r) }, stamp(r.scene, r.color, 30), r.name), h("span.dim.about", r.about), h("span.grow"),
             h("button.who", { title: there.length ? `${up} of ${there.length} awake` : "Nobody's here", onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null, listening.length ? h("span.guests", { title: `${list(listening.map((g) => g.name))} ${listening.length > 1 ? "are" : "is"} listening` }, icon("prompt", 13), String(listening.length)) : null),

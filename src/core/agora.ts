@@ -15,6 +15,7 @@ import { kept, reads } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { isTime, lastDue } from "../shared/times.ts";
 import { copyNotes, filesIn, Memory } from "./memory.ts";
+import { partOf } from "../shared/parts.ts";
 import { chatKey, checks, isNews, lentOf, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
 import type { Answer, Assistant, Brought, Draft, Found, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
@@ -280,6 +281,13 @@ export class Agora {
     turnExtension(id: string, on: boolean, shown: string[] = []): void { this.extensions.turn(id, on, Array.isArray(shown) ? shown.map(String) : []); }
     againExtension(id: string): void { this.extensions.again(id); }
     apartExtension(id: string, apart: boolean): void { this.extensions.apart(id, apart); }
+    /** Its page in a room too, which shows it from then on; or not any more. */
+    pageInRoom(id: string, room: string, is: boolean): void {
+        const as = partOf(id), { view } = this.room(room);
+        if (is) return this.changeRoom(room, { view: as });
+        this.extensions.inRoom(id, room, false);
+        if (view === as) this.changeRoom(room, { view: "chat" });
+    }
     removeExtension(id: string): Promise<void> { return this.extensions.remove(id, (d) => this.discard(d)); }
     /** For its pages. (Options of a program can run commands, and so can what's in its config folder. A page can't: only a program
      *  of its own may give some.) */
@@ -602,12 +610,20 @@ export class Agora {
     private keep(x: RoomInfo): void { const r = { ...x, drawn: kept([...x.drawn, ...this.extensions.places.filter((d) => d.id === x.scene)].flatMap((d) => reads(d) ?? []), x.scene) }; this.rooms.set(r.id, r); this.home.saveRoom(r); this.tell({ type: "room", room: r }); }
     /** Whether a room could be called that. If not, that's thrown. */
     isFreeRoom(name: string): void { if (this.allRooms().some((r) => bare(r.name) === bare(name))) throw new Error(`There's a room called “${name}” already.`); }
-    changeRoom(id: string, patch: Partial<Omit<RoomInfo, "id" | "members">>): void { const r = this.room(id); if (patch.name?.trim() && bare(patch.name) !== bare(r.name)) this.isFreeRoom(patch.name.trim()); if (patch.scene && patch.scene !== r.scene) this.sketches.delete(id); this.keep({ ...r, ...patch, name: patch.name?.trim() || r.name, members: r.members, id }); }
+    changeRoom(id: string, patch: Partial<Omit<RoomInfo, "id" | "members">>): void {
+        const r = this.room(id);
+        if (patch.name?.trim() && bare(patch.name) !== bare(r.name)) this.isFreeRoom(patch.name.trim());
+        // (a page that it's shown with is in there from then on)
+        if (patch.view?.startsWith(partOf(""))) this.extensions.inRoom(patch.view.slice(partOf("").length), id, true);
+        if (patch.scene && patch.scene !== r.scene) this.sketches.delete(id);
+        this.keep({ ...r, ...patch, name: patch.name?.trim() || r.name, members: r.members, id });
+    }
     async closeRoom(id: string): Promise<void> {
         for (const m of this.room(id).members) { this.note(m, `The room "${id}" is gone.`); this.waits.over(m, this.waits.of(m).filter((w) => w.room === id).map((w) => w.id)); }
         await this.discard(this.home.roomOf(id));
         this.rooms.delete(id);
         this.sketches.delete(id);
+        this.extensions.outOf(id);
         this.forget(roomKey(id));
         this.tell({ type: "room-gone", id });
     }

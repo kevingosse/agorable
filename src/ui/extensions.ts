@@ -20,19 +20,20 @@ import { ails, dressed, get, itsMenu, lacking, mark, Slot, tell, undressed, want
 import { ask, bridge, extensions, isThere, looks, mac, on, people, settings, unread } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
 import { isPath } from "../shared/md.ts";
-import type { ExtensionInfo, Line, Row, Spot } from "../shared/types.ts";
+import type { ExtensionInfo, Line, RoomInfo, Row, Spot } from "../shared/types.ts";
 
 const WIDE = 320;
 /** Something new, that one of them is asked for. */
 export const create = (e: Event | HTMLElement): void => tell(e, null, "I'd like a page in Agorable that shows ");
-/** Its menu, with all that's in it. */
-export const its = (x: ExtensionInfo): Items => itsMenu(x, () => sheets.removeExtension(x));
+/** Its menu, with all that's in it, as it is by now. */
+export const its = (x: ExtensionInfo): Items => itsMenu(get(x.id) ?? x, () => sheets.removeExtension(x));
 /** Those with a tab: a page, or something to say. */
 export const tabs = (): ExtensionInfo[] => extensions.filter((x) => (x.on && x.page) || ails(x));
 
-/** How a room can be seen, besides the ways there always are. */
-export const ways = (): ExtensionInfo[] => extensions.filter((x) => x.view && (x.on || x.more.length));
-export const shown = (as: string): (() => Slot) | null => { const x = ways().find((w) => partOf(w.id) === as); return x ? () => new Slot(x.id, "view") : null; };
+/** How a room can be seen, besides the ways there always are: those that some have for all of them, and the pages that the user has
+ *  put in that one. */
+export const ways = (room: RoomInfo): ExtensionInfo[] => extensions.filter((x) => (x.view || x.rooms.includes(room.id)) && (x.on || x.more.length));
+export const shown = (room: RoomInfo): (() => Slot) | null => { const x = ways(room).find((w) => partOf(w.id) === room.view); return x ? () => new Slot(x.id, "view") : null; };
 
 // ---------- small ones, one after the other ----------
 
@@ -112,8 +113,8 @@ export class Bar {
         // (drawn again only if it isn't the same: a click that began on a tab still ends on it)
         if (is === this.was) return;
         this.was = is;
-        const tab = (id: string | null, pic: Node, name: string, count: number, more: Items | null, apart = false): HTMLElement => h("button.top-tab", { role: "tab", title: apart ? "In a window of its own" : "", "aria-selected": String(at === id), class: at === id ? "on" : "", data: { tab: id ?? "" }, onclick: () => home.tab(id), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); if (more) menu(more, { x: e.clientX, y: e.clientY }); } }, pic, h("span", name), count ? h("i.unread", String(count)) : null, apart ? icon("out", 13) : null);
-        fill(this.tabs, tab(null, owl(), settings.title || "Agorable", n, null), all.map((x) => tab(x.id, ails(x) ? icon("warn", 15) : mark(x), x.name, x.wrong ? 0 : x.count, its(x), x.apart)),
+        const tab = (id: string | null, pic: Node, name: string, count: number, x: ExtensionInfo | null, apart = false): HTMLElement => h("button.top-tab", { role: "tab", title: apart ? "In a window of its own" : "", "aria-selected": String(at === id), class: at === id ? "on" : "", data: { tab: id ?? "" }, onclick: () => home.tab(id), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); if (x) menu(its(x), { x: e.clientX, y: e.clientY }); } }, pic, h("span", name), count ? h("i.unread", String(count)) : null, apart ? icon("out", 13) : null);
+        fill(this.tabs, tab(null, owl(), settings.title || "Agorable", n, null), all.map((x) => tab(x.id, ails(x) ? icon("warn", 15) : mark(x), x.name, x.wrong ? 0 : x.count, x, x.apart)),
             button("Something more", "plus", create));
     }
 }

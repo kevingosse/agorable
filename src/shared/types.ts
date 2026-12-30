@@ -393,6 +393,8 @@ export interface ExtensionInfo extends Partial<Record<Spot, string>> {
     count: number;
     /** Its page is in a window of its own. */
     apart: boolean;
+    /** The rooms where its page is as well, next to Chat and Place. */
+    rooms: string[];
     /** What its icon next to the clock says. Null: nothing yet. */
     shows: Shows | null;
     /** Whether it has a program, and that's running. */

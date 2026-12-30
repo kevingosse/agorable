@@ -223,6 +223,63 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         } finally { await t.close(); }
     });
 
+    test("a page in a room too, beside what's said there: from its menu, and gone from there again", async () => {
+        const t = await start(), p = t.page, tab = '.top-tab[data-tab="maps"]', beside = p.frameLocator('.talk-shown iframe'), ways = () => p.locator(".head .shown-as button").allInnerTexts(), menu = async () => { await p.click(tab, { button: "right" }); await p.click(".menus >> text=In a room"); };
+        try {
+            const boo = await t.call("hatch", { name: "Boo" }) as string, garden = await t.call("open", { name: "Garden", members: [boo] }) as string;
+            await t.call("open", { name: "The pier" });
+            extension(t.home, "maps", { "extension.json": { name: "Maps", icon: "globe", page: "page.html" }, "page.html": `${HEAD}<h1 id="is"></h1><script type="module">await agorable.ready; const { me } = agorable, say = () => { document.getElementById("is").textContent = me.place + " " + me.where; }; agorable.on("where", say); say();</script>` });
+            await on(t, "maps");
+            await p.click(tab);
+            await page(t, "maps").locator("#is", { hasText: /^page / }).waitFor();
+            await menu();
+            assert.deepEqual(await p.locator(".menus button").allInnerTexts(), ["Garden", "The pier"]);
+            await p.click(".menus >> text=Garden");
+            // it leads there, with the page beside what's said; the other room hasn't got it
+            await beside.locator("#is", { hasText: `view room:${garden}` }).waitFor();
+            assert.deepEqual(await ways(), ["Chat", "Place", "Maps"]);
+            assert.equal(await p.locator('.shown-as [aria-checked="true"]').innerText(), "Maps");
+            await p.fill(".talk textarea", "Good morning");
+            await p.keyboard.press("Enter");
+            await p.waitForSelector(".talk-log >> text=Good morning");
+            const box = async (el: string) => (await p.locator(el).boundingBox())!, shown = await box(".talk-shown"), log = await box(".talk-log");
+            assert.ok(shown.width > 300 && shown.x + shown.width <= log.x + 1, JSON.stringify([shown, log]));
+            await p.click('.row.channel >> text="The pier"');
+            await p.waitForFunction(() => document.querySelectorAll(".head .shown-as button").length === 2);
+            // its tab is still there, and what's in it went on
+            await p.click(tab);
+            await page(t, "maps").locator("#is", { hasText: "page room:" }).waitFor();
+            await p.click('.top-tab[data-tab=""]');
+            await p.click('.row.channel >> text="Garden"');
+            await beside.locator("#is", { hasText: `view room:${garden}` }).waitFor();
+            // the user looks at the room another way, and takes it out of there
+            await p.click(".head .shown-as >> text=Chat");
+            await p.waitForSelector('.talk[data-mode="chat"]');
+            assert.deepEqual([await p.locator(".talk-shown").count(), await ways()], [0, ["Chat", "Place", "Maps"]]);
+            await p.click(".head .shown-as >> text=Maps");
+            await beside.locator("#is").waitFor();
+            await p.click(tab, { button: "right" });
+            await p.waitForSelector(".menus >> text=Now in Garden");
+            await p.click(".menus >> text=In a room");
+            assert.deepEqual(await p.locator(".menus .on").allInnerTexts(), ["Garden"]);
+            await p.click(".menus >> text=Garden");
+            await p.waitForSelector('.talk[data-mode="chat"]');
+            assert.deepEqual([await p.locator(".talk-shown").count(), await ways()], [0, ["Chat", "Place"]]);
+            // (that menu knows it at once, though nothing has changed about the tab)
+            await p.click(tab, { button: "right" });
+            await p.waitForSelector(".menus >> text=Beside what's said there");
+            await p.keyboard.press("Escape");
+            // from the settings too: they give way to that room
+            await p.click("text=Settings");
+            await p.click('[aria-label="More about Maps"]');
+            await p.click(".menus >> text=In a room");
+            await p.click(".menus >> text=The pier");
+            await beside.locator("#is", { hasText: "view room:the-pier" }).waitFor();
+            assert.equal(await p.locator(".sheet-wrap").count(), 0);
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
     test("next to the clock: an icon that says something, and its page over it", async () => {
         const t = await start(), errors: string[] = [], icons = () => t.app.evaluate(() => (globalThis as any).clocks.icons as { id: string; tip: string; icon: string; shown: boolean; high: number }[]);
         const is = async (what: (x: Awaited<ReturnType<typeof icons>>[number]) => unknown): Promise<any> => { for (const end = Date.now() + 12_000; Date.now() < end;) { const [x] = await icons(); if (x && await what(x)) return x; await t.page.waitForTimeout(40); } throw new Error(`Never: ${JSON.stringify(await icons())}`); };

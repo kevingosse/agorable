@@ -41,8 +41,8 @@ export interface There {
     above?(grows: (change: () => void) => void): Part;
     /** What they have to send along, for a menu. at: where that's asked for. */
     brings?(at: HTMLElement, box: Box): Items;
-    /** A room, the way an extension shows it: what makes that. Null: there's no such way. */
-    shown?(as: string): (() => Part) | null;
+    /** A room, the way an extension shows it: what makes that. Null: that isn't how it's shown. */
+    shown?(room: RoomInfo): (() => Part) | null;
     /** What a chat could become. grows: does what makes it longer, and keeps the end in sight. */
     end?(chat: string, grows: (change: () => void) => void): Part;
 }

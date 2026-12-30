@@ -6,10 +6,11 @@
 // words, and what can be done with it. It's in Agorable's window (extensions.ts), and in the one that a page can have for
 // itself (apart.ts).
 
-import { fill, h, hasIcon, icon, list, menu, near } from "./dom.ts";
+import { fill, h, hasIcon, icon, list, menu, near, next } from "./dom.ts";
 import type { Icon, Items, Where } from "./dom.ts";
 import { around, Frame } from "./frames.ts";
-import { ask, bridge, chatAt, extensions, isThere, people } from "./state.ts";
+import { ask, bridge, chatAt, extensions, isThere, people, rooms } from "./state.ts";
+import { roomKey } from "../shared/types.ts";
 import type { ExtensionInfo, Permissions, Started } from "../shared/types.ts";
 
 export const get = (id: string | null): ExtensionInfo | null => extensions.find((x) => x.id === id) ?? null;
@@ -54,11 +55,14 @@ export const another = (at: Where): void => tell(at, null, "I'd like assistants 
 export const lacking = (x: ExtensionInfo): HTMLElement | null => (x.runsOn && !x.runsOn.there ? h("button.inline", { type: "button", title: x.runsOn.site, onclick: () => { window.open(x.runsOn!.site, "_blank"); } }, "Where to get it") : null);
 const maker = (x: ExtensionInfo): string | null => { const c = x.by && chatAt(x.by); return c ? `“${c.title}”` : x.by ? people.get(x.by)?.name ?? null : null; };
 const fix = (x: ExtensionInfo, why: string, cls = ""): HTMLElement => h("button.btn.small", { class: cls, onclick: (e: MouseEvent) => tell(e, x.by, `“${x.name}” has stopped working. This is what it says:\n${why}`) }, maker(x) ? `Ask ${maker(x)} to fix it` : "Have it fixed");
+/** Where its page is as well: in some rooms, beside what's said there. Picking one leads there, and it's shown with that page. */
+const itsRooms = (x: ExtensionInfo): Items => [{ title: `${x.name}, beside what's said in` }, ...[...rooms.values()].sort((a, b) => a.name.localeCompare(b.name)).map((r) => { const is = x.rooms.includes(r.id); return { label: r.name, check: is, act: () => { ask.pageInRoom(x.id, r.id, !is); if (!is) around.go(roomKey(r.id)); } }; })];
 /** remove: asks whether it should be removed, where that can be asked. */
 export function itsMenu(x: ExtensionInfo, remove?: () => void): Items {
     return [
         { label: "Ask for a change…", note: maker(x) ? `${maker(x)} made it` : people.size ? "Any of your assistants can do it" : "In a new chat", icon: "pencil", act: () => tell(document.querySelector<HTMLElement>(`[data-tab="${x.id}"]`) ?? document.body, x.by, `About “${x.name}”: `) },
         x.page ? { label: x.apart ? "Back among the tabs" : "In a window of its own", note: x.apart ? null : "For another screen, for instance", icon: x.apart ? "home" : "out", act: () => ask.apartExtension(x.id, !x.apart) } : null,
+        x.page && !x.view && x.on && rooms.size ? { label: "In a room", note: x.rooms.length ? `Now in ${list(x.rooms.flatMap((r) => rooms.get(r)?.name ?? []))}` : "Beside what's said there", icon: "place", more: true, act: () => next(itsRooms(x)) } : null,
         { label: "Load it again", icon: "again", act: () => ask.againExtension(x.id) },
         { label: "Look inside", note: "Its files", icon: "folder", act: () => bridge.openFolder("extension", x.id) },
         "-",
@@ -85,7 +89,8 @@ export class Slot {
     refresh(): void {
         const x = get(this.id);
         if (!x) return;
-        const is = JSON.stringify([x.version, x.on, x.more, x.wrong, x[this.place], this.stuck === x.version]);
+        // (without a way of its own to show a room, that's its page)
+        const file = x[this.place] ?? x.page, is = JSON.stringify([x.version, x.on, x.more, x.wrong, file, this.stuck === x.version]);
         if (is === this.is) return;
         this.is = is;
         this.frame?.dispose();
@@ -95,7 +100,7 @@ export class Slot {
         if (x.more.length) return fill(this.el, this.changed(x));
         if (x.wrong) return fill(this.el, this.wreck(x, `${x.name} has stopped working`, x.wrong));
         if (this.stuck === x.version) return fill(this.el, this.wreck(x, `${x.name} doesn't answer any more`, "Its page is in the middle of something that never ends."));
-        const f = this.frame = new Frame(x.id, this.place);
+        const f = this.frame = new Frame(x.id, this.place, { file });
         f.onstuck = () => { this.stuck = x.version; this.refresh(); };
         fill(this.el, f.el);
     }

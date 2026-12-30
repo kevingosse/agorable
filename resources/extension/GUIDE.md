@@ -64,10 +64,10 @@ than what they agreed to, it's off until they agree again.
 | `name` | What it's called: letters, digits and spaces |
 | `icon` | One of: calendar, chart, gauge, book, bell, bolt, globe, heart, star, list, chat, folder, gear, search, puzzle, prompt, check, clock, warn |
 | `what` | What it's for, in a few words. The user reads that before they say yes |
-| `page` | A page of its own, in a tab at the top of the window. What's in it is 920 px wide at most, in the middle. For something that needs all the room, such as a board: `body { padding: 22px 26px }`. The user can have it in a window of its own, for another screen: from the menu of that tab, or you do it, with `change` and `{"window": true}` |
+| `page` | A page of its own, in a tab at the top of the window. What's in it is 920 px wide at most, in the middle. For something that needs all the room, such as a board: `body { padding: 22px 26px }`. The user can have it in a window of its own, for another screen: from the menu of that tab, or you do it, with `change` and `{"window": true}`. It can be in a room as well, beside what's said there: from the same menu, or `{"rooms": ["garden"]}`. `agorable.me.place` is `view` there, `agorable.me.where` says which room, and it has 300 px or more |
 | `glance` | Something small that's always there, at the right end of the tabs. It's 30 px high, and as wide as what's in it, 320 px at most |
 | `panel` | Something beside a conversation, 300 px wide. The user opens it with a button above that conversation |
-| `view` | Another way to see a room, next to Chat and Place. What's said there stays beside it. `agorable.me.where` says which room |
+| `view` | Another way to see a room, next to Chat and Place, in all of them. What's said there stays beside it. `agorable.me.where` says which room |
 | `line` | A line above the box of a conversation, for what's going on there. It's as high as what's in it, 160 px at most, and it isn't there while nothing is |
 | `card` | A part of each assistant's card. `agorable.me.who` says whose. As high as what's in it, and not there when nothing is |
 | `attach` | Something more to send along, behind the paperclip of the box: a page where the user picks it, 340 px wide |

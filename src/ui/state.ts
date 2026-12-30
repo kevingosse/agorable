@@ -130,6 +130,8 @@ export const ask = {
     againExtension: call("againExtension") as (id: string) => void,
     /** Its page: in a window of its own, or back among the tabs. */
     apartExtension: call("apartExtension") as (id: string, apart: boolean) => void,
+    /** And in that room, next to Chat and Place, which is how the room is shown from then on; or not any more. */
+    pageInRoom: call("pageInRoom") as (id: string, room: string, is: boolean) => void,
     removeExtension: call("removeExtension") as (id: string) => void,
     /** What extensions have for what's typed in the search box. */
     finds: (words: string) => bridge.call("finds", words) as Promise<Found[]>,

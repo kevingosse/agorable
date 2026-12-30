@@ -121,7 +121,7 @@ export class Talk {
     // ---------- as a chat, as a place, or the way an extension shows it ----------
     /** True: it wasn't shown that way before. */
     private shape(): boolean {
-        const as = this.room?.view ?? "chat", make = home.shown?.(as) ?? null, now = as === "place" || make ? as : "chat";
+        const as = this.room?.view ?? "chat", make = (this.room && home.shown?.(this.room)) || null, now = as === "place" || make ? as : "chat";
         if (now === this.as) return false;
         this.as = now;
         this.el.dataset.mode = make ? "beside" : now;

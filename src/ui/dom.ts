@@ -174,7 +174,11 @@ document.addEventListener("keydown", (e) => {
 }, true);
 window.addEventListener("blur", closeMenus);
 
-export function menu(items: Items, { x, y, up = false, right = false }: Where): void {
+let spot: Where = { x: 0, y: 0 };
+/** Another one where the last one was: for what has more to choose from. */
+export const next = (items: Items): void => menu(items, spot);
+export function menu(items: Items, where: Where): void {
+    const { x, y, up = false, right = false } = spot = where;
     const box = h("div.menu.scrolls", { role: "menu" }, items.map((it) => {
         if (!it) return null;
         if (it === "-") return h("hr");

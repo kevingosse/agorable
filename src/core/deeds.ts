@@ -131,8 +131,8 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
     },
 };
 
-/** As a chat, as a place, and the way that extensions show them. */
-const views = (a: Agora): Record<string, string> => ({ chat: "A chat", place: "A place", ...Object.fromEntries(a.extensions.list().flatMap((x) => (x.on && x.view ? [[partOf(x.id), x.name]] : []))) });
+/** As a chat, as a place, and with what extensions have for them: a way of their own to show a room, or else their page. */
+const views = (a: Agora): Record<string, string> => ({ chat: "A chat", place: "A place", ...Object.fromEntries(a.extensions.list().flatMap((x) => (x.on && (x.view || x.page) ? [[partOf(x.id), x.name]] : []))) });
 /** Those there are, those that extensions bring, and those that were drawn for that room. */
 const pictures = (a: Agora, r: RoomInfo): Record<string, string> => ({ ...PLACES, ...Object.fromEntries([...a.extensions.places, ...r.drawn].map((d) => [d.id, d.name])) });
 const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members" | "drawn">, Field<RoomInfo>> = {
@@ -140,7 +140,7 @@ const ROOM: Record<Exclude<keyof RoomInfo, "id" | "members" | "drawn">, Field<Ro
     name: { about: "what it's called", as: name(30) },
     about: { about: "what it's about, in a few words", as: line(120) },
     scene: { about: "the picture behind it", free: true, choices: ({ a, is }) => pictures(a, is), as: (v, { a, is }) => one(pictures(a, is), v), show: (v: string, a) => PLACES[v] ?? [...a.extensions.places, ...a.allRooms().flatMap((r) => r.drawn)].find((d) => d.id === v)?.name ?? v },
-    view: { about: "how the user sees it: as a chat, as a place where everybody stands and speaks in bubbles, or the way an extension shows it", free: true, choices: ({ a }) => views(a), as: (v, { a }) => one(views(a), v), show: (v: string, a) => views(a)[v] ?? "A chat" },
+    view: { about: "how the user sees it: as a chat, as a place where everybody stands and speaks in bubbles, or with what an extension shows beside what's said there", free: true, choices: ({ a }) => views(a), as: (v, { a }) => one(views(a), v), show: (v: string, a) => views(a)[v] ?? "A chat" },
     color: { about: `its colour, as #RRGGBB. For instance ${COLORS.join(", ")}`, free: true, as: (v) => { if (!/^#[0-9a-f]{6}$/i.test(String(v))) throw new Error("it's written as #4E73D2"); return String(v).toUpperCase(); } },
 };
 
@@ -293,7 +293,7 @@ export class Deeds {
             const r = a.room(m.id);
             return [`${r.name} (id: ${r.id}). With change:`, ...this.fields(ROOM, r, false), "- draw (another picture behind it, that isn't there yet: what it should look like, or what should be different from the one it has, in the user's words. It's drawn in half a minute or so, and they see it before it goes there)", `- members (who's in it besides the user, as a list of ids; or add and remove, for some of them): ${JSON.stringify(r.members)}`].join("\n");
         }
-        if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.page ? `\n- window (whether its page is in a window of its own, for another screen, and not among the tabs): ${x.apart}` : ""}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
+        if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.page ? `\n- window (whether its page is in a window of its own, for another screen, and not among the tabs): ${x.apart}` : ""}${x.page && !x.view ? `\n- rooms (where its page is as well, next to Chat and Place, beside what's said there: a list of ids): ${JSON.stringify(x.rooms)}` : ""}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
         return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : [])].join("\n");
     }
     private isOut(who: string): { out: boolean } { return { out: who in this.a.out }; }
@@ -374,11 +374,16 @@ export class Deeds {
             };
         }
         if (m.kind === "extension") {
-            const x = a.extensions.list().find((e) => e.id === m.id)!, given = to as Args, on = "on" in given ? yes(given.on) : null, apart = "window" in given ? yes(given.window) : null;
-            if (on === null && apart === null) throw new Error('An extension is on or off: {"on": false}. Its page can be in a window of its own: {"window": true}. Its files are for you to change.');
-            // (closing that window undoes it)
+            const x = a.extensions.list().find((e) => e.id === m.id)!, given = to as Args, on = "on" in given ? yes(given.on) : null, apart = "window" in given ? yes(given.window) : null, room = (s: string): string => { const r = a.roomNamed(s.replace(/^room:/i, "")); if (!r) throw new Error(`There's no room called "${s}".`); return r.id; }, rooms = "rooms" in given ? all(given.rooms).map(room) : null;
+            if (on === null && apart === null && !rooms) throw new Error('An extension is on or off: {"on": false}. Its page can be in a window of its own: {"window": true}, and in rooms as well, beside what\'s said there: {"rooms": ["garden"]}. Its files are for you to change.');
+            // (closing that window undoes it, and so does the menu of the page)
+            const come = rooms?.filter((r) => !x.rooms.includes(r)) ?? [], go = rooms ? x.rooms.filter((r) => !rooms.includes(r)) : [], named = (all: string[]): string => list(all.map((r) => a.room(r).name));
+            if (come.length && x.view) throw new Error(`${x.name} has a way of its own to show rooms, so it's next to Chat and Place in all of them. For one that's shown that way: change that room, with {"view": "${partOf(x.id)}"}.`);
             if (apart !== null) a.apartExtension(x.id, apart);
-            if (on === null) return apart === x.apart ? SAME : `The page of ${x.name} is ${apart ? "in a window of its own. When the user closes that, it's back" : "back"} among the tabs.${x.on ? "" : " It isn't on yet, though."}`;
+            for (const r of come) a.pageInRoom(x.id, r, true);
+            for (const r of go) a.pageInRoom(x.id, r, false);
+            const is = [apart === null || apart === x.apart ? "" : apart ? "in a window of its own, and back among the tabs when the user closes that" : "back among the tabs", come.length ? `in ${named(come)}, beside what's said there` : "", go.length ? `not in ${named(go)} any more` : ""].filter(Boolean);
+            if (on === null) return is.length ? `The page of ${x.name} is ${list(is)}.${x.on ? "" : " It isn't on yet, though."}` : SAME;
             if (on === x.on && !x.wrong) return SAME;
             // (what it wants is shown to the user, and that's where they say yes)
             if (on && x.on) { a.againExtension(x.id); return `${x.name} is loaded again. The "agorable log" command says what goes wrong with it, if it does again.`; }

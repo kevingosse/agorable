@@ -42,7 +42,7 @@ const FOUND = 8, SOON = 4000;
 const MANY = 24;
 
 interface Manifest extends Partial<Record<Spot, string>> { name: string; icon: string; what: string; style?: string; rows?: string; finds?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[]; mascots: string[]; places: string[]; runsOn?: RunsOn }
-interface Kept { on: boolean; agreed: string[]; by: string | null; no?: boolean; apart?: boolean }
+interface Kept { on: boolean; agreed: string[]; by: string | null; no?: boolean; apart?: boolean; rooms?: string[] }
 interface One {
     id: string;
     is: Manifest | null;
@@ -308,7 +308,7 @@ export class Extensions {
         return [...this.all.values()].sort((a, b) => a.id.localeCompare(b.id)).map((x) => {
             const k = this.kept[x.id], { icon = "puzzle", what = "", rows, needs = [] } = x.is ?? {}, files = Object.fromEntries(([...SPOTS, "style", "finds"] as const).flatMap((s) => (x.is?.[s] ? [[s, x.is[s]]] : []))), more = k?.on && x.is ? wants(x.is).filter((w) => !k.agreed.includes(w)) : [];
             // (one that's on and can't be read any more is still there, to say so)
-            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...files, ...(rows ? { rows: { title: rows, all: x.rows } } : {}), ...(x.brings ? { runsOn: { command: x.is!.runsOn!.command.join(" "), there: x.brings.there(), site: x.is!.runsOn!.site } } : {}), wrong: x.wrong, version: x.version, count: x.count, apart: !!k?.apart, shows: x.shows, runs: !!x.program };
+            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...files, ...(rows ? { rows: { title: rows, all: x.rows } } : {}), ...(x.brings ? { runsOn: { command: x.is!.runsOn!.command.join(" "), there: x.brings.there(), site: x.is!.runsOn!.site } } : {}), wrong: x.wrong, version: x.version, count: x.count, apart: !!k?.apart, rooms: x.is?.page && !x.is.view ? k?.rooms ?? [] : [], shows: x.shows, runs: !!x.program };
         });
     }
     has(id: string): boolean { return this.all.has(id); }
@@ -333,6 +333,17 @@ export class Extensions {
         this.keep(id, { apart: is });
         this.changed();
     }
+    /** Its page: next to Chat and Place in that room too, or not any more. (One that has a way of its own to show rooms is in all of
+     *  them already.) */
+    inRoom(id: string, room: string, is: boolean): void {
+        const x = this.all.get(id), was = this.kept[id]?.rooms ?? [];
+        if (!x || was.includes(room) === is || (is && x.is?.view)) return;
+        if (is && !x.is?.page) throw new Error(`${x.name} has no page.`);
+        this.keep(id, { rooms: is ? [...was, room] : was.filter((r) => r !== room) });
+        this.changed();
+    }
+    /** That room is gone, and the next one that's called that is another one. */
+    outOf(room: string): void { for (const id of Object.keys(this.kept)) this.inRoom(id, room, false); }
     private keep(id: string, what: Partial<Kept>): void {
         this.kept = { ...this.kept, [id]: { ...(this.kept[id] ?? { on: false, agreed: [], by: null }), ...what } };
         writeJson(this.file, this.kept);

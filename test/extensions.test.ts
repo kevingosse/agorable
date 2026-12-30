@@ -204,12 +204,60 @@ suite("Extensions", { concurrency: 4 }, () => {
         // (nobody has to say yes to that: closing the window undoes it)
         t.a.write(boo, '!tool change {"what":"maps","to":{"window":true}}');
         await until(() => is(t, "maps")!.apart);
-        assert.match((await until(() => t.entries("Boo").find((e) => e.tool === "change"))).text!, /in a window of its own\. When the user closes that/);
+        assert.match((await until(() => t.entries("Boo").find((e) => e.tool === "change"))).text!, /in a window of its own, and back among the tabs when the user closes that\./);
         assert.throws(() => t.a.apartExtension("looks", true), /Looks has no page/);
         await using after = await t.again();
         assert.equal(is(after, "maps")!.apart, true);
         after.a.apartExtension("maps", false);
         assert.equal(is(after, "maps")!.apart, false);
+    });
+
+    test("its page is beside what's said in a room as well, once somebody has put it there", async () => {
+        const t = await agora(), garden = t.a.open({ name: "Garden" }), pier = t.a.open({ name: "The pier" }), boo = t.a.hatch({ name: "Boo" }), view = (id = garden) => t.a.allRooms().find((r) => r.id === id)!.view, last = (tool: string) => t.entries("Boo").findLast((e) => e.tool === tool)?.text ?? "";
+        extension(t.home, "maps", { "extension.json": { name: "Maps", page: "page.html" }, "page.html": "<p>" });
+        extension(t.home, "board", { "extension.json": { name: "Board", page: "page.html", view: "view.html" }, "page.html": "<p>", "view.html": "<p>" });
+        extension(t.home, "looks", { "extension.json": { name: "Looks", style: "style.css" }, "style.css": "" });
+        await until(() => ["maps", "board", "looks"].every((x) => t.a.extensions.has(x)));
+        for (const x of ["maps", "board", "looks"]) t.turnOn(x);
+        t.a.pageInRoom("maps", garden, true);
+        assert.deepEqual([is(t, "maps")!.rooms, view(), view(pier)], [[garden], "x:maps", "chat"]);
+        t.a.changeRoom(garden, { view: "chat" });
+        assert.deepEqual(is(t, "maps")!.rooms, [garden], "it's still one of the ways to see it");
+        t.a.changeRoom(garden, { view: "x:maps" });
+        t.a.pageInRoom("maps", garden, false);
+        assert.deepEqual([is(t, "maps")!.rooms, view()], [[], "chat"]);
+        assert.throws(() => t.a.pageInRoom("looks", garden, true), /Looks has no page/);
+        assert.equal(view(), "chat");
+        // one with a way of its own to show rooms is in all of them, and its page isn't needed there
+        t.a.pageInRoom("board", garden, true);
+        assert.deepEqual([is(t, "board")!.rooms, view()], [[], "x:board"]);
+        // by asking, from either side, and without a question: it only changes what's seen
+        t.a.write(boo, '!tool change {"what":"maps","to":{"rooms":["Garden","pier"]}}');
+        await until(() => /There's no room called "pier"/.test(last("change")));
+        t.a.write(boo, '!tool change {"what":"maps","to":{"rooms":["Garden","The pier"]}}');
+        await until(() => /The page of Maps is in Garden and The pier, beside what's said there\./.test(last("change")));
+        assert.deepEqual([is(t, "maps")!.rooms, view(), view(pier)], [[garden, pier], "x:maps", "x:maps"]);
+        t.a.write(boo, '!tool look_up {"what":"maps"}');
+        await until(() => last("look_up").includes(`beside what's said there: a list of ids): ${JSON.stringify([garden, pier])}`));
+        t.a.write(boo, '!tool change {"what":"maps","to":{"rooms":["The pier"],"window":true}}');
+        await until(() => /in a window of its own, and back among the tabs when the user closes that and not in Garden any more\./.test(last("change")));
+        assert.deepEqual([is(t, "maps")!.apart, is(t, "maps")!.rooms, view()], [true, [pier], "chat"]);
+        t.a.write(boo, '!tool change {"what":"Garden","to":{"view":"Maps"}}');
+        await until(() => view() === "x:maps");
+        assert.deepEqual(is(t, "maps")!.rooms, [pier, garden]);
+        t.a.write(boo, '!tool change {"what":"board","to":{"rooms":["Garden"]}}');
+        await until(() => /in all of them\. For one that's shown that way: change that room, with \{"view": "x:board"\}/.test(last("change")));
+        assert.ok(!t.lines(boo).some((l) => l.asked && l.asked.answer !== "unasked"), "nobody had to say yes");
+        // it's kept; and a room that's gone takes that with it: the next one with that name is another one
+        await t.idle("boo");
+        await using after = await t.again();
+        assert.deepEqual([is(after, "maps")!.rooms, after.a.allRooms().find((r) => r.id === garden)!.view], [[pier, garden], "x:maps"]);
+        await after.a.closeRoom(garden);
+        assert.deepEqual(is(after, "maps")!.rooms, [pier]);
+        // without its page, it isn't anywhere
+        extension(t.home, "maps", { "extension.json": { name: "Maps", glance: "page.html" } });
+        await until(() => is(after, "maps")?.glance);
+        assert.deepEqual(is(after, "maps")!.rooms, []);
     });
 
     test("it does what it's allowed to, and nothing else", async () => {
