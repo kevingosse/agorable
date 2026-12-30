@@ -32,6 +32,7 @@ import { within, writeCommand } from "./reach.ts";
 import { bare, MAC, now, steady, there, tint } from "./windows.ts";
 import type { Was } from "./windows.ts";
 import { written } from "../shared/keys.ts";
+import { afterwards } from "../shared/md.ts";
 import { WINDOW } from "../shared/window.ts";
 import { locked } from "./keys.ts";
 
@@ -219,7 +220,7 @@ function dressTray(a: Agora): void {
         // (one that makes the window unreadable has to be turned off from somewhere else)
         ...looks.map((x) => ({ label: `Without the look of ${x.name}`, click: () => a.turnExtension(x.id, false) })), ...(looks.length ? [{ type: "separator" as const }] : []),
         { label: "New chat", click: () => front("new") }, ...(desktop?.keys === "ours" ? [{ label: `Ask from anywhere (${written(a.settings.askKeys, MAC)})`, click: () => desktop?.ask() }] : []), ...asks.map((c) => ({ label: `“${c.title}” needs your OK`, click: () => front(`chat:${c.id}`) })), { type: "separator" },
-        ...s.slice(0, 20).map((p) => ({ label: `${p.name}: ${p.live.line.toLowerCase()}`.slice(0, 70), click: () => front(p.id) })), ...(s.length ? [{ type: "separator" as const }] : []),
+        ...s.slice(0, 20).map((p) => ({ label: `${p.name}: ${afterwards(p.live.line)}`.slice(0, 70), click: () => front(p.id) })), ...(s.length ? [{ type: "separator" as const }] : []),
         ...away, ...(away.length ? [{ type: "separator" as const }] : []),
         { label: "Quit", click: () => app.quit() },
     ]));

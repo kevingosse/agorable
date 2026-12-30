@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { reason } from "../src/core/extensions.ts";
+import { reason } from "../src/core/running.ts";
 import { chatting } from "../src/core/words.ts";
 import { chatKey, inOrder, SPOTS } from "../src/shared/types.ts";
 import { agora, extension, fromGuide, remove, until } from "./help.ts";
@@ -164,7 +164,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         assert.equal(view(), "place");
         // and one that adds nothing says what it could
         extension(t.home, "board", { "extension.json": { name: "Board" } });
-        await until(() => /it adds nothing\. It has one of these: page, view, glance, panel, line, card, attach, clock, style, program, mascots, places\./.test(is(t, "board")?.wrong ?? ""));
+        await until(() => /it adds nothing\. It has one of these: page, view, glance, panel, line, card, attach, clock, style, program, mascots, places, runsOn\./.test(is(t, "board")?.wrong ?? ""));
         extension(t.home, "board", { "extension.json": { name: "Board", line: "nowhere.html" } });
         await until(() => /"line" is "nowhere.html", and there's no such file/.test(is(t, "board")?.wrong ?? ""));
     });

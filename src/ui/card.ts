@@ -11,11 +11,12 @@ import { lifts } from "./drag.ts";
 import { onCard } from "./extensions.ts";
 import { accentOf, face } from "./look.ts";
 import * as memory from "./memory.ts";
+import { infoOf, programOf } from "./runs.ts";
 import * as sheets from "./sheets.ts";
 import { ask, awake, on, people, rooms, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
 import { which } from "../shared/times.ts";
-import { checks } from "../shared/types.ts";
+import { checks, lentOf } from "../shared/types.ts";
 
 export class Card {
     /** Who it is; what extensions have about it; and how it's set. Those of the middle would begin again if they were drawn again. */
@@ -50,7 +51,7 @@ export class Card {
         const p = people.get(this.id);
         if (!p) return;
         this.body.is(p.live.status);
-        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.permissions] }, settings.permissions, sources, this.memory, [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
+        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.permissions] }, settings.permissions, sources, infoOf(p.harness) ?? null, this.memory, [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
         if (is === this.shown || (at instanceof HTMLTextAreaElement && this.el.contains(at))) return;
         if (JSON.stringify(p.live.status) !== this.status) { this.status = JSON.stringify(p.live.status); void this.remember(); }
         this.shown = is;
@@ -90,7 +91,7 @@ export class Card {
                 h("section", h("h3", "Personality"), this.area(p, "personality", "Personality", { placeholder: "However it likes" })),
                 p.ownMemory ? h("section", h("h3", "Memory"), h("p.dim", "It remembers in its own way, as it did before it came here."), this.keeper(p)) :
                 h("section", h("h3", "Memory"), h("button.its-memory", { title: "Look inside", onclick: () => void memory.inside(p) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Nothing yet"), files ? h("small", `Last written ${when(at)}`) : null), icon("right", 12)), p.folder ? this.keeper(p) : null)));
-        const asks = checks(p.permissions ?? settings.permissions, p.model);
+        const asks = checks(p.permissions ?? settings.permissions, p.model, infoOf(p.harness));
         fill(this.rest,
             h("section", h("h3", "Awake"), seg, h("p.dim", p.always ? "It starts with Agorable, and follows what goes on." : "It costs nothing the rest of the time, and hears nothing. When it's done, it goes back to sleep by itself."),
                 p.always || p.first ? [h("h4", "When it starts by itself"), this.area(p, "first", "What it has to do when it starts by itself", { placeholder: "Nothing: it waits until somebody writes to it" })] : null),
@@ -99,9 +100,9 @@ export class Card {
                 p.times.length ? null : h("p.dim", "Every morning, or on some days. It wakes up for that if it's asleep.")),
             others.length ? this.wakes(p, others) : null,
             rooms.size ? h("section", h("h3", "Rooms"), h("div.chips", [...rooms.values()].map((r) => { const in_ = r.members.includes(p.id); return h("button.chip", { class: in_ ? "on" : "", "aria-pressed": String(in_), onclick: () => (in_ ? ask.leave : ask.join)(r.id, p.id) }, r.name); }))) : null,
-            h("section.card-line", h("h3", "Permissions"), sheets.permissionsChip(p.permissions, (permissions) => set({ permissions }), settings.permissions, p.model)),
+            h("section.card-line", h("h3", "Permissions"), sheets.permissionsChip(p.permissions, (permissions) => set({ permissions }), settings.permissions, p.model, p.harness)),
             p.live.permissions && p.live.permissions !== asks ? h("p.dim.for-now", `Until it goes to sleep, it runs with “${sheets.PERMISSIONS[p.live.permissions].name}”.`)
-                : asks !== (p.permissions ?? settings.permissions) ? h("p.dim.for-now", "It can't decide by itself with this model: nobody could check what looks risky.") : null,
+                : asks !== (p.permissions ?? settings.permissions) ? h("p.dim.for-now", `It can't decide by itself ${lentOf(p.model) ? "with this model" : `on ${programOf(p.harness)}`}: nobody could check what looks risky.`) : null,
             h("section.card-line", h("h3", "Works on"), sheets.folderChip(p.folder, (folder) => set({ folder }), 22)),
             h("section.card-line", h("h3", "Runs on"), sheets.modelChip(p, (x) => set(x))),
             h("section.card-line", h("h3", "After a restart"), h("button.chip.resumes", { title: "When Agorable is closed while it's awake, and opened again", onclick: (e: MouseEvent) => menu([

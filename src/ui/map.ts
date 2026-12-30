@@ -38,6 +38,7 @@ const PLACES: Record<string, Place> = {
 const MORE: [Icon, string, string][] = [
     ["clock", mac ? "In the menu bar" : "Next to the clock", `${mac ? "In the menu bar" : "Next to the clock"}, also when the window is closed, show me `], ["card", "On their cards", "On the card of each assistant, show me "], ["bolt", "Something they can do", "I'd like my assistants to be able to "],
     ["bell", "When something happens", "Each time that "], ["brush", "Colours, and how it all looks", "I'd like Agorable to look "], ["heart", "Mascots and places", "I'd like a mascot that looks like "],
+    ["prompt", "Another program to run on", "I'd like assistants to be able to run on "],
 ];
 
 let open: { el: HTMLElement } | null = null;

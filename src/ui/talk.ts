@@ -7,7 +7,7 @@
 // stays where it is, and what's said goes up in the sky, which it lets through.
 
 import { button, capital, fill, h, hour, icon, line as inline, list, low, md, menu, near, paint, plain, redraws, sameDay, time, when } from "./dom.ts";
-import { brief, flat, isShort } from "./asks.ts";
+import { brief, choices, flat, isShort } from "./asks.ts";
 import { composer, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
 import { attached } from "./files.ts";
@@ -15,8 +15,8 @@ import { accentOf, face, sight, tile } from "./look.ts";
 import { there as home } from "./there.ts";
 import type { Part as Piece } from "./there.ts";
 import { Place } from "./place.ts";
-import { starter } from "./runs.ts";
-import { ask, awake, chatAt, harnesses, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
+import { programOf, starter } from "./runs.ts";
+import { ask, awake, chatAt, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { query } from "../shared/find.ts";
 import { inOrder } from "../shared/types.ts";
@@ -370,8 +370,7 @@ export class Talk {
         const q = p.live.ask;
         if (!q) return null;
         const say = (a: "yes" | "no" | "always") => () => ask.answer(p.id, q.id, a), trust = q.kind === "trust", unchecked = q.kind === "unchecked";
-        if (q.kind === "choice") return h("div.msg.ask-card", h("p", h("b", "The program it runs on asks:")), h("div.ask-screen", q.detail),
-            h("div.ask-options", (q.options ?? []).map((o, i) => h("button.btn", { onclick: () => ask.answer(p.id, q.id, i) }, o))));
+        if (q.kind === "choice") return h("div.msg.ask-card", h("p", h("b", q.what)), h("div.ask-screen", q.detail), choices(p.id, q));
         const lines = (s: string, cls: string): HTMLElement[] => (s ? s.split("\n").map((l) => h("div", { class: cls }, l || " ")) : []);
         if (unchecked) return h("div.msg.ask-card", h("p", h("b", `Should ${p.name} never ask? `), "You chose that on its card or in the settings, and the program it runs on wants to be sure. Nothing it does will be checked, and what it breaks stays broken."),
             h("div.ask-buttons", h("button.btn", { onclick: say("no") }, "No"), h("button.btn.danger", { onclick: say("yes") }, "Yes, I accept")));
@@ -381,16 +380,19 @@ export class Talk {
         return h("div.msg.ask-card",
             h("p", h("b", "May I? "), trust ? "Work in this folder. Say yes only if you trust what's in it: some files can run commands without asking." : `${q.what}:`),
             h("div.ask-cmd", h("code", q.detail)), diff,
-            h("div.ask-buttons", h("button.btn.main", { onclick: say("yes") }, trust ? "I trust it" : "Go ahead"), q.always ? h("button.btn", { onclick: say("always"), title: q.kind === "wake" ? "It won't ask again for that one" : "It won't ask again for that, in this folder" }, "Always") : null, h("button.btn", { onclick: say("no") }, "No")));
+            h("div.ask-buttons", h("button.btn.main", { onclick: say("yes") }, trust ? "I trust it" : "Go ahead"), q.always ? h("button.btn", { onclick: say("always"), title: q.kind === "wake" ? "It won't ask again for that one" : q.says ? `As ${programOf(p.harness)} puts it` : "It won't ask again for that, in this folder" }, q.says ?? "Always") : null, h("button.btn", { onclick: say("no") }, "No")));
     }
     private alone(p: Other): HTMLElement {
-        const { status, line: doing, stuck, waiting, needs } = p.live, program = harnesses.find((x) => x.id === p.harness)?.program ?? "the program it runs on";
+        const { status, line: doing, stuck, waiting, needs } = p.live, program = programOf(p.harness, "the program it runs on");
         // (its terminal comes up by itself: this is for whoever went back)
         if (needs === "terminal") return h("div.now-line.warn", icon("warn", 14), h("b", `${program} has something for you to do first`), h("span.grow"), h("button.btn.small.main", { onclick: () => home.terminal(p.id) }, "Show me"));
+        if (needs === "browser") return h("div.now-line.warn", icon("warn", 14), h("b", `Sign in on the page that ${program} has opened`), h("span.grow"), h("button.btn.small", { title: "If it's closed, or if there's none", onclick: () => ask.signIn(p.id) }, "Open it again"));
+        // (it's being asked how, right above)
+        if (p.live.ask?.kind === "choice") return h("div.now-line");
         if (needs === "sign-in") return h("div.now-line.warn", icon("warn", 14), h("b", `Sign in, and ${p.name} can answer`), h("span.grow"), h("button.btn.small.main.sign-in", { onclick: () => ask.signIn(p.id) }, "Sign in"));
         // It should have got something by now, or have started. The reason is on its screen.
-        if (stuck) return h("div.now-line.warn", icon("warn", 14), h("b", status === "starting" ? `${capital(p.name)} doesn't start` : `${capital(p.name)} hasn't got ${waiting.length > 1 ? "your messages" : "your message"}`), h("span.grow"),
-            status === "starting" ? null : h("button.btn.small", { onclick: () => ask.again(p.id) }, "Send again"), h("button.btn.small", { onclick: () => home.terminal(p.id) }, "See why"));
+        if (stuck) return h("div.now-line.warn", icon("warn", 14), h("b", status === "starting" ? `${capital(p.name)} ${p.live.terminal ? "doesn't start" : "takes long to start"}` : `${capital(p.name)} hasn't got ${waiting.length > 1 ? "your messages" : "your message"}`), h("span.grow"),
+            status === "starting" ? null : h("button.btn.small", { onclick: () => ask.again(p.id) }, "Send again"), p.live.terminal ? h("button.btn.small", { onclick: () => home.terminal(p.id) }, "See why") : null);
         if (status === "thinking" || status === "starting") return h("div.now-line", h("i.dots3"), this.now ? "Writing" : this.chat && status === "starting" ? "Starting" : doing, h("span.grow"), status === "thinking" ? this.stop(p) : null);
         if (status === "working") return h("div.now-line", h("b", { html: inline(doing) }), h("span.grow"), this.stop(p));
         const enough = status === "idle" && p.rests;

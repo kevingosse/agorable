@@ -45,6 +45,11 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
     const call = <T = any>(method: string, ...args: unknown[]): Promise<T> => page.evaluate(([m, a]) => (window as any).agorable.call(m, ...a), [method, args] as const) as Promise<T>;
     return {
         call,
+        /** Until that's true of all that the window knows. (page.waitForFunction doesn't wait for a promise to be true, only to be there.) */
+        async has(what: (all: any) => unknown): Promise<void> {
+            for (const end = Date.now() + 15_000; Date.now() < end;) { if (what(await call("snapshot"))) return; await page.waitForTimeout(40); }
+            throw new Error(`That never happened: ${what.toString()}`);
+        },
         /** Until it has nothing left to do, and has got everything. */
         async idle(id: string): Promise<void> {
             for (const end = Date.now() + 15_000; Date.now() < end;) { const { live } = (await call("snapshot")).assistants.find((x: { id: string }) => x.id === id); if (live.status === "idle" && !live.waiting.length) return; await page.waitForTimeout(40); }

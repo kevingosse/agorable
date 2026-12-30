@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What the programs that assistants run on have in common, whoever made them: how they're found and started, how what they do
+// What the programs that assistants run on have in common, whoever made them: how they're found, started and ended, how what they do
 // is said in Agorable's words, and how a question on their screen is read.
 
 import * as cp from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Gate, Seen } from "./harness.ts";
+import type { Gate, Launch, Seen } from "./harness.ts";
 
 export const WINDOWS = process.platform === "win32";
 /** In seconds: a question can wait for the user that long. */
@@ -26,17 +26,48 @@ export function locate(name: string, said: string, more: string[] = []): string 
     return dirs.filter(Boolean).flatMap((d) => names.map((n) => path.join(d, n))).find((f) => fs.existsSync(f)) ?? null;
 }
 
-/** A script, for tests, or a .cmd have to be run by something. */
-export function runWith(file: string, args: string[]): { file: string; args: string[] } {
-    if (/\.[cm]?js$/.test(file)) return { file: process.execPath, args: [file, ...args] };
-    if (/\.cmd$/i.test(file)) return { file: "cmd.exe", args: ["/d", "/c", file, ...args] };
-    return { file, args };
-}
+/** What the system is given to start. A text instead of a list is all of the line, and goes there as it is. */
+export interface Run { file: string; args: string[] | string }
 
+/** cmd.exe looks for signs of its own before anybody else reads the line, and what's after an "&" would be another command. So what
+ *  has one is in quotes, and a quote in there is said twice then, or when it's without another: nothing is left open. (For a "%"
+ *  there's one, and then nothing at all of a variable that's always there.) */
+function forCmd(a: string): string {
+    if (/^[\w#$*+\-./:?@\\]*[\w#$*+\-./:?@]$/.test(a)) return a;
+    const quote = /[&|<>^()%!]/.test(a) || a.split('"').length % 2 === 0 ? '""' : '\\"';
+    return `"${a.replace(/[\r\n]+/g, " ").replace(/(\\*)("|$)/g, (_, b: string, q: string) => b + b + (q && quote)).replaceAll("%", "%%cd:~,%")}"`;
+}
+const byCmd = (file: string, args: string[]): Run => ({ file: "cmd.exe", args: `/d /e:ON /v:OFF /s /c "${[file, ...args].map(forCmd).join(" ")}"` });
+
+/** What runs that: a script needs Node, and a .cmd needs cmd.exe. But what npm writes in one only says which script Node is to run,
+ *  and nothing has to be in between for that. */
+export function runWith(file: string, args: string[]): Run {
+    if (/\.[cm]?js$/.test(file)) return { file: process.execPath, args: [file, ...args] };
+    if (!/\.(cmd|bat)$/i.test(file)) return { file, args };
+    let text = "";
+    try { text = fs.readFileSync(file, "utf8"); } catch { /* whoever starts it is told */ }
+    const dir = path.dirname(file), [, first = "", script] = /"%_prog%"([^"%\r\n]*)"%dp0%\\([^"%\r\n]+)" %\*\s*$/.exec(text) ?? [];
+    const node = script ? [path.join(dir, "node.exe"), locate("node", "") ?? ""].find((f) => f.endsWith(".exe") && fs.existsSync(f)) : null;
+    return node ? { file: node, args: [...first.split(/\s+/).filter(Boolean), path.join(dir, script!), ...args] } : byCmd(file, args);
+}
+/** The same, in a terminal. On Windows, Electron only finds the one it's started in when something else that's in there starts it.
+ *  (What's typed there is another matter: see resources/extension/node.cjs.) */
+export function inTerminal(file: string, args: string[]): Run {
+    const run = runWith(file, args);
+    return WINDOWS && process.versions.electron && run.file === process.execPath && typeof run.args !== "string" ? byCmd(run.file, run.args) : run;
+}
+const asIs = ({ args }: Run): { windowsHide: true; windowsVerbatimArguments: boolean } => ({ windowsHide: true, windowsVerbatimArguments: typeof args === "string" });
+
+/** One that's spoken to on its input and its output. It leads a group of its own, where there's such a thing: it's ended with all that
+ *  it has started. */
+export function piped({ file, args, cwd, env }: Omit<Launch, "cwd"> & { cwd?: string }): cp.ChildProcessWithoutNullStreams {
+    const run = runWith(file, args);
+    return cp.spawn(run.file, [run.args].flat(), { ...asIs(run), ...(cwd ? { cwd } : {}), env, stdio: ["pipe", "pipe", "pipe"], detached: !WINDOWS });
+}
 /** What it prints when it's asked something, and nothing if that goes wrong. */
 export function printed(file: string, args: string[], { env = {}, ms = 15_000 }: { env?: Record<string, string>; ms?: number } = {}): Promise<{ ok: boolean; out: string }> {
     const run = runWith(file, args);
-    return new Promise((done) => { cp.execFile(run.file, run.args, { timeout: ms, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1", ...env } }, (err, out) => done({ ok: !err, out })).stdin?.end(); });
+    return new Promise((done) => { cp.execFile(run.file, [run.args].flat(), { ...asIs(run), timeout: ms, maxBuffer: 8 * 1024 * 1024, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1", ...env } }, (err, out) => done({ ok: !err, out })).stdin?.end(); });
 }
 /** Its version, empty when it doesn't say, or null when it doesn't even start. */
 export async function versionOf(file: string): Promise<string | null> {
@@ -63,6 +94,25 @@ export function around(more: Record<string, string>, { bin, url, key }: { bin: s
 }
 /** For the programs whose hooks are commands: one that brings what a hook says here, and prints the answer. */
 export const hookCommand = (bin: string, event: string): string => (WINDOWS ? `agorable hook ${event}` : `/bin/sh '${path.join(bin, "agorable").replaceAll("'", "'\\''")}' hook ${event}`);
+
+// ---------- one that's spoken to on its input and its output ----------
+
+/** Each line that comes from there, as soon as all of it is there. */
+export function byLine(from: NodeJS.ReadableStream, each: (line: string) => void): void {
+    let text = "";
+    from.setEncoding("utf8");
+    from.on("data", (d: string) => { text += d; const all = text.split("\n"); text = all.pop()!; for (const l of all) if (l.trim()) each(l.trimEnd()); }).on("end", () => { if (text.trim()) each(text.trimEnd()); });
+}
+/** What went wrong, out of the last lines that a program printed: the error itself, and where, without what's around it. */
+export function reason(lines: string[]): string {
+    const mine = lines.filter((l) => !/^Node\.js v|\((node:|.*[\\/]node_modules[\\/])|^\s+at node:|^\s*$/.test(l)), at = mine.findLastIndex((l) => /^\s*(Uncaught )?[\w.]*(Error|Exception)\b/.test(l));
+    return (at < 0 ? mine.slice(-6) : mine.slice(at, at + 5)).join("\n").trim();
+}
+/** Ends a program, and those it started. */
+export function endAll(pid: number): void {
+    if (WINDOWS) { cp.spawn("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" }).on("error", () => {}); return; }
+    try { process.kill(-pid, "SIGKILL"); } catch { /* it ended meanwhile */ }
+}
 
 // ---------- words ----------
 
@@ -202,6 +252,12 @@ export function within(file: string, folder: string): boolean {
     const on = path.relative(folder, file);
     return !!on && on.split(path.sep)[0] !== ".." && !path.isAbsolute(on);
 }
+
+const itself = (folder: string): string => really(folder) || path.resolve(folder);
+/** The same, wherever links lead. The folder isn't in itself. */
+export const isIn = (file: string, folder: string): boolean => { const at = really(file); return !!at && within(at, itself(folder)); };
+/** Whether it's that one, or in there. */
+export const isOrIn = (file: string, folder: string): boolean => { const at = really(file); return !!at && (within(at, itself(folder)) || !path.relative(at, itself(folder))); };
 
 /** The repository that a folder is in, whichever of its worktrees that is, or the folder itself. */
 export function repository(folder: string): string {

@@ -17,6 +17,7 @@ import * as sheets from "./sheets.ts";
 import { get } from "./slot.ts";
 import { ask, awake, chatAt, chats, cmd, extensions, on, out, people, read, roomAt, rooms, settings, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
+import { uncoded } from "../shared/md.ts";
 import { arranged, partOf } from "../shared/parts.ts";
 import type { ExtensionInfo, RoomInfo, Row } from "../shared/types.ts";
 import { chatKey, isRecent, roomKey } from "../shared/types.ts";
@@ -117,10 +118,10 @@ const count = (id: string): HTMLElement => h("i.unread", unread.has(id) ? String
 function personRow(p: Person): HTMLElement {
     const items = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
     const el = row(p.id, "agent", () => home.show(p.id), items,
-        h("span.row-pic", tile(p, 26, p.live.status)), h("span.row-words", h("b.row-name", p.name), h("span.row-line", awake(p) ? p.live.line : p.job)),
+        h("span.row-pic", tile(p, 26, p.live.status)), h("span.row-words", h("b.row-name", p.name), h("span.row-line", awake(p) ? uncoded(p.live.line) : p.job)),
         h("span.row-end", outside(p.id), count(p.id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = p.live.status;
-    el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? p.live.line : p.job}` : p.job;
+    el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? uncoded(p.live.line) : p.job}` : p.job;
     paint(el, accentOf(p.species, p.coat));
     lifts(el, p.id, () => people.get(p.id) ?? p);
     return el;

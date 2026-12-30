@@ -22,6 +22,7 @@ import { lifts } from "./drag.ts";
 import { awake, members, on, out, people, roomAt } from "./state.ts";
 import type { Person } from "./state.ts";
 import { there } from "./there.ts";
+import { afterwards } from "../shared/md.ts";
 import type { Line, RoomInfo } from "../shared/types.ts";
 
 /** What it needs of the conversation that it's in. */
@@ -348,4 +349,4 @@ export class Place {
     private untag(): void { this.tag?.el.remove(); this.tag = null; }
 }
 /** What it's up to, in a few words; or what it's for, when that's nothing. */
-const up = (p: Person): string => (p.live.status === "asleep" ? "asleep" : p.live.status === "idle" ? plain(p.job) || "awake" : p.live.status === "asking" ? "needs your OK" : plain(p.live.line).toLowerCase());
+const up = (p: Person): string => (p.live.status === "asleep" ? "asleep" : p.live.status === "idle" ? plain(p.job) || "awake" : p.live.status === "asking" ? "needs your OK" : afterwards(p.live.line));

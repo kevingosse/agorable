@@ -14,7 +14,6 @@
 // is left out when a version doesn't want it. Unknown settings only bring a warning when they're given with a conversation. On
 // the command line they'd be an error: there's nothing there that may go away.
 
-import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -23,7 +22,7 @@ import type { Harness, Launch, Link, Report, Seen, Served, Start } from "./harne
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { around, asking, base, besides, changing, cleanEnv, doing, locate, printed, runWith, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { around, asking, base, besides, changing, cleanEnv, doing, isIn, isOrIn, locate, piped, printed, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
 const NAME = "Codex";
@@ -232,9 +231,8 @@ function connect(at: string, door: string, hear: (m: Message) => void, lost: () 
 
 async function join(at: string, door: string, s: Start, view: () => Launch, ears: Parameters<Served["join"]>[1]): Promise<Link> {
     const { own, cwd, chat, name, model, lent, permissions, guarded, hidden, resume } = s, k = fresh("", cwd), open = new Map<string, AbortController>(), level = LEVELS[permissions];
-    const inside = (file: string, dir: string): boolean => { const to = path.relative(dir, file); return !!to && !to.startsWith("..") && !path.isAbsolute(to); };
     // (where its own sandbox isn't there, it asks about each file: Agorable knows what the user has said about those)
-    const may = (all: Change[]): boolean => all.length > 0 && all.flatMap((c) => [c.path, ...(c.kind.move_path ? [c.kind.move_path] : [])]).every((f) => (inside(f, own) || permissions === "edits" && inside(f, cwd)) && ![...guarded, ...hidden].some((g) => path.resolve(g) === path.resolve(f) || inside(f, g)));
+    const may = (all: Change[]): boolean => all.length > 0 && all.flatMap((c) => [c.path, ...(c.kind.move_path ? [c.kind.move_path] : [])]).every((f) => (isIn(f, own) || permissions === "edits" && isIn(f, cwd)) && ![...guarded, ...hidden].some((g) => isOrIn(f, g)));
     const wire = await connect(at, door, (m) => {
         const { id, method, params: p } = m;
         if (method === "serverRequest/resolved") { open.get(String(p.requestId))?.abort(); open.delete(String(p.requestId)); return; }
@@ -301,10 +299,10 @@ async function join(at: string, door: string, s: Start, view: () => Launch, ears
 
 /** Its models. It only tells them to somebody who has joined, so that's done for a moment. */
 function models(file: string): Promise<HarnessInfo["models"]> {
-    const run = runWith(file, ["app-server"]);
     return new Promise((done) => {
-        const p = spawn(run.file, run.args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }), ask = (id: number, method: string, params: Json): void => { p.stdin.write(`${JSON.stringify({ id, method, params })}\n`); };
+        const p = piped({ file, args: ["app-server"], env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }), ask = (id: number, method: string, params: Json): void => { p.stdin.write(`${JSON.stringify({ id, method, params })}\n`); };
         let out = "";
+        p.stderr.resume();
         const late = setTimeout(() => p.stdin.end(), 15_000), end = (all: HarnessInfo["models"]): void => { clearTimeout(late); p.stdin.end(); done(all); };
         p.on("error", () => end([])).on("close", () => end([]));
         p.stdin.on("error", () => {});
@@ -359,9 +357,9 @@ export const codex: Harness = {
         // (what opens that door isn't in the environment of its server: its commands are started with that, and one of them could say
         // yes to its own questions)
         const file = there(program, NAME), door = randomBytes(32).toString("hex"), env = around(start.env, start);
-        const from = elsewhere(start.lent), view = (): Launch => ({ ...runWith(file, from), cwd: start.cwd, env: { ...env, AGORABLE_DOOR: door } });
+        const from = elsewhere(start.lent), view = (): Launch => ({ file, args: from, cwd: start.cwd, env: { ...env, AGORABLE_DOOR: door } });
         return {
-            ...runWith(file, ["app-server", "--listen", "ws://127.0.0.1:0", "--ws-auth", "capability-token", "--ws-token-sha256", createHash("sha256").update(door).digest("hex"), ...from, ...start.options]), cwd: start.cwd, env,
+            file, args: ["app-server", "--listen", "ws://127.0.0.1:0", "--ws-auth", "capability-token", "--ws-token-sha256", createHash("sha256").update(door).digest("hex"), ...from, ...start.options], cwd: start.cwd, env,
             served: { at: (screen) => /ws:\/\/127\.0\.0\.1:\d+/.exec(screen)?.[0] ?? null, join: (at, ears) => join(at, door, start, view, ears) },
         };
     },
@@ -381,7 +379,7 @@ export const codex: Harness = {
     once({ cwd, model, lent, permissions, options, env, plain }) {
         const how = plain ? ["--sandbox", "read-only"] : { auto: ["--approve-for-me"], edits: ["--sandbox", "workspace-write"], ask: ["--sandbox", "read-only"], never: ["--dangerously-bypass-approvals-and-sandbox"] }[permissions];
         return {
-            ...runWith(there(program, NAME), ["exec", "--json", "--ephemeral", "--skip-git-repo-check", ...(boxed ? ["-c", "features.prefer_mxc=true"] : []), ...how, ...elsewhere(lent), ...(lent ? ["-c", `model_context_window=${lent.room}`, "--model", lent.name] : model === "default" ? [] : ["--model", model]), ...options, "-"]), cwd, env: { ...withEnv(cleanEnv(), env), ...(lent ? { AGORABLE_KEY: lent.key } : {}) },
+            file: there(program, NAME), args: ["exec", "--json", "--ephemeral", "--skip-git-repo-check", ...(boxed ? ["-c", "features.prefer_mxc=true"] : []), ...how, ...elsewhere(lent), ...(lent ? ["-c", `model_context_window=${lent.room}`, "--model", lent.name] : model === "default" ? [] : ["--model", model]), ...options, "-"], cwd, env: { ...withEnv(cleanEnv(), env), ...(lent ? { AGORABLE_KEY: lent.key } : {}) },
             // (after a command in Windows' sandbox, it can take it most of a minute to end)
             whole: (out) => /^\{"type":"turn\.(completed|failed)"/m.test(out),
             read(out) {

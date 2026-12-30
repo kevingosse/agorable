@@ -16,7 +16,7 @@ import { know, owl, view } from "./look.ts";
 import * as home from "./home.ts";
 import * as map from "./map.ts";
 import * as sheets from "./sheets.ts";
-import { ails, get, itsMenu, mark, Slot, tell, wants } from "./slot.ts";
+import { ails, get, itsMenu, lacking, mark, Slot, tell, wants } from "./slot.ts";
 import { ask, bridge, extensions, isThere, looks, mac, on, people, settings, unread } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
 import { isPath } from "../shared/md.ts";
@@ -203,10 +203,10 @@ export class Offer {
         const settled = !x || x.no || x.on;
         this.el.classList.toggle("settled", settled);
         if (!x) return fill(this.el, icon("close", 13), h("span", "It isn't there any more"));
-        if (x.on) return fill(this.el, icon("check", 13), h("span", `${x.name} is on`), x.page ? h("button.inline", { onclick: () => home.tab(x.id) }, "Show it") : null, h("button.inline", { onclick: () => ask.turnExtension(x.id, false) }, "Turn it off"));
+        if (x.on) return fill(this.el, icon("check", 13), h("span", !x.runsOn ? `${x.name} is on` : x.runsOn.there ? `${x.name} is on: assistants and chats can run on it` : `${x.name} is on, but it isn't on this computer yet`), lacking(x), x.page ? h("button.inline", { onclick: () => home.tab(x.id) }, "Show it") : null, h("button.inline", { onclick: () => ask.turnExtension(x.id, false) }, "Turn it off"));
         if (x.no) return fill(this.el, icon("close", 13), h("span", `${x.name} is off`), h("button.inline", { onclick: () => ask.turnExtension(x.id, true) }, "Turn it on"));
         const look = looks.find((l) => l.of === x.id), { mascots = [], places = [] } = look ?? {};
-        const adds = ADDS.filter(([spot]) => x[spot]), shows = adds[0]?.[0] ?? null, where = [...adds.map(([, words]) => words), mascots.length ? several(mascots.length, "a mascot", "mascots") : "", places.length ? several(places.length, "a place for your rooms", "places for your rooms") : "", x.rows ? `“${x.rows.title}” in the list` : "", x.finds ? `“${x.finds}” in the search` : "", x.style ? "another look" : ""].filter(Boolean);
+        const adds = ADDS.filter(([spot]) => x[spot]), shows = adds[0]?.[0] ?? null, where = [...adds.map(([, words]) => words), x.runsOn ? "a program for assistants to run on" : "", mascots.length ? several(mascots.length, "a mascot", "mascots") : "", places.length ? several(places.length, "a place for your rooms", "places for your rooms") : "", x.rows ? `“${x.rows.title}” in the list` : "", x.finds ? `“${x.finds}” in the search` : "", x.style ? "another look" : ""].filter(Boolean);
         if (shows && !x.wrong) {
             const f = this.frame = new Frame(x.id, shows), i = f.el.firstElementChild as HTMLElement;
             f.el.inert = true;
@@ -215,7 +215,7 @@ export class Offer {
         }
         if (look && !x.wrong) this.parade = new Parade(x.id);
         fill(this.el, h("header", mark(x, 18), h("b", x.name), where.length ? h("span.dim", `Adds ${list(where)}`) : null), x.what ? h("p", x.what) : null, this.frame ? h("div.x-preview", { data: { place: shows! } }, this.frame.el) : null, this.parade?.el ?? null,
-            x.wrong ? h("p.wrong", x.wrong) : [h("h4", x.more.length ? "It wants more than before" : "What it wants"), wants(x.more.length ? x.more : x.wants)],
+            x.wrong ? h("p.wrong", x.wrong) : [h("h4", x.more.length ? "It wants more than before" : "What it wants"), wants(x.more.length ? x.more : x.wants), lacking(x) ? h("p.x-lacks", icon("warn", 14), `${x.name} isn't on this computer yet. `, lacking(x)) : null],
             h("div.offers", h("button.btn.small.main", { disabled: !!x.wrong, onclick: () => ask.turnExtension(x.id, true) }, "Add it"), h("button.btn.small", { onclick: () => bridge.openFolder("extension", x.id) }, "Look inside"), h("button.btn.small", { onclick: () => ask.turnExtension(x.id, false) }, "No")));
     }
 }
@@ -289,11 +289,13 @@ export class Drawn {
 export function rows(): HTMLElement[] {
     return [
         h("h3.set-title", "Added to Agorable"),
-        ...extensions.map((x) => h("div.set-row.ext", { data: { ext: x.id } }, h("span.x-mark", mark(x)), h("span", h("b", x.name), h("small", { class: ails(x) ? "bad" : "" }, x.wrong ? "It has stopped working" : x.more.length ? "It wants more than before" : x.what || "It doesn't say what it's for")),
+        ...extensions.map((x) => h("div.set-row.ext", { data: { ext: x.id } }, h("span.x-mark", mark(x)), h("span", h("b", x.name), h("small", { class: ails(x) ? "bad" : "" }, x.wrong ? "It has stopped working" : x.more.length ? "It wants more than before" : x.on && x.runsOn && !x.runsOn.there ? "It's on, but it isn't on this computer yet" : x.what || "It doesn't say what it's for")),
             h("button.switch", { role: "switch", "aria-checked": String(x.on), "aria-label": x.name, onclick: () => (x.on ? ask.turnExtension(x.id, false) : sheets.turnOn(x)) }, h("i")),
             h("button.icon-btn", { "aria-label": `More about ${x.name}`, onclick: (e: MouseEvent) => menu(its(x), near(e, { right: true })) }, icon("dots", 16)))),
         h("div.set-row", h("span", h("b", extensions.length ? "Something more" : "A page of your own, another look…"), h("small", "You point at where you'd like it, and you say what")), h("button.btn.small", { onclick: () => void map.show() }, "Show me where…")),
     ];
 }
 /** What the user agrees to, when it's turned on from there. */
-export const agrees = (x: ExtensionInfo): HTMLElement => h("div", x.what ? h("p", x.what) : null, h("h4", "What it wants"), wants(x.wants));
+export const agrees = (x: ExtensionInfo): HTMLElement => h("div", x.what ? h("p", x.what) : null, h("h4", "What it wants"), wants(x.wants), lacking(x) ? h("p.x-lacks", icon("warn", 14), `${x.name} isn't on this computer yet. `, lacking(x)) : null);
+// (they went to get it, and here they are again)
+window.addEventListener("focus", () => { if (extensions.some((x) => x.runsOn && !x.runsOn.there)) void ask.look().catch(() => {}); });

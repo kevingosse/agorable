@@ -3,16 +3,21 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // What Agorable needs to know about a program that assistants and chats can run on. One file for each (claude.ts,
-// antigravity.ts…); the rest of Agorable doesn't know which one it's talking to.
+// antigravity.ts…), and one for all those that extensions bring (acp.ts); the rest of Agorable doesn't know which one it's
+// talking to.
 //
 // They're not alike. Some tell all they do with hooks, for others a part of it is only on their screen, or in what they write
 // down as they go. Some take a message at any time, some along with the answer to a hook, and some only when it's typed. And
-// some have a server that Agorable joins, where everything is said and told (see Served).
+// some have a server that Agorable joins, or are spoken to on their input and output, where everything is said and told (see
+// Served).
 
+import type { ChildProcess } from "node:child_process";
 import type { Ask, HarnessInfo, Permissions } from "../shared/types.ts";
+import type { Tool } from "./server.ts";
 import type { Lent, Speech } from "./sources.ts";
 
 export interface Launch {
+    /** The program, or a script or a .cmd: what that takes to run is found out when it's started (see running.ts). */
     file: string;
     args: string[];
     cwd: string;
@@ -58,6 +63,8 @@ export interface Start {
     /** Agorable's own server, for tools and hooks, and the key that says who's calling. */
     url: string;
     key: string;
+    /** The tools that it finds there. */
+    tools(): Tool[];
 }
 
 /** What the user is shown when it asks about something. */
@@ -77,8 +84,8 @@ type Told =
     | { is: "tool"; id: string; what: string | null; asks?: Seen }
     /** That's over, whether it went well or not. */
     | { is: "tool-over"; id: string }
-    /** It asks for permission. The answer goes back to it. */
-    | { is: "asks"; what: string; detail: string; always: boolean; change?: Ask["change"]; reply: (yes: "yes" | "no" | "always") => unknown }
+    /** It asks for permission. The answer goes back to it. says: what its own answer for "always" is called (see Ask). */
+    | { is: "asks"; what: string; detail: string; always: boolean; says?: string; change?: Ask["change"]; reply: (yes: "yes" | "no" | "always") => unknown }
     /** It wanted to do that, and the program blocked it without asking anybody. */
     | { is: "blocked"; id: string; what: string; detail: string; why: string }
     /** It's writing. text: what comes after the piece before. Another id is another message. more: it goes on after that, with a
@@ -120,17 +127,27 @@ export interface Gate {
  *  typed, and nothing is read from a screen. What `launch` gives starts that server. Its terminal is another one who joins, and
  *  it's only started once somebody wants to look. */
 export interface Served {
-    /** Where it listens, once that's on its screen. */
-    at(screen: string): string | null;
-    /** tell: for all that it tells and all that it asks, and resolves to the answer. gone: that was answered in its terminal. lost: the
-     *  connection is broken. What's in the way is thrown. */
-    join(at: string, ears: { tell(r: Report, gone?: AbortSignal): Promise<unknown>; lost(): void }): Promise<Link>;
+    /** Where it listens, once that's on its screen. Left out: it has no server, and no terminal. It's started when it's joined, and
+     *  nobody but Agorable speaks with it, on its input and its output. */
+    at?(screen: string): string | null;
+    /** tell: for all that it tells and all that it asks, and resolves to the answer. gone: that was answered in its terminal, or
+     *  nobody waits for it any more. lost: the connection is broken, with why when that's known. What's in the way is thrown. */
+    join(at: string, ears: { tell(r: Report, gone?: AbortSignal): Promise<unknown>; lost(why?: string): void }): Promise<Link>;
+    /** Ends what was started to be joined, however far that got. */
+    leave?(): Promise<void>;
 }
+/** One way to sign in to a program that has no terminal of its own: with something that's run in one (it ends with 0 once that's done),
+ *  or by itself, wherever it opens that. */
+export interface Way { name: string; about: string; run?: Launch; go?(): Promise<void> }
 export interface Link {
-    /** Its own name for this session. */
+    /** Its own name for this session. Empty: there's none yet, because nobody's signed in. */
     talk: string;
-    /** What starts its terminal. */
-    view(): Promise<Launch>;
+    /** What starts its terminal. Left out: it has none. */
+    view?(): Promise<Launch>;
+    /** The ways there are to sign in, for one that can't ask that in its terminal. */
+    ways?(): Way[];
+    /** It takes nothing while it works. What came in the meantime waits for the end of its turn, and goes in one message then. */
+    oneByOne?: true;
     /** What the user says, and what the others do. It takes both at any time, and tells that it has read them (see Report). False:
      *  that was a command of its own, and it won't tell anything. */
     say(text: string): Promise<boolean>;
@@ -153,6 +170,8 @@ export type Once = Launch & {
     whole?(out: string): boolean;
     /** What's written on its standard input, when that isn't the words as they are. */
     gives?(words: string): string;
+    /** For one that has to be spoken with: that does all of it, and it can end then. */
+    talks?(child: ChildProcess, words: string): Promise<{ text: string } | { wrong: string }>;
 };
 
 export interface Harness {

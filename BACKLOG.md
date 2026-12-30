@@ -107,6 +107,10 @@ around it. Then what it's for in the first place. One commit for each piece, and
   - With these, "Decides by itself" is the same as "Asks, except for files": there's nobody who could judge what looks risky. (An 8B was tried: it took over two minutes, and then nothing was allowed)
   - Agorable adds copies with more room to Ollama, called `agorable/…`. They take no space, and those that it doesn't need any more are deleted
   - Anthropic doesn't support Claude Code on other models than its own. Ollama and LM Studio both say how it's done
+- [x] Any other program that speaks the Agent Client Protocol: an extension says what starts it and how it's made to ask, and nothing has to be written for it. Tried with a real one, GitHub Copilot CLI over that protocol, on a small model of this computer: assistants, a chat, a room, its questions at each of the four levels, stopping it, going on where it was, tasks. With Gemini CLI, only what it says while nobody's signed in. Goose, Kimi Code and the others are only known from their documentation
+  - They have no terminal to look at, except to sign in. What comes while one of them works waits until it's done
+  - "Decides by itself" is only offered for those that have something to judge what's risky. How much they ask is up to them: what they don't ask about can't be shown
+  - On Windows, what such a program leaves running behind it when it ends may stay
 - [x] The first time: "Which one do you already use?" It's only asked when there's more than one on the computer, or none
 
 ### 11. Rooms as places
@@ -121,10 +125,6 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] A small conversation next to it, without opening the window
 - [x] For who wants that, news comes in person instead of with a notification: whoever has something to say comes out, says it, and goes back in
 - [x] Ctrl+Space asks anything from anywhere; it can be another key, or none
-
-## Not there, for when somebody needs it
-
-- [ ] Programs to run on that come from an extension
 
 ## What takes something that isn't here
 

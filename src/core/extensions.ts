@@ -10,9 +10,9 @@
 //   extensions.json                  which ones are on, and what the user agreed to
 //
 // Its pages run in the window, each in a frame of its own (ui/frames.ts). Its program, if it has one, runs here. Neither does
-// more than what the user has agreed to, and when that isn't enough any more, the user is asked again.
+// more than what the user has agreed to, and when that isn't enough any more, the user is asked again. What it brings for
+// assistants to run on is only described there: acp.ts makes a program like any other of that.
 
-import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -20,11 +20,14 @@ import { isSaid, SPOTS } from "../shared/types.ts";
 import type { ExtensionInfo, Found, Looks, Row, Shows, Spot } from "../shared/types.ts";
 import type { Bodies } from "../shared/looks.ts";
 import type { Drawing } from "../shared/scene.ts";
+import { agreed, asRunsOn, brought } from "./acp.ts";
+import type { Runner, RunsOn, Wire } from "./acp.ts";
 import type { Agora } from "./agora.ts";
 import { guide } from "./drawing.ts";
 import { readJson, writeJson } from "./files.ts";
 import { mascot, place } from "./mascots.ts";
 import type { Programs } from "./programs.ts";
+import { byLine, endAll, locate, piped, reason } from "./running.ts";
 import type { Tool } from "./server.ts";
 
 /** What it can need, one word each. (ui/extensions.ts has what the user reads about them.) */
@@ -37,7 +40,7 @@ const FOUND = 8, SOON = 4000;
 /** Mascots, and places: that many files of each. */
 const MANY = 24;
 
-interface Manifest extends Partial<Record<Spot, string>> { name: string; icon: string; what: string; style?: string; rows?: string; finds?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[]; mascots: string[]; places: string[] }
+interface Manifest extends Partial<Record<Spot, string>> { name: string; icon: string; what: string; style?: string; rows?: string; finds?: string; program?: string[]; tools: Tool[]; needs: string[]; sites: string[]; mascots: string[]; places: string[]; runsOn?: RunsOn }
 interface Kept { on: boolean; agreed: string[]; by: string | null; no?: boolean; apart?: boolean }
 interface One {
     id: string;
@@ -58,6 +61,8 @@ interface One {
     shows: Shows | null;
     busy: string | null;
     program: Program | null;
+    /** What it brings for assistants and chats to run on. */
+    brings: Runner | null;
     /** When it was loaded, and when its program fell over: some do that all the time. */
     loads: number[];
     fell: number;
@@ -84,8 +89,10 @@ export function manifest(dir: string): Manifest {
     const title = (key: string): string => { const s = String(x[key] ?? "").replace(/\s+/g, " ").trim(); return s.length > 30 ? say(`"${key}" is what's written above them: 30 letters at most.`) : s; }, rows = title("rows"), finds = title("finds");
     if (rows && !program.length && x.page === undefined && x.glance === undefined) say('"rows" are said by its "program" or by a page, and it has none.');
     if (finds && !program.length) say('what it "finds" is said by its "program", and it has none.');
-    const adds = [...SPOTS, "style"], mascots = files("mascots"), places = files("places"), it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...Object.assign({}, ...adds.map(file)) as Partial<Record<Spot | "style", string>>, ...(rows ? { rows } : {}), ...(finds ? { finds } : {}), ...(program.length ? { program } : {}), tools, needs, sites, mascots, places };
-    return [...adds, "program"].some((k) => k in it) || mascots.length || places.length ? it : say(`it adds nothing. It has one of these: ${[...adds, "program", "mascots", "places"].join(", ")}.`);
+    let runsOn: RunsOn | undefined;
+    if (x.runsOn !== undefined) try { runsOn = asRunsOn(x.runsOn, dir); } catch (err) { say(`"runsOn": ${err instanceof Error ? err.message : String(err)}`); }
+    const adds = [...SPOTS, "style"], mascots = files("mascots"), places = files("places"), it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...Object.assign({}, ...adds.map(file)) as Partial<Record<Spot | "style", string>>, ...(rows ? { rows } : {}), ...(finds ? { finds } : {}), ...(program.length ? { program } : {}), ...(runsOn ? { runsOn } : {}), tools, needs, sites, mascots, places };
+    return [...adds, "program", "runsOn"].some((k) => k in it) || mascots.length || places.length ? it : say(`it adds nothing. It has one of these: ${[...adds, "program", "mascots", "places", "runsOn"].join(", ")}.`);
 }
 /** When the files that are read as soon as they're saved were saved. The others are only read when they're needed. */
 function saved(dir: string): string {
@@ -117,7 +124,7 @@ function asRows(all: unknown): Row[] {
     });
 }
 /** Everything the user has to agree to. */
-const wants = (m: Manifest): string[] => [...m.needs, ...m.sites.map((s) => `site:${s}`), ...m.tools.map((t) => `tool:${t.name}`), ...(m.finds ? ["finds"] : []), ...(m.program ? ["program"] : []), ...(m.style ? ["style"] : [])];
+const wants = (m: Manifest): string[] => [...m.needs, ...m.sites.map((s) => `site:${s}`), ...m.tools.map((t) => `tool:${t.name}`), ...(m.finds ? ["finds"] : []), ...(m.program ? ["program"] : []), ...(m.runsOn ? [`runs:${agreed(m.runsOn)}`] : []), ...(m.style ? ["style"] : [])];
 /** It has a page somewhere, that can be told something. */
 const hasPages = (m: Manifest): boolean => SPOTS.some((s) => m[s] !== undefined);
 
@@ -160,11 +167,19 @@ export class Extensions {
     private get file(): string { return path.join(this.a.home.root, "extensions.json"); }
     dataOf(id: string): string { return path.join(this.a.home.root, "extension-data", id); }
 
-    start(): void {
+    /** Reads them all. They bring some of what assistants run on, so that's before anybody is woken up; and nothing of theirs runs
+     *  yet. */
+    read(): void {
         for (const f of ["GUIDE.md", "MASCOTS.md"]) if (fs.existsSync(path.join(this.bin, f))) fs.copyFileSync(path.join(this.bin, f), path.join(this.dir, f));
         // (this one is made of what's told to whoever draws a room's picture: there's one text for both)
         fs.writeFileSync(path.join(this.dir, "PLACES.md"), guide());
         for (const d of fs.readdirSync(this.dir, { withFileTypes: true })) if (d.isDirectory() && !d.name.startsWith(".")) this.load(d.name);
+    }
+    private begun = false;
+    start(): void {
+        this.begun = true;
+        for (const x of this.all.values()) this.run(x);
+        this.changed();
         this.watcher = fs.watch(this.dir, { recursive: true }, (_, name) => {
             const [id, ...rest] = (name ?? "").split(/[\\/]/);
             if (!id || id.startsWith(".") || /^(GUIDE|MASCOTS|PLACES)\.md/.test(id) || rest.some((r) => r === "node_modules" || r.startsWith(".")) || /(~|\.tmp|\.swp|\.log)$/.test(rest.at(-1) ?? "")) return;
@@ -179,8 +194,11 @@ export class Extensions {
         this.watcher?.close();
         for (const t of this.soon.values()) clearTimeout(t);
         for (const x of this.all.values()) void this.end(x);
-        await Promise.all(this.ending.values());
+        for (const w of this.running) w.leave();
+        await Promise.all([...this.ending.values(), ...[...this.running].map((w) => w.ended)]);
     }
+    /** Those that assistants, chats and tasks run on now. */
+    private running = new Set<Wire>();
     /** Programs that were told to stop, and are finishing, by the id of their extension. */
     private ending = new Map<string, Promise<void>>();
     /** The only way that a program ends from here: it's waited for, before another one starts and before Agorable is closed. */
@@ -207,10 +225,10 @@ export class Extensions {
         const dir = path.join(this.dir, id), was = this.all.get(id);
         if (!fs.existsSync(path.join(dir, "extension.json"))) {
             // (begun, and without its first file yet; or gone)
-            if (was) { void this.end(was); this.all.delete(id); this.changed(); }
+            if (was) { void this.end(was); this.all.delete(id); this.a.without(id); this.changed(); }
             return;
         }
-        const now = Date.now(), x: One = { id, is: null, looks: { mascots: [], places: [] }, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, saved: saved(dir), count: 0, rows: [], found: [], shows: null, busy: null, program: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
+        const now = Date.now(), x: One = { id, is: null, looks: { mascots: [], places: [] }, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, saved: saved(dir), count: 0, rows: [], found: [], shows: null, busy: null, program: null, brings: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
         try {
             if (!isId(id)) throw new Error(`Its folder is called "${id}". It has to be small letters, digits and dashes, 40 at most, and begin with a letter.`);
             x.is = manifest(dir);
@@ -221,6 +239,14 @@ export class Extensions {
             const { mascots, places } = x.is, bodies = mascots.map((f) => mascot(dir, id, f)), twice = bodies.find((m, i) => bodies.findIndex((o) => o.id === m.id) !== i);
             if (twice) throw new Error(`extension.json: two of "mascots" are called "${path.basename(twice.file)}".`);
             x.looks = { mascots: bodies, places: places.map((f) => place(dir, f)) };
+            if (x.is.runsOn) {
+                if (this.a.isOwn(id)) throw new Error(`extension.json: Agorable knows "${id}" by itself already. For another one to run on, its folder needs another name.`);
+                x.brings = brought({
+                    id, name: x.name, dir, is: x.is.runsOn, keeps: path.join(this.dataOf(id), "runs-on.json"), scratch: this.a.home.scratch, plain: path.join(this.bin, "node.cjs"), env: this.a.extra, running: this.running, log: (l) => this.log(id, l),
+                    news: () => { if (this.closing || this.all.get(id) !== x) return; void this.a.look(this.harnesses.filter((h) => h === x.brings)); this.changed(); },
+                    fails: (why) => { if (this.closing || this.all.get(id) !== x) return; x.wrong = why; this.log(id, why); this.changed(); },
+                });
+            }
         } catch (err) { x.wrong = err instanceof Error ? err.message : String(err); this.log(id, x.wrong); }
         this.all.set(id, x);
         if (was) void this.end(was);
@@ -229,7 +255,7 @@ export class Extensions {
     }
     /** Starts its program, if it has to run and doesn't yet. There's never more than one of it: they'd have the same data. */
     private run(x: One): void {
-        if (this.closing || this.all.get(x.id) !== x || x.program || !this.isOn(x) || !x.is?.program || x.wrong) return;
+        if (!this.begun || this.closing || this.all.get(x.id) !== x || x.program || !this.isOn(x) || !x.is?.program || x.wrong) return;
         const before = this.ending.get(x.id);
         if (before) { void before.then(() => { this.run(x); this.changed(); }); return; }
         const dir = path.join(this.dir, x.id), data = this.dataOf(x.id);
@@ -250,7 +276,19 @@ export class Extensions {
         });
     }
     private looked = "";
+    private ranOn = "";
+    private were = "";
+    /** Somebody has looked for programs again. What one of these needs may be there by now, also of one that isn't on yet. */
+    looksAgain(): void {
+        const now = JSON.stringify([...this.all.values()].flatMap((x) => (x.brings ? [[x.id, x.brings.there()]] : [])));
+        if (now === this.were) return;
+        this.were = now;
+        this.changed();
+    }
     private changed(): void {
+        const on = JSON.stringify(this.harnesses.map((h) => [h.info.id, this.all.get(h.info.id)!.version]));
+        if (this.begun && !this.closing && on !== this.ranOn) void this.a.look(this.harnesses);
+        this.ranOn = on;
         // (those are long, and rarely change. They're there before what's said about them)
         const looks = this.looks, now = JSON.stringify(looks.map(({ of, on }) => [of, on, this.all.get(of)!.version]));
         if (now !== this.looked) { this.looked = now; this.a.tell({ type: "looks", looks }); }
@@ -260,6 +298,8 @@ export class Extensions {
     get looks(): Looks[] { return [...this.all.values()].filter((x) => x.looks.mascots.length || x.looks.places.length).sort((a, b) => a.id.localeCompare(b.id)).map((x) => ({ of: x.id, on: this.isOn(x), ...x.looks })); }
     get bodies(): Bodies { return Object.fromEntries(this.looks.flatMap((l) => (l.on ? l.mascots.map((m) => [m.id, { name: m.name, coats: Object.keys(m.coats) }]) : []))); }
     get places(): Drawing[] { return this.looks.flatMap((l) => (l.on ? l.places.map((p) => p.drawing) : [])); }
+    /** What they bring for assistants and chats to run on. */
+    get harnesses(): Runner[] { return [...this.all.values()].flatMap((x) => (x.brings && !x.wrong && this.isOn(x) ? [x.brings] : [])); }
     private isOn(x: One): boolean { const k = this.kept[x.id]; return !!k?.on && !!x.is && wants(x.is).every((w) => k.agreed.includes(w)); }
     private may(x: One, what: string): boolean { return this.isOn(x) && !!x.is?.needs.includes(what); }
 
@@ -267,7 +307,7 @@ export class Extensions {
         return [...this.all.values()].sort((a, b) => a.id.localeCompare(b.id)).map((x) => {
             const k = this.kept[x.id], { icon = "puzzle", what = "", rows, needs = [] } = x.is ?? {}, files = Object.fromEntries(([...SPOTS, "style", "finds"] as const).flatMap((s) => (x.is?.[s] ? [[s, x.is[s]]] : []))), more = k?.on && x.is ? wants(x.is).filter((w) => !k.agreed.includes(w)) : [];
             // (one that's on and can't be read any more is still there, to say so)
-            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...files, ...(rows ? { rows: { title: rows, all: x.rows } } : {}), wrong: x.wrong, version: x.version, count: x.count, apart: !!k?.apart, shows: x.shows, runs: !!x.program };
+            return { id: x.id, name: x.name, icon, what, by: k?.by ?? null, on: !!k?.on && !more.length, more, no: !!k?.no, wants: x.is ? wants(x.is) : [], needs, ...files, ...(rows ? { rows: { title: rows, all: x.rows } } : {}), ...(x.brings ? { runsOn: { command: x.is!.runsOn!.command.join(" "), there: x.brings.there(), site: x.is!.runsOn!.site } } : {}), wrong: x.wrong, version: x.version, count: x.count, apart: !!k?.apart, shows: x.shows, runs: !!x.program };
         });
     }
     has(id: string): boolean { return this.all.has(id); }
@@ -279,7 +319,7 @@ export class Extensions {
         const x = this.all.get(id);
         if (!x || (on && !x.is)) return;
         this.keep(id, { on, no: !on, ...(on ? { agreed: wants(x.is!) } : {}) });
-        if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.rows = []; x.shows = null; x.busy = null; }
+        if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.rows = []; x.shows = null; x.busy = null; this.a.without(id); }
         this.changed();
     }
     /** Its page: in a window of its own, or back among the tabs. */
@@ -299,6 +339,7 @@ export class Extensions {
     async remove(id: string, discard: (dir: string) => Promise<void>): Promise<void> {
         const x = this.all.get(id);
         if (!x) return;
+        this.a.without(id);
         await this.end(x);
         await discard(path.join(this.dir, id));
         await discard(this.dataOf(id));
@@ -442,11 +483,6 @@ export class Extensions {
     logged(id: string): string { try { return fs.readFileSync(path.join(this.dataOf(id), "log.txt"), "utf8").trimEnd().split("\n").slice(-60).join("\n"); } catch { return ""; } }
 }
 
-/** What went wrong, out of the last lines that a program printed: the error itself, and where, without what's around it. */
-export function reason(lines: string[]): string {
-    const mine = lines.filter((l) => !/^Node\.js v|\((node:|.*[\\/]node_modules[\\/])|^\s+at node:|^\s*$/.test(l)), at = mine.findLastIndex((l) => /^\s*(Uncaught )?[\w.]*(Error|Exception)\b/.test(l));
-    return (at < 0 ? mine.slice(-6) : mine.slice(at, at + 5)).join("\n").trim();
-}
 /** Its program: lines of JSON on its input and output. It starts and ends with Agorable. */
 class Program {
     private child: ChildProcess;
@@ -458,17 +494,16 @@ class Program {
     constructor([file, ...args]: string[], cwd: string, env: Record<string, string>, on: { says(m: Record<string, unknown>): void; log(text: string): void; over(why: string): void }) {
         // (Agorable is a Node too: nobody needs to have another one)
         const node = file === "node";
-        this.child = spawn(node ? process.execPath : file!, args, { cwd, env: { ...env, ...(node ? { ELECTRON_RUN_AS_NODE: "1" } : {}) }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+        this.child = piped({ file: node ? process.execPath : /[\\/]/.test(file!) ? file! : locate(file!, "") ?? file!, args, cwd, env: { ...env, ...(node ? { ELECTRON_RUN_AS_NODE: "1" } : {}) } });
         let over = (): void => {};
         this.ended = new Promise((r) => { over = r; });
         const end = (why: string): void => { over(); for (const w of this.waiting.values()) { clearTimeout(w.late); w.fail(new Error("Its program ended.")); } this.waiting.clear(); on.over(why); };
         this.child.on("error", (err) => end(/ENOENT/.test(err.message) ? `there's no program called "${file}" on this computer` : err.message));
         this.child.on("close", (code) => end(reason(this.last) || `code ${code}`));
         this.child.stdin!.on("error", () => {});
-        const lines = (from: NodeJS.ReadableStream, each: (l: string) => void): void => { let text = ""; from.setEncoding("utf8"); from.on("data", (d: string) => { text += d; const all = text.split("\n"); text = all.pop()!; for (const l of all) if (l.trim()) each(l.trimEnd()); }).on("end", () => { if (text.trim()) each(text.trimEnd()); }); };
         const note = (l: string): void => { this.last = [...this.last, l].slice(-60); on.log(l); };
-        lines(this.child.stderr!, note);
-        lines(this.child.stdout!, (l) => {
+        byLine(this.child.stderr!, note);
+        byLine(this.child.stdout!, (l) => {
             let m: unknown;
             try { m = JSON.parse(l); } catch { return note(l); }
             if (!m || typeof m !== "object" || Array.isArray(m)) return note(l);
@@ -500,9 +535,4 @@ class Program {
             await Promise.race([this.ended, new Promise((r) => { setTimeout(r, 2000).unref(); })]);
         })();
     }
-}
-/** Ends a program, and those it started. */
-export function endAll(pid: number): void {
-    if (process.platform === "win32") { spawn("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" }).on("error", () => {}); return; }
-    try { process.kill(-pid, "SIGKILL"); } catch { /* it ended meanwhile */ }
 }

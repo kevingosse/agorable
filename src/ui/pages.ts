@@ -20,6 +20,7 @@ import { modelChip, usual } from "./runs.ts";
 import { ask, awake, chats, failed, lines, on, out, people } from "./state.ts";
 import type { Person } from "./state.ts";
 import { asksFirst, justAnswered, needs, welcome } from "./welcome.ts";
+import { uncoded } from "../shared/md.ts";
 import { nextDue } from "../shared/times.ts";
 import { chatKey } from "../shared/types.ts";
 
@@ -139,7 +140,7 @@ export function everybody(): Page {
     function one(p: Person): HTMLElement {
         const said = touched(p), more = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e, { right: true }));
         const el = h("div.person", { role: "button", tabindex: "0", data: { id: p.id }, onclick: () => home.show(p.id), oncontextmenu: (e: MouseEvent) => { e.preventDefault(); more(e); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && e.target === el) home.show(p.id); } },
-            tile(p, 46, p.live.status), h("span", h("b", p.name), h("span", p.job), h("small", [p.folder, awake(p) ? p.live.line : said ? when(said) : null].filter(Boolean).join(" · "))), button(p.pinned ? "Unpin" : "Pin", "pin", () => ask.change(p.id, { pinned: !p.pinned }), `pin${p.pinned ? " on" : ""}`));
+            tile(p, 46, p.live.status), h("span", h("b", p.name), h("span", p.job), h("small", [p.folder, awake(p) ? uncoded(p.live.line) : said ? when(said) : null].filter(Boolean).join(" · "))), button(p.pinned ? "Unpin" : "Pin", "pin", () => ask.change(p.id, { pinned: !p.pinned }), `pin${p.pinned ? " on" : ""}`));
         paint(el, accentOf(p.species, p.coat));
         lifts(el, p.id, () => people.get(p.id) ?? p);
         return el;

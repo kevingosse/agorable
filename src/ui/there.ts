@@ -7,7 +7,7 @@
 
 import type { Who } from "./bodies.ts";
 import type { Box } from "./composer.ts";
-import type { Items } from "./dom.ts";
+import type { Items, Where } from "./dom.ts";
 import type { Run } from "./runs.ts";
 import type { Person } from "./state.ts";
 import type { Line, RoomInfo, SourceInfo } from "../shared/types.ts";
@@ -29,6 +29,8 @@ export interface There {
     modelChip?(d: Run, change: (x: Run) => void): HTMLElement;
     /** Somewhere else that models can come from: to be added, or changed. */
     source?(s: SourceInfo | null): void;
+    /** Another program to run on, that somebody is asked to add. at: where the menu for that goes. */
+    program?(at: Where): void;
     /** An extension that somebody made, to be turned on. */
     offer?(id: string): Part & { id: string };
     /** Something that an extension has drawn. grows: as above. */

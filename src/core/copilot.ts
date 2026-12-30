@@ -14,7 +14,6 @@
 // anything. And those that do (--headless, --acp) have no terminal, and it refuses to open a session of theirs in another one.
 // So only the list of its models is asked that way, the way GitHub's own SDK does it.
 
-import * as cp from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -23,7 +22,7 @@ import type { Harness, Report, Seen } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
-import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, locate, mayIt, menu, printed, runWith, settingsIn, short, str, there, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, locate, mayIt, menu, piped, printed, settingsIn, short, str, there, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
 const NAME = "GitHub Copilot CLI";
@@ -117,10 +116,10 @@ const OURS = new Set(["-p", "--prompt", "-i", "--interactive", "-r", "--resume",
 
 /** Asks its own server something, without any session. It says who's asking first. */
 function asked(method: string, ms = 20_000): Promise<Json> {
-    const run = runWith(there(program, NAME), ["--headless", "--stdio", "--no-auto-update"]);
     return new Promise((done, fail) => {
-        const p = cp.spawn(run.file, run.args, { windowsHide: true, stdio: ["pipe", "pipe", "ignore"], env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }), clock = setTimeout(() => over(new Error("It doesn't answer.")), ms);
+        const p = piped({ file: there(program, NAME), args: ["--headless", "--stdio", "--no-auto-update"], env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1" } }), clock = setTimeout(() => over(new Error("It doesn't answer.")), ms);
         const over = (err: Error | null, r?: Json): void => { clearTimeout(clock); p.stdin.end(); p.kill(); if (err) fail(err); else done(r ?? {}); };
+        p.stderr.resume();
         // (each message has its length in front)
         const say = (id: number, method: string): void => { const b = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params: {} })); p.stdin.write(`Content-Length: ${b.length}\r\n\r\n`); p.stdin.write(b); };
         let got = Buffer.alloc(0);
@@ -196,7 +195,7 @@ export const copilot: Harness = {
             ...(lent ? ["--model", `agorable/${called(lent)}`] : model === "default" ? [] : ["--model", model]), ...options,
         ];
         const all = around(env, { bin, url, key });
-        return { ...runWith(file, args), cwd, env: { ...all, ...(lent ? { COPILOT_PROVIDERS_CONFIG: from, ...alone(lent) } : {}),
+        return { file, args, cwd, env: { ...all, ...(lent ? { COPILOT_PROVIDERS_CONFIG: from, ...alone(lent) } : {}),
             COPILOT_CUSTOM_INSTRUCTIONS_DIRS: [all.COPILOT_CUSTOM_INSTRUCTIONS_DIRS, told].filter(Boolean).join(","),
             // (a hook has to be on this computer or behind https, and it has to be told that this one may be)
             COPILOT_HOOK_ALLOW_LOCALHOST: "1", COPILOT_HOOK_ALLOW_HTTP_AUTH_HOOKS: "1",
@@ -226,7 +225,7 @@ export const copilot: Harness = {
     once({ cwd, model, lent, permissions, options, env, plain }) {
         const may = plain ? ["--available-tools=none", "--no-custom-instructions", "--disable-builtin-mcps"] : permissions === "auto" ? ["--assisted-approval"] : level(permissions, cwd);
         return {
-            ...runWith(there(program, NAME), ["--output-format", "json", "--no-ask-user", ...may, ...(lent || model === "default" ? [] : ["--model", model]), ...options]), cwd,
+            file: there(program, NAME), args: ["--output-format", "json", "--no-ask-user", ...may, ...(lent || model === "default" ? [] : ["--model", model]), ...options], cwd,
             env: { ...withEnv(cleanEnv(), env), ...(lent ? { COPILOT_PROVIDER_BASE_URL: `${lent.url}/v1`, COPILOT_PROVIDER_TYPE: "openai", COPILOT_PROVIDER_WIRE_API: lent.asks === "responses" ? "responses" : "completions", COPILOT_PROVIDER_API_KEY: lent.key, COPILOT_MODEL: called(lent), ...alone(lent) } : {}) },
             read(out) {
                 let text = "", wrong = "";

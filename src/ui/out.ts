@@ -18,7 +18,8 @@ import { capital, closeMenus, fill, h, icon, md, menu, plain } from "./dom.ts";
 import type { Icon } from "./dom.ts";
 import { Tray } from "./files.ts";
 import { accentOf } from "./look.ts";
-import { ask, awake, begin, bridge, chatAt, harnesses, lines, on, out, people, read, settings, unread } from "./state.ts";
+import { programOf } from "./runs.ts";
+import { ask, awake, begin, bridge, chatAt, lines, on, out, people, read, settings, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { isNews } from "../shared/types.ts";
 import type { Line } from "../shared/types.ts";
@@ -122,8 +123,8 @@ function waits(): void {
     if (q && q.id !== asked) { asked = q.id; const { words, offers } = may(who, q, talk); say(words, "ask", { offers }); }
     else if (!q && needs && needs !== needed) {
         needed = needs;
-        const program = harnesses.find((h) => h.id === x.harness)?.program ?? "The program I run on";
-        say(h("p", needs === "sign-in" ? `Nobody's signed in to ${program}. I can answer once you are.` : `${program} has something for you to do before I can go on.`), "needs", { offers: [{ label: "Show me", main: true, act: () => desk("show", { where: who }) }] });
+        const program = programOf(x.harness, "The program I run on");
+        say(h("p", needs === "sign-in" ? `Nobody's signed in to ${program}. I can answer once you are.` : needs === "browser" ? `Sign in on the page that ${program} has opened, and I can answer.` : `${program} has something for you to do before I can go on.`), "needs", { offers: [{ label: "Show me", main: true, act: () => desk("show", { where: who }) }] });
     }
 }
 on("line", (where, l) => {

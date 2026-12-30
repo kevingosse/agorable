@@ -73,6 +73,7 @@ export async function call(hook, body) {
  * its.joins           what was typed while it works is read as soon as there's a moment for it. "told": its hook about that says so
  * its.stopKey         what stops it, and its.refusing: whether its turn is over when it isn't allowed to do something
  * its.asks(question)  for one that has no screen and no keyboard: asks that somewhere else, and resolves to what was chosen
+ * its.calls(name, x)  for one that doesn't reach its tools at an address: uses one, and resolves to the whole answer
  *
  * What comes back is for that one: got(text) gives it a message, and stop() stops it.
  */
@@ -138,7 +139,7 @@ export async function pretend(its) {
     function got(text) { if (its.command?.(text, { page, s, draw, journal })) return; s.waiting.push(text); if (!turn) void run(); }
     async function mcp(name, input) {
         if (its.connected && !turn.tools) { journal({ tool: name, input, without: true }); return; }
-        const r = await fetch(its.server.url, { method: "POST", headers: { "Content-Type": "application/json", ...Object.fromEntries(Object.entries(its.server.headers).map(([k, v]) => [k, known(v)])) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: input } }) }), { result } = await r.json();
+        const r = its.calls ? { json: () => its.calls(name, input) } : await fetch(its.server.url, { method: "POST", headers: { "Content-Type": "application/json", ...Object.fromEntries(Object.entries(its.server.headers).map(([k, v]) => [k, known(v)])) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: input } }) }), { result } = await r.json();
         journal({ tool: name, input, failed: !!result.isError, text: result.content[0].text });
     }
     // (it thinks for a moment about what a tool has said, before it writes)

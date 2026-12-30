@@ -8,6 +8,7 @@
 // Whether somebody's signed in there is only known once that program has started. So it's started at once, and it says so
 // itself if there's something to do first, in its own terminal, right here.
 
+import { choices } from "./asks.ts";
 import { fill, h, icon, list } from "./dom.ts";
 import type { Page } from "./home.ts";
 import { about, installed, programOf, starter, WORKERS } from "./runs.ts";
@@ -68,7 +69,7 @@ export function welcome(nest: HTMLElement, next: () => void): Page {
 /** Whether what will answer can: if not, that's said under the box, and done in its terminal, in the place of the page. */
 export function needs(page: HTMLElement, run: () => Run, back: () => void): { el: HTMLElement; dispose(): void } {
     const el = h("div.needs-first", { role: "status" }), why = h("p.shell-why");
-    let shell: Shell | null = null;
+    let shell: Shell | null = null, signs = false;
     const shut = (): void => { shell?.dispose(); shell = null; page.parentElement?.querySelector(".first-shell")?.remove(); page.hidden = false; };
     const open = (): void => {
         const box = h("div.first-shell", h("div.shell-top", why, h("button.btn.small", { onclick: () => { shut(); back(); } }, icon("reply", 14), "Back")));
@@ -80,11 +81,15 @@ export function needs(page: HTMLElement, run: () => Run, back: () => void): { el
     };
     const draw = (ended = ""): void => {
         const { harness } = run(), live = ahead?.harness === harness ? ahead.live : null, program = programOf(harness);
-        if (shell && !live?.needs && !live?.stuck) { shut(); back(); }
+        if (shell && (!live?.terminal || !live.needs && !live.stuck)) { shut(); back(); }
+        // (some only have a terminal for that, and only once it's known how. They've asked for it by then)
+        if (signs && live?.needs === "terminal") { signs = false; open(); }
         fill(why, h("b", `${program} has something for you to do first.`), " Answer it right here. After that, you can ask anything.");
         const line = (words: string, button: string, act: () => void): Element[] => [icon("warn", 14), h("b", words), h("button.btn.small.main", { onclick: act }, button)];
-        fill(el, live?.needs === "sign-in" ? line(`Nobody's signed in to ${program}`, "Sign in", () => { ask.signIn(AHEAD); open(); }) : live?.needs ? line(`${program} has something for you to do first`, "Show me", open)
-            : live?.stuck ? line(`${program} doesn't start`, "See why", open) : ended ? line(ended, "Try again", () => ask.getReady(run())) : null);
+        const q = live?.ask?.kind === "choice" ? live.ask : null, signIn = (): void => { signs = !live!.terminal; ask.signIn(AHEAD); if (!signs) open(); };
+        fill(el, q ? [h("div.which", h("b", q.what), choices(AHEAD, q))]
+            : live?.needs === "sign-in" ? line(ended || `Nobody's signed in to ${program}`, "Sign in", signIn) : live?.needs === "browser" ? line(`Sign in on the page that ${program} has opened`, "Open it again", signIn)
+            : live?.needs ? line(`${program} has something for you to do first`, "Show me", open) : live?.stuck ? (live.terminal ? line(`${program} doesn't start`, "See why", open) : [h("b", `${program} takes long to start. The first time, some of it may have to be fetched`)]) : ended ? line(ended, "Try again", () => ask.getReady(run())) : null);
     };
     const off = on("ahead", draw);
     draw();

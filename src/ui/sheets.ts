@@ -15,7 +15,7 @@ import type { Idea } from "./ideas.ts";
 import { freshColor } from "../shared/looks.ts";
 import { OWLS } from "../shared/owl.ts";
 import { accentOf, anyBody, brought as places, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
-import { installed, installedNames, missingNames, modelChip, starter, toGet, usual } from "./runs.ts";
+import { infoOf, installed, installedNames, missingNames, modelChip, programOf, starter, toGet, usual } from "./runs.ts";
 import { sourceSheet } from "./source.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
@@ -80,7 +80,7 @@ export { modelChip };
 
 /** Its own options and environment, and another place for what the program has set up. For few people. */
 export function startedWith(p: Person): void {
-    const runs = harnesses.find((x) => x.id === p.harness), program = runs?.program ?? p.harness, wrong = h("p.wrong", { role: "alert" });
+    const runs = infoOf(p.harness), program = programOf(p.harness, p.harness), wrong = h("p.wrong", { role: "alert" });
     const area = (label: string, value: string, placeholder: string): HTMLTextAreaElement => { const el = h("textarea.code", { rows: "4", spellcheck: "false", "aria-label": label, placeholder, oninput: () => { wrong.textContent = ""; } }) as HTMLTextAreaElement; el.value = value; return el; };
     const options = area("Options", p.options, "--effort high"), env = area("Environment", Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join("\n"), "NAME=value");
     let config = p.config;
@@ -107,11 +107,11 @@ export const PERMISSIONS: Record<Permissions, { name: string; note: string }> = 
     ask: { name: "Asks first", note: "Before it changes a file or runs a command" },
     never: { name: "Never asks", note: "Nothing is checked. What it breaks stays broken" },
 };
-export function permissionsChip(now: Permissions | null, change: (p: Permissions | null) => void, usual: Permissions | null = null, model = ""): HTMLElement {
-    const is = checks(now ?? usual ?? "auto", model);
+export function permissionsChip(now: Permissions | null, change: (p: Permissions | null) => void, usual: Permissions | null = null, model = "", harness = ""): HTMLElement {
+    const on_ = infoOf(harness), is = checks(now ?? usual ?? "auto", model, on_);
     return h("button.chip.permissions", { type: "button", title: PERMISSIONS[is].note, onclick: (e: MouseEvent) => menu([
-        usual ? { label: "As in the settings", note: PERMISSIONS[checks(usual, model)].name, check: now === null, act: () => change(null) } : null, usual ? "-" : null,
-        ...(Object.keys(PERMISSIONS) as Permissions[]).filter((p) => checks(p, model) === p).map((p) => ({ label: PERMISSIONS[p].name, note: PERMISSIONS[p].note, check: now === p || now !== null && is === p, danger: p === "never", act: () => change(p) }))], near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.5, right: true })) },
+        usual ? { label: "As in the settings", note: PERMISSIONS[checks(usual, model, on_)].name, check: now === null, act: () => change(null) } : null, usual ? "-" : null,
+        ...(Object.keys(PERMISSIONS) as Permissions[]).filter((p) => checks(p, model, on_) === p).map((p) => ({ label: PERMISSIONS[p].name, note: PERMISSIONS[p].note, check: now === p || now !== null && is === p, danger: p === "never", act: () => change(p) }))], near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.5, right: true })) },
         PERMISSIONS[is].name, icon("down", 12));
 }
 
@@ -358,7 +358,7 @@ export function settingsSheet(): void {
     const body = h("div.set-main"), row = (name: string, note: string | null, end: Node | null): HTMLElement => h("div.set-row", h("span", h("b", name), note ? h("small", note) : null), end);
     const draw = (): void => fill(body,
         row("Look", null, choice<Settings["look"]>([["system", "As the system"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
-        row(installed().length ? "Assistants and chats run on" : "Something to run on", installedNames() || missingNames(), missingNames() ? h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, installed().length ? "Something else" : "Where to get it") : null),
+        row(installed().length ? "Assistants and chats run on" : "Something to run on", installedNames() || missingNames(), h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, installed().length ? "Something else" : "Where to get it")),
         ...models(row),
         installed().length > 1 || sources.some((s) => s.by.length) ? row("New chats run on", "New assistants run on the same program. Each one can have another", modelChip(usual()!, (x) => ask.set({ chatsOn: x.harness, chatsModel: x.model }))) : null,
         row("Before they do something", "For the assistants that have nothing else on their card", permissionsChip(settings.permissions, (p) => ask.set({ permissions: p ?? "auto" }))),

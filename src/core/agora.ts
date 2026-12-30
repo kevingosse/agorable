@@ -5,7 +5,6 @@
 // Who's there, what they say to each other, and who's awake. The window only shows this and asks for changes: it runs
 // without one.
 
-import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -22,7 +21,7 @@ import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
 import { DRAWS_WITH, sketched, sketching } from "./drawing.ts";
-import { endAll, Extensions } from "./extensions.ts";
+import { Extensions } from "./extensions.ts";
 import { slug, write } from "./files.ts";
 import { find, suits } from "./find.ts";
 import type { Known, Place } from "./find.ts";
@@ -32,8 +31,9 @@ import { Home, NOTHING } from "./home.ts";
 import type { Mail, Up } from "./home.ts";
 import { Log } from "./log.ts";
 import { Programs } from "./programs.ts";
+import { endAll, piped } from "./running.ts";
 import { Server } from "./server.ts";
-import type { Caller, Result } from "./server.ts";
+import type { Caller, Result, Tool } from "./server.ts";
 import { Session } from "./session.ts";
 import type { Doors } from "./session.ts";
 import { forNow, Shut, Sources } from "./sources.ts";
@@ -116,15 +116,25 @@ export class Agora {
             const from = this.borrows.get(key), asks: Caller["asks"] = from ? (way, body, headers, res) => this.sources.pass(from.model, way, body, headers, res, (why, starts) => { from.wrong = why; from.starts = starts; }) : undefined;
             if (key === this.key) return { tools: [], call: () => no("Programs have the agorable command."), do: (c, args) => this.programs.do(c, args), follow: (args, hear, gone) => this.programs.follow(args, hear, gone) };
             const s = [...this.awake.values()].find((x) => x.key === key);
-            return s ? { asks, tools: [...(!isChat(s.who.id) ? TOOLS : this.chats.mayOffer(s.who.id.slice(5)) ? [...CHAT_TOOLS, OFFER] : CHAT_TOOLS), ...this.extensions.tools], call: (t, args) => this.call(s, t, args), do: (c, args) => this.does(s, c, args), hook: (e, body, gone) => s.hook(e, body, gone) } : asks ? { asks, tools: [], call: () => no("There's nothing here for a task."), do: () => no("There's nothing here for a task.") } : null;
+            return s ? { asks, tools: this.toolsOf(s.who.id), call: (t, args) => this.call(s, t, args), do: (c, args) => this.does(s, c, args), hook: (e, body, gone) => s.hook(e, body, gone) } : asks ? { asks, tools: [], call: () => no("There's nothing here for a task."), do: () => no("There's nothing here for a task.") } : null;
         });
         this.programs = new Programs(this);
         this.deeds = new Deeds(this, o.system ?? null);
         this.extensions = new Extensions(this, this.programs, o.resources);
     }
 
+    /** Everything that assistants and chats can run on: what Agorable knows by itself, and what extensions bring. */
+    private get runners(): Harness[] { return [...this.o.harnesses, ...this.extensions.harnesses]; }
+    /** Whether it knows that one by itself. */
+    isOwn(program: string): boolean { return this.o.harnesses.some((h) => h.info.id === program); }
+    /** That one isn't there any more: whoever runs on it goes to sleep. */
+    without(program: string): void { for (const s of this.awake.values()) if (s.on === program) s.stop(); }
+    /** What Agorable's own server has for an assistant, or for a chat. */
+    private toolsOf(where: string): Tool[] { return [...(!isChat(where) ? TOOLS : this.chats.mayOffer(where.slice(5)) ? [...CHAT_TOOLS, OFFER] : CHAT_TOOLS), ...this.extensions.tools]; }
+
     async start(): Promise<void> {
         await this.server.listen();
+        this.extensions.read();
         await Promise.all([this.look(), this.lookAround()]);
         // Those who were awake go on with what they were at. Whoever begins again from its memory does so if it's always there.
         const before = this.home.up();
@@ -140,14 +150,22 @@ export class Agora {
         this.clock();
         this.clockwork = setInterval(() => this.clock(), 10_000);
     }
+    private looks = 0;
+    private lookedFor = new Map<string, number>();
     /** Looks again for the programs that assistants can run on. Those that can say which models they have are asked meanwhile. */
-    async look(): Promise<HarnessInfo[]> {
-        const found = await Promise.all(this.o.harnesses.map(async (h) => ({ ...h.info, models: this.found.find((f) => f.id === h.info.id)?.models ?? h.info.models, version: await h.find() }))), news = this.found.length && JSON.stringify(found) !== JSON.stringify(this.found);
-        this.found = found;
-        if (news) this.tell({ type: "harnesses", harnesses: found });
+    async look(only = this.runners): Promise<HarnessInfo[]> {
+        const n = ++this.looks, all = await Promise.all(only.map(async (h) => ({ ...h.info, version: await h.find() }))), was = this.found;
+        // (two may be looking at once: this one waited for the slowest of them, and the other may have begun later and know better.
+        // And some may have come or gone meanwhile)
+        const now = all.filter((f) => (this.lookedFor.get(f.id) ?? 0) < n);
+        for (const f of now) this.lookedFor.set(f.id, n);
+        this.found = this.runners.flatMap(({ info }) => { const before = was.find((f) => f.id === info.id), it = now.find((f) => f.id === info.id) ?? before; return it ? [{ ...it, models: before?.models ?? info.models }] : []; });
+        if (was.length && JSON.stringify(this.found) !== JSON.stringify(was)) this.tell({ type: "harnesses", harnesses: this.found });
         this.noteSources();
-        for (const h of this.o.harnesses) if (h.models && this.found.some((f) => f.id === h.info.id && f.version !== null)) void h.models().then((models) => {
-            if (this.closing || JSON.stringify(this.found.find((f) => f.id === h.info.id)?.models) === JSON.stringify(models)) return;
+        this.extensions.looksAgain();
+        for (const h of only) if (h.models && this.found.some((f) => f.id === h.info.id && f.version !== null)) void h.models().then((models) => {
+            const f = this.found.find((x) => x.id === h.info.id);
+            if (this.closing || !f || JSON.stringify(f.models) === JSON.stringify(models)) return;
             this.found = this.found.map((f) => (f.id === h.info.id ? { ...f, models } : f));
             this.tell({ type: "harnesses", harnesses: this.found });
         }).catch(() => { /* there's still the user's usual one */ });
@@ -242,6 +260,8 @@ export class Agora {
     /** The names of those who are in the middle of something. */
     busy(): string[] { return [...new Set([...[...this.awake].filter(([, s]) => s.working || s.live.status === "asking").map(([id]) => this.name(id)), ...this.extensions.busy(), ...this.tasks.values()])]; }
 
+    /** What every program is started with, besides what Agorable itself was. */
+    get extra(): Record<string, string> { return this.o.env ?? {}; }
     /** What other programs find in their environment when they're started from here. */
     get around(): Record<string, string> { const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env; return { ...env as Record<string, string>, ...this.o.env }; }
     async picture(o: Picture): Promise<string> { if (!this.o.picture) throw new Error("There's no window to take a picture of."); return this.o.picture(o); }
@@ -267,7 +287,7 @@ export class Agora {
     private leaving = new Set<number>();
     /** Has something done by an assistant that's only there for that: no name, no memory, no room. */
     task(by: { id: string; name: string }, args: Record<string, unknown>): Promise<{ text: string }> {
-        const words = String(args.text ?? "").trim(), model = String(args.model ?? (args.harness ? "default" : this.usualModel)), harness = this.o.harnesses.find((h) => h.info.id === (args.harness ?? this.runsOn(model))), cwd = args.folder ? String(args.folder) : this.extensions.dataOf(by.id), minutes = Math.min(240, Number(args.minutes) || 45);
+        const words = String(args.text ?? "").trim(), model = String(args.model ?? (args.harness ? "default" : this.usualModel)), harness = this.runners.find((h) => h.info.id === (args.harness ?? this.runsOn(model))), cwd = args.folder ? String(args.folder) : this.extensions.dataOf(by.id), minutes = Math.min(240, Number(args.minutes) || 45);
         if (!words) throw new Error("What's the task? It goes in text.");
         if (!harness) throw new Error(`There's no "${String(args.harness)}" to run on.`);
         const options = Array.isArray(args.options) ? args.options.map(String) : [], wrong = harness.refuses(options);
@@ -277,7 +297,7 @@ export class Agora {
     }
     /** Something to read, and to answer: by a program that can do nothing else. */
     async think(words: string, { harness, model, cwd }: { harness: string; model: string; cwd: string }): Promise<string> {
-        const on = this.o.harnesses.find((h) => h.info.id === harness);
+        const on = this.runners.find((h) => h.info.id === harness);
         if (!on) throw new Error(`There's no "${harness}" to run on.`);
         fs.mkdirSync(cwd, { recursive: true });
         return (await this.once("Agorable", words, 5, on, { cwd, model, permissions: "ask", options: [], env: {}, plain: true })).text;
@@ -295,24 +315,30 @@ export class Agora {
     }
     private once(by: string, words: string, minutes: number, harness: Harness, o: Omit<Task, "lent">): Promise<{ text: string }> {
         const from = this.sources.lent(o.model, harness.asks ?? [], this.server.url), key = randomUUID(), lent = from && { ...from, key };
-        const { file, args: how, env, cwd, read, gives, whole } = harness.once({ ...o, lent, permissions: checks(o.permissions, o.model), env: { ...this.o.env, ...o.env } });
+        const { file, args, env, cwd, read, gives, whole, talks } = harness.once({ ...o, lent, permissions: checks(o.permissions, o.model, harness.info), env: { ...this.o.env, ...o.env } });
         if (lent) this.borrows.set(key, { model: o.model, wrong: null });
         return new Promise<{ text: string }>((done, fail) => {
-            const p = spawn(file, how, { cwd, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+            const p = piped({ file, args, cwd, env });
             let out = "", err = "", late = false, told = false, timer = setTimeout(() => { late = true; endAll(p.pid!); }, minutes * 60_000);
-            const over = (then: () => void): void => { clearTimeout(timer); this.tasks.delete(p.pid ?? 0); this.leaving.delete(p.pid ?? 0); if (!told) then(); told = true; };
+            const over = (then: () => void): void => { clearTimeout(timer); this.tasks.delete(p.pid ?? 0); this.leaving.delete(p.pid ?? 0); if (!told) then(); told = true; }, slow = (): void => fail(new Error(`It wasn't done after ${minutes} minutes.`));
+            const says = (r: { text: string } | { wrong: string }): void => { if ("text" in r) done(r); else fail(new Error(r.wrong)); };
             if (p.pid) this.tasks.set(p.pid, by);
+            // (nobody has to wait until it has gone, but it does have to go)
+            const goes = (): void => { if (!p.pid || p.exitCode !== null || p.signalCode !== null) return; this.leaving.add(p.pid); timer = setTimeout(() => endAll(p.pid!), 60_000); };
+            if (talks) {
+                p.on("close", () => { clearTimeout(timer); this.leaving.delete(p.pid ?? 0); });
+                void talks(p, words).then((r) => { over(() => { if (late) slow(); else says(r); }); goes(); });
+                return;
+            }
             p.stdout.setEncoding("utf8").on("data", (d: string) => {
                 out += d;
                 if (told || !whole?.(out)) return;
-                // (nobody has to wait until it has gone, but it does have to go)
-                over(() => { const r = read(out); if ("text" in r) done(r); else fail(new Error(r.wrong)); });
-                this.leaving.add(p.pid!);
-                timer = setTimeout(() => endAll(p.pid!), 60_000);
+                over(() => says(read(out)));
+                goes();
             });
             p.stderr.setEncoding("utf8").on("data", (d: string) => { err = (err + d).slice(-2000); });
             p.on("error", (e) => over(() => fail(e)));
-            p.on("close", () => over(() => { if (late) return fail(new Error(`It wasn't done after ${minutes} minutes.`)); const r = read(out); if ("text" in r) done(r); else fail(new Error(err.trim() || r.wrong)); }));
+            p.on("close", () => over(() => { if (late) return slow(); const r = read(out); says("text" in r ? r : { wrong: err.trim() || r.wrong }); }));
             p.stdin.on("error", () => {});
             p.stdin.end(gives ? gives(words) : words);
         }).catch((err: unknown) => { throw new Error(this.borrows.get(key)?.wrong ?? (err instanceof Error ? err.message : String(err))); }).finally(() => this.borrows.delete(key));
@@ -406,7 +432,7 @@ export class Agora {
     }
     /** What's in a folder where an assistant worked before. It stays as it is: Agorable only gives it a name and a face. */
     movesIn(folder: string): Brought {
-        const at = path.resolve(folder), words = path.basename(at).replace(/[-_.]+/g, " ").trim(), says = (id: string): string[] => (this.o.harnesses.find((h) => h.info.id === id)?.reads ?? []).filter((f) => fs.existsSync(path.join(at, f)));
+        const at = path.resolve(folder), words = path.basename(at).replace(/[-_.]+/g, " ").trim(), says = (id: string): string[] => (this.runners.find((h) => h.info.id === id)?.reads ?? []).filter((f) => fs.existsSync(path.join(at, f)));
         // (what's written there may be for another program than the usual one: it goes on with that one, if it's here)
         const harness = [this.usual, ...this.found.filter((f) => f.version !== null).map((f) => f.id)].find((id) => says(id).length) ?? this.usual;
         return { folder: at, name: (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 18).trim(), says: says(harness), harness, known: this.known(at).map(({ from, many }) => ({ from, many }))[0] ?? null, there: [...this.all.values()].filter((a) => a.folder && path.resolve(a.folder) === at).map((a) => a.name) };
@@ -446,13 +472,13 @@ export class Agora {
     }
     /** Whether it could be like that. If not, that's thrown. */
     check(a: Assistant): void {
-        const wrong = this.o.harnesses.find((h) => h.info.id === a.harness)?.refuses(split(a.options)) ?? Object.keys(a.env).filter((k) => !/^[^\s=]+$/.test(k)).map((k) => `“${k}” can't be the name of a variable.`)[0] ?? (a.times.every(isTime) ? null : "Something that's set for a time needs an hour, and something to do.") ?? this.cant(a);
+        const wrong = this.runners.find((h) => h.info.id === a.harness)?.refuses(split(a.options)) ?? Object.keys(a.env).filter((k) => !/^[^\s=]+$/.test(k)).map((k) => `“${k}” can't be the name of a variable.`)[0] ?? (a.times.every(isTime) ? null : "Something that's set for a time needs an hour, and something to do.") ?? this.cant(a);
         if (wrong) throw new Error(wrong);
     }
 
     /** Why its program can't run on its model. */
     private cant({ harness, model }: Pick<Assistant, "harness" | "model">): string | null {
-        const from = lentOf(model), s = from && this.sources.all().find((x) => x.id === from.source), name = (id: string): string => this.o.harnesses.find((h) => h.info.id === id)?.info.program ?? id;
+        const from = lentOf(model), s = from && this.sources.all().find((x) => x.id === from.source), name = (id: string): string => this.runners.find((h) => h.info.id === id)?.info.program ?? id;
         return !s || s.by.includes(harness) || !s.speaks.length ? null : `${name(harness)} can't run on ${from.id}.${s.by.length ? ` ${list(s.by.map(name)).replace(/ and ([^ ]+( [^ ]+)*)$/, " or $1")} can.` : ""}`;
     }
 
@@ -736,17 +762,24 @@ export class Agora {
 
     /** Starts a program in a terminal, for an assistant or for a chat. What's in the way of that is thrown. */
     begin(where: string, x: { called: string; folder: string | null; harness: string; config: string | null; permissions: Permissions; start: Pick<Start, "name" | "model" | "chat" | "options" | "env" | "ownMemory" | "own" | "run" | "resume" | "instructions"> }, doors: Doors): Session {
-        const harness = this.o.harnesses.find((h) => h.info.id === x.harness), cwd = x.folder ?? x.start.own;
-        if (!harness || this.found.find((f) => f.id === x.harness)?.version == null) throw new Error(`${x.called} runs on ${harness?.info.program ?? x.harness}, and that isn't on this computer.`);
+        const harness = this.runners.find((h) => h.info.id === x.harness), cwd = x.folder ?? x.start.own;
+        if (!harness) throw new Error(this.gone(x.called, x.harness));
+        if (this.found.find((f) => f.id === x.harness)?.version == null) throw new Error(`${x.called} runs on ${harness.info.program}, and that isn't on this computer.`);
         if (!fs.existsSync(cwd)) throw new Error(`${x.called} works in ${cwd}, and that folder isn't there any more.`);
         if (x.config && !fs.existsSync(x.config)) throw new Error(`${x.called} has its config folder in ${x.config}, and that isn't there any more.`);
         const env = { ...this.o.env, ...elsewhere(harness, x.config), ...x.start.env }, mute = harness.mutes?.({ cwd, env: { ...process.env, ...env } });
         if (mute) throw new Error(`${x.called} can't start: Agorable wouldn't hear anything from it. ${harness.info.program} tells what it does through its hooks, and “${mute.setting}” turns those off, in ${mute.file}. ${mute.managed ? "Whoever looks after this computer has set that." : "Take that out there, and write again."}`);
-        const lent = this.sources.lent(x.start.model, harness.asks ?? [], this.server.url), permissions = checks(x.permissions, x.start.model), trusted = !x.folder || this.home.trusts(x.folder);
-        const start = (key: string): ReturnType<Harness["launch"]> => { if (lent) this.borrows.set(key, { model: x.start.model, wrong: null }); return harness.launch({ ...x.start, lent, trusted, env, permissions, reads: [this.home.files, this.extensions.dir], guarded: this.home.guarded, hidden: this.home.hidden, cwd, keeps: this.home.programOf(harness.info.id), bin: path.join(this.o.resources, "bin"), url: this.server.url, key }); };
+        const lent = this.sources.lent(x.start.model, harness.asks ?? [], this.server.url), permissions = checks(x.permissions, x.start.model, harness.info), trusted = !x.folder || this.home.trusts(x.folder);
+        const start = (key: string): ReturnType<Harness["launch"]> => { if (lent) this.borrows.set(key, { model: x.start.model, wrong: null }); return harness.launch({ ...x.start, lent, trusted, env, permissions, reads: [this.home.files, this.extensions.dir], guarded: this.home.guarded, hidden: this.home.hidden, cwd, keeps: this.home.programOf(harness.info.id), bin: path.join(this.o.resources, "bin"), url: this.server.url, key, tools: () => this.toolsOf(where) }); };
         const s: Session = new Session({ id: where, folder: x.folder }, harness, this.o.terminals, start, { permissions, trusted, trust: () => this.home.trust(cwd) }, !lent ? doors : { ...doors, trouble: () => { const b = this.borrows.get(s.key); return b?.wrong ? { text: b.wrong, starts: b.starts ?? null } : null; }, over: (...how) => { this.borrows.delete(s.key); doors.over(...how); } });
         this.awake.set(where, s);
         return s;
+    }
+
+    /** What became of a program that an extension brought. */
+    private gone(who: string, program: string): string {
+        const e = this.extensions.list().find((x) => x.id === program);
+        return e?.on && e.wrong ? `${who} runs on “${e.name}”, an extension, and something's wrong with that one. ${e.wrong}` : `${who} runs on “${e?.name ?? program}”, an extension that ${e ? "isn't on. Turn it on again" : "isn't there any more. Put it back"}, or pick something else to run on.`;
     }
 
     /** With nobody writing to it: it does what it has to do when it starts, if there's anything. */
@@ -820,7 +853,7 @@ export class Agora {
     answer(id: string, ask: string, a: Answer | number): void {
         const q = this.awake.get(id)?.answer(ask, a);
         if (!q || q.kind === "wake" || !this.isHere(id)) return;
-        this.add(id, { at: Date.now(), from: "app", text: "", asked: { ...told(q), ...(typeof a === "number" ? { answer: "yes", chose: q.options?.[a] ?? "" } : { answer: a }) } });
+        this.add(id, { at: Date.now(), from: "app", text: "", asked: { ...told(q), ...(typeof a === "number" ? { answer: "yes", chose: q.options?.[a]?.split("\n")[0] ?? "" } : { answer: a }) } });
     }
 
     /** How much it wrote down, and when it last did. */

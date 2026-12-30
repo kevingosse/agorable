@@ -42,6 +42,9 @@ test("what it only writes in its terminal isn't lost, when the user is owed an a
     await until(() => t.lines(boo).some((l) => l.text === "Out loud."));
     await t.idle(boo);
     assert.ok(!t.lines(boo).some((l) => l.text === "That was it."), "it has said something: the rest stays there");
+    t.a.write(boo, "!busy 20\n!text There's nothing in there.");
+    const there = await until(() => t.lines(boo).find((l) => l.text === "There's nothing in there."));
+    assert.deepEqual([there.quiet, there.did], [true, ["Wait a little"]], "with what it did for that");
 });
 
 test("when its plan's limit is reached, it says so", async () => {

@@ -10,7 +10,7 @@ import { fill, h, hasIcon, icon, list, menu, near } from "./dom.ts";
 import type { Icon, Items, Where } from "./dom.ts";
 import { around, Frame } from "./frames.ts";
 import { ask, bridge, chatAt, extensions, isThere, people } from "./state.ts";
-import type { ExtensionInfo } from "../shared/types.ts";
+import type { ExtensionInfo, Permissions, Started } from "../shared/types.ts";
 
 export const get = (id: string | null): ExtensionInfo | null => extensions.find((x) => x.id === id) ?? null;
 export const mark = (x: ExtensionInfo, size = 16): SVGSVGElement => icon((hasIcon(x.icon) ? x.icon : "puzzle") as Icon, size);
@@ -24,11 +24,18 @@ const NEEDS: Record<string, string> = {
     write: "Write to your assistants", wake: "Wake them up, and put them to sleep", tasks: "Have tasks done by assistants of its own, on your plan", notify: "Tell you something when you're looking elsewhere",
     finds: "See what you look for in the search box, and add what it finds", program: "Run a program on this computer, that can do all that you can", style: "Change how Agorable looks",
 };
+const WHEN: Record<Permissions, string> = { ask: "when it asks first", edits: "when it asks, except for files", auto: "when it decides by itself", never: "when it never asks" };
+/** The program it brings to run on, and all that it's started with: that's what decides whether it asks about anything. */
+function runs(json: string): HTMLElement {
+    const { command, env, levels } = JSON.parse(json) as Started, pairs = (x: Record<string, string | boolean>, is: string): string[] => Object.entries(x).map(([k, v]) => `${k}${is}${v}`);
+    const how = [pairs(env, "=").join(" "), ...(Object.keys(WHEN) as Permissions[]).map((p) => { const l = levels[p], its = l ? [...l.args, ...pairs(l.env, "="), ...pairs(l.set, ": ")].join(" ") : ""; return its && `${its} ${WHEN[p]}`; })].filter(Boolean);
+    return h("li.much", "Start ", h("code", command.join(" ")), " for your assistants and chats to run on. It can do all that you can on this computer, and what it asks you about first is up to it", how.length ? h("small", `With ${list(how)}`) : null);
+}
 /** What it wants, the way the user reads it. */
 export function wants(all: string[]): HTMLElement {
     const tools = all.filter((w) => w.startsWith("tool:")).map((w) => w.slice(5).replaceAll("_", " ")), sites = all.filter((w) => w.startsWith("site:")).map((w) => w.slice(5).replace(/^(https|wss):\/\//, ""));
-    const said = [...all.flatMap((w) => NEEDS[w] ?? []), ...(sites.length ? [`Load things from ${list(sites)}`] : []), ...(tools.length ? [`Give your assistants something more they can do: ${list(tools)}`] : [])];
-    return said.length ? h("ul.x-wants", said.map((s) => h("li", { class: s === NEEDS.program ? "much" : "" }, s))) : h("p.dim", "It can't see anything of yours.");
+    const brings = all.filter((w) => w.startsWith("runs:")).map((w) => runs(w.slice(5))), said = [...all.flatMap((w) => NEEDS[w] ?? []), ...(sites.length ? [`Load things from ${list(sites)}`] : []), ...(tools.length ? [`Give your assistants something more they can do: ${list(tools)}`] : [])];
+    return said.length || brings.length ? h("ul.x-wants", brings, said.map((s) => h("li", { class: s === NEEDS.program ? "much" : "" }, s))) : h("p.dim", "It can't see anything of yours.");
 }
 
 // ---------- having one made, or changed ----------
@@ -41,6 +48,10 @@ export function tell(e: Event | HTMLElement | Where, by: string | null, text: st
     if (!people.size) return go("new");
     menu([{ title: "Ask" }, ...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ label: p.name, note: p.job, act: () => go(p.id) })), "-", { label: "Somebody new", note: "In a chat", icon: "chat", act: () => go("new") }], "x" in e ? e : near(e));
 }
+/** One of them is asked to make Agorable run on something more. */
+export const another = (at: Where): void => tell(at, null, "I'd like assistants to be able to run on ");
+/** What it brings to run on isn't there: where to get it. Null: it is, or it brings nothing like that. */
+export const lacking = (x: ExtensionInfo): HTMLElement | null => (x.runsOn && !x.runsOn.there ? h("button.inline", { type: "button", title: x.runsOn.site, onclick: () => { window.open(x.runsOn!.site, "_blank"); } }, "Where to get it") : null);
 const maker = (x: ExtensionInfo): string | null => { const c = x.by && chatAt(x.by); return c ? `“${c.title}”` : x.by ? people.get(x.by)?.name ?? null : null; };
 const fix = (x: ExtensionInfo, why: string, cls = ""): HTMLElement => h("button.btn.small", { class: cls, onclick: (e: MouseEvent) => tell(e, x.by, `“${x.name}” has stopped working. This is what it says:\n${why}`) }, maker(x) ? `Ask ${maker(x)} to fix it` : "Have it fixed");
 /** remove: asks whether it should be removed, where that can be asked. */

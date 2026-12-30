@@ -15,12 +15,13 @@
 // Not all programs tell everything with their hooks. For those that don't, their screen is looked at while they work, and what
 // they write down is read as it comes (see watches).
 //
-// And with some, nothing of that is needed: they have a server that Agorable joins, and all of it goes through there (see joins).
+// And with some, nothing of that is needed: they have a server that Agorable joins, or they're spoken to on their input and output,
+// and all of it goes through there (see joins).
 
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import type { Answer, Ask, Live, Permissions, Saying } from "../shared/types.ts";
-import type { Gate, Harness, Launch, Link, Report, Seen, Served } from "./harness.ts";
+import type { Gate, Harness, Launch, Link, Report, Seen, Served, Way } from "./harness.ts";
 import { short } from "./running.ts";
 import type { Ears, Terminal, Terminals } from "./terminals.ts";
 
@@ -111,6 +112,8 @@ export class Session {
     private why = "";
     /** Its screen is for the user: it's being set up, or somebody signs in there. */
     private setting = false;
+    /** They're signing in somewhere else, where it has opened that. */
+    private elsewhere = false;
     /** Nobody's signed in, and this is what it couldn't answer because of that. fresh: it hasn't read anything yet. */
     private out = false;
     private fresh = true;
@@ -120,10 +123,14 @@ export class Session {
     private turn: Letter[] = [];
     private doing = "";
     private push: ((text: string) => Promise<void>) | null = null;
-    /** The way to the server of its own, for those that have one. */
+    /** The way to it, for one that has a server or that's spoken to. */
     private link: Link | null = null;
+    /** Whether it has a terminal of its own. */
+    private screen: boolean;
     /** Starts its terminal again, if it's shown. */
     private anew: () => void = () => {};
+    /** Has the user do something in a terminal. Resolves to how that ended, and to what was on its screen then. */
+    private lends: (how: Launch) => Promise<{ code: number; last: string }> = () => Promise.reject(new Error("It has a terminal of its own."));
     private letters: Letter[] = [];
     private sent: Sent[] = [];
     /** What runs, and how it was put in what it did. When the last of those was over. And when those that were asked for together
@@ -177,6 +184,7 @@ export class Session {
             exit: (code, why) => this.exit(why ?? `${harness.info.program} ended by itself${code ? ` (code ${code})` : ""}.`),
         };
         this.env = how.env;
+        this.screen = !served || !!served.at;
         this.terminal = served ? this.joins(terminals, how, served, ears) : terminals.start(this.key, how, ears);
         this.clock = setInterval(() => { doors.changed(); void this.lost(); if (this.ready && !this.busy) void this.dialog(); }, pace.look);
         if (!served) void this.begin();
@@ -185,15 +193,17 @@ export class Session {
     /** Whether it ever got as far as listening. */
     get listened(): boolean { return this.ready; }
     get working(): boolean { return this.busy; }
+    /** What it runs on. */
+    get on(): string { return this.harness.info.id; }
     get live(): Live {
         const ask = this.asks[0]?.ask ?? null;
-        const status = ask || this.setting ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
-        const line = { asking: ask ? "Needs your OK" : "Needs you in its terminal", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
-        return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, needs: this.setting ? "terminal" : this.out ? "sign-in" : null, terminal: true, permissions: this.permissions };
+        const status = ask || this.setting || this.elsewhere ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
+        const line = { asking: ask ? "Needs your OK" : this.setting ? "Needs you in its terminal" : "Waits until you've signed in", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
+        return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, needs: this.setting ? "terminal" : this.elsewhere ? "browser" : this.out ? "sign-in" : null, terminal: this.screen || this.setting, permissions: this.permissions };
     }
     /** Something should have arrived by now, or it should have started. */
     private get stuck(): boolean {
-        if (this.asked || this.setting || this.ended) return false;
+        if (this.asked || this.setting || this.elsewhere || this.ended) return false;
         if (!this.ready) return Date.now() - this.began > pace.start;
         return this.halfTyped ? this.letters.length > 0 : !this.tools.size && this.sent.some((l) => !forShell(l) && Date.now() - l.sent > pace.late);
     }
@@ -275,7 +285,6 @@ export class Session {
             void this.pump();
         }), 400);
     }
-    /** Somebody has signed in. What couldn't be answered before that can be now. */
     /** What its model needed runs now: it's told once more what came to nothing. */
     retry(): void {
         if (!this.unheard.length || this.busy) return;
@@ -283,19 +292,47 @@ export class Session {
         this.letters.unshift(...this.unheard.splice(0));
         void this.pump();
     }
+    /** Somebody has signed in. What couldn't be answered before that can be now. */
     private isIn(): void { this.out = false; this.why = ""; this.letters.unshift(...this.missed.splice(0)); }
+    /** It starts again, and gets what it couldn't answer. */
+    private begins(): void { this.letters.unshift(...this.missed.splice(0)); this.back = true; this.stop(true); }
     /** Begins to sign in, where the program does that: in its terminal, with the user. */
     async signIn(): Promise<void> {
         // (it may say that nobody's signed in before it listens to anything)
         while (!this.ready && !this.setting && !this.ended) await wait(200);
         if (this.busy || this.setting || this.ended) return;
+        if (this.link?.ways) { void this.goes(this.link.ways()); return; }
         // (its terminal asks for that when it starts, and what comes of it is told)
         if (this.link) { this.setting = true; this.anew(); this.doors.changed(); return; }
         const words = this.harness.signIn;
-        // (one that only asks for that when it starts is started again, and gets what it couldn't answer)
-        if (words === null) { this.letters.unshift(...this.missed.splice(0)); this.back = true; this.stop(true); return; }
+        // (one that only asks for that when it starts)
+        if (words === null) return this.begins();
         this.deliver({ id: `sign-in:${randomUUID()}`, text: words, how: "type", proof: words });
         for (let left = 20; left && !this.setting && !this.ended; left--) { await wait(300); await this.dialog(); }
+    }
+    /** One that has no terminal says which ways there are to sign in. Some of them are something to do in one, and it starts again
+     *  after that. The others it goes by itself, and most of those are in the browser: it's only waited for. */
+    private async goes(ways: Way[]): Promise<void> {
+        const { program, site } = this.harness.info, wrong = (why: string): void => { if (!this.ended) this.doors.failed(why); };
+        if (this.asked) return;
+        // (what it had opened may be closed, and nobody would ever know)
+        if (this.elsewhere) return this.begins();
+        if (!ways.length) return wrong(`${program} doesn't say how to sign in from here. Its own site does: ${site}`);
+        const n = ways.length < 2 ? 0 : await new Promise<Answer | number>((done) => this.ask({ kind: "choice", what: `Sign in to ${program}`, detail: "", always: false, options: [...ways.map((w) => (w.about ? `${w.name}\n${w.about}` : w.name)), "Not now"] }, done)), way = ways[Number(n)];
+        if (!way || this.ended) return;
+        if (way.run) {
+            this.setting = true;
+            this.doors.changed();
+            const { code, last } = await this.lends(way.run).catch((err: Error) => ({ code: 1, last: err.message }));
+            this.setting = this.halfTyped = false;
+            if (!code) return this.begins();
+            wrong(`Nobody's signed in to ${program} yet.${last ? ` This was the last thing in its terminal: ${short(last.split("\n").filter((l) => l.trim()).slice(-3).join(" "), 300)}` : ""}`);
+        } else {
+            this.elsewhere = true;
+            this.doors.changed();
+            try { await way.go!(); this.elsewhere = false; if (this.ended) return; this.talk = this.link!.talk || null; this.isIn(); void this.pump(); } catch (err) { this.elsewhere = false; wrong(`Nobody's signed in to ${program} yet: ${err instanceof Error ? err.message : String(err)}`); }
+        }
+        this.doors.changed();
     }
     /** The number of the option that was picked. For a yes or no, 0 is yes, 1 is no, and 2 is always. -1: it was answered in the
      *  terminal. about: when another question may take the place of this one. */
@@ -370,28 +407,31 @@ export class Session {
         }
     }
 
-    // ---------- one that has a server ----------
+    // ---------- one that has a server, or that's spoken to ----------
 
     /** Starts that server, and joins it. What it gives is its terminal, which isn't started before somebody wants to see it: it
-     *  weighs as much as all the rest, and nothing depends on it. */
+     *  weighs as much as all the rest, and nothing depends on it. One without a server is started by whoever joins it, and only
+     *  has something to show while the user signs in. */
     private joins(terminals: Terminals, how: Launch, served: Served, ears: Ears): Terminal {
-        let view: Terminal | null = null, shown = false, size: [number, number] = [110, 34], said = "", coming = false;
-        const server = terminals.start(`${this.key}:server`, how, { data: () => {}, title: () => {}, exit: (code, why) => ears.exit(code, why ?? (this.link ? undefined : said.split("\n").find((l) => /error/i.test(l))?.trim())) });
+        let view: Terminal | null = null, shown = false, size: [number, number] = [110, 34], said = "", coming = false, gone: string | undefined;
+        const server = served.at ? terminals.start(`${this.key}:server`, how, { data: () => {}, title: () => {}, exit: (code, why) => ears.exit(code, why ?? (this.link ? undefined : said.split("\n").find((l) => /error/i.test(l))?.trim())) }) : null;
+        const opens = (it: Launch, over: (code: number) => void): Terminal => {
+            const t: Terminal = terminals.start(this.key, it, { ...ears, exit: (code) => { if (view !== t) return; view = null; over(code); } }, ...size);
+            view = t;
+            if (shown) t.watch(true);
+            return t;
+        };
         const show = async (): Promise<void> => {
-            if (!this.link || view || coming || this.ended) return;
+            if (!this.link?.view || view || coming || this.ended) return;
             coming = true;
-            try {
-                const it: Terminal = terminals.start(this.key, await this.link.view(), { ...ears, exit: (code) => {
-                    // (whoever leaves from there means it, as in any other terminal. If it couldn't even join, it's not missed)
-                    if (view !== it) return;
-                    view = null;
-                    if (!code) this.stop();
-                } }, ...size);
-                view = it;
-                if (shown) it.watch(true);
-            } catch { /* it's gone, and that's told anyway */ } finally { coming = false; }
+            // (whoever leaves from there means it, as in any other terminal. If it couldn't even join, it's not missed)
+            try { opens(await this.link.view(), (code) => { if (!code) this.stop(); }); } catch { /* it's gone, and that's told anyway */ } finally { coming = false; }
         };
         this.anew = () => { const old = view; view = null; old?.kill(); if (shown) void show(); };
+        this.lends = (it) => new Promise((done) => {
+            let last = "";
+            const t = opens(it, (code) => { clearInterval(looks); done({ code, last }); }), looks = setInterval(() => void t.look().then((s) => { last = s.trim() || last; }), 300);
+        });
         void (async () => {
             await null;
             // (nobody asks about the folder there, and it would begin to read in it at once)
@@ -401,17 +441,18 @@ export class Session {
                 this.trusted = true;
                 this.trust();
             }
-            // (its end takes a moment to be told, and says more than that nobody answers there any more)
-            const lost = (): void => { this.ready = false; setTimeout(() => this.exit(`The connection to ${this.harness.info.program} is broken.`), 5000); };
-            let at: string | null = null;
-            while (!this.ended && !(at = served.at(said = (await server.look()) || said))) await wait(100);
-            if (!at || this.ended) return;
+            // (the end of a server takes a moment to be told, and says more than that nobody answers there any more)
+            const lost = (why?: string): void => { this.ready = false; gone = why; if (!why) setTimeout(() => this.exit(`The connection to ${this.harness.info.program} is broken.`), 5000); else if (this.link) this.exit(why); };
+            let at: string | null = served.at ? null : "";
+            while (at === null && !this.ended) if ((at = served.at!(said = (await server!.look()) || said)) === null) await wait(100);
+            if (at === null || this.ended) return;
             try {
                 const link = await served.join(at, { tell: (r, gone = new AbortController().signal) => this.hears(r, gone), lost });
                 if (this.ended) return link.close();
                 this.link = link;
-                this.talk = link.talk;
-            } catch (err) { await wait(1500); this.exit(`${this.harness.info.program} couldn't start: ${short(err instanceof Error ? err.message : String(err), 400)}`); return; }
+                this.talk = link.talk || null;
+                if (gone) return this.exit(gone);
+            } catch (err) { if (server) await wait(1500); this.exit(`${this.harness.info.program} couldn't start: ${short(err instanceof Error ? err.message : String(err), 400)}`); return; }
             this.starts();
             if (shown) void show();
         })();
@@ -420,7 +461,7 @@ export class Session {
             size: (cols, rows) => { size = [cols, rows]; view?.size(cols, rows); },
             look: async () => (await view?.look()) ?? "",
             watch: (on) => { shown = on; if (on) void show(); view?.watch(on); },
-            kill: () => { this.link?.close(); view?.kill(); server.kill(); },
+            kill: () => { this.link?.close(); view?.kill(); server?.kill(); if (!server) void served.leave?.().then(() => this.exit(null)); },
         };
     }
 
@@ -483,12 +524,14 @@ export class Session {
         try {
             for (let l = this.next; l && this.ready && !this.ended; l = this.next) {
                 if (this.link) {
-                    if (this.out) break;
-                    this.letters = this.letters.filter((x) => x !== l);
-                    this.sent.push({ ...l, sent: Date.now() });
+                    if (this.out || (this.busy && this.link.oneByOne)) break;
+                    // (what came while it couldn't take anything is all one message for it. But a command of its own has to be alone)
+                    const alone = this.letters.findIndex((x) => x.text.startsWith("/")), all = this.link.oneByOne && alone ? this.letters.slice(0, alone < 0 ? undefined : alone) : [l], text = all.map((x) => x.text).join("\n\n");
+                    this.letters = this.letters.filter((x) => !all.includes(x));
+                    this.sent.push(...all.map((x) => ({ ...x, sent: Date.now() })));
                     // (when it's only the connection that's gone, what was written comes back at the end: see exit)
-                    const taken = (): void => { this.sent = this.sent.filter((s) => s.id !== l!.id); };
-                    try { if (l.how === "push") await this.link.push(l.text); else if (!await this.link.say(l.text)) taken(); } catch (err) { if (!this.ended && this.ready) { taken(); this.why = short(err instanceof Error ? err.message : String(err), 240); this.doors.failed(this.why); } }
+                    const taken = (): void => { this.sent = this.sent.filter((s) => !all.some((x) => x.id === s.id)); };
+                    try { if (l.how === "push" && all.length === 1) await this.link.push(text); else if (!await this.link.say(text)) taken(); } catch (err) { if (!this.ended && this.ready) { taken(); this.why = short(err instanceof Error ? err.message : String(err), 240); this.doors.failed(this.why); } }
                     this.doors.changed();
                     continue;
                 }
@@ -623,7 +666,7 @@ export class Session {
                 // (some questions answer themselves after two minutes, and the user may be longer than that)
                 const calm = setInterval(() => { if (this.ended) { clearInterval(calm); return; } void this.terminal.look().then((s) => { if (this.asked && this.harness.hurries(s)) this.terminal.write(this.harness.keys.down + this.harness.keys.up); }); }, pace.calm);
                 const said = await new Promise<Answer | number | null>((done) => {
-                    const one = this.ask({ kind: "tool", what: r.what, detail: r.detail, always: r.always, ...(r.change ? { change: r.change } : {}) }, done);
+                    const one = this.ask({ kind: "tool", what: r.what, detail: r.detail, always: r.always, ...(r.says ? { says: r.says } : {}), ...(r.change ? { change: r.change } : {}) }, done);
                     // (answered in the terminal: nobody waits for an answer from here any more)
                     gone.addEventListener("abort", () => { this.drop(one); done(null); }, { once: true });
                 });
@@ -654,10 +697,12 @@ export class Session {
             this.dot = { id: r.id, text: (this.dot?.id === r.id ? this.dot.text : "") + r.text };
             if (isDot(this.dot.text)) return;
             if (this.writing) this.settle(true);
-            // (the end of a message may only be told once what it leads to has begun: it goes before that)
-            const b = this.tools.size || Date.now() - this.ran < THINKS ? this.batch : null;
+            // (the end of a message may only be told once what it leads to has begun: it goes before that. One that's joined tells
+            // everything in the order in which it happens, and a quick one writes as soon as it's done)
+            const b = !this.link && (this.tools.size || Date.now() - this.ran < THINKS) ? this.batch : null;
             this.batch = null;
-            this.writing = { id: r.id, text: this.dot.text, did: this.did.splice(0, b?.did ?? this.did.length), at: b ? b.at - 1 : Date.now() };
+            // (where what it writes isn't said to anybody, what it did waits for what is)
+            this.writing = { id: r.id, text: this.dot.text, did: this.doors.wrote ? this.did.splice(0, b?.did ?? this.did.length) : [], at: b ? b.at - 1 : Date.now() };
         } else this.writing.text += r.text;
         this.doors.writing?.(this.writing);
     }

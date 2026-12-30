@@ -8,14 +8,34 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
+import { piped } from "../src/core/running.ts";
+import { Terminals } from "../src/core/terminals.ts";
 import { split } from "../src/core/words.ts";
-import { agora, folder, until } from "./help.ts";
+import { agora, folder, port, remove, until } from "./help.ts";
 
 suite("started", { concurrency: 4 }, () => {
 
 test("options are read as in a terminal, and a path keeps its backslashes", () => {
     assert.deepEqual(split(` --effort high  --mcp-config "C:\\My files\\a.json" --add-dir='D:\\b c' -x "" `), ["--effort", "high", "--mcp-config", "C:\\My files\\a.json", "--add-dir=D:\\b c", "-x", ""]);
     assert.deepEqual(split(""), []);
+});
+
+test("whatever its folder is called and whatever it's told, that's what it gets: over pipes, in a terminal, and from a .cmd", { skip: process.platform !== "win32" }, async () => {
+    const home = folder(), dir = path.join(home, "R&D (100%) First Last"), js = path.join(dir, "node_modules", "thing", "bin.js"), t = new Terminals(() => port());
+    fs.mkdirSync(path.dirname(js), { recursive: true });
+    fs.writeFileSync(js, 'require("fs").writeFileSync(process.env.TOLD, JSON.stringify([...process.argv.slice(2), !!process.stdin.isTTY, process.execArgv]));');
+    // (as npm writes it, and as anybody could)
+    fs.writeFileSync(path.join(dir, "npms.cmd"), `@ECHO off\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" --no-warnings "%dp0%\\node_modules\\thing\\bin.js" %*\r\n`);
+    fs.writeFileSync(path.join(dir, "other.cmd"), '@node "%~dp0\\node_modules\\thing\\bin.js" %*\r\n');
+    const all = ["--one", "", "100%", "a^b", "a&b", "%PATH%x", "a b & c", 'quote " in it', '5" & 6"', 'x" & echo no & "', "bang!", "back\\", "with space\\", '{"a":"b c"}', "(x)", "<y>|z", "é ü 日本", "a=b,c;d", "\\\\server\\share dir\\", 'tail\\"x'];
+    try {
+        for (const [name, first] of [["npms", ["--no-warnings"]], ["other", []]] as const) for (const tty of [false, true]) {
+            const told = path.join(home, `${name}-${tty}.json`), launch = { file: path.join(dir, `${name}.cmd`), args: all, cwd: dir, env: { ...process.env, TOLD: told } as Record<string, string> };
+            if (tty) t.start(name, launch, { data: () => {}, title: () => {}, exit: () => {} }); else piped(launch).stdin.end();
+            await until(() => fs.existsSync(told) && fs.readFileSync(told, "utf8"));
+            assert.deepEqual(JSON.parse(fs.readFileSync(told, "utf8")), [...all, tty, first], `${name}, ${tty ? "in a terminal" : "over pipes"}`);
+        }
+    } finally { await t.close(); await remove(home); }
 });
 
 test("it gets its options and its environment, and what's empty is there and empty", async () => {

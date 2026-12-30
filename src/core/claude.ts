@@ -15,7 +15,7 @@ import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, MANAGED, menu, repository, runWith, settingsIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, MANAGED, menu, repository, settingsIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
@@ -130,7 +130,7 @@ export const claude: Harness = {
             ...(lent ? ["--model", lent.name] : model === "default" ? [] : ["--model", model]),
             ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? []),
         ];
-        return { ...runWith(file, args), cwd, env: { ...around(more, { bin, url, key }), ...(lent ? elsewhere(lent, key) : {}) } };
+        return { file, args, cwd, env: { ...around(more, { bin, url, key }), ...(lent ? elsewhere(lent, key) : {}) } };
     },
 
     // Its box is always the last thing on its screen, but for these. (What's in the conversation above a box may look the same.)
@@ -163,7 +163,7 @@ export const claude: Harness = {
         // (with nothing but what it's asked: no server, no memory)
         const args = ["--print", "--output-format", "json", "--permission-mode", MODES[permissions] ?? MODES.auto, "--strict-mcp-config", "--settings", JSON.stringify({ autoMemoryEnabled: false }), ...(plain ? ["--tools", ""] : small ? ["--tools", FEW] : []), ...(small ? ["--system-prompt", HANDS] : []), ...(lent ? ["--model", lent.name] : model === "default" ? [] : ["--model", model]), ...options, ...(process.env.AGORABLE_CLAUDE_ARGS?.split(" ").filter(Boolean) ?? [])];
         return {
-            ...runWith(file, args), cwd, env: { ...withEnv(cleanEnv(), env), ...(lent ? elsewhere(lent, lent.key) : {}) },
+            file, args, cwd, env: { ...withEnv(cleanEnv(), env), ...(lent ? elsewhere(lent, lent.key) : {}) },
             read(out) {
                 try { const r = JSON.parse(out.trim().split("\n").at(-1)!) as Record<string, unknown>; return r.is_error ? { wrong: str(r.result) || str(r.subtype) || "Something went wrong." } : { text: str(r.result) }; } catch { return { wrong: short(out.trim(), 400) || "It ended without an answer." }; }
             },

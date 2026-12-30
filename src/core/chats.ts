@@ -171,7 +171,7 @@ export class Chats {
     /** Somebody may have to sign in first, and it's better to know that before anything is asked. */
     private aheadIs(why?: string): void {
         const x = this.ahead, now = JSON.stringify([x?.harness, x?.s.live]);
-        if (now === this.saidAhead) return;
+        if (now === this.saidAhead && !why) return;
         this.saidAhead = now;
         this.a.tell({ type: "ahead", harness: x?.harness ?? "", live: x?.s.live ?? null, ...(why ? { why } : {}) });
     }
@@ -212,7 +212,7 @@ export class Chats {
             got: () => {},
             stopped: () => { this.add(whose.id, { from: "app", text: "You stopped it there" }); },
             refused: (what) => a.note(where(), refused(what)),
-            failed: (why, starts) => { this.add(whose.id, { from: "app", text: why, ...(starts ? { starts } : {}) }); },
+            failed: (why, starts) => { if (!whose.id) return this.aheadIs(why); this.add(whose.id, { from: "app", text: why, ...(starts ? { starts } : {}) }); },
             blocked: (what, detail, why) => { this.add(whose.id, { from: "app", text: why, asked: { what, detail, answer: "blocked" } }); },
             over: (why, left, again, back) => {
                 const ahead = this.ahead?.s === s;

@@ -114,10 +114,24 @@ async function hook(event) {
     process.stdout.write(said);
 }
 
+function tools() {
+    // Agorable's tools, for a program that only knows servers that it starts itself, and that it speaks to on their input and
+    // output. Each line goes there, and what's answered comes back.
+    const out = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
+    require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+        if (!line.trim()) return;
+        let m;
+        try { m = JSON.parse(line); } catch { return out({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "That isn't JSON." } }); }
+        ask({ url: AGORABLE_URL, key: AGORABLE_KEY }, "/mcp", m).then((r) => { if (r.status === 200) out(JSON.parse(r.text)); else if (r.status !== 202) throw new Error("This session is over."); })
+            .catch((err) => { if (m.id !== undefined) out({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: err.message } }); });
+    }).on("close", () => { setTimeout(() => process.exit(0), 1000).unref(); });
+}
+
 async function main() {
     const { words: [command, ...words], o } = parse(process.argv.slice(2));
     if (command === "hello") return hello();
     if (command === "hook") return hook(words[0]);
+    if (command === "mcp" && assistant) return tools();
     if (!command || command === "help" || o.help) return say(HELP);
     const home = path.resolve(o.home ?? process.env.AGORABLE_HOME ?? path.join(os.homedir(), "agorable"));
     if (assistant && (o.as || o.home)) end(1, "In an assistant's terminal, it's that assistant who speaks, and nobody else.");

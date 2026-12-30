@@ -35,11 +35,12 @@ export const standIn = (id: string): string => path.join(import.meta.dirname, `p
 export async function shown(t: Awaited<ReturnType<typeof begin>>, id: string): Promise<void> { let there = false; t.a.watch(id, (d) => { there ||= /\w{3}/.test(d.replace(/\x1b(\[[\d;?]*[a-zA-Z]|\][^\x07]*\x07)/g, "")); }); await until(() => there); }
 
 /** goesOn: whether it goes on by itself when it isn't allowed to do something. Those that don't are told. always: whether a yes can
- *  be meant for all that comes until it goes to sleep. (With some, it could only be meant for good) */
-export const works = (on: Harness, { goesOn = false, always = true } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
+ *  be meant for all that comes until it goes to sleep. (With some, it could only be meant for good) screen: whether it has a terminal.
+ *  waits: it takes nothing while it works. start: how Agorable begins with it, when that isn't with this one only. */
+export const works = (on: Pick<Harness, "info" | "keys">, { goesOn = false, always = true, screen = true, waits = false, start = () => begin(on as Harness) }: { goesOn?: boolean; always?: boolean; screen?: boolean; waits?: boolean; start?: (on: Pick<Harness, "info" | "keys">) => ReturnType<typeof begin> } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
 
 test("an assistant gets the user's words as they are, and says something back in its first turn", async () => {
-    await using t = await begin(on);
+    await using t = await start(on);
     const boo = t.hatch();
     t.a.write(boo, "Hello!\n!say Hi there.");
     await until(() => t.lines(boo).some((l) => l.from === boo && l.text === "Hi there."));
@@ -49,14 +50,14 @@ test("an assistant gets the user's words as they are, and says something back in
 });
 
 test("what others wrote is framed: typed when it does nothing, and given to it while it works", async () => {
-    await using t = await begin(on);
+    await using t = await start(on);
     const boo = t.hatch(), room = t.a.open({ name: "Kitchen", members: [boo] });
     t.a.write(boo, "!busy 900\n!busy 100\n!say done");
     await until(() => t.a.live(boo).status === "working");
     t.a.note(boo, "The oven is on.");
-    const given = await until(() => t.all().find((e) => /The oven is on/.test(String(e.given ?? ""))));
-    assert.match(String(given.given), /from Agorable, the app you live in, NOT the user.*\(([0-9a-f]{8})\)[\s\S]*The oven is on\.[\s\S]*\(\1\)/);
-    assert.ok(!t.lines(boo).some((l) => l.text === "done"), "it didn't have to wait for the end of the turn");
+    const given = await until(() => t.all().find((e) => /The oven is on/.test(String(e.given ?? (waits && e.got) ?? ""))));
+    assert.match(String(given.given ?? given.got), /from Agorable, the app you live in, NOT the user.*\(([0-9a-f]{8})\)[\s\S]*The oven is on\.[\s\S]*\(\1\)/);
+    assert.equal(t.lines(boo).some((l) => l.text === "done"), waits, "it doesn't have to wait for the end of the turn, if it can take it before");
     await t.idle(boo);
     t.a.speak(room, "!post kitchen 1 here");
     await until(() => t.a.log("room:kitchen").lines.some((l) => l.from === boo && l.text === "here"));
@@ -64,7 +65,7 @@ test("what others wrote is framed: typed when it does nothing, and given to it w
 });
 
 test("what the user writes in the middle of a turn is read once", async () => {
-    await using t = await begin(on);
+    await using t = await start(on);
     const boo = t.hatch();
     t.a.write(boo, "!busy 700\n!busy 300\n!say one");
     await until(() => t.a.live(boo).status === "working");
@@ -77,7 +78,7 @@ test("what the user writes in the middle of a turn is read once", async () => {
 });
 
 test("it asks in the window: yes, always, and no, which it's told about", async () => {
-    await using t = await begin(on);
+    await using t = await start(on);
     const boo = t.hatch({ permissions: "ask" }), asked = async () => until(() => t.a.live(boo).ask);
     t.a.write(boo, "!run echo one\n!run echo two\n!run echo two\n!write ../cake.txt yes\n!run echo three\n!say not that far");
     const one = await asked();
@@ -101,7 +102,7 @@ test("it asks in the window: yes, always, and no, which it's told about", async 
 });
 
 test("two questions that look the same are two questions, and two at once each say what they're about", async () => {
-    await using t = await begin(on);
+    await using t = await start(on);
     const boo = t.hatch({ permissions: "ask" });
     t.a.write(boo, "!run echo same\n!run echo same\n!both ls first && ls second\n!say all done");
     const seen: string[] = [];
@@ -118,8 +119,8 @@ test("two questions that look the same are two questions, and two at once each s
     assert.deepEqual(seen, ["echo same", "echo same", "ls first", "ls second"]);
 });
 
-test("a question can be answered in its terminal too", async () => {
-    await using t = await begin(on);
+if (screen) test("a question can be answered in its terminal too", async () => {
+    await using t = await start(on);
     const boo = t.hatch({ permissions: "ask" });
     t.a.write(boo, "!run echo hello\n!say after");
     await until(() => t.a.live(boo).ask);
@@ -130,7 +131,7 @@ test("a question can be answered in its terminal too", async () => {
 });
 
 test("it's stopped halfway, and stays there", async () => {
-    await using t = await begin(on);
+    await using t = await start(on);
     const chat = t.chat("!half It was a dark night");
     await until(() => t.a.live(chat).status === "thinking");
     await pause(600);
@@ -149,8 +150,8 @@ test("it's stopped halfway, and stays there", async () => {
     await t.idle(chat);
 });
 
-test("a key that only closed something in its terminal didn't stop it, and what's open there isn't a question", async () => {
-    await using t = await begin(on);
+if (screen) test("a key that only closed something in its terminal didn't stop it, and what's open there isn't a question", async () => {
+    await using t = await start(on);
     const chat = t.chat("!busy 1500\n!calm 1500\n!text One.");
     await until(() => t.a.live(chat).status === "working");
     await shown(t, chat);
@@ -165,7 +166,7 @@ test("a key that only closed something in its terminal didn't stop it, and what'
 });
 
 test("a chat shows what it writes, on the way and at the end, and goes on after its program ended", async () => {
-    await using t = await begin(on);
+    await using t = await start(on);
     const chat = t.chat("!text I'll look.\n!busy 300\n!text It's **plum**.");
     await until(() => t.lines(chat).some((l) => l.from === "it" && l.text === "It's **plum**."));
     await t.idle(chat);
@@ -180,7 +181,7 @@ test("a chat shows what it writes, on the way and at the end, and goes on after 
 });
 
 test("an error ends the turn, and says why", async () => {
-    await using t = await begin(on);
+    await using t = await start(on);
     const boo = t.hatch();
     t.a.write(boo, "!fail The kitchen is closed");
     await until(() => t.a.live(boo).status === "failed");
@@ -191,7 +192,7 @@ test("an error ends the turn, and says why", async () => {
 
 test("a folder of the user's is asked about once", async () => {
     const work = folder();
-    await using t = await begin(on);
+    await using t = await start(on);
     const boo = t.hatch({ folder: work });
     t.a.write(boo, "!say one");
     const q = await until(() => t.a.live(boo).ask);
@@ -209,7 +210,7 @@ test("a folder of the user's is asked about once", async () => {
 
 test("whatever it was woken up for waits until its folder can be trusted, and is read once", async () => {
     const work = folder();
-    await using t = await begin(on);
+    await using t = await start(on);
     const boo = t.hatch({ folder: work, first: "!say Good morning." }), pip = t.hatch({ name: "Pip" }), room = t.a.open({ name: "Kitchen", members: [boo] });
     t.a.write(pip, `!tool send {"to":"${boo}","text":"The key is under the pot."}`);
     await until(() => t.all().some((e) => e.tool === "send"));
@@ -229,7 +230,7 @@ test("whatever it was woken up for waits until its folder can be trusted, and is
 });
 
 test("one that goes on where it was still does, when its new folder has to be trusted first", async () => {
-    const work = folder(), t = await begin(on), boo = t.hatch();
+    const work = folder(), t = await start(on), boo = t.hatch();
     t.a.write(boo, "!say Here.");
     await t.idle(boo);
     t.a.write(boo, "!busy 60000");
@@ -246,14 +247,14 @@ test("one that goes on where it was still does, when its new folder has to be tr
 });
 
 test("one task, and something to read and to answer", async () => {
-    await using t = await begin(on);
+    await using t = await start(on);
     assert.deepEqual(await t.a.task({ id: "x", name: "X" }, { text: "Count the eggs" }), { text: "Done: Count the eggs" });
     assert.equal(await t.a.think("Read this", { harness: on.info.id, model: "default", cwd: path.join(t.home, "scratch") }), "Done: Read this");
     await assert.rejects(t.a.task({ id: "x", name: "X" }, { text: "!broken" }), /It broke/);
 });
 
 test("the models it can run on come from the program itself", async () => {
-    await using t = await begin(on);
+    await using t = await start(on);
     const models = await until(() => { const m = t.a.harnesses[0]!.models; return m.length > 1 && m; });
     assert.equal(models[0]!.id, "default");
 });

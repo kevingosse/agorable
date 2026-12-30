@@ -15,7 +15,7 @@ import type { Permissions } from "../shared/types.ts";
 import type { Harness, Report } from "./harness.ts";
 import { readJson, write, writeJson } from "./files.ts";
 import { TOOLS } from "./tools.ts";
-import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, printed, runWith, short, str, there, versionOf, withEnv } from "./running.ts";
+import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, printed, short, str, there, versionOf, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const NAME = "Antigravity CLI";
@@ -113,7 +113,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
             },
         });
         const args = ["--no-server", "--settings", settings, "--add-dir", run, ...MODES[permissions], ...(model === "default" ? [] : ["--model", model]), ...(resume ? ["--conversation", resume] : []), ...options];
-        return { ...runWith(file, args), cwd, env: around(env, { bin, url, key }) };
+        return { file, args, cwd, env: around(env, { bin, url, key }) };
     },
 
     // (the first time it welcomes the user, and it signs in when it starts if nobody has yet)
@@ -136,7 +136,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
         // (it only takes what it's asked on its standard input in this form, and as an option it could be too long)
         const args = ["--input-format", "stream-json", "--output-format", "stream-json", "--settings", JSON.stringify(settings), ...(plain ? [] : MODES[permissions]), ...(model === "default" ? [] : ["--model", model]), ...options];
         return {
-            ...runWith(file, args), cwd, env: withEnv(cleanEnv(), env),
+            file, args, cwd, env: withEnv(cleanEnv(), env),
             gives: (words) => `${JSON.stringify({ event: "user", message: { content: words } })}\n`,
             read(out) {
                 for (const line of out.trim().split("\n").reverse()) {

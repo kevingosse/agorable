@@ -136,5 +136,9 @@ function list(all: string[], from: number, out: string[]): number {
 }
 
 export const md = (text: string): string => blocks(text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n")).join("");
+/** What somebody is doing, where a command in it can't be drawn as one. Its stars are its own. */
+export const uncoded = (line: string): string => line.replaceAll("`", "");
+/** The same after a name and a colon. A file or a command in it stays as it's written. */
+export const afterwards = (line: string): string => { const s = uncoded(line); return s.charAt(0).toLowerCase() + s.slice(1); };
 /** Its words only, on one line. */
 export const plain = (text: string): string => text.replace(/```[^\n]*\n?/g, "").replace(/^\s*#{1,6}\s+/gm, "").replace(/!?\[([^\]\n]*)\]\([^()\s]*\)/g, "$1").replace(/[`*]/g, "").replace(/\s+/g, " ").trim();

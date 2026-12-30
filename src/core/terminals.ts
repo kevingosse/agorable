@@ -5,9 +5,11 @@
 // The terminals, seen from the rest of Agorable. They're held by another process (host/pty.ts).
 
 import type { Launch } from "./harness.ts";
+import { inTerminal } from "./running.ts";
+import type { Run } from "./running.ts";
 
 export type ToHost =
-    | { t: "open"; id: string; launch: Launch; cols: number; rows: number }
+    | { t: "open"; id: string; launch: Omit<Launch, "args"> & Run; cols: number; rows: number }
     | { t: "write"; id: string; data: string }
     | { t: "size"; id: string; cols: number; rows: number }
     | { t: "look"; id: string; q: number }
@@ -75,7 +77,7 @@ export class Terminals {
     start(id: string, launch: Launch, ears: Ears, cols = 110, rows = 34): Terminal {
         this.open.set(id, ears);
         this.port ??= this.begin();
-        this.post({ t: "open", id, launch, cols, rows });
+        this.post({ t: "open", id, launch: { ...launch, ...inTerminal(launch.file, launch.args) }, cols, rows });
         return {
             write: (data) => this.post({ t: "write", id, data }),
             size: (c, r) => this.post({ t: "size", id, cols: c, rows: r }),

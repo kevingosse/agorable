@@ -62,7 +62,7 @@ than what they agreed to, it's off until they agree again.
 | | |
 |---|---|
 | `name` | What it's called: letters, digits and spaces |
-| `icon` | One of: calendar, chart, gauge, book, bell, bolt, globe, heart, star, list, chat, folder, gear, search, puzzle, check, clock, warn |
+| `icon` | One of: calendar, chart, gauge, book, bell, bolt, globe, heart, star, list, chat, folder, gear, search, puzzle, prompt, check, clock, warn |
 | `what` | What it's for, in a few words. The user reads that before they say yes |
 | `page` | A page of its own, in a tab at the top of the window, with all the room there is. The user can have it in a window of its own, for another screen: from the menu of that tab, or you do it, with `change` and `{"window": true}` |
 | `glance` | Something small that's always there, at the right end of the tabs. It's 30 px high, and as wide as what's in it, 320 px at most |
@@ -78,6 +78,7 @@ than what they agreed to, it's off until they agree again.
 | `places` | More places for rooms: `["clearing.json"]`. `PLACES.md` says how they're drawn |
 | `style` | A style sheet for Agorable's own window. Its colours are variables (`--bg`, `--side`, `--t1`, `--a`...), on `[data-look="light"]` and `[data-look="dark"]` |
 | `program` | A program that runs as long as Agorable does: `["node", "program.js"]`, or anything else that's on this computer. Node is always there |
+| `runsOn` | A program that assistants and chats can run on, besides those that Agorable knows: see "Something to run on", further down |
 | `tools` | What it lets assistants do: a list of `{ "name", "description", "inputSchema" }`, as in MCP. Its program answers them. Assistants find a new one the next time they wake up, as `<folder>_<name>` |
 | `needs` | What it uses of Agorable: a list of the words below |
 | `sites` | The sites its pages may load something from: `["https://api.example.com"]`. Its program can go anywhere |
@@ -278,12 +279,71 @@ In another language, it's lines of JSON. On its input: `{"id":"a1","ask":"list",
 `{"id":"c1","call":"post","args":{"room":"garden","text":"..."}}`, that's answered with `{"id":"c1","answer":...}`. Its folders
 are in `AGORABLE_DATA`, and the folder it starts in.
 
+## Something to run on
+
+Agorable knows Claude Code, Codex, Antigravity, GitHub Copilot and Grok. Any other program can be added if it speaks the
+[Agent Client Protocol](https://agentclientprotocol.com), and many do. There's nothing to write but this:
+
+`goose/extension.json`:
+
+```json
+{
+    "name": "Goose",
+    "icon": "prompt",
+    "what": "Assistants and chats can run on Goose",
+    "runsOn": {
+        "command": ["goose", "acp"],
+        "plan": "What you've set up in Goose",
+        "site": "https://goose-docs.ai",
+        "levels": {
+            "ask": { "env": { "GOOSE_MODE": "approve" } },
+            "auto": { "env": { "GOOSE_MODE": "smart_approve" } },
+            "never": { "env": { "GOOSE_MODE": "auto" } }
+        }
+    }
+}
+```
+
+| | |
+|---|---|
+| `command` | What starts it so that it speaks that on its input and output. First a name that's looked for on this computer, a full path, a file of yours (`"./adapter.js"`), or `"node"`, that's always there. `["npx", "-y", "its-package", "--acp"]` works for whoever has Node. [This list](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json) has it for many of them |
+| `site` | Where to get it. The user is sent there when it isn't on this computer |
+| `plan` | What the user has for it, as they'd say it: "Your Kimi plan". 40 letters at most |
+| `levels` | What makes it ask as much as the user wants, see below |
+| `env` | Variables that it's always started with |
+| `config` | The name of the variable that says where its settings are, if there's one |
+| `reads` | The files with instructions that it reads by itself in the folder where it works: `["AGENTS.md"]` |
+
+**Look up how it asks, and don't guess.** Many of these don't ask about anything unless they're told to, and what isn't asked can't
+be shown to the user. `levels` has one for each of the user's choices: `ask` (before it changes a file or runs a command),
+`edits` (the same, except for files in its folder), `auto` (it decides by itself what's safe) and `never`. Each has any of these:
+
+- `args`: more on its command line. `env`: more variables.
+- `set`: something that's set once the conversation is there, as in `{ "mode": "plan" }`: the id of one of its settings, or `mode`,
+  and one of the values that it has, by its id or its name.
+
+Without `edits`, it's started as for `ask`, and Agorable says yes to those files. Without `auto`, that isn't offered: only give it
+to a program that has something to judge what's risky. If it can only be told in its own settings, don't change those: say so to
+the user.
+
+This says what it has, with a full path in the place of `D:/some/folder`. The first answer has the ways to sign in
+(`authMethods`), the second one its settings (`configOptions`, or `modes`):
+
+```sh
+(echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}'; sleep 5
+echo '{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"D:/some/folder","mcpServers":[]}}'; sleep 9) | goose acp
+```
+
+Once the user has turned it on, Agorable starts it for a moment, for its models and to see whether it works. `agorable extensions`
+says if it doesn't, and `agorable log goose` what else looks wrong. Then have somebody run on it, and ask them for something that
+it should ask about: that's the only way to know that it does.
+
 ## Before you offer it
 
-- **Look at it.** `agorable look <folder>` takes a picture of it, says where that is, and gives the end of its log. `--place
-  glance`, `--place line` and so on for the others, `--place fox.json` for a mascot or a place that it brings, `--draws list.html
-  --data '["Eggs"]'` for what a tool shows, `--dark`, and `--width 700`. As long as it's off, all it asks for is refused: have it
-  show something sensible then. Once it's on, look again.
+- **Look at it**, if there's something to see. `agorable look <folder>` takes a picture of it, says where that is, and gives the
+  end of its log. `--place glance`, `--place line` and so on for the others, `--place fox.json` for a mascot or a place that it
+  brings, `--draws list.html --data '["Eggs"]'` for what a tool shows, `--dark`, and `--width 700`. As long as it's off, all it
+  asks for is refused: have it show something sensible then. Once it's on, look again.
 - Look at it in light and in dark, wide and narrow, with nothing to show and with a lot.
 - `agorable log <folder>` has what went wrong. `agorable extensions` says which ones there are, and what's wrong with them.
 - What isn't yours is only text: `textContent`, never `innerHTML`.

@@ -20,7 +20,7 @@ import * as path from "node:path";
 import type { HarnessInfo, Permissions } from "../shared/types.ts";
 import type { Gate, Harness, Mute, Report } from "./harness.ts";
 import { read, write } from "./files.ts";
-import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, locate, MANAGED, mayIt, printed, really, repository, runWith, settingsIn, short, str, there, withEnv, within } from "./running.ts";
+import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, locate, MANAGED, mayIt, printed, really, repository, settingsIn, short, str, there, withEnv, within } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const NAME = "Grok Build";
@@ -202,7 +202,7 @@ ${words}
             ...(ownMemory ? [] : ["--no-memory"]), ...options,
         ];
         const theirs = settingsOf(all.GROK_CONFIG ?? process.env.GROK_CONFIG);
-        return { ...runWith(file, args), cwd, env: { ...all,
+        return { file, args, cwd, env: { ...all,
             ...(model === "default" ? {} : { GROK_CONFIG: JSON.stringify({ ...theirs, models: { ...theirs.models as Json | undefined, default: model } }) }),
             // (it can have one process for all of its windows, and there the server in that file wouldn't count)
             GROK_SHARED_DAEMON: "0" } };
@@ -237,7 +237,7 @@ ${words}
         const may = plain ? ["--no-memory", "--tools", "todo_write", "--disallowed-tools", "search_tool,use_tool"]
             : ["--permission-mode", MODES[permissions], ...(permissions === "edits" ? [...mayWrite([cwd]), ...no("Bash", "WebFetch", "MCPTool")] : permissions === "ask" ? no("Edit", "Bash", "WebFetch", "MCPTool") : [])];
         return {
-            ...runWith(there(program, NAME), ["--output-format", "json", ...may, ...(model === "default" ? [] : ["--model", model]), ...options, "--single", "-"]), cwd, env: withEnv(cleanEnv(), { ...env, GROK_SHARED_DAEMON: "0" }),
+            file: there(program, NAME), args: ["--output-format", "json", ...may, ...(model === "default" ? [] : ["--model", model]), ...options, "--single", "-"], cwd, env: withEnv(cleanEnv(), { ...env, GROK_SHARED_DAEMON: "0" }),
             read(out) {
                 const said = settingsOf(out.slice(out.search(/^\{/m), out.lastIndexOf("}") + 1)), text = str(said.text).trim();
                 return text && said.type !== "error" ? { text } : { wrong: short(str(said.message) || out, 400) || "It ended without an answer." };

@@ -22,6 +22,9 @@ export function brief(q: Ask): HTMLElement | null {
     return text ? h(q.kind === "change" ? "span.its-lines" : "code", text) : null;
 }
 
+/** The answers of a question that has its own, as they are or with more about each on a second line. */
+export const choices = (who: string, q: Ask): HTMLElement => h("div.ask-options", (q.options ?? []).map((o, i) => { const [name, more] = o.split("\n"); return h("button.btn", { type: "button", onclick: () => ask.answer(who, q.id, i) }, name, more ? h("small", more) : null); }));
+
 /** As it says it, with the buttons to answer. see: goes to where it can be read. */
 export function may(who: string, q: Ask, see: () => void): { words: HTMLElement; offers: Offer[] } {
     if (!isShort(q)) return { words: h("p", "I need your OK for something."), offers: [{ label: "See", main: true, act: see }] };

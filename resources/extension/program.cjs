@@ -6,8 +6,8 @@
 // reads and writes the lines of JSON that GUIDE.md describes, and another language does the same without it.
 "use strict";
 
-// (that's how Agorable runs this. What the program starts itself has nothing to do with it)
-delete process.env.ELECTRON_RUN_AS_NODE;
+// (Agorable is the Node that runs this)
+require("./node.cjs");
 
 // (what's written with console.log goes to its log: the output is for the messages)
 const out = process.stdout.write.bind(process.stdout), send = (m) => { out(`${JSON.stringify(m)}\n`); };

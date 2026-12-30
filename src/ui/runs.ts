@@ -7,7 +7,7 @@
 
 import { closeMenus, h, icon, list, menu, menuIsOpen, near } from "./dom.ts";
 import type { Item, Items, Where } from "./dom.ts";
-import { ask, failed, harnesses, settings, sources } from "./state.ts";
+import { ask, extensions, failed, harnesses, settings, sources } from "./state.ts";
 import { there } from "./there.ts";
 import { lentOf } from "../shared/types.ts";
 import type { HarnessInfo, LentModel, SourceInfo } from "../shared/types.ts";
@@ -16,7 +16,11 @@ export type Run = { harness: string; model: string };
 
 export const installed = (): HarnessInfo[] => harnesses.filter((x) => x.version !== null);
 const missing = (): HarnessInfo[] => harnesses.filter((x) => x.version === null);
-export const programOf = (harness: string, or = "The program it runs on"): string => harnesses.find((x) => x.id === harness)?.program ?? or;
+/** (one from an extension that's off has its name there) */
+export const programOf = (harness: string, or = "The program it runs on"): string => harnesses.find((x) => x.id === harness)?.program ?? extensions.find((x) => x.id === harness)?.name ?? or;
+export const infoOf = (harness: string): HarnessInfo | undefined => harnesses.find((x) => x.id === harness);
+/** Why nothing can run on that now. */
+const lacks = (harness: string): string => (harnesses.some((x) => x.id === harness) ? "isn't on this computer" : extensions.some((x) => x.id === harness) ? "isn't on" : "isn't there any more");
 
 /** What something new runs on, when nobody says. Null: nothing's there to run on. */
 export function usual(): Run | null {
@@ -24,8 +28,9 @@ export function usual(): Run | null {
     return there.length ? { harness: (mine ?? there[0]!).id, model: mine || !settings.chatsOn ? settings.chatsModel : "default" } : null;
 }
 
-/** Where to get those that aren't here. */
-export const toGet = (at: Where): void => menu([{ title: "Not on this computer" }, ...missing().map((x) => ({ label: x.name, note: `Where to get ${x.program}`, icon: "out" as const, act: () => { window.open(x.site, "_blank"); } })), "-", { label: "Look again", note: "If you've just installed one", icon: "search", act: () => void ask.look() }], at);
+/** Where to get those that aren't here, and how to have one that Agorable doesn't know. */
+export const toGet = (at: Where): void => menu([...(missing().length ? [{ title: "Not on this computer" }, ...missing().map((x) => ({ label: x.name, note: `Where to get ${x.program}`, icon: "out" as const, act: () => { window.open(x.site, "_blank"); } })), "-" as const] : []),
+    there.program ? { label: "Another program…", note: "Whoever you ask finds out how to add it", icon: "puzzle", act: () => there.program!(at) } : null, { label: "Look again", note: "If you've just installed one", icon: "search", act: () => void ask.look() }], at);
 export const missingNames = (): string => list(missing().map((x) => x.name));
 export const installedNames = (): string => list(installed().map((x) => `${x.program}${x.version ? ` ${x.version}` : ""}`));
 
@@ -82,7 +87,7 @@ export const WORKERS = ["claude", "codex", "copilot"];
 /** What it runs on, to be changed. brief: there's little room for it. */
 export function modelChip(d: Run, change: (x: Run) => void, { brief = false } = {}): HTMLElement {
     // (which models there are may only be known later)
-    const is = (): HarnessInfo | undefined => harnesses.find((y) => y.id === d.harness), x = is(), lent = lentTo(d.model), name = x?.name ?? d.harness, model = d.model === "default" ? null : lent?.name ?? x?.models.find((m) => m.id === d.model)?.name ?? d.model;
+    const is = (): HarnessInfo | undefined => infoOf(d.harness), x = is(), lent = lentTo(d.model), program = programOf(d.harness, d.harness), name = x?.name ?? program, model = d.model === "default" ? null : lent?.name ?? x?.models.find((m) => m.id === d.model)?.name ?? d.model;
     const models = (y: HarnessInfo, at: Where): Items => {
         const one = (m: Model, label: string): Item => ({ label, check: y.id === d.harness && m.id === d.model, act: () => change({ harness: y.id, model: m.id }) });
         return [{ title: y.program }, ...families(y.models).map(([name, all]): Item => (all.length === 1 ? one(all[0]!, all[0]!.name) : { label: name, check: y.id === d.harness && all.some((m) => m.id === d.model), more: true, act: () => menu([{ title: name }, ...all.map((m) => one(m, m.name.slice(name.length + 2, -1)))], at) }))];
@@ -91,12 +96,12 @@ export function modelChip(d: Run, change: (x: Run) => void, { brief = false } = 
         const at = near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.4 });
         // (whether Ollama runs may have changed since. It says so in no time, and nobody waits for it when it doesn't)
         await Promise.race([ask.lookAround().catch(() => {}), new Promise((r) => setTimeout(r, 250))]);
-        const x = is(), more = installed().filter((y) => y.id !== d.harness), other: Items = sources.map((s): Item => ({ label: s.name, note: s.here ? (s.on ? "On this computer" : "On this computer. It isn't running") : s.speaks.length ? list(s.models.map((m) => m.name).slice(0, 3)) : "It wants a key", check: lentOf(d.model)?.source === s.id, more: true, act: () => menu(from(s.id, d, change, at), at) }));
+        const x = is(), off = extensions.find((y) => y.id === d.harness && !y.on), more = installed().filter((y) => y.id !== d.harness), other: Items = sources.map((s): Item => ({ label: s.name, note: s.here ? (s.on ? "On this computer" : "On this computer. It isn't running") : s.speaks.length ? list(s.models.map((m) => m.name).slice(0, 3)) : "It wants a key", check: lentOf(d.model)?.source === s.id, more: true, act: () => menu(from(s.id, d, change, at), at) }));
         // (one after the other: with all their models at once, nobody would find anything)
-        menu([...(x && x.version !== null ? models(x, at) : [{ title: `${x?.program ?? d.harness}: not on this computer` }]), more.length || missing().length ? "-" : null,
-            ...more.map((y) => ({ label: y.name, note: y.program, more: true, act: () => (y.models.length > 1 ? menu(models(y, at), at) : change({ harness: y.id, model: "default" })) })),
-            missing().length ? { label: more.length ? "Others" : "Something else", note: missingNames(), more: true, act: () => toGet(at) } : null,
+        menu([...(x && x.version !== null ? models(x, at) : [{ title: `${program} ${lacks(d.harness)}` }, off && !x ? { label: `Turn ${off.name} on again`, icon: "puzzle" as const, act: () => ask.turnExtension(off.id, true) } : null]), more.length || missing().length || there.program ? "-" : null,
+            ...more.map((y) => ({ label: y.name, note: y.program === y.name ? y.plan : y.program, more: true, act: () => (y.models.length > 1 ? menu(models(y, at), at) : change({ harness: y.id, model: "default" })) })),
+            missing().length || there.program ? { label: more.length ? "Others" : "Something else", note: missingNames() || "A program that Agorable doesn't know yet", more: true, act: () => toGet(at) } : null,
             other.length || there.source ? "-" : null, ...other, there.source ? { label: "Another service…", note: "With its address and a key", icon: "plus", act: () => there.source!(null) } : null], at);
     };
-    return h("button.chip.runs-with", { type: "button", title: lent ? `${x?.program ?? d.harness} does the work, and asks ${lent.name}` : x?.version ? `${x.program} ${x.version}` : `${x?.program ?? d.harness} isn't on this computer`, onclick: (e: MouseEvent) => void pick(e) }, brief ? model ?? name : lent ? `${lent.name}, ${whereabouts(lent.s, lent.m)}` : `${name}, ${model ?? "your usual model"}`, icon("down", 12));
+    return h("button.chip.runs-with", { type: "button", title: lent ? `${program} does the work, and asks ${lent.name}` : x && x.version !== null ? `${program} ${x.version}`.trim() : `${program} ${lacks(d.harness)}`, onclick: (e: MouseEvent) => void pick(e) }, brief ? model ?? name : lent ? `${lent.name}, ${whereabouts(lent.s, lent.m)}` : `${name}, ${model ?? "your usual model"}`, icon("down", 12));
 }

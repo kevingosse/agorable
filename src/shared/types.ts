@@ -127,11 +127,13 @@ export interface Ask {
     detail: string;
     /** Whether "always" can be answered. */
     always: boolean;
+    /** What its program calls that answer, when only that says how much it's about: "Always allow npm". */
+    says?: string;
     /** What would change, in a file or in Agorable. */
     change?: { before: string; after: string };
     /** What was drawn for a room, and the room's colour. A yes puts it there. */
     picture?: { drawing: Drawing; color: string };
-    /** What can be answered, when it isn't yes or no. */
+    /** What can be answered, when it isn't yes or no. What's on a second line says more about that one. */
     options?: string[];
 }
 
@@ -197,9 +199,11 @@ export interface Live {
     waiting: string[];
     /** They should have by now. */
     stuck: boolean;
-    /** The program it runs on needs the user in its own terminal. terminal: there's something to do there now, to set it up or
-     *  to sign in. sign-in: nobody's signed in, and that has to be begun. */
-    needs: "terminal" | "sign-in" | null;
+    /** The program it runs on needs the user. terminal: there's something to do in its own terminal now, to set it up or to sign
+     *  in. sign-in: nobody's signed in, and that has to be begun. browser: they're signing in where it has opened that, and it
+     *  waits until they have. */
+    needs: "terminal" | "sign-in" | "browser" | null;
+    /** Whether it has a terminal to look at. */
     terminal: boolean;
     /** What it runs with now, whatever was chosen since. */
     permissions: Permissions | null;
@@ -219,7 +223,16 @@ export interface HarnessInfo {
     site: string;
     /** The variable that tells it to have its settings and its sign-in somewhere else. Null: it can't. */
     config: string | null;
+    /** The extension that brings it. Left out: Agorable knows it by itself. */
+    of?: string;
+    /** It has nobody who could decide what looks risky. */
+    judges?: false;
 }
+
+/** How it's made to ask as much as it should: more on its command line, in its environment, or set once it's there. */
+export interface Level { args: string[]; env: Record<string, string>; set: Record<string, string | boolean> }
+/** How a program that an extension brings is started. That's what the user agrees to, word for word. */
+export interface Started { command: string[]; env: Record<string, string>; levels: Partial<Record<Permissions, Level>> }
 
 /** A model that doesn't come with the plan of a program. */
 export interface LentModel {
@@ -270,9 +283,10 @@ export function lentOf(model: string): { id: string; source: string } | null {
     const m = /^(.+)@([a-z][a-z0-9-]*)$/.exec(model);
     return m ? { id: m[1]!, source: m[2]! } : null;
 }
-/** How much it really asks, on that model. What looks risky is judged by another model of the same plan, and with one from somewhere
- *  else there's nobody for that (a small one was tried: it takes minutes, and then nothing is allowed). So it's asked instead. */
-export const checks = (p: Permissions, model: string): Permissions => (p === "auto" && lentOf(model) ? "edits" : p);
+/** How much it really asks, on that model and on that program. What looks risky is judged by another model of the same plan, and with
+ *  one from somewhere else there's nobody for that (a small one was tried: it takes minutes, and then nothing is allowed). Some
+ *  programs have nobody for it either. So it's asked instead. */
+export const checks = (p: Permissions, model: string, on?: Pick<HarnessInfo, "judges">): Permissions => (p === "auto" && (lentOf(model) || on?.judges === false) ? "edits" : p);
 
 export interface Settings {
     look: "system" | "light" | "dark";
@@ -364,6 +378,9 @@ export interface ExtensionInfo extends Partial<Record<Spot, string>> {
     style?: string;
     /** What's written above what it finds. */
     finds?: string;
+    /** The program that it brings for assistants and chats to run on: what starts it, whether that's on this computer, and where to
+     *  get it. */
+    runsOn?: { command: string; there: boolean; site: string };
     /** Its part of the list: what's written above it, and its rows. */
     rows?: { title: string; all: Row[] };
     /** What's wrong with it, if anything is. */

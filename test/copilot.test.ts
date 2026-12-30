@@ -97,7 +97,7 @@ test("what's on its screen", () => {
 test("how it's started: nothing is written where it works, nor in its settings, and no key is on the disk", async () => {
     const dir = folder(), run = path.join(dir, "run"), work = path.join(dir, "work"), all = path.sep + "**";
     fs.mkdirSync(work);
-    const start: Start = { name: "Boo", model: "default", chat: false, own: path.join(dir, "own (1) [a]"), cwd: work, permissions: "auto", options: [], env: { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: "D:\\theirs" }, reads: [path.join(dir, "files")], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "door.json")], run, trusted: true, keeps: dir, bin: dir, resume: null, instructions: "You're Boo.", url: "http://127.0.0.1:1", key: "s3cret" };
+    const start: Start = { name: "Boo", model: "default", chat: false, own: path.join(dir, "own (1) [a]"), cwd: work, permissions: "auto", options: [], env: { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: "D:\\theirs" }, reads: [path.join(dir, "files")], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "door.json")], run, trusted: true, keeps: dir, bin: dir, resume: null, instructions: "You're Boo.", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [] };
     await copilot.find();
     const args = (o: Partial<Start> = {}): string[] => copilot.launch({ ...start, ...o }).args, { env } = copilot.launch(start), a = args();
     const own = path.join(dir, "own ?1? ?a?");

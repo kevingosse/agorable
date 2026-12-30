@@ -43,7 +43,7 @@ test("a chat runs on a model of this computer, and so does whoever's hatched aft
         await page.click("text=Settings");
         await page.waitForSelector("text=Ollama has 1 model that can use tools. What's said to those goes nowhere else");
         await page.click('.set-row:has-text("What those keep in mind") button:has-text("64,000")');
-        await page.waitForFunction(() => (window as any).agorable.call("snapshot").then((s: any) => s.settings.room === 65_536));
+        await t.has((s) => s.settings.room === 65_536);
         await page.keyboard.press("Escape");
         // An assistant that's hatched now has the same.
         await page.click('[aria-label="New assistant"]');
