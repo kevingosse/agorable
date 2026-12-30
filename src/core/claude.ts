@@ -12,7 +12,7 @@ import * as path from "node:path";
 import type { Permissions } from "../shared/types.ts";
 import type { Harness, Report } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
-import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, menu, runWith, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, base, besides, cleanEnv, doing, folderIn, locate, MANAGED, menu, repository, runWith, settingsIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
@@ -65,19 +65,6 @@ const WHY: Record<string, string> = {
     server_error: "Claude's servers have a problem.",
     max_output_tokens: "Its answer was too long, and was cut.",
 };
-
-/** The repository that a folder is in, whichever of its worktrees that is, or the folder itself. */
-function repository(folder: string): string {
-    for (let at = path.resolve(folder); ; at = path.dirname(at)) {
-        const git = path.join(at, ".git");
-        try {
-            if (fs.statSync(git).isDirectory()) return at;
-            const main = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]/.exec(fs.readFileSync(git, "utf8"))?.[1];
-            return main ? path.resolve(at, main) : at;
-        } catch { /* further up */ }
-        if (path.dirname(at) === at) return path.resolve(folder);
-    }
-}
 
 export const claude: Harness = {
     info: {
@@ -132,6 +119,14 @@ export const claude: Harness = {
     },
     out: (screen) => /not logged in/i.test(screen.split("\n").filter((l) => l.trim()).slice(-4).join("\n")),
     signIn: "/login",
+    // (what an organization has set decides, then what's set in the folder for this computer only. If neither says anything, one of the
+    // other two is enough: its documentation says that the folder's "false" would undo the user's "true", but it doesn't)
+    mutes({ cwd, env }) {
+        const says = (f: string): unknown => settingsIn(f).disableAllHooks, its = path.join(cwd, ".claude"), local = path.join(its, "settings.local.json"), user = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json");
+        if (settingsIn(MANAGED).allowManagedHooksOnly === true) return { setting: "allowManagedHooksOnly", file: MANAGED, managed: true };
+        const first = [MANAGED, local].find((f) => typeof says(f) === "boolean"), file = (first ? [first] : [path.join(its, "settings.json"), user]).find((f) => says(f) === true);
+        return file ? { setting: "disableAllHooks", file, managed: file === MANAGED } : null;
+    },
     refuses(options) {
         for (const o of options) {
             const name = o.split("=")[0]!;

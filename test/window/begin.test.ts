@@ -50,7 +50,7 @@ test("with nothing to run on, it asks what you use already, and goes on once tha
     const home = folder(), t = await start({ home, on: [], env: { USERPROFILE: home, HOME: home } }), { page } = t;
     try {
         await page.waitForSelector("text=Which one do you already use?");
-        assert.deepEqual((await page.locator(".run").allTextContents()).slice(0, 4), ["ClaudeYour Claude plan", "ChatGPTYour ChatGPT plan", "Google AIYour Google AI plan", "GitHub CopilotYour Copilot plan"]);
+        assert.deepEqual((await page.locator(".run").allTextContents()).slice(0, 5), ["ClaudeYour Claude plan", "ChatGPTYour ChatGPT plan", "Google AIYour Google AI plan", "GitHub CopilotYour Copilot plan", "GrokYour Grok plan"]);
         await page.click('.run[data-id="claude"]');
         assert.equal(await page.getAttribute(".run-missing a", "href"), "https://claude.com/claude-code");
         // (somebody who's there already says why it can't start, after what it was told)
@@ -81,7 +81,7 @@ test("with more than one, it asks which one, once; and any of them can be picked
         // (its models come once it has said which there are, and the strengths of one are together)
         while ((await t.call("snapshot")).harnesses.find((h: { id: string }) => h.id === "antigravity").models.length < 2) await page.waitForTimeout(50);
         await page.click(".chip.runs-with");
-        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude\nClaude Code", "Others\nChatGPT and GitHub Copilot"]);
+        assert.deepEqual(await page.locator(".menu-item .menu-label").allInnerTexts(), ["Your usual model", "Gemini Neon", "Gemini Hydrogen (Low)", "Claude\nClaude Code", "Others\nChatGPT, GitHub Copilot and Grok"]);
         await page.click(".menu-item:has-text('Gemini Neon')");
         await page.click(".menu-item:has-text('Low')");
         await page.waitForSelector(".chip.runs-with:has-text('Google AI, Gemini Neon (Low)')");

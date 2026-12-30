@@ -21,7 +21,7 @@ import * as path from "node:path";
 import type { HarnessInfo, Permissions } from "../shared/types.ts";
 import type { Harness, Report, Seen } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
-import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, locate, mayIt, menu, printed, runWith, short, str, there, withEnv } from "./running.ts";
+import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, locate, mayIt, menu, printed, runWith, settingsIn, short, str, there, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
 const NAME = "GitHub Copilot CLI";
@@ -193,6 +193,11 @@ export const copilot: Harness = {
     out: (screen) => !!box(screen) && /(please use \/login to sign in|you must be logged in to send messages)(?![\s\S]*signed in successfully)/i.test(screen),
     signIn: "/login",
     drops: true,
+    // (what's set in the folder decides, and there what's only for this computer first. Among the user's own settings, it changes nothing)
+    mutes({ cwd }) {
+        const file = ["settings.local.json", "settings.json"].map((f) => path.join(cwd, ".github", "copilot", f)).find((f) => typeof settingsIn(f).disableAllHooks === "boolean");
+        return file && settingsIn(file).disableAllHooks ? { setting: "disableAllHooks", file } : null;
+    },
     refuses(options) {
         for (const o of options) {
             const name = o.split("=")[0]!;

@@ -679,7 +679,9 @@ export class Agora {
         if (!harness || this.found.find((f) => f.id === x.harness)?.version == null) throw new Error(`${x.called} runs on ${harness?.info.program ?? x.harness}, and that isn't on this computer.`);
         if (!fs.existsSync(cwd)) throw new Error(`${x.called} works in ${cwd}, and that folder isn't there any more.`);
         if (x.config && !fs.existsSync(x.config)) throw new Error(`${x.called} has its config folder in ${x.config}, and that isn't there any more.`);
-        const trusted = !x.folder || this.home.trusts(x.folder), start = (key: string) => harness.launch({ ...x.start, trusted, env: { ...this.o.env, ...elsewhere(harness, x.config), ...x.start.env }, permissions: x.permissions, reads: [this.home.files, this.extensions.dir], guarded: this.home.guarded, hidden: this.home.hidden, cwd, keeps: this.home.programOf(harness.info.id), bin: path.join(this.o.resources, "bin"), url: this.server.url, key });
+        const env = { ...this.o.env, ...elsewhere(harness, x.config), ...x.start.env }, mute = harness.mutes?.({ cwd, env: { ...process.env, ...env } });
+        if (mute) throw new Error(`${x.called} can't start: Agorable wouldn't hear anything from it. ${harness.info.program} tells what it does through its hooks, and “${mute.setting}” turns those off, in ${mute.file}. ${mute.managed ? "Whoever looks after this computer has set that." : "Take that out there, and write again."}`);
+        const trusted = !x.folder || this.home.trusts(x.folder), start = (key: string) => harness.launch({ ...x.start, trusted, env, permissions: x.permissions, reads: [this.home.files, this.extensions.dir], guarded: this.home.guarded, hidden: this.home.hidden, cwd, keeps: this.home.programOf(harness.info.id), bin: path.join(this.o.resources, "bin"), url: this.server.url, key });
         const s = new Session({ id: where, folder: x.folder }, harness, this.o.terminals, start, { permissions: x.permissions, trusted, trust: () => this.home.trust(cwd) }, doors);
         this.awake.set(where, s);
         return s;

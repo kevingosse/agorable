@@ -308,7 +308,7 @@ export class Session {
     private async permits(g: Gate): Promise<void> {
         const { yes, no, always } = g.means!, id = this.which(g.detail), seen = (id && this.may.get(id)) || { what: "Do this", detail: g.detail };
         // (it may ask more than once about the same thing, and then the others come first)
-        if (id) { this.may.delete(id); this.may.set(id, seen); }
+        if (id) { this.may.delete(id); this.may.set(id, seen); this.theirs.add(id); }
         this.about = id;
         const said = await this.wants({ kind: "tool", ...seen, always: always >= 0 }, g);
         this.about = null;
@@ -320,6 +320,8 @@ export class Session {
     }
     /** What it's asking about now. */
     private about: string | null = null;
+    /** What the user was asked about on its screen: when that isn't allowed, it's them who didn't. */
+    private theirs = new Set<string>();
     /** What that question is about: the one whose words are in it, or else the only one there is. */
     private which(question: string): string | null {
         const there = squash(question);
@@ -344,6 +346,12 @@ export class Session {
             if (g.long?.more && pages--) { left++; this.terminal.write(g.long.more); await wait(150); continue; }
             // (a question that has just come up may not listen yet: then it's still there, and that's done again. But two that are
             // about a tool may look the same, and nobody has answered the second one)
+            if (g.keys) {
+                this.terminal.write(g.keys[option]!);
+                // (once more would be in its box, if that's what comes next)
+                for (let n = 25; n && !this.ended; n--) { await wait(200); const now = this.harness.gate(await this.terminal.look()); if (!now || !same(now, asked)) return; }
+                continue;
+            }
             if (g.at === option) { this.terminal.write(this.harness.keys.enter); await wait(500); if (g.what === "tool") return; continue; }
             this.terminal.write(g.at < option ? this.harness.keys.down : this.harness.keys.up);
             await wait(200);
@@ -515,7 +523,7 @@ export class Session {
         let done = (): void => {};
         this.typing = new Promise((r) => { done = r; });
         // (pasted, so that a new line in it isn't an Enter)
-        this.terminal.write(`\x1b[200~${text.replaceAll("\x1b", "")}\x1b[201~`);
+        this.terminal.write(`\x1b[200~${text.replaceAll("\x1b", "").replace(/\r?\n/g, this.harness.keys.line ?? "$&")}\x1b[201~`);
         await wait(150);
         this.terminal.write(this.harness.keys.enter);
         await wait(250);
@@ -593,7 +601,9 @@ export class Session {
                 this.tools.delete(r.id);
                 this.ran = Date.now();
                 if (!this.tools.size) this.doing = "";
-                this.doors.blocked(r.what, r.detail, r.why);
+                if (this.about === r.id) this.gone();
+                this.may.delete(r.id);
+                if (!this.theirs.has(r.id)) this.doors.blocked(r.what, r.detail, r.why);
                 void this.pump();
                 break;
             }

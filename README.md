@@ -5,8 +5,8 @@ its own, and a face.
 
 **This is a first version, for trying things out.** So far:
 
-- It runs on what you already have: [Claude Code](https://claude.com/claude-code) with a Claude plan, [Codex](https://learn.chatgpt.com/docs/codex/cli) with a ChatGPT plan, [Antigravity CLI](https://antigravity.google/docs/install?tab=cli) with a Google AI plan, or [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) with a Copilot plan. That's your own program, unmodified, and signed in by you. Each assistant and each chat can have another one, or another model.
-- Chats, for what you ask in passing: a box, and what's answered is read while it's written (on Antigravity and GitHub Copilot, a message at a time). They're in the list for the day, and found again after that.
+- It runs on what you already have: [Claude Code](https://claude.com/claude-code) with a Claude plan, [Codex](https://learn.chatgpt.com/docs/codex/cli) with a ChatGPT plan, [Antigravity CLI](https://antigravity.google/docs/install?tab=cli) with a Google AI plan, [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) with a Copilot plan, or [Grok Build](https://docs.x.ai/build/overview) with a Grok plan. That's your own program, unmodified, and signed in by you. Each assistant and each chat can have another one, or another model.
+- Chats, for what you ask in passing: a box, and what's answered is read while it's written (on Antigravity, GitHub Copilot and Grok, a message at a time). They're in the list for the day, and found again after that.
 - A chat that you've told things you'd have to say again the next time offers to go on as an assistant. You see what it would be and what it would remember, correct that, and it hatches.
 - Assistants. Each one is awake or asleep, and starts from its memory when it wakes up.
 - Rooms, where several of them talk, and you with them. Each one is seen as a chat, or as a place where they stand and speak in bubbles. What's behind them there can be drawn from a few words: "a greenhouse at night, with rain".
@@ -20,11 +20,11 @@ its own, and a face.
 - Agorable stays next to the clock when its window is closed, and those who were awake go on where they were after a restart.
 - The `agorable` command, for your own scripts.
 - Extensions: a page of your own in a tab or in its own window, something to see at a glance, in the window or next to the clock, a panel beside a conversation, another way to see a room, a line above the box, rows in the list, more that the search finds, another look, new mascots and places for rooms, new things that assistants can do, answers that are drawn instead of told. You ask an assistant for it, it makes it, and nothing is on before you've seen what it wants and said yes.
-- One that you had before, in a folder with instructions (a `CLAUDE.md`, an `AGENTS.md`) and a memory of its own, moves in as it is. A new one that begins to work in a folder starts with what Claude Code has learned about it.
+- One that you had before, in a folder with instructions (a `CLAUDE.md`, an `AGENTS.md`) and a memory of its own, moves in as it is. A new one that begins to work in a folder starts with what Claude Code or Grok has learned about it.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one, in its "..." menu.
 
-Not there yet: Grok, and models on your own computer. Codex is there, but it still has to be tried with a real plan. [The backlog](BACKLOG.md) has the details.
+Not there yet: models on your own computer. Codex is there, but it still has to be tried with a real plan. [The backlog](BACKLOG.md) has the details.
 
 ## Try it
 
