@@ -7,12 +7,16 @@
 
 import assert from "node:assert/strict";
 import { suite, test } from "node:test";
+import type { Locator } from "playwright-core";
 import { extension } from "../help.ts";
 import { start } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof start>>;
 const TWO = '!tool change {"what":"pip","to":{"job":"Tides"}}\n!tool change {"what":"pip","to":{"permissions":"never"}}', BOX = ".composer textarea";
 const card = async (t: T): Promise<string> => (await t.page.locator(".ask-card").allInnerTexts()).join("\n"), pip = async (t: T): Promise<{ job: string; permissions: string | null }> => (await t.call("snapshot")).assistants.find((x: { id: string }) => x.id === "pip");
+/** A double click. False when it came too slowly for one, because this computer is busy: then the second half is a click of its own, on
+ *  something that has been there for long enough. */
+async function twice(on: Locator): Promise<boolean> { const from = Date.now(); await on.dblclick({ delay: 40 }); return Date.now() - from < 500; }
 /** Closes the window as the user does, and opens it again as the icon next to the clock does. */
 async function reopened(t: T): Promise<T["page"]> {
     const { app, page } = t;
@@ -33,11 +37,16 @@ test("a question isn't answered by the click, or the key, that answered the one 
         await t.call("hatch", { name: "Boo" });
         await t.call("hatch", { name: "Pip", job: "Dinner" });
         await page.click('.row[data-id="boo"]');
-        await t.write(TWO);
-        await page.waitForSelector(".ask-card >> text=Tides");
-        assert.equal(await page.locator(".ask-card .btn:disabled").count(), 2);
-        await page.waitForSelector(".ask-card .btn.main:enabled");
-        await page.dblclick(".ask-card .btn.main", { delay: 40 });
+        for (let left = 4; ; left--) {
+            await t.write(TWO);
+            await page.waitForSelector(".ask-card >> text=Tides");
+            assert.equal(await page.locator(".ask-card .btn:disabled").count(), 2);
+            await page.waitForSelector(".ask-card .btn.main:enabled");
+            if (await twice(page.locator(".ask-card .btn.main")) || !left) break;
+            await page.click('.ask-card >> text="No"', { timeout: 2000 }).catch(() => {});
+            await t.idle("boo");
+            await t.call("change", "pip", { job: "Dinner", permissions: null });
+        }
         await page.waitForSelector(".ask-card >> text=Never asks");
         await page.waitForTimeout(400);
         assert.deepEqual([(await pip(t)).job, (await pip(t)).permissions], ["Tides", null]);
@@ -100,13 +109,20 @@ test("in a room, the question that moves up under the mouse isn't answered eithe
     try {
         for (const name of ["Boo", "Pip"]) await t.call("hatch", { name });
         await t.call("open", { name: "Garden", members: ["boo", "pip"] });
-        for (const id of ["boo", "pip"]) await t.call("write", id, `!run ls ${id}`);
         await page.click(".row.channel");
-        await t.until(async () => await page.locator(".ask-bar .btn.main:enabled").count() === 2);
-        await page.locator(".ask-bar .btn.main").first().dblclick({ delay: 40 });
+        const answered = (): number => [...t.entries("Boo"), ...t.entries("Pip")].filter((e) => e.behavior).length;
+        let before = 0;
+        for (let left = 4; ; left--) {
+            before = answered();
+            for (const id of ["boo", "pip"]) await t.call("write", id, `!run ls ${id}`);
+            await t.until(async () => await page.locator(".ask-bar .btn.main:enabled").count() === 2);
+            if (await twice(page.locator(".ask-bar .btn.main").first()) || !left) break;
+            for (let more; (more = page.locator(".ask-bar .btn.main:enabled").first()), answered() < before + 2;) await more.click({ timeout: 1000 }).catch(() => {});
+            for (const id of ["boo", "pip"]) await t.idle(id);
+        }
         await t.until(async () => await page.locator(".ask-bar").count() === 1);
         await page.waitForTimeout(400);
-        assert.equal([...t.entries("Boo"), ...t.entries("Pip")].filter((e) => e.behavior).length, 1);
+        assert.equal(answered() - before, 1);
         await page.click(".ask-bar .btn.main");
         for (const id of ["boo", "pip"]) await t.idle(id);
         assert.deepEqual(t.errors, []);
