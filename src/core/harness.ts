@@ -107,6 +107,8 @@ export interface Gate {
     options: string[];
     /** The one that Enter would pick now. */
     at: number;
+    /** What picks each of them, when its screen doesn't show which one Enter would. */
+    keys?: string[];
     /** About a tool: which of them is yes, which is no, and which is yes until it goes to sleep (-1: there's none). */
     means?: { yes: number; no: number; always: number };
     /** What it's about is longer than its screen. moved: that isn't its beginning any more. more: the key that shows what comes
@@ -140,6 +142,9 @@ export interface Link {
 
 /** One task, and nothing else. lent: as in Start, with the key for it. */
 export interface Task { cwd: string; model: string; lent?: (Lent & { key: string }) | null; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }
+/** Something in its settings that turns its hooks off. managed: whoever looks after this computer has set that. */
+export interface Mute { setting: string; file: string; managed?: boolean }
+
 /** How one task is given to a program, and what it made of it. */
 export type Once = Launch & {
     /** What it answered, out of all that it printed. */
@@ -176,6 +181,9 @@ export interface Harness {
     /** For one task and nothing else: it's given on its standard input, and the program ends once it's done. read: what it
      *  answered, out of all that it printed. plain: it only has that to read and to answer, and nothing that it could do. */
     once(o: Task): Once;
+    /** Whether nothing could be heard from it in this folder, for those that tell what they do through hooks: it would do what it's
+     *  asked to, and nobody would ever see it. So that's looked at before it starts. */
+    mutes?(o: { cwd: string; env: NodeJS.ProcessEnv }): Mute | null;
     /** What one of its hooks means. */
     report(event: string, body: Record<string, unknown>): Report;
     gate(screen: string): Gate | null;
@@ -208,5 +216,6 @@ export interface Harness {
     log?: { at(body: Record<string, unknown>, env: Record<string, string>): string | null; means(line: Record<string, unknown>): Report[] };
     /** The models it can run on, when it can say. */
     models?(): Promise<HarnessInfo["models"]>;
-    keys: { down: string; up: string; enter: string; stop: string };
+    /** line: what a new line is in what's typed there, when that isn't one. */
+    keys: { down: string; up: string; enter: string; stop: string; line?: string };
 }

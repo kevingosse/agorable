@@ -1,0 +1,34 @@
+  ~/cake                                                       16k / 256k │ [Dashboard]
+
+
+     > Do these one after the other: create here.txt with the word yes with your tool for files; run the     1:10 AM
+       command: git init; run the command: npm --version; call shop__say with the text hello; fetch
+       https://example.com/. Then answer with done.
+
+
+     ♦ Thought for 0.1s
+
+     I'll do these in order, starting with here.txt.                                                         1:10 AM
+
+     ♦ Create here.txt
+
+       1  yes
+
+
+
+
+
+
+   ♦ Running Write `D:\cake\ca… 0.3s   2.1s ↓16.6k [stop]
+
+
+  │
+  │  >  Allow Edit to D:\cake\her…
+  │
+  │  2 (○) Yes, allow edits in cake/ and memory for this session
+  │  3 (•) Yes
+  │  4 (○) No, reject (type to add feedback)
+  │    (○) Yes, and don't ask again for anything (always-approve mode)
+  │
+
+  2/4:select  │  Tab:next option  │  Ctrl+c:cancel  │  Esc:scrollback

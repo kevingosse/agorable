@@ -67,7 +67,9 @@ export async function call(hook, body) {
  *                     { half } what it's writing, before it's stopped, { title }
  * its.draw(state)     its whole screen: { said, typed, list, busy, waiting, question, page }
  * its.questions       what it asks: { run(command), write(file, text) } → { title, options, at, yes, always, lines }. lines: what it's
- *                     about, for one that shows this in pieces and takes no answer before all of it was there
+ *                     about, for one that shows this in pieces and takes no answer before all of it was there. Or false: it just
+ *                     does that. Or "no": it isn't allowed to, and nobody's asked
+ * its.paste(text)     what becomes of something that's pasted there
  * its.joins           what was typed while it works is read as soon as there's a moment for it. "told": its hook about that says so
  * its.stopKey         what stops it, and its.refusing: whether its turn is over when it isn't allowed to do something
  * its.asks(question)  for one that has no screen and no keyboard: asks that somewhere else, and resolves to what was chosen
@@ -87,7 +89,7 @@ export async function pretend(its) {
         keys += d;
         for (;;) {
             const paste = /^\x1b\[200~([\s\S]*?)\x1b\[201~/.exec(keys);
-            if (paste) { keys = keys.slice(paste[0].length); if (s.question || s.page) journal({ typedInDialog: paste[1] }); else s.typed += paste[1]; draw(); continue; }
+            if (paste) { keys = keys.slice(paste[0].length); if (s.question || s.page) journal({ typedInDialog: paste[1] }); else s.typed += its.paste?.(paste[1]) ?? paste[1]; draw(); continue; }
             if (keys.startsWith("\x1b[200~")) return;
             const k = /^(\x1b\[(?:[A-D]|\d~)|[\s\S])/.exec(keys)?.[0];
             if (!k) return;
@@ -154,7 +156,8 @@ export async function pretend(its) {
     /** What others wrote, as it comes with the answer to a hook. */
     function take(texts) { for (const text of texts ?? []) { journal({ given: text }); turn.orders.push(...text.split("\n")); } }
     async function asks(q, what) {
-        if (allowed.has(what)) return true;
+        if (!q || allowed.has(what)) return true;
+        if (q === "no") { journal({ ran: what, yes: false }); return false; }
         journal({ asks: what });
         const chose = await (its.asks ?? choose)(q), yes = q.yes.includes(chose);
         if (chose === q.always) allowed.add(what);

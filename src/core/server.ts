@@ -54,11 +54,13 @@ export class Server {
         const end = (status: number, body?: unknown): void => { res.statusCode = status; if (body === undefined) { res.end(); return; } res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(body)); };
         // (web pages have no business here, even with a key)
         if (req.headers.origin) return end(403);
-        const caller = this.who(/^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "");
+        // (not every program can send a header with its hooks. Then the key is in the address, with whatever else it was given to say)
+        const [url = "", query = ""] = (req.url ?? "").split("?"), { key = "", ...more } = Object.fromEntries(new URLSearchParams(query));
+        const caller = this.who(/^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? (url.startsWith("/hook/") ? key : ""));
         if (!caller) return end(401);
         if (req.method !== "POST") return end(405);
         // (a conversation has all of its pictures in it, each time)
-        const url = req.url ?? "", way = /^\/to\/v1\/(messages|responses|chat\/completions)(?:\?|$)/.exec(url)?.[1] as Speech | undefined, most = way ? 5 * MOST : MOST;
+        const way = /^\/to\/v1\/(messages|responses|chat\/completions)$/.exec(url)?.[1] as Speech | undefined, most = way ? 5 * MOST : MOST;
         let size = 0;
         const pieces: Buffer[] = [];
         for await (const p of req as AsyncIterable<Buffer>) { size += p.length; if (size > most) return end(413); pieces.push(p); }
@@ -70,7 +72,7 @@ export class Server {
         if (event) {
             const gone = new AbortController();
             res.on("close", () => { if (!res.writableEnded) gone.abort(); });
-            const said = await caller.hook?.(event, body, gone.signal);
+            const said = await caller.hook?.(event, { ...body, ...more }, gone.signal);
             return end(200, said ?? {});
         }
         const command = /^\/do\/([\w-]+)$/.exec(url)?.[1];

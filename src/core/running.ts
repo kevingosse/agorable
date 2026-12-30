@@ -188,6 +188,41 @@ export function mayIt({ text, options, at }: Menu): Gate {
 /** The folder that a question of trust is about. */
 export const folderIn = (text: string): string => text.split("\n").map((l) => l.trim()).find((l) => /^([A-Za-z]:[\\/]|[~/]|\\\\)/.test(l)) ?? "";
 
+/** Where that is in the end, whatever links lead there, also when it isn't there yet. Nowhere ("") when that can't be known. */
+export function really(file: string): string {
+    const at = path.resolve(file), up = path.dirname(at);
+    try { return fs.realpathSync.native(at); } catch { /* it isn't there yet, or it's a link to something that isn't */ }
+    try { if (fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) return ""; } catch { return ""; }
+    if (up === at) return at;
+    const there = really(up);
+    return there && path.join(there, path.basename(at));
+}
+/** Whether a file is in a folder, going by what their paths say. */
+export function within(file: string, folder: string): boolean {
+    const on = path.relative(folder, file);
+    return !!on && on.split(path.sep)[0] !== ".." && !path.isAbsolute(on);
+}
+
+/** The repository that a folder is in, whichever of its worktrees that is, or the folder itself. */
+export function repository(folder: string): string {
+    for (let at = path.resolve(folder); ; at = path.dirname(at)) {
+        const git = path.join(at, ".git");
+        try {
+            if (fs.statSync(git).isDirectory()) return at;
+            const main = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]/.exec(fs.readFileSync(git, "utf8"))?.[1];
+            return main ? path.resolve(at, main) : at;
+        } catch { /* further up */ }
+        if (path.dirname(at) === at) return path.resolve(folder);
+    }
+}
+
+/** What a program was set to, in a file of its own. There may be comments in it. */
+export function settingsIn(file: string): Record<string, unknown> {
+    try { return (JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "").replace(/^\s*\/\/.*$/gm, "")) ?? {}) as Record<string, unknown>; } catch { return {}; }
+}
+/** Where an organization sets what holds for Claude Code on all of its computers. (Others read that, too) */
+export const MANAGED = path.join(WINDOWS ? path.join(process.env.ProgramFiles ?? "C:\\Program Files", "ClaudeCode") : process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code", "managed-settings.json");
+
 /** For one task: what's there to start, when it isn't. */
 export function there(program: string | null, name: string): string {
     if (!program) throw new Error(`${name} isn't on this computer.`);

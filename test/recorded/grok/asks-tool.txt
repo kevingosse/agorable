@@ -1,0 +1,34 @@
+  master ~/cake                                                17k / 256k │ [Dashboard]
+
+
+     > Do these one after the other: create here.txt with the word yes with your tool for files; run the     1:10 AM
+       command: git init; run the command: npm --version; call shop__say with the text hello; fetch
+       https://example.com/. Then answer with done.
+
+
+
+     Next I’ll look up shop__say and call it with “hello”.                                                   1:10 AM
+
+     ♦ Search tools shop say (3 results)
+     ♦ Shop Say
+
+
+   ♦ Running (Shop) Say 0.3s                                                                        9.2s ↓17.3k [stop]
+
+
+  │
+  │  >  Allow (Shop) Say?
+  │  │ (Shop) Say
+  │  │ {
+  │  │   "text": "hello"
+  │  │ }
+  │  ← widen scope
+  │
+  │  2 (○) Always allow: (Shop) Say
+  │  3 (•) Yes
+  │  4 (○) No, reject (type to add feedback)
+  │  5 (○) Never allow: (Shop) Say
+  │    (○) Yes, and don't ask again for anything (always-approve mode)
+  │
+
+  2/5:select  │  Tab:next option  │  ←:scope  │  Ctrl+f:expand  │  Ctrl+c:cancel  │  Esc:scrollback
