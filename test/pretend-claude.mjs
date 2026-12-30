@@ -63,7 +63,7 @@ const LEVELS = ["low", "medium", "high", "xhigh", "max"], MODELS = {
 }, KINDS = { opus: "claude-opus-7", sonnet: "claude-sonnet-7", haiku: "claude-haiku-6" };
 const theirs = () => { try { return JSON.parse(fs.readFileSync(path.join(config, "settings.json"), "utf8")); } catch { return {}; } };
 /** What it runs on: that, or what it's set up for. */
-const runsOn = (id = theirs().model ?? "opus", level = theirs().effortLevel) => { const model = KINDS[id] ?? id, all = MODELS[model]?.supportedEffortLevels; return { model, effort: all ? (all.includes(level) ? level : MODELS[model].effort) : null }; };
+const runsOn = (id = theirs().model ?? "opus", level = theirs().effortLevel) => { const model = KINDS[id] ?? id, its = MODELS[model.replace(/\[1m\]$/, "")], all = its?.supportedEffortLevels; return { model, effort: all ? (all.includes(level) ? level : its.effort) : null }; };
 if (args.includes("--print") && option("--input-format") === "stream-json") {
     if (process.env.PRETEND_OLD) process.exit(1);
     let left = "", on = runsOn();
@@ -72,7 +72,9 @@ if (args.includes("--print") && option("--input-format") === "stream-json") {
         const { request_id, request: r } = JSON.parse(left.slice(0, left.indexOf("\n"))), say = (response) => console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id, response } }));
         if (r.subtype === "initialize") say({ models: [["default", "claude-opus-7"], ...Object.keys(MODELS).map((id) => [id, id])].map(([value, resolvedModel]) => { const { effort: _, ...m } = MODELS[resolvedModel]; return { value, resolvedModel, displayName: value, ...m }; }) });
         else if (r.subtype === "get_settings") say({ applied: on });
-        else if (r.subtype === "set_model" && (KINDS[r.model] ?? MODELS[r.model])) { on = runsOn(r.model); say({}); }
+        else if (r.subtype === "apply_flag_settings") { on = runsOn(r.settings.model); say({}); }
+        // (the real one sends "Hi" to a model that's named in full, to see whether it's there)
+        else if (r.subtype === "set_model") { fs.writeFileSync(path.join(config ?? ".", "hi"), r.model); on = runsOn(r.model); say({}); }
         else console.log(JSON.stringify({ type: "control_response", response: { subtype: "error", request_id, error: "Not that" } }));
     }
     process.exit(0);

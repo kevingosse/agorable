@@ -93,8 +93,9 @@ function nameOf(id: string, shown = ""): string {
 /** Where it reads what it's set up for, what counts most first. */
 const settingsOf = ({ cwd, env }: Place): string[] => [MANAGED, path.join(cwd, ".claude", "settings.local.json"), path.join(cwd, ".claude", "settings.json"), path.join(env.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json")];
 
-/** It says which models it has to whoever speaks with it, and what it would really use with all that's set up: no model is asked
- *  anything for that. Which strength a model would have, it says once it's on that one. */
+/** It says which models it has to whoever speaks with it, and what it would really use with all that's set up. Which strength a model
+ *  would have, it says once that one is in its settings. (Not with "set_model": it then tries it out, with a real "Hi" to that model,
+ *  on the user's plan) */
 async function has(at: Place): Promise<Has> {
     const p = piped({ file: there(program, "Claude Code"), args: ["--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--no-session-persistence", "--settings", JSON.stringify({ disableAllHooks: true })], cwd: at.cwd, env: withEnv({ ...cleanEnv(), DISABLE_AUTOUPDATER: "1" }, at.env) });
     const waits = new Map<string, (r: Record<string, unknown> | null) => void>(), late = setTimeout(() => p.kill(), 20_000);
@@ -130,7 +131,7 @@ async function has(at: Place): Promise<Has> {
         const its = str(usual?.model) || at.env.ANTHROPIC_MODEL || process.env.ANTHROPIC_MODEL || set || first, level = usual ? usual.effort ?? null : theirs("effortLevel") ?? null;
         if (its && !modelIn(models, its)) models.push({ id: its, name: nameOf(its), ...(level ? { efforts: ["low", "medium", "high", "xhigh", "max"], effort: level } : {}) });
         // (a card may have one of those names, and they don't have to be in its list)
-        if (usual) for (const id of [...models.filter((m) => m.efforts).map((m) => m.id), ...ALIASES.filter((x) => !modelIn(models, x))]) if (await ask("set_model", { model: id })) {
+        if (usual) for (const id of [...models.filter((m) => m.efforts).map((m) => m.id), ...ALIASES.filter((x) => !modelIn(models, x))]) if (await ask("apply_flag_settings", { settings: { model: id } })) {
             const is = await now(), m = modelIn(models, id) ?? modelIn(models, str(is?.model));
             if (m && m.id !== id && ALIASES.includes(id)) m.also = { ...m.also, [id]: null };
             else if (m && is?.effort) m.effort = is.effort;

@@ -26,11 +26,15 @@ export function modelIn(all: Model[], id: string): Model | undefined {
     return is(id) ?? is(bare(id));
 }
 
+/** The name that something is started with, to be on that one again: the one from the list, but for one with more room than that. */
+export const exactly = (id: string, is: { id: string } | null): string => (is && bare(id) === id ? is.id : id);
+
 /** What a choice comes down to. model: null when nobody can say. effort: null when that can't be chosen, or when nobody can say. */
 export interface Used { model: { id: string; name: string } | null; effort: string | null; efforts: string[] }
 export function comesTo(on: Pick<HarnessInfo, "models" | "usual"> | undefined, { model, effort }: Pick<Runs, "model" | "effort">): Used {
     const usual = model === "default" ? on?.usual ?? null : null, id = model === "default" ? usual?.model ?? null : model, m = id === null ? undefined : modelIn(on?.models ?? [], id), efforts = m?.efforts ?? [];
-    const its = usual?.effort ?? (m && id !== null ? m.also?.[id] ?? m.also?.[bare(id)] : null) ?? m?.effort ?? null, can = (e: string | null): string | null => (e !== null && (!m || efforts.includes(e)) ? e : null);
+    // (as long as its program hasn't said anything, what was chosen is taken at its word)
+    const its = usual?.effort ?? (m && id !== null ? m.also?.[id] ?? m.also?.[bare(id)] : null) ?? m?.effort ?? null, can = (e: string | null): string | null => (e !== null && (!m || efforts.includes(e) || !m.efforts && !on?.usual) ? e : null);
     return { model: id === null ? null : { id: m?.id ?? id, name: m?.name ?? id }, effort: can(effort) ?? can(its), efforts };
 }
 

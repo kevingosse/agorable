@@ -103,7 +103,7 @@ export class Chats {
     private usual({ harness, model, effort, permissions = null }: On): Runs {
         const { harnesses, settings } = this.a, there = harnesses.filter((h) => h.version !== null), h = harness ?? (there.find((x) => x.id === settings.chatsOn) ?? there[0] ?? harnesses[0])!.id, theirs = h === settings.chatsOn || !settings.chatsOn;
         const on = { harness: h, model: model ?? (theirs ? settings.chatsModel : "default"), effort: effort ?? (model === undefined && theirs ? settings.chatsEffort : null), permissions }, is = this.a.comesTo(on);
-        return { ...on, model: is.model?.id ?? on.model, effort: is.effort };
+        return { ...on, model: this.a.startsAs(on), effort: is.effort };
     }
     /** What was chosen for it. */
     choice(where: string): Runs | null { return where === AHEAD ? this.ahead?.on ?? null : this.all.get(where.slice(5)) ?? null; }
@@ -138,7 +138,7 @@ export class Chats {
     private takes(id: string, s: Session, { model, effort, chosen }: Told): void {
         const c = this.all.get(id);
         if (!c || !model || lentOf(c.model) || !chosen && c.model !== "default") return;
-        const is = this.a.comesTo({ ...c, model, effort: effort ?? null }), now = { model: is.model!.id, effort: chosen ? effort ?? null : c.effort };
+        const now = { model: this.a.startsAs({ ...c, model }), effort: chosen ? effort ?? null : c.effort };
         s.chosen = { ...s.chosen, ...now };
         this.keep({ ...c, ...now });
     }

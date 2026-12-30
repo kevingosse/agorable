@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { claude } from "../src/core/claude.ts";
-import { checks, comesTo, inOrder, modelIn } from "../src/shared/runs.ts";
+import { checks, comesTo, exactly, inOrder, modelIn } from "../src/shared/runs.ts";
 import { chatKey } from "../src/shared/types.ts";
 import type { HarnessInfo, Model } from "../src/shared/types.ts";
 import { agora, before, folder, until } from "./help.ts";
@@ -40,6 +40,8 @@ test("what a choice comes down to", () => {
     assert.deepEqual([says("other"), says("other", "high")], [["other", null], ["other", "high"]], "nobody knows that one");
     assert.deepEqual(comesTo({ models: [], usual: null }, { model: "default", effort: null }), { model: null, effort: null, efforts: [] });
     assert.deepEqual(comesTo(undefined, { model: "default", effort: null }), { model: null, effort: null, efforts: [] });
+    assert.deepEqual([null, info.usual].map((usual) => comesTo({ models: [{ id: "opus", name: "Opus" }], usual }, { model: "opus", effort: "low" }).effort), ["low", null], "taken at its word, until its program has said what there is");
+    assert.deepEqual([exactly("big", models[0]!), exactly("big-7[1m]", models[0]!), exactly("other", null)], ["big-7", "big-7[1m]", "other"], "the one with more room is another one");
     assert.equal(modelIn(models, "constructor"), undefined);
     assert.deepEqual(inOrder(["max", "low", "odd", "none", "high", "low"]), ["none", "low", "high", "max", "odd"]);
     const on = { models, usual: { model: "small-6", effort: null } };
@@ -49,7 +51,8 @@ test("what a choice comes down to", () => {
 test("Claude Code says its models and what it's set up for, and no model hears about it", async () => {
     process.env.AGORABLE_CLAUDE = path.join(import.meta.dirname, "pretend-claude.mjs");
     await claude.find();
-    const cwd = folder(), of = (settings: object): ReturnType<NonNullable<typeof claude.has>> => claude.has!({ cwd, env: { CLAUDE_CONFIG_DIR: setUp(settings) } }), [none, mine] = await Promise.all([of({}), of({ model: "sonnet", effortLevel: "high" })]);
+    const cwd = folder(), dirs = [setUp({}), setUp({ model: "sonnet", effortLevel: "high" })], [none, mine] = await Promise.all(dirs.map((dir) => claude.has!({ cwd, env: { CLAUDE_CONFIG_DIR: dir } })));
+    assert.deepEqual(dirs.flatMap((dir) => fs.readdirSync(dir)), ["settings.json", "settings.json"], "it would try a model out with a real message, if it was told to use it");
     assert.deepEqual(none!.usual, { model: "claude-opus-7", effort: "high" });
     assert.deepEqual(none!.models.map((m) => [m.name, m.efforts?.length ?? 0, m.effort ?? null, !!m.less, m.judges ?? true]), [["Opus 7", 5, "high", false, true], ["Sonnet 7", 4, "medium", false, true], ["Haiku 6", 0, null, false, true], ["Opus 6", 5, "high", true, true], ["Haiku 4.5", 0, null, true, false]]);
     assert.deepEqual(["opus", "sonnet", "haiku", "claude-opus-7[1m]"].map((id) => modelIn(none!.models, id)?.name), ["Opus 7", "Sonnet 7", "Haiku 6", "Opus 7"], "a card may have one of those names");
@@ -180,6 +183,21 @@ test("a chat runs on what was shown for it, and stays with that", async () => {
     assert.deepEqual(shown(t, third), ["Opus 7", "max", "auto"]);
     await t.idle(third);
     assert.equal(starts(t).filter((a) => on(a).join() === "claude-opus-7,max,auto").length, 1);
+});
+
+test("a chat has the room that the user has set up, and the effort that was chosen before anybody knew the models", async () => {
+    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: setUp({ model: "claude-opus-6[1m]" }) } });
+    await using old = await agora({ env: { CLAUDE_CONFIG_DIR: setUp({}), PRETEND_OLD: "1" } });
+    await known(t);
+    const id = t.a.begins("one"), early = old.a.begins("one", [], { model: "sonnet", effort: "low" });
+    assert.deepEqual([shown(t, chatKey(id)), shown(old, chatKey(early))], [["Opus 6", "high", "auto"], ["Sonnet", "low", "auto"]]);
+    await Promise.all([t.idle(chatKey(id)), old.idle(chatKey(early))]);
+    assert.deepEqual([on(starts(t)[0]!), on(starts(old)[0]!)], [["claude-opus-6[1m]", "high", "auto"], ["sonnet", "low", "auto"]]);
+    // (also when it goes on where it was)
+    t.a.changeChat(id, { effort: "low" });
+    await until(() => starts(t).length === 2);
+    assert.deepEqual(on(starts(t)[1]!), ["claude-opus-6[1m]", "low", "auto"]);
+    await t.idle(chatKey(id));
 });
 
 test("those from an older version run on what they had, and that has its name now", async () => {
