@@ -39,7 +39,8 @@ if (args.includes("login")) {
     await new Promise(() => {});
 }
 
-const file = `${process.env.PRETEND_JOURNAL}.sessions`, known = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
+// (each in a file of its own: several of these run at once, and one that's half written can't be read)
+const talks = `${process.env.PRETEND_JOURNAL}.sessions`, fileOf = (id) => path.join(talks, `${id}.json`), known = (id) => (fs.existsSync(fileOf(id)) ? JSON.parse(fs.readFileSync(fileOf(id), "utf8")) : null), keep = (all) => { fs.mkdirSync(talks, { recursive: true }); fs.writeFileSync(fileOf(session), JSON.stringify(all)); };
 const send = (m) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`), open = new Map();
 let asked = 0, session = null, its = null, server = null, working = null, part = randomUUID(), title = false;
 const update = (what) => send({ method: "session/update", params: { sessionId: session, update: what } });
@@ -106,10 +107,9 @@ const make = () => pretend({
 });
 function over(m) {
     if (!working) return;
-    const { id, user, said } = working, all = known();
+    const { id, user, said } = working;
     working = null;
-    all[session] = [...all[session] ?? [], { user, text: said.join("\n") }];
-    fs.writeFileSync(file, JSON.stringify(all));
+    keep([...known(session) ?? [], { user, text: said.join("\n") }]);
     send({ id, ...m });
 }
 
@@ -138,14 +138,14 @@ async function answer({ id, method, params: p = {}, result, error }) {
     if (["session/new", "session/load", "session/resume"].includes(method)) {
         if (how.wrong) return no({ code: -32603, message: how.wrong });
         if (!signed()) return no(NOBODY);
-        if (method !== "session/new" && !known()[p.sessionId]) return no({ code: -32002, message: `Session ${p.sessionId} not found` });
+        if (method !== "session/new" && !known(p.sessionId)) return no({ code: -32002, message: `Session ${p.sessionId} not found` });
         session = p.sessionId ?? randomUUID();
         title = method !== "session/new";
         journal({ [p.mcpServers.length ? "started" : "tried"]: true, asked: method, params: p, args: [method, ...(p.sessionId ? [p.sessionId] : [])], options: args, cwd: process.cwd(), env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|NOVA_|GOOSE_|AGORABLE_URL|ELECTRON)/.test(k))) });
         server = p.mcpServers[0] ?? null;
         if (server?.command) server.calls = starts(server);
         update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact", description: "Sums it up" }] });
-        for (const { user, text: words } of method === "session/load" ? known()[session] : []) { text("user_message_chunk", user); part = randomUUID(); text("agent_message_chunk", words); update({ sessionUpdate: "tool_call", toolCallId: randomUUID(), title: "Something old", kind: "other", status: "completed" }); }
+        for (const { user, text: words } of method === "session/load" ? known(session) : []) { text("user_message_chunk", user); part = randomUUID(); text("agent_message_chunk", words); update({ sessionUpdate: "tool_call", toolCallId: randomUUID(), title: "Something old", kind: "other", status: "completed" }); }
         its = await make();
         return say({ ...(p.sessionId ? {} : { sessionId: session }), ...its_() });
     }

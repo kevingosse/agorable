@@ -260,6 +260,24 @@ suite("Extensions", { concurrency: 4 }, () => {
         assert.deepEqual(is(after, "maps")!.rooms, []);
     });
 
+    test("what one of its places keeps, the others are told", async () => {
+        await using t = await agora();
+        extension(t.home, "echo", { "program.js": `${ECHO}\na.answers({ keep: ([key, value]) => a.store.set(key, value) }); a.on("stored", note);`, "page.html": "<p>", "extension.json": { name: "Echo", page: "page.html", program: ["node", "program.js"] } });
+        await until(() => is(t, "echo"));
+        t.turnOn("echo");
+        await ready(t, "echo");
+        await t.a.extensionDoes("echo", "store.set", { key: "port", value: { is: "Brest" }, by: "one", hand: true });
+        await t.a.extensionDoes("echo", "store.set", { key: "port", value: { is: "Brest" }, by: "two", hand: true });
+        await t.a.extensionAsk("echo", "keep", ["port", { is: "Nantes" }]);
+        await t.a.extensionDoes("echo", "store.set", { key: "port", by: "two" });
+        assert.equal(await t.a.extensionDoes("echo", "store.get", { key: "port" }), null);
+        assert.deepEqual(t.news.flatMap((n) => (n.type === "extension-says" ? [[n.what, n.data]] : [])), [
+            ["stored", { key: "port", value: { is: "Brest" }, by: "one", hand: true }], ["stored", { key: "port", value: { is: "Nantes" }, by: null, hand: false }], ["stored", { key: "port", value: null, by: "two", hand: false }],
+        ], "nobody is told what was so already");
+        await until(() => heard(t, "echo").length === 2);
+        assert.deepEqual(heard(t, "echo"), [{ key: "port", value: { is: "Brest" } }, { key: "port", value: null }], "and the program isn't told what it kept itself");
+    });
+
     test("it does what it's allowed to, and nothing else", async () => {
         await using t = await agora();
         extension(t.home, "echo", { "program.js": ECHO, "extension.json": { name: "Echo", program: ["node", "program.js"], needs: ["post", "read"] } });

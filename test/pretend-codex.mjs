@@ -83,7 +83,8 @@ if (args.includes("--remote")) {
 }
 
 // ---------- its server ----------
-const people = new Set(), known = () => (fs.existsSync(sessions) ? JSON.parse(fs.readFileSync(sessions, "utf8")) : {}), open = new Map(), theirs = new Set(), others = [];
+// (each thread in a file of its own: several of these run at once, and one that's half written can't be read)
+const people = new Set(), fileOf = (id) => path.join(sessions, `${id}.json`), known = (id) => (fs.existsSync(fileOf(id)) ? JSON.parse(fs.readFileSync(fileOf(id), "utf8")) : null), open = new Map(), theirs = new Set(), others = [];
 let thread = null, turn = null, asked = 0, its = null;
 const tell = (method, params) => { for (const p of people) if (p.in && !p.deaf.includes(method)) p.send({ method, params: { threadId: thread, ...params } }); };
 /** Asks everybody, and the first answer counts. */
@@ -152,11 +153,11 @@ async function answer(who, { id, method, params: p, result }) {
     if (method === "account/login/start") { fs.writeFileSync(signedIn, ""); say({ type: "apiKey" }); tell("account/updated", { authMode: "apikey", planType: null }); return; }
     if (method === "thread/start" || method === "thread/resume" && thread !== p.threadId) {
         if (p.config?.default_permissions && process.env.PRETEND_BOX === "none") return no("windows unelevated restricted-token sandbox cannot enforce deny-read restrictions directly; refusing to run unsandboxed");
-        if (method === "thread/resume" && !known()[p.threadId]) return no(`no rollout found for thread id ${p.threadId}`);
+        if (method === "thread/resume" && !known(p.threadId)) return no(`no rollout found for thread id ${p.threadId}`);
         thread = p.threadId ?? randomUUID();
         mcp = p.config.mcp_servers.agorable;
         runsOn = p.model;
-        named = !!known()[thread]?.name;
+        named = !!known(thread)?.name;
         first = method === "thread/start";
         journal({ started: true, args: [method, ...(p.threadId ? [p.threadId] : [])], options: args, params: p, cwd: process.cwd(), env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|CODEX_|AGORABLE_DOOR)/.test(k))) });
         its = await make();
@@ -164,7 +165,7 @@ async function answer(who, { id, method, params: p, result }) {
     }
     if (method === "thread/resume") { say({ thread: { id: thread } }); for (const { ask } of open.values()) who.send(ask); return; }
     if (p.threadId !== thread) return no("thread not found");
-    const keep = (name) => { const all = known(); all[thread] = { ...all[thread], ...(name ? { name } : {}) }; fs.writeFileSync(sessions, JSON.stringify(all)); };
+    const keep = (name) => { fs.mkdirSync(sessions, { recursive: true }); fs.writeFileSync(fileOf(thread), JSON.stringify({ ...known(thread), ...(name ? { name } : {}) })); };
     if (method === "thread/name/set") { named = true; keep(p.name); return say({}); }
     if (method === "thread/inject_items") { keep(); return say({}); }
     if (method === "thread/compact/start") { journal({ compact: true }); return say({}); }

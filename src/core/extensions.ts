@@ -385,7 +385,16 @@ export class Extensions {
         if (!x?.is || !this.isOn(x)) throw new Error(`"${id}" isn't on.`);
         switch (method) {
             case "store.get": return (this.store(id)[String(args.key)] ?? null);
-            case "store.set": { const { [String(args.key)]: _, ...all } = this.store(id); writeJson(path.join(this.dataOf(id), "store.json"), args.value === undefined || args.value === null ? all : { ...all, [String(args.key)]: args.value }); return null; }
+            case "store.set": {
+                const key = String(args.key), value = args.value ?? null, { [key]: was = null, ...all } = this.store(id);
+                writeJson(path.join(this.dataOf(id), "store.json"), value === null ? all : { ...all, [key]: value });
+                if (JSON.stringify(was) === JSON.stringify(value)) return null;
+                // (it can be shown in several places, the same page in two of them, and each goes by what's kept. by: which one of
+                // them that was, if it's a page. hand: whether the user had just clicked something there)
+                if (args.by) x.program?.send({ event: "stored", data: { key, value } });
+                if (hasPages(x.is)) this.a.tell({ type: "extension-says", id, what: "stored", data: { key, value, by: args.by ?? null, hand: !!args.hand } });
+                return null;
+            }
             case "count": x.count = Math.max(0, Math.floor(Number(args.n) || 0)); this.changed(); return null;
             case "rows": {
                 if (!x.is.rows) throw new Error('That takes "rows" in extension.json: what\'s written above them in the list.');

@@ -68,8 +68,8 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         try {
             const boo = await t.call("hatch", { name: "Boo" });
             extension(t.home, "charts", { "extension.json": { name: "Charts", icon: "chart", program: ["node", "program.js"], tools: [{ name: "draw", description: "Draws." }] },
-                "program.js": 'const a = require(process.env.AGORABLE_LIB); a.tools({ draw: ({ many = 1, high = 90 }) => ({ text: "Drawn", title: "Spending in May", show: "chart.html", data: { many, high } }) });',
-                "chart.html": `${HEAD}<div id="is"></div><button id="more">More</button><script type="module">await agorable.ready; const is = document.getElementById("is"), { many, high } = agorable.me.data; is.textContent = many + " in " + agorable.me.place; is.style.height = high + "px"; document.getElementById("more").onclick = () => { is.style.height = "300px"; };</script>` });
+                "program.js": 'const a = require(process.env.AGORABLE_LIB); a.tools({ draw: ({ many = 1, high = 90, late = 0 }) => ({ text: "Drawn", title: "Spending in May", show: "chart.html", data: { many, high, late } }) });',
+                "chart.html": `${HEAD}<div id="is"></div><button id="more">More</button><script type="module">await agorable.ready; const is = document.getElementById("is"), { many, high, late } = agorable.me.data; is.textContent = many + " in " + agorable.me.place; if (late) await new Promise((r) => setTimeout(r, late)); is.style.height = high + "px"; document.getElementById("more").onclick = () => { is.style.height = "300px"; };</script>` });
             await on(t, "charts");
             await p.click('.row[data-id="boo"]');
             await t.write('!tool charts_draw {"many":12}\n!say There.');
@@ -94,6 +94,13 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await first.locator("#is", { hasText: "12 in answer" }).waitFor();
             await p.waitForTimeout(400);
             assert.ok(Math.abs(await all() - was) < 700, `${was} then ${await all()}`);
+            // one that's drawn slowly, and that nobody sees by then: it's as large as it should be before anybody looks
+            await t.idle(boo);
+            await t.write('!tool charts_draw {"many":7,"high":300,"late":1500}\n!tool charts_draw {"many":8,"high":600}');
+            await p.waitForFunction(() => document.querySelectorAll(".x-drawn").length === 12);
+            await p.waitForFunction(() => [...document.querySelectorAll<HTMLElement>(".x-drawing")].slice(-2).map((el) => el.offsetHeight).join() === "349,640");
+            const [slow, log] = await Promise.all([p.locator(".x-drawing").nth(10).boundingBox(), p.locator(".talk-log").boundingBox()]);
+            assert.ok(slow!.y + slow!.height <= log!.y + 1, `it was in sight: ${JSON.stringify([slow, log])}`);
             // without it, there's still what it was
             await t.call("turnExtension", "charts", false);
             await p.waitForSelector(".x-gone >> text=Spending in May");
@@ -276,6 +283,49 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await p.click(".menus >> text=The pier");
             await beside.locator("#is", { hasText: "view room:the-pier" }).waitFor();
             assert.equal(await p.locator(".sheet-wrap").count(), 0);
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
+    test("a page in two places at once: what the user changes in one of them is so in the other", async () => {
+        const t = await start(), p = t.page, inRoom = p.frameLocator(".talk-shown iframe"), inTab = p.frameLocator(".x-pages iframe"), tab = (id: string) => p.click(`.top-tab[data-tab="${id}"]`), n = (f: FrameLocator, is: number) => f.locator("#n", { hasText: new RegExp(`^${is}$`) }).waitFor(), again = (f: FrameLocator) => f.locator("#began").innerText();
+        const counts = (more = "") => ({ "extension.json": { name: "Count", icon: "list", page: "page.html" }, "page.html": `${HEAD}<b id="n"></b> <i id="began"></i> <input id="what"> <button>One more</button><script type="module">await agorable.ready; let n = await agorable.store.get("n", 0); const show = () => { document.getElementById("n").textContent = n; }; document.getElementById("began").textContent = Math.random(); show(); document.querySelector("button").onclick = async () => { n++; await agorable.store.set("n", n); show(); }; ${more}</script>` });
+        try {
+            const garden = await t.call("open", { name: "Garden" }) as string;
+            extension(t.home, "count", counts());
+            await on(t, "count");
+            await tab("count");
+            await n(inTab, 0);
+            await t.call("pageInRoom", "count", garden, true);
+            await tab("");
+            await p.click(".row.channel");
+            await n(inRoom, 0);
+            await inRoom.locator("button").click();
+            await n(inRoom, 1);
+            await tab("count");
+            await n(inTab, 1);
+            await inTab.locator("button").click();
+            await n(inTab, 2);
+            // what's half typed there isn't lost for it
+            await inTab.locator("#what").pressSequentially("Leeks");
+            await tab("");
+            await n(inRoom, 2);
+            await inRoom.locator("button").click();
+            await n(inRoom, 3);
+            await tab("count");
+            assert.deepEqual([await inTab.locator("#n").innerText(), await inTab.locator("#what").inputValue()], ["2", "Leeks"]);
+            // one that listens is told, and goes on as it is
+            extension(t.home, "count", counts('agorable.on("stored", (x) => { n = x.value; show(); });'));
+            await n(inTab, 3);
+            const began = await again(inTab);
+            await tab("");
+            await n(inRoom, 3);
+            const there = await again(inRoom);
+            await inRoom.locator("button").click();
+            await n(inRoom, 4);
+            await tab("count");
+            await n(inTab, 4);
+            assert.deepEqual([await again(inTab), await again(inRoom)], [began, there]);
             assert.deepEqual(t.errors, []);
         } finally { await t.close(); }
     });

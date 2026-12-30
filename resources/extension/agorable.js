@@ -6,10 +6,15 @@
 // messages to the window around it, that knows what the user has agreed to. GUIDE.md says what each of these does.
 "use strict";
 window.agorable = (() => {
-    const waiting = new Map(), ears = new Map(), root = document.documentElement;
-    let n = 0;
+    const waiting = new Map(), ears = new Map(), root = document.documentElement, which = Math.random().toString(36).slice(2);
+    let n = 0, typed = false;
     const post = (what) => parent.postMessage({ agorable: 1, ...what }, "app://agorable");
     const does = (what, args = {}) => new Promise((done, fail) => { const id = ++n; waiting.set(id, { done, fail }); post({ id, do: what, args }); });
+    // Something was kept, by the program or by another page: maybe this same one, where it's shown as well. One that doesn't follow
+    // that would go on showing what isn't so any more, and keep it again over what's new: once the user has changed something there,
+    // it begins again. But not with something in it that they've typed, and that went nowhere yet.
+    const stored = ({ by, hand, ...data }) => { if (by === which) return; if (ears.get("stored")?.size) emit("stored", data); else if (hand && !typed) location.reload(); };
+    addEventListener("input", (e) => { if (e.isTrusted) typed = true; }, true);
     const emit = (event, data) => { for (const fn of [...(ears.get(event) ?? [])]) try { fn(data); } catch (err) { wrong(err); } };
     const wrong = (err) => { console.error(err); post({ do: "log", args: { text: `${api.me.place}: ${(err && (err.stack || err.message)) || err}` } }); };
 
@@ -21,8 +26,8 @@ window.agorable = (() => {
         ready: null,
         on(event, fn) { if (!ears.has(event)) ears.set(event, new Set()); ears.get(event).add(fn); return () => ears.get(event).delete(fn); },
         /** Asks its own program. */
-        ask: (what, data) => does("ask", { what, data }),
-        store: { get: (key, otherwise = null) => does("store.get", { key }).then((v) => v ?? otherwise), set: (key, value) => does("store.set", { key, value }) },
+        ask: (what, data) => { typed = false; return does("ask", { what, data }); },
+        store: { get: (key, otherwise = null) => does("store.get", { key }).then((v) => v ?? otherwise), set: (key, value) => { typed = false; return does("store.set", { key, value, by: which, hand: !!navigator.userActivation?.isActive }); } },
         people: () => does("people"),
         rooms: () => does("rooms"),
         read: (room, more = {}) => does("read", { room, ...more }).then((r) => r.messages),
@@ -56,6 +61,7 @@ window.agorable = (() => {
             if (m.event === "look") { api.me.look = m.data; root.dataset.look = m.data; }
             if (m.event === "where") api.me.where = m.data;
             if (m.event === "row") api.me.row = m.data;
+            if (m.event === "stored") return stored(m.data);
             return emit(m.event, m.data);
         }
         const w = waiting.get(m.id);
@@ -72,13 +78,24 @@ window.agorable = (() => {
     addEventListener("unhandledrejection", (e) => wrong(e.reason));
 
     // (a small one is as large as what's in it)
-    const fit = () => { const { place } = api.me, b = document.body; if (b && ["glance", "line", "card", "attach", "clock", "popover", "answer"].includes(place)) { const r = b.getBoundingClientRect(); post({ do: "fit", args: { width: Math.ceil(Math.max(r.width, b.scrollWidth)), height: Math.ceil(Math.max(r.height, b.scrollHeight)) } }); } };
+    const fits = () => {
+        const b = document.body;
+        let was = "", later = 0;
+        const size = () => { const r = b.getBoundingClientRect(); return { width: Math.ceil(Math.max(r.width, b.scrollWidth)), height: Math.ceil(Math.max(r.height, b.scrollHeight)) }; };
+        const fit = (args = size()) => { was = JSON.stringify(args); post({ do: "fit", args }); };
+        new ResizeObserver(() => fit()).observe(b);
+        // (nobody tells a page that's out of sight that it has grown. It would come up as small as it was with nothing in it, and
+        // everything around it would jump)
+        const soon = () => { later ||= setTimeout(() => { later = 0; const now = size(); if (JSON.stringify(now) !== was) fit(now); }, 50); };
+        new MutationObserver(soon).observe(b, { childList: true, subtree: true, attributes: true, characterData: true });
+        document.addEventListener("load", soon, true);
+        fit();
+    };
     api.ready = does("hello").then((me) => {
         Object.assign(api.me, me);
         root.dataset.look = me.look;
         root.dataset.place = me.place;
-        const begin = () => { new ResizeObserver(fit).observe(document.body); fit(); };
-        if (document.body) begin(); else addEventListener("DOMContentLoaded", begin);
+        if (["glance", "line", "card", "attach", "clock", "popover", "answer"].includes(me.place)) { if (document.body) fits(); else addEventListener("DOMContentLoaded", fits); }
         return api.me;
     });
     return api;

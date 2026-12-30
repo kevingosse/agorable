@@ -115,6 +115,9 @@ agorable.on("where", (where) => {});           // they opened another conversati
 
 await agorable.store.set("port", "Brest");     // kept from one time to the next: anything that can be JSON
 await agorable.store.get("port", "nothing yet");
+agorable.on("stored", ({ key, value }) => {}); // something was kept, by your program or by another of your pages: maybe this same
+                                               // one, that the user has in a room as well. A page that doesn't listen to that
+                                               // is loaded again when the user has changed something in another one
 await agorable.count(3);                       // the number on its tab. 0 takes it away
 await agorable.rows([{ id: "api", text: "The API", note: "Slow since 14:02", icon: "warn", count: 2, busy: false }]);
                                                // all of its rows in the list, 40 at most. go: "room:garden" shows that conversation
@@ -265,8 +268,9 @@ What `require(process.env.AGORABLE_LIB)` gives has everything a page has from `s
 - `finds((words) => [...])`: what it has for what's typed in the search box: rows, as in the list, 8 at most. The user is still
   typing: after 4 seconds, that's too late. When one is clicked, it's the same as for a row: `on("row", ...)`, then the
   conversation it leads to (`go`), or its page. Without either, it only does what its program does then.
-- `tell(name, data)`: to its pages. When there's a lot that rarely changes, tell only what changed.
-- `on("message" | "said" | "assistant" | "row", fn)`: as in a page. `on("stop", fn)`: Agorable closes, or loads it again. It has 4 seconds.
+- `tell(name, data)`: to its pages, all of them: the same one may be in its tab and in a room, so what was changed in one of them
+  is told, and not only answered. When there's a lot that rarely changes, tell only what changed.
+- `on("message" | "said" | "assistant" | "row" | "stored", fn)`: as in a page. `on("stop", fn)`: Agorable closes, or loads it again. It has 4 seconds.
 - `busy("Reading 12 papers")`: Agorable says so before it quits. `busy(null)` when that's over.
 - `data`: the folder for what it keeps. **Never write in your own folder**: each change there loads it again.
 
