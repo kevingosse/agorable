@@ -28,7 +28,7 @@ import { Desktop } from "./desktop.ts";
 import { owl } from "./icon.ts";
 import { notices } from "./notices.ts";
 import type { Notice } from "./notices.ts";
-import { another, FIRST, idOf, isFirst, openOther, others, shortcut } from "./others.ts";
+import { another, FIRST, idOf, isFirst, noShortcuts, openOther, others, shortcut } from "./others.ts";
 import { within, writeCommand } from "./reach.ts";
 import { bare, MAC, now, sized, steady, there, tint } from "./windows.ts";
 import type { Was } from "./windows.ts";
@@ -42,6 +42,9 @@ const ORIGIN = "app://agorable";
 // Another folder is another Agorable: it can run next to the first one, and neither knows about the other.
 const named = process.argv.find((a) => a.startsWith("--home="))?.slice(7) || process.env.AGORABLE_HOME, asked = named && !isFirst(named);
 const home = path.resolve(asked ? named : FIRST);
+// (what's started without a folder of its own starts in the user's, as in a terminal: not in that of Windows, where this one is when
+// it has started with the computer, nor in Agorable's own, that couldn't be replaced by a newer one while something is in it)
+try { process.chdir(os.homedir()); } catch { /* then it stays where it is */ }
 if (asked) app.setPath("userData", path.join(home, ".window"));
 if (process.platform === "win32" && app.isPackaged) app.setAppUserModelId(idOf(asked ? home : null));
 
@@ -55,6 +58,26 @@ const NEAR = ASIDE ? home : os.homedir();
 /** Started with the computer: it stays next to the clock until it's asked for. */
 const HIDDEN = process.argv.includes("--hidden");
 
+// ---------- what nobody expected ----------
+
+const noted = new Set<string>();
+/** It's written down, once, for whoever wants to find out. */
+function writeDown(what: string): boolean {
+    if (noted.has(what)) return false;
+    noted.add(what);
+    console.error(what);
+    const file = path.join(home, "problems.txt"), text = `${new Date().toISOString()}, Agorable ${app.getVersion()}\n${what}\n\n`;
+    try { if (fs.existsSync(file) && fs.statSync(file).size < 500_000) fs.appendFileSync(file, text); else { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(file, text); } } catch { /* that may be what's wrong */ }
+    return true;
+}
+// (Electron would open a box and wait for somebody to close it, and so would everybody who's awake: their programs ask in here)
+process.on("uncaughtException", (err: unknown) => {
+    const is = err instanceof Error ? err.stack ?? err.message : String(err), first = writeDown(`Something went wrong in Agorable: ${is}`);
+    if (!app.isReady()) { dialog.showErrorBox("Agorable couldn't start", is); return app.exit(1); }
+    if (first && !leaving) win?.webContents.send("problem", "Something went wrong in Agorable, and it went on. What it was is in problems.txt, in its folder.");
+});
+process.on("unhandledRejection", (err: unknown) => { writeDown(`Something went wrong in Agorable, and nobody waited for it: ${err instanceof Error ? err.stack ?? err.message : String(err)}`); });
+
 let win: BrowserWindow | null = null, agora: Agora | null = null, desktop: Desktop | null = null, apart: Apart | null = null, clocks: Clocks | null = null, closed = false;
 /** What every page of Agorable is opened with. */
 const preferences = () => ({ preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: [`--region=${app.getSystemLocale()}`] });
@@ -62,7 +85,7 @@ const preferences = () => ({ preload: path.join(import.meta.dirname, "preload.cj
 function port(): Port {
     const child = utilityProcess.fork(path.join(import.meta.dirname, "../host/pty.cjs"), [], { serviceName: "Agorable terminals" });
     let done = false;
-    child.on("exit", (code) => { if (!done) console.error(`The process that holds the terminals ended by itself, with ${code}.`); });
+    child.on("exit", (code) => { if (!done) writeDown(`The process that holds the terminals ended by itself, with ${code}.`); });
     return { post: (m) => { done ||= m.t === "close"; child.postMessage(m); }, listen: (fn) => { child.on("message", (m: FromHost) => fn(m)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
 }
 
@@ -157,9 +180,13 @@ async function picture(a: Agora, { id, place, dark, width, height, file, data }:
     if (!size) throw new Error(`There's no place called "${place}". There are: ${SPOTS.join(", ")}.`);
     if (place !== "mascot" && place !== "scene") if (place === "answer" ? !file || !inside(a.extensions.folder(id)!.dir, file) : !x[place as Spot]) throw new Error(place === "answer" ? `It has no file "${file ?? ""}".` : `It has no ${place}.`);
     posing.push(id);
-    const v = new BrowserWindow({ show: false, frame: false, useContentSize: true, width: sized(width, size[0], 120), height: sized(height, size[1], 30), webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: true } });
+    const wide = sized(width, size[0], 120), high = sized(height, size[1], 30);
+    const v = new BrowserWindow({ show: false, frame: false, useContentSize: true, width: wide, height: high, webPreferences: { preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: true } });
     try {
         await v.loadURL(`${ORIGIN}/picture.html?${new URLSearchParams({ id, place, look: dark ? "dark" : "light", ...(file ? { file } : {}) })}`);
+        // (no window is larger than the screen. What doesn't fit is all there and drawn smaller, instead of cut)
+        const [w = wide, h = high] = v.getContentSize(), scale = Math.min(w / wide, h / high), view = { width: wide, height: high };
+        if (scale < 1) { v.webContents.enableDeviceEmulation({ screenPosition: "desktop", screenSize: view, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: view, scale }); v.setContentSize(Math.round(wide * scale), Math.round(high * scale)); }
         await v.webContents.executeJavaScript(`window.shows(${JSON.stringify(data ?? null)})`);
         return a.home.keep(`${id}-${place === "mascot" || place === "scene" ? path.basename(file!, ".json") : place}${dark ? "-dark" : ""}.png`, (await v.webContents.capturePage()).toPNG());
     } finally { posing.splice(posing.indexOf(id), 1); v.destroy(); }   // (and nothing more: the same process may run its pages in the window that the user has)
@@ -247,10 +274,15 @@ function front(where?: string, draft?: { text: string; files: string[]; by: stri
 
 let tray: Tray | null = null, leaving = false;
 function besideClock(a: Agora): void {
-    if (ASIDE) return;
-    tray = new Tray(owl(32, false, a.settings.owl));
+    tray = ASIDE ? unseen() : new Tray(owl(32, false, a.settings.owl));
     tray.on("click", () => front());
     dressTray(a);
+}
+/** For tests: one that isn't shown, and that's as strict as a real one. */
+function unseen(): Tray {
+    let gone = false;
+    const there = (): void => { if (gone) throw new Error("Tray is destroyed"); };
+    return Object.assign((globalThis as unknown as { tray: object }).tray = { menu: [] as string[] }, { on: there, setImage: there, setToolTip: there, getBounds: () => null, setContextMenu(this: { menu: string[] }, m: Menu) { there(); this.menu = m.items.map((i) => i.label); }, destroy() { gone = true; } }) as unknown as Tray;
 }
 let trayWas = "";
 function dressTray(a: Agora): void {
@@ -278,8 +310,9 @@ function stillThere(a: Agora): void {
     new Notification({ title: "Agorable is still there", body: "Whoever is awake goes on working. It's next to the clock, and that's where you can quit." }).show();
 }
 
-/** What starts with the computer is this program, with this folder. */
-const startup = () => ({ path: process.execPath, args: [...(app.isPackaged ? [] : [app.getAppPath()]), "--hidden", ...(asked ? [`--home=${home}`] : [])], ...(asked ? { name: `Agorable ${path.basename(home)}` } : {}) });
+/** What starts with the computer is this program, with this folder. (Under the name that Windows knows it by: whether it does is only
+ *  looked up under that one.) */
+const startup = (dir = home) => ({ path: process.execPath, args: [...(app.isPackaged ? [] : [app.getAppPath()]), "--hidden", ...(isFirst(dir) ? [] : [`--home=${dir}`])], name: idOf(isFirst(dir) ? null : dir) });
 function starts(on?: boolean): boolean {
     if (process.platform === "linux") {
         const file = path.join(app.getPath("appData"), "autostart", asked ? `agorable-${path.basename(home)}.desktop` : "agorable.desktop"), { path: exe, args } = startup();
@@ -288,6 +321,15 @@ function starts(on?: boolean): boolean {
     }
     if (on !== undefined && !ASIDE) app.setLoginItemSettings({ openAtLogin: on, ...(MAC ? {} : startup()) });
     return app.getLoginItemSettings(MAC ? undefined : startup()).openAtLogin;
+}
+
+/** It's taken off this computer (installer.nsh), and so is what it has put elsewhere than in its own folders: that it starts with the
+ *  computer, its command, the way to other Agorables. What's in them stays, it's the user's. */
+async function takenAway(): Promise<void> {
+    const all = [FIRST, ...others(os.homedir(), FIRST).map((o) => o.home)];
+    for (const dir of all) app.setLoginItemSettings({ openAtLogin: false, ...startup(dir) });
+    noShortcuts();
+    await within(all.map((dir) => path.join(dir, "bin")).join(";"), false);
 }
 
 // ---------- what the user is told ----------
@@ -390,7 +432,8 @@ function mayLeave(a: Agora): boolean {
 /** The computer is shutting down: no time for questions. */
 let down = false;
 
-if (!app.requestSingleInstanceLock()) app.quit();
+if (process.argv.includes("--taken-away")) void app.whenReady().then(takenAway).catch(() => {}).finally(() => app.exit());
+else if (!app.requestSingleInstanceLock()) app.quit();
 else {
     app.on("second-instance", () => { front(); });
     // Closing the window isn't leaving, unless the user wants it to be (see show): the assistants stay at work.
@@ -403,7 +446,9 @@ else {
         leaving = true;
         // (those who are awake get a moment to end, and there's nothing to see in the meantime)
         win?.hide();
+        // (they're still heard of while they end)
         tray?.destroy();
+        tray = null;
         desktop?.close();
         apart?.close();
         clocks?.close();

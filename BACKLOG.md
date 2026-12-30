@@ -56,7 +56,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] A page in a room as well, next to Chat and Place, beside what's said there: for the rooms that the user picks, or by asking
 - [x] An icon next to the clock that says something, also when the window is closed, and a page over it
 - [x] The parts of the list are where the user puts them: by dragging a title, or by asking
-- [x] Each runs apart from the window, and one that fails or never ends only takes its own place with it
+- [x] Each runs apart from the window: one that fails or never ends only takes its own places with it, and a repaired one is there at once
 - [x] It's there as soon as its files are saved, without a restart
 - [x] What it may do, asked before it's on: rooms, assistants, commands
 - [x] A program behind it: started and ended with Agorable, asked to finish first, with a log. It works while its page is closed, and tells the page what changed
@@ -68,7 +68,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 ### 6. Moving in
 
-- [x] An installer for Windows, and a package for macOS and Linux (only the first was made so far: the others are made on those)
+- [x] An installer for Windows, and a package for macOS and Linux (only the first was made so far: the others are made on those). Tried on a Windows with nothing else on it, by somebody who isn't its administrator: installing, a new version over the old one while somebody is at work, starting with the computer, and taking it away. That leaves the user's own files, and nothing else
 - [x] An assistant that already has a folder, with instructions of its own, can be brought in
 - [x] What Claude Code has learned by itself about a folder is copied into the memory of whoever begins to work there
 - [x] Two of them side by side, each with its own folder, name and icon
@@ -100,7 +100,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 ### 10. Other programs to run on
 
 - [ ] Codex, with a ChatGPT plan. It's there: assistants, chats, rooms, its questions, stopping it, going on where it was, its terminal, tasks. All of that was tried with the real program, but on a pretend model, as nobody was signed in to it. Still to be tried with a plan: signing in, what its own judge says in "Auto", its models, and what it says when a limit is reached
-- [x] Antigravity, with a Google AI plan. Tried with the real one: assistants, chats, a room, its questions, stopping it, going on where it was. Not tried: signing in, "Asks, except for files" and "Never asks"
+- [x] Antigravity, with a Google AI plan. Tried with the real one: assistants, chats, a room, its questions, writing files without asking where it works (and asking for those that are elsewhere), stopping it, going on where it was, and that it doesn't ask at "Never asks". Not tried: signing in. Known: it always allows itself to write in the system's folder for temporary files
 - [x] GitHub Copilot. Tried with the real one, on its smaller models: assistants, chats, a room, its questions at each of the four levels, stopping it, going on where it was, somebody who helps it, tasks, what it shows while nobody's signed in, and what its own judge leaves to the user (with a pretend model). Not tried: signing in to the end, and what it says when a limit is reached
 - [x] Grok. Tried with the real one, on its smaller models: assistants, chats, a room, its questions at each of the four levels, stopping it, going on where it was with another name, model and folder, somebody who helps it, tasks, a picture from another folder, and messages from other assistants that pretend to be the user's. Not tried: signing in, what it says when a limit is reached, and what it does when its own judge says no. Known: a task that may change files also changes them through a link in its folder that leads out of it (a conversation asks about that)
 - [x] Models that run on this computer, in Ollama or LM Studio, and those of a service with an address and a key, or of another computer. Claude Code, Codex and GitHub Copilot do the work, and ask them through Agorable: so a key is nowhere that an assistant could read it, there's room enough for a conversation, and what goes wrong is said in plain words. Tried with the three real ones on Ollama, with ministral-3 (3B and 8B) and nobody signed in anywhere: files, commands and their questions, chats, starting Claude Code for the first time. Only tried on a stand-in: LM Studio, services with a key, another computer
@@ -139,6 +139,8 @@ Three reviews went over all of it: what a program or an assistant could do witho
 - [x] What somebody has left going in the background (a command, a helper, a reminder of its own) is shown, isn't cut off, and is named before Agorable is closed. After a restart it's told what ended. Claude Code, Codex, Antigravity, Copilot and Grok were all watched doing it; programs from extensions don't say so
 - [x] A question begins with what a yes gives away, and long texts come last. A yes to an extension is a yes to what was shown. Nobody can be called like somebody else, or "You"
 - [x] No message can hold up the window, whatever it's made of
+- [x] What nobody expected to go wrong in Agorable itself stops nobody who's at work, and doesn't keep it from being closed: it's said once, and written down
+- [x] What's started is what's meant: Windows' own programs from its own folder, whatever somebody has put under their name in the one where an assistant works
 - [x] A question takes no answer before anybody could have read it: not from the click that answered the one before, nor before a long one was read to its end
 - [x] What's typed stays where it's typed, whoever wakes up or asks something meanwhile. What's half typed is still there once the window has been closed. What an extension or a program puts in a box says so, and isn't sent by whoever was just typing
 - [x] A page of an extension reaches the sites that were agreed to, and nothing else

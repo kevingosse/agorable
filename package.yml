@@ -42,6 +42,7 @@ nsis:
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
+  include: installer.nsh
 mac:
   target: [dmg, zip]
   category: public.app-category.productivity

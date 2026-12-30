@@ -27,6 +27,7 @@
 //   door.json                        how the "agorable" command gets in, while Agorable runs
 //   run/                             what the programs behind the assistants need while they run
 //   programs/<id>/                   what one of those programs keeps, when it isn't to use the user's own settings
+//   problems.txt                     what went wrong in Agorable itself, if anything did
 //
 // An assistant is its folder: copied somewhere else, it's the same one there. What it's allowed to do isn't in there, because
 // it may write in its own folder, and that's not for it to change. What it runs on and where it works is in both: here, what's in

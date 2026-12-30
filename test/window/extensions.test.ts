@@ -754,6 +754,15 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             const file = await t.app.evaluate(async () => (globalThis as any).picture({ id: "look", place: "glance", dark: true, width: 0, height: 0 }));
             assert.equal(fs.readFileSync(file).subarray(1, 4).toString(), "PNG");
             assert.ok(path.dirname(file).startsWith(path.join(t.home, "files")));
+            // more than a screen can hold is drawn smaller, down to its last corner
+            extension(t.home, "tall", { "extension.json": { name: "Tall", page: "page.html" }, "page.html": `${HEAD}<style>html, body { margin: 0; height: 100%; } i { position: fixed; right: 0; bottom: 0; width: 25%; height: 25%; background: rgb(250, 0, 0); }</style><i></i><script type="module">await agorable.ready;</script>` });
+            await there(t, "tall");
+            const tall = await t.app.evaluate(async ({ nativeImage }) => {
+                const all = nativeImage.createFromPath(await (globalThis as any).picture({ id: "tall", place: "page", dark: false, width: 1000, height: 3000 })), { width, height } = all.getSize(), px = all.toBitmap(), at = (x: number, y: number): number[] => [...px.subarray((Math.floor(y * height) * width + Math.floor(x * width)) * 4).subarray(0, 3)];
+                return { width, height, corner: at(0.98, 0.99), edge: at(0.8, 0.8), above: at(0.98, 0.7), left: at(0.7, 0.98) };
+            });
+            assert.ok(Math.abs(tall.width / tall.height - 1 / 3) < 0.01, JSON.stringify(tall));
+            assert.deepEqual([tall.corner, tall.edge, tall.above.join() === tall.corner.join(), tall.left.join() === tall.corner.join()], [[0, 0, 250], [0, 0, 250], false, false], JSON.stringify(tall));
             // one that never ends has its picture too, and nothing goes on after it
             extension(t.home, "stuck", { "extension.json": { name: "Stuck", page: "page.html" }, "page.html": `${HEAD}<h1>Stuck</h1><script>for (;;);</script>` });
             await there(t, "stuck");

@@ -48,13 +48,20 @@ export function openOther(dir: string): void {
     spawn(process.execPath, start(dir), { detached: true, stdio: "ignore", env }).unref();
 }
 
+const links = (): string => path.join(app.getPath("appData"), "Microsoft/Windows/Start Menu/Programs");
+/** Takes away all of those below, on Windows. */
+export function noShortcuts(): void {
+    const ours = (file: string): boolean => { try { return shell.readShortcutLink(file).target.toLowerCase() === process.execPath.toLowerCase(); } catch { return false; } };
+    for (const f of fs.readdirSync(links())) if (/^Agorable .+\.lnk$/.test(f) && ours(path.join(links(), f))) fs.rmSync(path.join(links(), f));
+}
+
 /** Where the system looks for programs, so that it can be found again without going through the first one. (On a Mac there's
  *  no such thing as a shortcut with options: there, it's opened from the settings.) */
 export function shortcut({ home, title, owl: coat }: Other): void {
     if (WINDOWS) {
         const icon = path.join(home, "owl.ico"), png = owl(256, false, coat).toPNG();
         fs.writeFileSync(icon, Buffer.concat([Buffer.from([0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0]), (() => { const b = Buffer.alloc(8); b.writeUInt32LE(png.length, 0); b.writeUInt32LE(22, 4); return b; })(), png]));
-        shell.writeShortcutLink(path.join(app.getPath("appData"), "Microsoft/Windows/Start Menu/Programs", `Agorable ${title.replace(/[<>:"/\\|?*]/g, " ").trim()}.lnk`), { target: process.execPath, args: start(home).map((a) => `"${a}"`).join(" "), icon, iconIndex: 0, appUserModelId: idOf(home), description: `Agorable: ${title}` });
+        shell.writeShortcutLink(path.join(links(), `Agorable ${title.replace(/[<>:"/\\|?*]/g, " ").trim()}.lnk`), { target: process.execPath, args: start(home).map((a) => `"${a}"`).join(" "), icon, iconIndex: 0, appUserModelId: idOf(home), description: `Agorable: ${title}` });
     } else if (process.platform === "linux") {
         const icon = path.join(home, "owl.png"), file = path.join(app.getPath("home"), ".local/share/applications", `${path.basename(home)}.desktop`);
         fs.writeFileSync(icon, owl(256, false, coat).toPNG());

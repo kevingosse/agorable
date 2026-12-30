@@ -96,6 +96,8 @@ test("closing the window leaves everybody at work, and quitting asks first", asy
         await page.waitForSelector(".begin.asleep");
         await t.write("!busy 1500\n!say Done.");
         await page.waitForSelector(".now-line .btn");
+        // (who's awake is said next to the clock too; and quitting takes that away before they have ended)
+        assert.ok((await app.evaluate(() => (globalThis as any).tray.menu as string[])).some((l) => l.startsWith("Boo: ")));
         await app.evaluate(({ app: a }) => { const g = globalThis as any; g.asked = []; g.mayLeave = (names: string[]) => { g.asked.push(names); return false; }; a.quit(); });
         assert.deepEqual(await app.evaluate(() => (globalThis as any).asked), [["Boo"]]);
         await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.close(); });
@@ -122,6 +124,20 @@ test("closing the window leaves everybody at work, and quitting asks first", asy
         await gone;
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
+});
+
+test("what nobody expected to go wrong stops nobody: it's said once, and written down", async () => {
+    const t = await start(), { page, app } = t;
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
+        await app.evaluate(() => { for (const ms of [0, 60]) setTimeout(() => { throw new Error("On purpose."); }, ms); });
+        await page.waitForSelector(".toast >> text=problems.txt");
+        await t.write("!say Still here.");
+        await page.waitForSelector(".msg.it >> text=Still here.");
+        assert.equal(fs.readFileSync(path.join(t.home, "problems.txt"), "utf8").split("Error: On purpose.").length, 2);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(false, true); }
 });
 
 test("a question of the program's own is shown with its answers", async () => {

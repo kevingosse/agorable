@@ -63,12 +63,13 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
         app, page, home, errors, is,
         entries: (who?: string): Entry[] => (fs.existsSync(journal) ? fs.readFileSync(journal, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Entry).filter((e) => !who || e.who === who) : []),
         until,
-        async close(keep = false) {
+        /** wrong: something went wrong on purpose. */
+        async close(keep = false, wrong = false) {
             over = true;
             if (is.exitCode === null) await app.close();
             if (!keep) await remove(home);
             // (that's when it's most likely to happen, and nobody would see it)
-            const lost = /The process that holds the terminals ended by itself.*/.exec(cries);
+            const lost = /The process that holds the terminals ended by itself.*/.exec(cries) ?? (wrong ? null : /Something went wrong in Agorable.*(\r?\n +at .*)*/.exec(cries));
             if (lost) throw new Error(lost[0]);
         },
     };

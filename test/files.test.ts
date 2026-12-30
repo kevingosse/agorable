@@ -127,7 +127,7 @@ test("Claude Code gets what the user set, and nothing about another session", ()
 test("every source file says under which license it is", () => {
     // (those that git has, or would take: what's built, or only somebody's own, isn't a part of it)
     const root = path.join(import.meta.dirname, ".."), all = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n").filter((f) => f && fs.existsSync(path.join(root, f)));
-    const code = all.filter((f) => /\.([cm]?[jt]s|css|html|cmd|sh|yml)$/.test(f) || /(^|\/)bin\/[^.]+$/.test(f)), missing = code.filter((f) => !/Mozilla Public\s+(\S+\s+)?License, v\. 2\.0/.test(fs.readFileSync(path.join(root, f), "utf8").slice(0, 600)));
+    const code = all.filter((f) => /\.([cm]?[jt]s|css|html|cmd|sh|yml|nsh)$/.test(f) || /(^|\/)bin\/[^.]+$/.test(f)), missing = code.filter((f) => !/Mozilla Public\s+(\S+\s+)?License, v\. 2\.0/.test(fs.readFileSync(path.join(root, f), "utf8").slice(0, 600)));
     assert.ok(code.length > 60, `only ${code.length} files`);
     assert.deepEqual(missing, []);
 });

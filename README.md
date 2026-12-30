@@ -43,8 +43,10 @@ that it's for. They aren't signed, so the system warns about them the first time
 
 It was only tried on Windows so far. It's meant to work on macOS and Linux too, but nobody has checked.
 
-Everything is in one folder, `agorable`, in your home folder: plain files, laid out as `src/core/home.ts` says. The
-settings can open another Agorable next to it, with a folder of its own. So does `AGORABLE_HOME`, or
+Everything is in one folder, `agorable`, in your home folder: plain files, laid out as `src/core/home.ts` says. It stays there
+when you take Agorable off your computer. If something goes wrong in Agorable itself, `problems.txt` in there says what it was.
+
+The settings can open another Agorable next to it, with a folder of its own. So does `AGORABLE_HOME`, or
 `npm start -- --home=<folder>`, for a folder that's somewhere else.
 
 ## From a script
