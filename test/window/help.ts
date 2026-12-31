@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { _electron } from "playwright-core";
 import type { Page } from "playwright-core";
 import { harnesses, saysWhere } from "../../src/core/harnesses.ts";
-import { folder, remove, until } from "../help.ts";
+import { folder, remove, runs, until } from "../help.ts";
 import type { Entry } from "../help.ts";
 
 const ROOT = path.join(import.meta.dirname, "../..");
@@ -39,9 +39,14 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
     for (const k of Object.keys(env)) if (/^(TERM|COLORTERM|TERM_PROGRAM|WT_SESSION|WAVETERM|VSCODE_)/i.test(k)) delete env[k];
     const packaged = process.env.AGORABLE_APP, app = await _electron.launch({ executablePath: packaged ? path.resolve(ROOT, packaged) : createRequire(import.meta.url)("electron") as unknown as string, args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", ...(packaged ? [] : ["."])], cwd: ROOT, env });
     const page: Page = await app.firstWindow();
-    const is = app.process();
+    // (what was started here may only be what starts it)
+    const is = app.process(), pid = await app.evaluate(() => process.pid);
     let cries = "";
-    is.stderr!.on("data", (d) => { cries += d; });
+    is.stderr!.on("data", (d) => {
+        cries += d;
+        // (it's done by then, and only waits for Playwright to let go of it, which it doesn't always do)
+        if (/Waiting for the debugger to disconnect/.test(cries)) setTimeout(() => { if (is.exitCode === null && !is.signalCode && runs(pid)) process.kill(pid); }, 1000);
+    });
     let over = false;
     is.on("exit", (code, signal) => { if (!over) console.error(`The app ended by itself: ${signal ?? code}\n${cries.slice(-2000)}`); });
     page.on("pageerror", (e) => errors.push(e.stack ?? e.message));
