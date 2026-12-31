@@ -14,7 +14,7 @@ import "./engine/mascots.js";
 import "./engine/wardrobe.js";
 import "./engine/scenes.js";
 import "./engine/draw.js";
-import { h, shades } from "./dom.ts";
+import { h } from "./dom.ts";
 import { emit, looks, on, people, rooms, settings } from "./state.ts";
 import { BODIES, freshBody } from "../shared/looks.ts";
 import { OWL, owlInk } from "../shared/owl.ts";
@@ -86,8 +86,8 @@ export function still(species: string, coat: string, mood = "idle"): { url: stri
 interface Body { species: string; coat: string }
 /** In a square of that size. */
 export const face = (b: Body, size = 22, mood = "idle"): HTMLElement => h("img.face", { src: still(b.species, b.coat, mood).url, alt: "", width: String(size), height: String(size), draggable: "false" });
-/** The same on a tile of its colour. */
-export const tile = (b: Body, size = 32, mood = "idle"): HTMLElement => h("span.tile", { style: { width: `${size}px`, height: `${size}px`, "--tile": shades(accentOf(b.species, b.coat))["--a-soft"]! } }, face(b, Math.round(size * 0.94), mood));
+/** The same, in a place that's as large for everybody. */
+export const tile = (b: Body, size = 32, mood = "idle"): HTMLElement => h("span.tile", { style: { width: `${size}px`, height: `${size}px` } }, face(b, size, mood));
 export function standing(b: Body, mood: string, scale: number): HTMLElement {
     const pic = still(b.species, b.coat, mood), k = pic.h * scale > 100 ? (scale * 100) / (pic.h * scale) : scale;
     return h("img.standing", { src: pic.url, alt: "", width: String(Math.round(pic.w * k)), height: String(Math.round(pic.h * k)), draggable: "false" });
