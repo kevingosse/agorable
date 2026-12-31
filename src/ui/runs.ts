@@ -36,8 +36,8 @@ export function usual(): Run | null {
 export const keepUsual = ({ harness, model, effort }: Run): void => ask.set({ chatsOn: harness, chatsModel: model, chatsEffort: effort });
 
 /** Where to get those that aren't here, and how to have one that Agorable doesn't know. */
-export const toGet = (at: Where): void => menu([...(missing().length ? [...missing().map((x) => ({ label: `Get ${x.program}`, icon: "out" as const, act: () => { window.open(x.site, "_blank"); } })), "-" as const] : []),
-    there.program ? { label: "Another program…", icon: "puzzle", act: () => there.program!(at) } : null, { label: "Look again", icon: "search", act: () => void ask.look() }], at);
+export const toGet = (at: Where, then?: (id: string) => void, back?: () => void): void => menu([...(missing().length ? [...missing().map((x) => ({ label: `Get ${x.program}`, icon: "out" as const, act: () => { window.open(x.site, "_blank"); } })), "-" as const] : []),
+    there.program ? { label: "Another program…", icon: "plus", act: () => there.program!(then, back) } : null, { label: "Look again", icon: "search", act: () => void ask.look() }], at);
 
 // ---------- models that come from somewhere else ----------
 
@@ -126,7 +126,7 @@ export function modelChip(d: Run, change: Change, { live = wouldBe(d), brief = f
         // (one after the other: with all their models at once, nobody would find anything)
         menu([...(x && x.version !== null ? models(x, at) : [{ title: `${program} ${lacks(d.harness)}` }, off && !x && there.turnsOn ? { label: `Turn on ${off.name}`, icon: "puzzle" as const, act: () => there.turnsOn!(off) } : null]), more.length || missing().length || there.program ? "-" : null,
             ...more.map((y) => ({ label: y.name, more: true, act: () => (y.models.length > 1 ? menu(models(y, at), at) : change({ harness: y.id, model: "default", effort: null })) })),
-            missing().length || there.program ? { label: "Others", more: true, act: () => toGet(at) } : null,
+            missing().length || there.program ? { label: "Others", more: true, act: () => toGet(at, (id) => change({ harness: id, model: "default", effort: null })) } : null,
             other.length || there.source ? "-" : null, ...other, there.source ? { label: "New service…", icon: "plus", act: () => there.source!(null) } : null], at);
     };
     // (whose model it is goes without saying when there's only one program, or when it's in its name)

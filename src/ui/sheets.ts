@@ -369,7 +369,7 @@ export function settingsSheet(): void {
     const chats = (x: Partial<Run>): void => keepUsual({ ...usual()!, ...x });
     const draw = (): void => redraws(body, () => fill(body,
         row("Look", choice<Settings["look"]>([["system", "System"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
-        row("Programs", h("div.chips", installed().map(program), h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, icon("plus", 13), "Add…")), installed().filter((x) => settings.configs[x.id]).map((x) => `${x.program}: ${inShort(settings.configs[x.id]!, 30)}`).join(", ")),
+        row("Programs", h("div.chips", installed().map(program), h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true }), settingsSheet, settingsSheet) }, icon("plus", 13), "Add…")), installed().filter((x) => settings.configs[x.id]).map((x) => `${x.program}: ${inShort(settings.configs[x.id]!, 30)}`).join(", ")),
         ...models(row),
         installed().length ? row("New chats", h("div.chips", modelChip(usual()!, chats, { follows: true }), effortChip(usual()!, chats, { follows: true }))) : null,
         row("Permissions", permissionsChip({ harness: "", model: "", permissions: settings.permissions }, ({ permissions }) => ask.set({ permissions: permissions ?? "auto" }))),

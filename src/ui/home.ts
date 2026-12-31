@@ -19,7 +19,8 @@ import { programOf } from "./runs.ts";
 import * as sheets from "./sheets.ts";
 import { sourceSheet } from "./source.ts";
 import * as side from "./side.ts";
-import { another, get, looks, Slot } from "./slot.ts";
+import { listedSheet } from "./listed.ts";
+import { get, looks, Slot } from "./slot.ts";
 import { ask, awake, bridge, chatAt, cmd, extensions, guests, isThere, lines, mac, members, on, out, people, read, roomAt, settings, sources, unread, whatIsRead } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
@@ -49,7 +50,7 @@ const room = () => roomAt(at);
 const chat = () => chatAt(at);
 
 export function build(root: HTMLElement): void {
-    there.is({ view, show, terminal, card, personMenu, lifts, room: sheets.room, source: (s) => sourceSheet(s), program: another, turnsOn: (x) => sheets.turnOn(x), offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
+    there.is({ view, show, terminal, card, personMenu, lifts, room: sheets.room, source: (s) => sourceSheet(s), program: (then, back) => listedSheet((id) => { sheets.close(); then?.(id); }, back), turnsOn: (x) => sheets.turnOn(x), offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
     head = h("header.head", { data: { drag: "" } });
     main = h("main.pane");
     app = h("div.app", side.build(), main);

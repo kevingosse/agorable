@@ -115,6 +115,9 @@ around it. Then what it's for in the first place. One commit for each piece, and
   - They have no terminal to look at, except to sign in. What comes while one of them works waits until it's done
   - "Auto" is only offered for those that have something to judge what's risky. How much they ask is up to them: what they don't ask about can't be shown
   - On Windows, what such a program leaves running behind it when it ends may stay
+- [x] Such a program out of the public list of them, from the menu of what a chat runs on, the settings, and the first screen. The one that's on the computer is used, and otherwise it's downloaded and checked. Tried with the real Mistral Vibe and Gemini CLI, up to where they say that nobody's signed in
+  - Mistral Vibe, Gemini CLI, Qwen Code, Kimi Code and Goose are made to ask as much as the user wants, by what their makers have written down. The others ask as they're set up
+- [ ] What was downloaded from that list stays as it was then: an "Update" when there's a newer one
 - [x] The first time: "Which one do you use?" It's only asked when there's more than one on the computer, or none
 
 ### 11. Rooms as places

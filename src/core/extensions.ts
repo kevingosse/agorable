@@ -184,6 +184,8 @@ export class Extensions {
         this.watcher = fs.watch(this.dir, { recursive: true }, (_, name) => {
             const [id, ...rest] = (name ?? "").split(/[\\/]/);
             if (!id || id.startsWith(".") || /^(GUIDE|MASCOTS|PLACES)\.md/.test(id) || rest.some((r) => r === "node_modules" || r.startsWith(".")) || /(~|\.tmp|\.swp|\.log)$/.test(rest.at(-1) ?? "")) return;
+            // (the folder itself says that something in it has changed, and what that was says so too. One that was just added is loaded)
+            if (!rest.length && this.all.get(id)?.saved === saved(path.join(this.dir, id))) return;
             // (several files are often saved one after the other)
             clearTimeout(this.soon.get(id));
             this.soon.set(id, setTimeout(() => { this.soon.delete(id); if (!this.closing) this.load(id); }, 350));
@@ -348,6 +350,20 @@ export class Extensions {
     private keep(id: string, what: Partial<Kept>): void {
         this.kept = { ...this.kept, [id]: { ...(this.kept[id] ?? { on: false, agreed: [], by: null }), ...what } };
         writeJson(this.file, this.kept);
+    }
+    /** One that's nothing but a program from the public list. The user has seen what it runs, and said yes to that. dir: where all of it
+     *  is ready. */
+    async add(id: string, dir: string): Promise<void> {
+        const to = path.join(this.dir, id);
+        // (Windows has a look at what was just downloaded, and nobody can move it meanwhile)
+        for (const end = Date.now() + 10_000; ;) try { fs.renameSync(dir, to); break; } catch (err) { if (Date.now() > end || !/^(EPERM|EACCES|EBUSY)$/.test((err as NodeJS.ErrnoException).code ?? "")) throw err; await new Promise((r) => { setTimeout(r, 200); }); }
+        this.keep(id, { on: true, no: false, by: null, agreed: wants(manifest(to)) });
+        this.load(id);
+        const { wrong = null } = this.all.get(id) ?? {};
+        if (!wrong) return;
+        fs.rmSync(to, { recursive: true, force: true });
+        this.load(id);
+        throw new Error(wrong.replace(/^extension\.json: /, ""));
     }
     /** Loads it again: after it failed. */
     again(id: string): void { const x = this.all.get(id); if (x) { x.fell = 0; x.loads = []; this.load(id); } }

@@ -328,6 +328,7 @@ export class Deeds {
             return [ones("Assistants", a.people().map((p) => `${p.name} (${p.id})${p.id === me ? ", you" : ""}`)), ones("Rooms", a.allRooms().map((r) => `${r.name} (${r.id})`)), ones("Extensions", a.extensions.list().map((x) => `${x.name} (${x.id}), ${x.on ? "on" : "off"}`)), `Chats: ${a.chats.list().length || "none"}. look_up with "chats" says which.`, 'And "settings", for Agorable itself. look_up with one of them says all that can be changed there.'].join("\n");
         }
         if (/^chats$/i.test(String(args.what).trim())) return a.chats.list().sort((x, y) => y.at - x.at).slice(0, 60).map((c) => `- ${c.title} (chat:${c.id}), ${new Date(c.at).toISOString().slice(0, 10)}${`chat:${c.id}` === me ? ", you" : ""}`).join("\n") || "There are no chats.";
+        if (/^programs$/i.test(String(args.what).trim())) return ["Programs that can be added to run on, from a public list. With change: {\"what\": \"settings\", \"to\": {\"program\": \"Goose\"}}", ...(await a.listed()).map((x) => `- ${x.name} (${x.id}), by ${x.by}: ${x.what}${x.added ? " It's added already." : x.how === "here" ? " It's on this computer." : x.how === "site" || x.how === "needs" ? ` ${x.needs ? `It needs ${x.needs.name}: ${x.needs.site}` : `The user has to get it first: ${x.site}`}` : ""}`)].join("\n");
         const m = this.meant(me, args.what);
         if (m.kind === "chat") { const c = a.chats.get(m.id); return [`${c.title} (id: chat:${c.id}), a chat${`chat:${c.id}` === me ? ": that's you" : ""}. With change:`, ...this.fields(CHAT, c, false), ...this.fields(PLACE, this.isOut(`chat:${c.id}`), false)].join("\n"); }
         if (m.kind === "assistant") {
@@ -341,7 +342,7 @@ export class Deeds {
             return [`${r.name} (id: ${r.id}). With change:`, ...this.fields(ROOM, r, false), "- draw (another picture behind it, that isn't there yet: what it should look like, or what should be different from the one it has, in the user's words. It's drawn in half a minute or so, and they see it before it goes there)", `- members (who's in it besides the user, as a list of ids; or add and remove, for some of them): ${JSON.stringify(r.members)}`].join("\n");
         }
         if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.page ? `\n- window (whether its page is in a window of its own, for another screen, and not among the tabs): ${x.apart}` : ""}${x.page && !x.view ? `\n- rooms (where its page is as well, next to Chat and Place, beside what's said there: a list of ids): ${JSON.stringify(x.rooms)}` : ""}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
-        return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : [])].join("\n");
+        return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : []), '- program (another one to run on, out of a public list, by its name. look_up with "programs" has them. One that isn\'t in there takes an extension)'].join("\n");
     }
     private isOut(who: string): { out: boolean } { return { out: who in this.a.out }; }
     private go(who: string, { out }: { out?: boolean }): void { if (out) this.a.takeOut(who); else if (out === false) this.a.callBack(who); }
@@ -437,6 +438,7 @@ export class Deeds {
             if (on) return a.offers(me, x.id);
             return { what: `Turn off ${x.name}`, detail: "", free: false, act: () => { a.turnExtension(x.id, false); return `${x.name} is off.`; } };
         }
+        if ("program" in (to as Args)) return this.adds((to as Args).program);
         const given = { ...to as Args };
         able(a, given, a.usual, ["chatsOn", "chatsModel", "chatsEffort"]);
         if ("chatsOn" in given && given.chatsOn !== a.usual) { given.chatsModel ??= "default"; given.chatsEffort ??= null; } else if ("chatsModel" in given) given.chatsEffort ??= null;
@@ -447,6 +449,20 @@ export class Deeds {
         return {
             what: "Change Agorable's settings", detail: "", change, free: c.free && !Object.keys(s.patch).length,
             act: async () => { if (Object.keys(c.patch).length) a.set(c.patch); for (const [k, v] of Object.entries(s.patch)) await this.system![k as keyof System](v as boolean); return `It's done: ${change.after.replaceAll("\n", "; ")}.${c.patch.configs ? " Whoever is awake there notices from the next time they wake up." : ""}`; },
+        };
+    }
+
+    /** Another program to run on, from the list. */
+    private async adds(named: unknown): Promise<Deed | string> {
+        const low = String(named ?? "").trim().toLowerCase(), x = (await this.a.listed()).find((p) => p.id === low || p.name.toLowerCase() === low);
+        if (!x) throw new Error(`There's no program called "${String(named ?? "")}" in the list. look_up with "programs" has them.`);
+        if (x.added) return `${x.name} is there already. If it's off, change it by its id, ${x.id}: {"on": true}.`;
+        if (x.needs) return `${x.name} needs ${x.needs.name}, which isn't on this computer. The user gets it at ${x.needs.site}`;
+        if (x.how === "site") return `${x.name} isn't on this computer. The user gets it at ${x.site}, and it can be added then.`;
+        const run = x.runs.command.join(" ");
+        return {
+            what: `Add ${x.name} to run on`, detail: [x.how === "download" ? `It's downloaded from ${x.from}` : "", `Run ${run}`, "It can do anything you can, and asks only when it wants to"].filter(Boolean).join("\n"), free: false,
+            act: async () => { await this.a.addListed(x.id, x.runs); return `${x.name} is there. Assistants and chats can run on it: its id is ${x.id}. Whoever isn't signed in there is asked to the first time.`; },
         };
     }
 

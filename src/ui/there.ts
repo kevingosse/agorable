@@ -27,8 +27,8 @@ export interface There {
     room?(r: RoomInfo): void;
     /** Somewhere else that models can come from: to be added, or changed. */
     source?(s: SourceInfo | null): void;
-    /** Another program to run on, that somebody is asked to add. at: where the menu for that goes. */
-    program?(at: Where): void;
+    /** Another program to run on, to be added. then: what's done with it. back: what comes back when none was. */
+    program?(then?: (id: string) => void, back?: () => void): void;
     /** One that's off, to be turned on: the user sees what it wants first. */
     turnsOn?(x: ExtensionInfo): void;
     /** An extension that somebody made, to be turned on. */

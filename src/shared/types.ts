@@ -278,6 +278,28 @@ export interface Level { args: string[]; env: Record<string, string>; set: Recor
 /** How a program that an extension brings is started. That's what the user agrees to, word for word. */
 export interface Started { command: string[]; env: Record<string, string>; levels: Partial<Record<Permissions, Level>> }
 
+/** A program that could be added to run on, out of the public list of those that speak the Agent Client Protocol. */
+export interface Listed {
+    id: string;
+    name: string;
+    what: string;
+    /** Who makes it, and under which licence. */
+    by: string;
+    license: string;
+    site: string;
+    /** A picture as a data: address, in one colour. Empty: it has none. */
+    icon: string;
+    /** here: it's on this computer. download: its file comes from there. gets: npx or uvx gets it each time that it starts. needs: they
+     *  would, and aren't on this computer. site: the user has to get it. */
+    how: "here" | "download" | "gets" | "needs" | "site";
+    /** Where it is, or comes from. */
+    from: string;
+    needs: { name: string; site: string } | null;
+    /** What it's started with: that's what the user agrees to. */
+    runs: Started;
+    added: boolean;
+}
+
 /** A model that doesn't come with the plan of a program. */
 export interface LentModel {
     /** As it's called where it is. */
@@ -508,6 +530,8 @@ export type News =
     | { type: "guests"; guests: Guest[] }
     | { type: "out"; out: Out }
     | { type: "extensions"; extensions: ExtensionInfo[] }
+    /** How much of a program from the list is here. Null: nobody knows how much there is. */
+    | { type: "coming"; id: string; share: number | null }
     | { type: "looks"; looks: Looks[] }
     /** Its program tells its pages something, or it's something that they may hear. */
     | { type: "extension-says"; id: string; what: string; data: unknown }

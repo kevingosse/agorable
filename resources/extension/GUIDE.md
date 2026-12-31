@@ -288,7 +288,9 @@ are in `AGORABLE_DATA`, and the folder it starts in.
 ## Something to run on
 
 Agorable knows Claude Code, Codex, Antigravity, GitHub Copilot and Grok. Any other program can be added if it speaks the
-[Agent Client Protocol](https://agentclientprotocol.com), and many do. There's nothing to write but this:
+[Agent Client Protocol](https://agentclientprotocol.com), and many do. Those in the public list are there with one word: `look_up`
+with "programs" has them, and `change` with `{"what":"settings","to":{"program":"Goose"}}` adds one, once the user has agreed. For
+any other, there's nothing to write but this:
 
 `goose/extension.json`:
 

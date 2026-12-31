@@ -21,7 +21,7 @@ import { checks, comesTo, exactly, modelIn } from "../shared/runs.ts";
 import type { Runs, Used } from "../shared/runs.ts";
 import { chatKey, isNews, lentOf, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
-import type { Answer, Assistant, Brought, Draft, Found, HarnessInfo, Hit, Leaf, LeafText, Line, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Draft, Found, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
 import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
@@ -34,6 +34,7 @@ import type { Harness, Start, Task } from "./harness.ts";
 import { firstNotes } from "./hatching.ts";
 import { Home, NOTHING } from "./home.ts";
 import type { Mail, Up } from "./home.ts";
+import { List } from "./listed.ts";
 import { Log } from "./log.ts";
 import { Models } from "./models.ts";
 import { Programs } from "./programs.ts";
@@ -105,6 +106,7 @@ export interface Picture { id: string; place: string; dark: boolean; width: numb
 export class Agora {
     readonly home: Home;
     readonly extensions: Extensions;
+    private readonly list: List;
     readonly chats: Chats;
     readonly sources: Sources;
     private models: Models;
@@ -151,6 +153,7 @@ export class Agora {
         this.programs = new Programs(this);
         this.deeds = new Deeds(this, o.system ?? null);
         this.extensions = new Extensions(this, this.programs, o.resources);
+        this.list = new List({ file: path.join(this.home.root, "listed.json"), has: (id) => this.extensions.has(id), work: (id) => path.join(this.extensions.dataOf(id), "coming"), add: (id, dir) => this.extensions.add(id, dir), tells: (id, share) => this.tell({ type: "coming", id, share }) });
     }
 
     /** Where programs find Agorable. (Its own server is another one each time that Agorable starts) */
@@ -344,6 +347,7 @@ export class Agora {
         this.noteUp();
         this.closing = true;
         this.models.close();
+        this.list.close();
         if (this.clockwork) clearInterval(this.clockwork);
         this.home.saveDoor(null);
         for (const s of this.awake.values()) s.stop();
@@ -361,6 +365,7 @@ export class Agora {
         this.noteUp();
         this.closing = true;
         this.models.close();
+        this.list.close();
         if (this.clockwork) clearInterval(this.clockwork);
         // (what's asked from now on waits for the next one. What was asked before is answered, unless that's for the user to do)
         terminals.serve(null);
@@ -390,6 +395,11 @@ export class Agora {
     /** What other programs find in their environment when they're started from here. */
     get around(): Record<string, string> { const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env; return { ...env as Record<string, string>, ...this.o.env }; }
     async picture(o: Picture): Promise<string> { if (!this.o.picture) throw new Error("There's no window to take a picture of."); return this.o.picture(o); }
+    /** The programs that could be added to run on. */
+    listed(): Promise<Listed[]> { return this.list.list(); }
+    /** Over once it can be picked. */
+    async addListed(id: string, shown: Listed["runs"]): Promise<void> { await this.list.add(String(id), shown); await this.look(this.extensions.harnesses); }
+    stopListed(id: string): void { this.list.stop(String(id)); }
     turnExtension(id: string, on: boolean, shown: string[] = []): void { this.extensions.turn(id, on, Array.isArray(shown) ? shown.map(String) : []); }
     againExtension(id: string): void { this.extensions.again(id); }
     apartExtension(id: string, apart: boolean): void { this.extensions.apart(id, apart); }

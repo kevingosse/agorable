@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, HarnessInfo, Hit, Leaf, LeafText, Line, Live, Looks, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
 import type { Runs } from "../shared/runs.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
@@ -63,6 +63,8 @@ export const mac = bridge.platform === "darwin";
 export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`);
 
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), chats = new Map<string, Asked>(), saying = new Map<string, Saying>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
+/** How much of a program that's being added is here, from 0 to 1. Null: nobody knows. */
+export const coming = new Map<string, number | null>();
 /** Where models come from, besides the programs' own plans. */
 export let sources: SourceInfo[] = [];
 /** Who's out on the desktop. */
@@ -131,6 +133,10 @@ export const ask = {
     /** key: null for the one it has. */
     keepSource: (s: Omit<Source, "id"> & { id: string | null }, key: string | null) => bridge.call("keepSource", s, key) as Promise<string>,
     dropSource: call("dropSource") as (id: string) => void,
+    /** The programs that could be added to run on. */
+    listed: () => bridge.call("listed") as Promise<Listed[]>,
+    addListed: (id: string, shown: Listed["runs"]) => bridge.call("addListed", id, shown) as Promise<void>,
+    stopListed: call("stopListed") as (id: string) => void,
     turnExtension: call("turnExtension") as (id: string, on: boolean, shown?: string[]) => void,
     againExtension: call("againExtension") as (id: string) => void,
     /** Its page: in a window of its own, or back among the tabs. */
@@ -158,7 +164,7 @@ export const ask = {
 // line: something was said (where). saying: a chat goes on writing (where). person: somebody, or a chat, is up to something else
 // (where). cast: somebody, a room or a chat came, went or changed. look. ahead: what will answer the next question is up to
 // something else, or it ended (and why).
-type Kind = "line" | "saying" | "cleared" | "person" | "cast" | "look" | "day" | "unread" | "error" | "extensions" | "looks" | "ahead" | "wants-key";
+type Kind = "coming" | "line" | "saying" | "cleared" | "person" | "cast" | "look" | "day" | "unread" | "error" | "extensions" | "looks" | "ahead" | "wants-key";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -232,6 +238,7 @@ export async function begin(): Promise<void> {
             case "cleared": lines.set(n.where, [n.line]); unread.delete(n.where); emit("cleared", n.where); emit("unread", n.where); break;
             case "guests": guests = n.guests; emit("cast", "guests"); break;
             case "extensions": extensions = n.extensions; emit("extensions", ""); break;
+            case "coming": coming.set(n.id, n.share); emit("coming", n.id); break;
             case "looks": looks = n.looks; emit("looks", ""); break;
             case "out": { const were = out; out = n.out; for (const who of new Set([...Object.keys(were), ...Object.keys(out)])) if (who in were !== who in out) emit("cast", who); break; }
             case "extension-says": for (const fn of says) fn(n.id, n.what, n.data); break;

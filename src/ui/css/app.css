@@ -425,8 +425,8 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .field > :not(.field-label) { width: 100%; }
 .field-label { font-size: 12.5px; font-weight: 600; color: var(--t2); }
 .new-agent .field { margin-bottom: 12px; }
-.field input { height: 34px; padding: 0 11px; border: 0; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); }
-.field input:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--a-line); }
+.field input, .program-search { height: 34px; padding: 0 11px; border: 0; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); }
+.field input:focus-visible, .program-search:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--a-line); }
 .under { margin: -6px 0 15px; }
 
 .new-agent { display: grid; grid-template-columns: 214px minmax(0, 1fr); gap: 26px; }
@@ -666,3 +666,9 @@ body.carrying, body.carrying * { cursor: grabbing !important; }
 .its-model b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .its-model small { display: block; color: var(--t3); font-size: 12.5px; }
 .its-model small:empty { display: none; }
+.listed { height: min(46vh, 380px); max-height: none; margin-top: 8px; } .listed button.its-model { width: 100%; text-align: left; } .listed .its-model:disabled { opacity: .55; cursor: default; } .listed .its-model > small { flex: none; }
+.program-mark { flex: none; width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--is) center / contain no-repeat; mask: var(--is) center / contain no-repeat; } .program-mark.none { background: none; -webkit-mask: none; mask: none; }
+.program-search { width: 100%; } .program-from { margin: 8px 0 0; overflow-wrap: anywhere; }
+.program-by { display: flex; align-items: center; gap: 8px; margin: 9px 0 0; }
+.coming { height: 5px; margin-top: 14px; border-radius: 3px; background: var(--hover); overflow: hidden; } .coming i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--a, var(--t1)); transition: width .2s; } .coming i.some { width: 30%; animation: coming 1.2s ease-in-out infinite alternate; }
+@keyframes coming { from { margin-left: 0; } to { margin-left: 70%; } }

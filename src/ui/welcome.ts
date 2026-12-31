@@ -15,6 +15,7 @@ import { about, installed, programOf, starter, WORKERS } from "./runs.ts";
 import type { Run } from "./runs.ts";
 import { ahead, ask, chats, harnesses, on, people, settings, sources } from "./state.ts";
 import { Shell } from "./term.ts";
+import { there } from "./there.ts";
 import { AHEAD, lentOf } from "../shared/types.ts";
 import type { LentModel, SourceInfo } from "../shared/types.ts";
 
@@ -55,7 +56,8 @@ export function welcome(nest: HTMLElement, next: () => void): Page {
         const x = harnesses.find((y) => y.id === want);
         // (it has come since)
         if (x && x.version !== null && !answered) take(x.id);
-        fill(runs, harnesses.map((y) => h("button.run", { type: "button", class: y.id === want ? "on" : "", "aria-pressed": String(y.id === want), data: { id: y.id }, onclick: () => pick(y.id) }, h("b", y.name))), own().length ? h("button.run", { type: "button", class: want === HERE ? "on" : "", "aria-pressed": String(want === HERE), data: { id: HERE }, onclick: () => pick(HERE) }, h("b", list(own().map((s) => s.name)))) : null);
+        fill(runs, harnesses.map((y) => h("button.run", { type: "button", class: y.id === want ? "on" : "", "aria-pressed": String(y.id === want), data: { id: y.id }, onclick: () => pick(y.id) }, h("b", y.name))), own().length ? h("button.run", { type: "button", class: want === HERE ? "on" : "", "aria-pressed": String(want === HERE), data: { id: HERE }, onclick: () => pick(HERE) }, h("b", list(own().map((s) => s.name)))) : null,
+            there.program ? h("button.run", { type: "button", onclick: () => there.program!((id) => { take(id); refresh(); }) }, h("b", "Another…")) : null);
         fill(missing, want === HERE ? ownModels() : x && x.version === null ? [h("p", `${x.program} isn't installed.`), h("div.chips", h("a.btn.small.main", { href: x.site, target: "_blank" }, `Get ${x.program}`), lookAgain())] : null);
     };
     const el = h("div.begin.welcome", h("div.begin-in", nest, h("h2", "Which one do you use?"), runs, missing));
