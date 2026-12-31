@@ -39,7 +39,7 @@ function desk(t: T) {
         takes: (who: string): Promise<boolean> => t.app.evaluate((_, who) => (globalThis as any).desktop.own.get(who).takes, who),
         asks: () => t.app.evaluate(() => { (globalThis as any).desktop.ask(); }),
         away: (seconds: number) => t.app.evaluate((_, s) => { (globalThis as any).desktop.idle = s; }, seconds),
-        said: () => t.app.evaluate(() => (globalThis as any).said as { where: string }[]),
+        said: () => t.app.evaluate(() => (globalThis as any).said as { where: string; body: string }[]),
     };
 }
 /** Where its feet are in its own window. */
@@ -78,8 +78,11 @@ test("somebody comes out, says over its head what it has to say, and goes home",
         assert.ok((await b.textContent(".bubble-text p"))!.length < 290);
         const inside = await b.evaluate(() => { const r = document.querySelector(".bubble")!.getBoundingClientRect(), a = document.querySelector(".out-room")!.getBoundingClientRect(); return r.left >= a.left && r.top >= a.top && r.right <= a.right && r.bottom <= a.bottom; });
         assert.ok(inside, "on its screen");
-        // And what's said to others isn't its business.
-        await t.call("write", pip, "!say Soup.");
+        // And what's said to others isn't its business: there's a notice for that. Only one for each turn, with the last thing in it. (Here the
+        // window always believes that it's in front: what it shows would be read by then)
+        await t.page.keyboard.press("Control+n");
+        await t.page.waitForSelector(".begin");
+        await t.call("write", pip, "!say I'm looking.\n!say Soup.");
         await d.eventually(async () => (await d.said()).some((n) => n.where === pip), "a notice for the one that's in the window");
 
         await t.page.click(`.row[data-id="${boo}"]`);
@@ -87,6 +90,8 @@ test("somebody comes out, says over its head what it has to say, and goes home",
         await d.gone(boo);
         assert.deepEqual(await d.out(), {});
         assert.deepEqual(t.errors, []);
+        await t.idle(pip);
+        assert.deepEqual((await d.said()).filter((n) => n.where === pip).map((n) => n.body), ["Soup."]);
     } finally { await t.close(); }
 });
 

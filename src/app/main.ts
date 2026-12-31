@@ -23,7 +23,7 @@ import { Terminals } from "../core/terminals.ts";
 import type { Port } from "../core/terminals.ts";
 import { PICTURE } from "../shared/pictures.ts";
 import { SPOTS } from "../shared/types.ts";
-import type { ExtensionInfo, Line, Spot } from "../shared/types.ts";
+import type { ExtensionInfo, Spot } from "../shared/types.ts";
 import { Apart } from "./apart.ts";
 import { badge, SIZE } from "./badge.ts";
 import { beside, inThere, runs } from "./beside.ts";
@@ -387,10 +387,10 @@ const shown = new Map<string, Notification>();
 const said: Notice[] = [];
 if (ASIDE) (globalThis as unknown as { said: Notice[] }).said = said;
 
-function tell(a: Agora, n: Notice, line: Line | null, anyway = false): void {
+function tell(a: Agora, n: Notice, anyway = false): void {
     // (whoever is out on the desktop says it there)
     if ((win?.isFocused() || desktop?.speaksFor(n.where)) && !anyway) return;
-    if (n.mine && !anyway && desktop?.visit(n.where, line)) { if (a.settings.sound && !ASIDE) shell.beep(); return; }
+    if (n.mine && !anyway && desktop?.visit(n.where, n.line ?? null)) { if (a.settings.sound && !ASIDE) shell.beep(); return; }
     if (ASIDE) { said.push(n); return; }
     if (n.mine) win?.flashFrame(true);
     // (one for each conversation: the last thing said there takes the place of the one before)
@@ -446,17 +446,16 @@ function listen(a: Agora): void {
     ipcMain.handle("starts", (e, on?: boolean) => { mine(e); return starts(on); });
     ipcMain.handle("frame", (e, dark: boolean) => { mine(e); const w = BrowserWindow.fromWebContents(e.sender); if (w && (w === win || apart?.has(w))) tint(w, dark); });
     ipcMain.handle("front", (e, { page, where, text, by = null }: { page?: string; where?: string; text?: string; by?: string | null }) => { mine(e); if (page) apart?.front(page); else front(where, text ? { text, files: [], by } : undefined); });
-    const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id), chat: (id) => (a.chats.has(id) ? a.chats.get(id) : null) }));
+    const worth = notices(() => ({ settings: a.settings, assistant: (id) => a.has(id) ? { ...a.get(id), live: a.live(id) } : null, room: (id) => a.snapshotRoom(id), chat: (id) => (a.chats.has(id) ? a.chats.get(id) : null), busy: (who) => ["thinking", "working", "asking"].includes(a.live(who).status) }));
     a.on((n) => {
         if (n.type === "extensions") renewed(n.extensions);
         win?.webContents.send("news", n);
         desktop?.hears(n);
         apart?.hears(n);
         clocks?.hears(n);
-        const notice = worth(n);
-        if (notice) tell(a, notice, n.type === "line" ? n.line : null);
+        for (const notice of worth(n)) tell(a, notice);
         // (another program asked for those: the window may be right there)
-        if (n.type === "notify" && a.settings.tell !== "nothing") tell(a, { where: n.where ?? "", title: n.title, body: n.body, mine: true }, null, true);
+        if (n.type === "notify" && a.settings.tell !== "nothing") tell(a, { where: n.where ?? "", title: n.title, body: n.body, mine: true }, true);
         if (n.type === "open") front(n.where ?? undefined, { text: n.text, files: n.files, by: n.by });
         if (["line", "read", "cleared", "assistant-gone", "room-gone", "chat-gone"].includes(n.type)) count(a);
         if (n.type === "settings" && win) { win.setTitle(called()); if (!MAC) win.setIcon(owl(64, false, a.settings.owl)); }

@@ -139,9 +139,12 @@ test("what's begun in the box stays there, what's unread too, and one is told ab
         await t.page.click(".mail button");
         await t.page.waitForSelector('.msg.letter:has-text("wrote to it: psst")');
         const said = () => t.app.evaluate(() => (globalThis as any).said) as Promise<{ title: string; body: string }[]>;
+        const told = async (...all: string[]): Promise<void> => { for (const end = Date.now() + 8000; Date.now() < end && (await said()).length < all.length;) await t.page.waitForTimeout(50); assert.deepEqual((await said()).map((n) => `${n.title}: ${n.body}`), all); };
         await t.until(() => t.entries("Obol").some((e) => e.tool === "send"));
-        for (const end = Date.now() + 8000; Date.now() < end && (await said()).length < 3;) await t.page.waitForTimeout(50);
-        assert.deepEqual((await said()).map((n) => `${n.title}: ${n.body}`), ["Obol: One", "Obol: Two", "Obol needs your OK: Run a command: npm test"]);
+        // (a question at once, and the last thing it has said once its turn is over)
+        await told("Obol needs your OK: Run a command: npm test");
+        await t.call("answer", "obol", (await t.call("snapshot")).assistants.find((x: { id: string }) => x.id === "obol").live.ask.id, "no");
+        await told("Obol needs your OK: Run a command: npm test", "Obol: Two");
         assert.deepEqual(t.errors, []);
         await t.close(true);
         t = await start({ home });

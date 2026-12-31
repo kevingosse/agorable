@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { badge, SIZE } from "../src/app/badge.ts";
 import { notices } from "../src/app/notices.ts";
+import type { Notice } from "../src/app/notices.ts";
 import { Agora } from "../src/core/agora.ts";
 import type { Terminals } from "../src/core/terminals.ts";
 import type { Ask, Assistant, Chat, Line, Live, News, RoomInfo, Settings } from "../src/shared/types.ts";
@@ -166,7 +167,9 @@ test("who had the mascot of 0.3.3 hidden finds it behind the box", () => {
 
 test("what's worth telling the user when they're elsewhere", () => {
     const settings: Settings = { look: "system", side: "wide", order: ["rooms", "assistants", "chats"], permissions: "auto", configs: {}, tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live }), chat = { id: "sea", title: "The sea" } as Chat;
-    const worth = notices(() => ({ settings, assistant: () => live(null), room: () => ({ name: "Kitchen" }) as RoomInfo, chat: () => chat })), line = (where: string, l: Partial<Line>): News => ({ type: "line", where, line: { at: 1, from: "boo", name: "Boo", text: "", ...l } });
+    const busy = new Set<string>(), all = notices(() => ({ settings, assistant: () => live(null), room: () => ({ name: "Kitchen" }) as RoomInfo, chat: () => chat, busy: (who) => busy.has(who) })), line = (where: string, l: Partial<Line>): News => ({ type: "line", where, line: { at: 1, from: "boo", name: "Boo", text: "", ...l } });
+    /** What's told about that, if it's one thing. */
+    const worth = (n: News): Omit<Notice, "line"> | null => { const [x, ...more] = all(n); assert.equal(more.length, 0); if (!x) return null; const { line: _, ...is } = x; return is; };
     assert.deepEqual(worth(line("boo", { text: "**Done**, in `a.txt`" })), { where: "boo", title: "Boo", body: "Done, in a.txt", mine: true });
     assert.equal(worth(line("boo", { from: "you", text: "x" })), null);
     assert.equal(worth(line("boo", { from: "app", turn: "up", text: "Woke up" })), null);
@@ -181,6 +184,16 @@ test("what's worth telling the user when they're elsewhere", () => {
     assert.deepEqual(worth(line("chat:sea", { from: "it", text: "It's **salty**." })), { where: "chat:sea", title: "The sea", body: "It's salty.", mine: true });
     assert.equal(worth(line("chat:sea", { from: "it", text: "I'm looking.", onTheWay: true })), null, "it isn't done yet");
     assert.deepEqual(worth({ type: "chat", chat: { ...chat, live: live({ ...ask, id: "3" }).live } }), { where: "chat:sea", title: "“The sea” needs your OK", body: "Run a command: npm test", mine: true });
+    // In the middle of a turn, only a question is told. The last thing that was said comes when it's over, and nothing of what was read by then.
+    const now = (a: Ask | null = null): News => ({ type: "assistant", assistant: live(a) }), told = (n: News): string[] => all(n).map((x) => `${x.where}: ${x.body}`);
+    busy.add("boo");
+    assert.deepEqual([line("boo", { text: "I'm looking." }), line("room:kitchen", { text: "One moment." }), line("boo", { text: "Found it." }), now(), now({ ...ask, id: "4" }), line("room:kitchen", { from: "pip", name: "Pip", text: "Hello" })].flatMap(told), ["boo: Run a command: npm test", "room:kitchen: Pip: Hello"]);
+    busy.delete("boo");
+    assert.deepEqual([told(now()), told(now())], [["room:kitchen: Boo: One moment.", "boo: Found it."], []]);
+    busy.add("boo");
+    assert.deepEqual([line("boo", { text: "Soup." }), line("room:kitchen", { text: "Soup!" }), { type: "read", where: "boo" } satisfies News].flatMap(told), []);
+    busy.delete("boo");
+    assert.deepEqual(told(now()), ["room:kitchen: Boo: Soup!"]);
     settings.tell = "nothing";
     assert.equal(worth({ type: "assistant", assistant: live({ ...ask, id: "2" }) }), null);
     assert.equal(badge(3).length, SIZE * SIZE * 4);
