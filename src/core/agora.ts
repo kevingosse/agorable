@@ -67,7 +67,7 @@ const late = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, m
 const no = (text: string): Result => ({ text, failed: true });
 const isChat = (where: string): boolean => where.startsWith("chat:");
 /** What tells a program to have its settings and its sign-in in another folder than the usual one. */
-const elsewhere = (h: Harness, folder: string | null): Record<string, string> => (folder && h.info.config ? { [h.info.config]: folder } : {});
+const elsewhere = (h: Pick<HarnessInfo, "config">, folder: string | null): Record<string, string> => (folder && h.config ? { [h.config]: folder } : {});
 const list = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 /** What's left of a question once it's answered. */
@@ -136,7 +136,7 @@ export class Agora {
         this.done = this.home.done();
         for (const a of this.home.assistants()) this.all.set(a.id, a);
         for (const r of this.home.rooms()) this.rooms.set(r.id, { ...r, members: r.members.filter((m) => this.all.has(m)) });
-        this.models = new Models({ home: this.home, env: o.env ?? {}, runner: (id) => (this.found.some((f) => f.id === id && f.version !== null) ? this.runners.find((h) => h.info.id === id) : undefined), news: (id) => this.hasNow(id) });
+        this.models = new Models({ home: this.home, env: (h) => this.startedWith(h), lost: (h) => !!this.lost(h), runner: (id) => (this.found.some((f) => f.id === id && f.version !== null) ? this.runners.find((h) => h.info.id === id) : undefined), news: (id) => this.hasNow(id) });
         this.chats = new Chats(this);
         this.outside = Object.fromEntries(Object.entries(this.home.out()).filter(([who]) => this.isHere(who)));
         this.seen = this.home.seen() ?? Object.fromEntries([...this.all.keys(), ...[...this.rooms.keys()].map(roomKey)].map((w) => [w, this.log(w).lines.at(-1)?.at ?? 0]));
@@ -166,6 +166,7 @@ export class Agora {
     async start(): Promise<void> {
         await this.server.listen();
         this.extensions.read();
+        this.oneConfig();
         const [{ all: stayed, by }] = await Promise.all([this.stayed(), this.look(), this.lookAround()]), on: { s: Session; wants: Again[] }[] = [];
         // Those who were awake go on with what they were at. Whoever begins again from its memory does so if it's always there.
         const before = this.home.up();
@@ -197,6 +198,20 @@ export class Agora {
         this.o.terminals.serve(this.server.url);
         for (const { s, wants } of on) for (const w of wants) void this.asksAgain(s, w);
         if (by && this.awake.has(by)) this.note(by, "Agorable has restarted, and everybody is still there.");
+    }
+    /** Until 0.3, each card had its own config folder. The one that most of them had is for all now, and whoever had another one finds
+     *  it in its environment. */
+    private oneConfig(): void {
+        const had = Object.entries(this.home.configs()).flatMap(([id, config]) => { const a = this.all.get(id); return a ? [{ a, config }] : []; }), configs = { ...this.kept.configs };
+        if (!had.length) return;
+        const many = (x: { a: Assistant; config: string }): number => had.filter((o) => o.a.harness === x.a.harness && o.config === x.config).length;
+        for (const x of [...had].sort((x, y) => many(y) - many(x))) configs[x.a.harness] ??= x.config;
+        this.set({ configs });
+        for (const { a, config } of had) {
+            const h = this.runners.find((r) => r.info.id === a.harness), now = h && config !== configs[a.harness] ? { ...a, env: { ...elsewhere(h.info, config), ...a.env } } : a;
+            this.all.set(a.id, now);
+            this.home.saveAssistant(now);
+        }
     }
     /** Those who have gone on while Agorable wasn't there, by whose they are, as they were left. The others end now. by: who has asked for
      *  that restart. */
@@ -368,8 +383,9 @@ export class Agora {
     /** The names of those who are in the middle of something. */
     busy(): string[] { return [...new Set([...[...this.awake].filter(([, s]) => s.working || s.live.behind.length || s.live.status === "asking").map(([id]) => this.name(id)), ...this.extensions.busy(), ...this.tasks.values()])]; }
 
-    /** What every program is started with, besides what Agorable itself was. */
-    get extra(): Record<string, string> { return this.o.env ?? {}; }
+    /** What a program that somebody runs on is started with, besides what Agorable itself was. config: where it has its settings, when
+     *  that isn't where the user has said for all. */
+    startedWith(h: Pick<HarnessInfo, "id" | "config">, config = this.kept.configs[h.id] ?? null): Record<string, string> { return { ...this.o.env, ...elsewhere(h, config) }; }
     /** What other programs find in their environment when they're started from here. */
     get around(): Record<string, string> { const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env; return { ...env as Record<string, string>, ...this.o.env }; }
     async picture(o: Picture): Promise<string> { if (!this.o.picture) throw new Error("There's no window to take a picture of."); return this.o.picture(o); }
@@ -409,7 +425,7 @@ export class Agora {
         // (it has no card: what's on one is said with it, or is the user's to say)
         if (wrong) throw new Error(wrong.replace(/ is on its card already, under “(\w+)”\.$/, (_, x: string) => (x === "Model" ? ' goes in "model" and "effort".' : " is for the user to say, in the settings.")));
         if (!args.folder) fs.mkdirSync(cwd, { recursive: true }); else if (!fs.existsSync(cwd)) throw new Error(`There's no folder ${cwd}.`);
-        return this.once(by.name, words, minutes, harness, { cwd, model, effort: args.effort ? String(args.effort) : null, permissions: this.kept.permissions, options, env: elsewhere(harness, args.config ? String(args.config) : null) });
+        return this.once(by.name, words, minutes, harness, { cwd, model, effort: args.effort ? String(args.effort) : null, permissions: this.kept.permissions, options, env: elsewhere(harness.info, args.config ? String(args.config) : null) });
     }
     /** Something to read, and to answer: by a program that can do nothing else. */
     async think(words: string, { harness, model, effort = null, cwd }: { harness: string; model: string; effort?: string | null; cwd: string }): Promise<string> {
@@ -430,8 +446,9 @@ export class Agora {
         return d;
     }
     private once(by: string, words: string, minutes: number, harness: Harness, o: Omit<Task, "lent">): Promise<{ text: string }> {
-        const from = this.sources.lent(o.model, harness.asks ?? [], this.server.url), key = randomUUID(), lent = from && { ...from, key };
-        const { file, args, env, cwd, read, gives, whole, talks } = harness.once({ ...o, effort: this.strength(harness.info.id, o), lent, permissions: this.asks({ ...o, harness: harness.info.id }), env: { ...this.o.env, ...o.env } });
+        const from = this.sources.lent(o.model, harness.asks ?? [], this.server.url), key = randomUUID(), lent = from && { ...from, key }, with_ = { ...this.startedWith(harness.info), ...o.env };
+        this.hasConfig(harness, with_);
+        const { file, args, env, cwd, read, gives, whole, talks } = harness.once({ ...o, effort: this.strength(harness.info.id, o), lent, permissions: this.asks({ ...o, harness: harness.info.id }), env: with_ });
         if (lent) this.borrows.set(key, { model: o.model, wrong: null });
         return new Promise<{ text: string }>((done, fail) => {
             const p = piped({ file, args, cwd, env });
@@ -517,9 +534,15 @@ export class Agora {
     }
 
     set(patch: Partial<Settings>): void {
+        const was = this.kept;
         this.kept = { ...this.kept, ...patch };
         this.home.saveSettings(this.kept);
         this.tell({ type: "settings", settings: this.kept });
+        if (patch.configs) {
+            const moved = this.runners.filter(({ info: { id } }) => was.configs[id] !== this.kept.configs[id]).map((h) => h.info.id);
+            for (const id of moved) this.models.moved(id);
+            this.chats.moved(moved);
+        }
         if (patch.permissions) { for (const where of [...this.awake.keys()]) this.fits(where); this.allChanged(); }
         if (patch.sources) { this.noteSources(); for (const s of patch.sources) if (!s.speaks.length) void this.learn(s.id); }
     }
@@ -638,7 +661,7 @@ export class Agora {
     /** What programs have learned by themselves about a folder, and keep in files of their own. */
     private known(folder: string): { from: string; dir: string; about: string; many: number }[] {
         return this.o.harnesses.flatMap(({ info, knows }) => {
-            const k = knows?.(folder), all = k ? filesIn(k.dir).filter((f) => /\.md$/i.test(f.path)) : [];
+            const k = knows?.(folder, this.startedWith(info)), all = k ? filesIn(k.dir).filter((f) => /\.md$/i.test(f.path)) : [];
             return k && all.length ? [{ ...k, from: info.program, many: all.filter((f) => f.path !== "MEMORY.md").length }] : [];
         });
     }
@@ -990,20 +1013,26 @@ export class Agora {
 
     // ---------- awake and asleep ----------
 
-    /** Starts a program in a terminal, for an assistant or for a chat. What's in the way of that is thrown. */
-    begin(where: string, still: Stayed | null, x: { called: string; folder: string | null; harness: string; config: string | null; permissions: Permissions; falls?: number | undefined; start: Pick<Start, "name" | "model" | "effort" | "chat" | "options" | "env" | "ownMemory" | "own" | "run" | "resume" | "instructions"> }, doors: Doors): Session {
+    /** The folder with that program's settings, when it isn't there. */
+    private lost({ id, config }: Pick<HarnessInfo, "id" | "config">): string | null { const dir = config && this.kept.configs[id]; return dir && !fs.existsSync(dir) ? dir : null; }
+    /** (it would make itself a new one there, with nothing in it. But somebody may have another one in their environment) */
+    private hasConfig({ info }: Harness, env: Record<string, string>): void { const dir = this.lost(info); if (dir && env[info.config!] === dir) throw new Error(`The config folder ${dir} is gone.`); }
+    /** Starts a program in a terminal, for an assistant or for a chat. What's in the way of that is thrown. config: where it has its
+     *  settings, for one that goes on with something that's only there. */
+    begin(where: string, still: Stayed | null, x: { called: string; folder: string | null; harness: string; config?: string | null | undefined; permissions: Permissions; falls?: number | undefined; start: Pick<Start, "name" | "model" | "effort" | "chat" | "options" | "env" | "ownMemory" | "own" | "run" | "resume" | "instructions"> }, doors: Doors): Session {
         const harness = this.runners.find((h) => h.info.id === x.harness), cwd = x.folder ?? x.start.own;
         if (!harness) throw new Error(this.gone(x.harness));
         if (!still && this.found.find((f) => f.id === x.harness)?.version == null) throw new Error(`${harness.info.program} isn't on this computer.`);
         if (!still && !fs.existsSync(cwd)) throw new Error(`The folder ${cwd} is gone.`);
-        if (!still && x.config && !fs.existsSync(x.config)) throw new Error(`The config folder ${x.config} is gone.`);
-        const env = { ...this.o.env, ...elsewhere(harness, x.config), ...x.start.env }, mute = !still && harness.mutes?.({ cwd, env: { ...process.env, ...env } });
+        const env = { ...this.startedWith(harness.info, x.config), ...x.start.env };
+        if (!still) this.hasConfig(harness, env);
+        const mute = !still && harness.mutes?.({ cwd, env: { ...process.env, ...env } });
         if (mute) throw new Error(`Agorable needs ${harness.info.program}'s hooks, and “${mute.setting}” turns them off in ${mute.file}${mute.managed ? " (set by whoever manages this computer)" : ""}.`);
         const lent = still ? null : this.sources.lent(x.start.model, harness.asks ?? [], this.url), { model, effort } = x.start, permissions = this.asks({ ...x, model }), chosen = { harness: x.harness, model, effort, permissions }, trusted = !x.folder || this.home.trusts(x.folder);
         // (one that goes on where it was would stay on the model that it had then, whatever the program is set up for by now)
         const same = x.start.resume && model === "default" ? { ...this.choice(where), ...chosen } : null, on = same ? { model: this.startsAs(same), effort: effort ?? this.comesTo(same).effort } : { model, effort: this.strength(x.harness, chosen) };
         const its = still ? still.lent : lent ? x.start.model : null, start = (key: string): ReturnType<Harness["launch"]> => harness.launch({ ...x.start, ...on, lent, trusted, env, permissions, reads: [this.home.files, this.extensions.dir], guarded: [...this.home.guarded, ...(x.start.chat ? this.steers(cwd) : this.home.recordsOf(where))], hidden: this.home.hidden, cwd, keeps: this.home.programOf(harness.info.id), bin: this.o.bin ?? path.join(this.o.resources, "bin"), url: this.url, key, tools: () => this.toolsOf(where) });
-        const hears: Doors = { ...doors, runs: (on) => { if (on.model && x.start.model === "default" && !x.start.resume && !x.config) this.models.learns(x.harness, { model: on.model, effort: on.effort ?? null }); doors.runs?.(on); } };
+        const hears: Doors = { ...doors, runs: (on) => { if (on.model && x.start.model === "default" && !x.start.resume && !x.start.env[harness.info.config ?? ""]) this.models.learns(x.harness, { model: on.model, effort: on.effort ?? null }); doors.runs?.(on); } };
         let noted: string | null = null;
         const keeps = (is: Kept | null): void => {
             const up: Up = { ...s.up, ...(x.falls ? { falls: x.falls } : {}) }, now = is && s.who.id !== chatKey("") ? JSON.stringify({ as: STAYED, where: s.who.id, harness: x.harness, lent: its, run: x.start.run, up, is } satisfies Stayed) : null;
@@ -1043,7 +1072,7 @@ export class Agora {
         let s: Session;
         try {
             s = this.begin(id, still, {
-                called: a.name, folder: a.folder, harness: still?.harness ?? a.harness, config: a.config, permissions: a.permissions ?? this.kept.permissions, falls: was?.falls,
+                called: a.name, folder: a.folder, harness: still?.harness ?? a.harness, config: was?.talk && (!was.config || fs.existsSync(was.config)) ? was.config : undefined, permissions: a.permissions ?? this.kept.permissions, falls: was?.falls,
                 start: { name: a.name, model: a.model, effort: a.effort, chat: false, own, options: split(a.options), env: a.env, ownMemory: a.ownMemory, run, resume: was?.talk ?? null, instructions: words },
             }, {
                 changed: () => this.changed(id),
@@ -1086,7 +1115,7 @@ export class Agora {
                     if (!back && !wakes) return;
                     // (one that's only started again has heard nothing yet: all that was on its way is still for it, and it goes on with
                     // what it was to go on with)
-                    const same = s.on === this.get(id).harness, next = this.rise(id, back && same ? { was: { talk: s.talk, busy: false }, back } : { was: null });
+                    const same = s.on === this.get(id).harness, next = this.rise(id, back && same ? { was: { talk: s.talk, config: s.config, busy: false }, back } : { was: null });
                     if (back) for (const l of left) if (l.how === "push" && !l.id.startsWith("mail:")) next?.deliver(l);
                 },
             });

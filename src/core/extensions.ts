@@ -242,8 +242,9 @@ export class Extensions {
             x.looks = { mascots: bodies, places: places.map((f) => place(dir, f)) };
             if (x.is.runsOn) {
                 if (this.a.isOwn(id)) throw new Error(`extension.json: Agorable knows "${id}" by itself already. For another one to run on, its folder needs another name.`);
+                const { config } = x.is.runsOn;
                 x.brings = brought({
-                    id, name: x.name, dir, is: x.is.runsOn, keeps: path.join(this.dataOf(id), "runs-on.json"), scratch: this.a.home.scratch, plain: path.join(this.bin, "node.cjs"), env: this.a.extra, running: this.running, log: (l) => this.log(id, l),
+                    id, name: x.name, dir, is: x.is.runsOn, keeps: path.join(this.dataOf(id), "runs-on.json"), scratch: this.a.home.scratch, plain: path.join(this.bin, "node.cjs"), env: () => this.a.startedWith({ id, config }), running: this.running, log: (l) => this.log(id, l),
                     news: () => { if (this.closing || this.all.get(id) !== x) return; void this.a.look(this.harnesses.filter((h) => h === x.brings)); this.changed(); },
                     fails: (why) => { if (this.closing || this.all.get(id) !== x) return; x.wrong = why; this.log(id, why); this.changed(); },
                 });

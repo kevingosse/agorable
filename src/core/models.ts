@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Which models each program has, and what it runs on when nobody says. The user has set that up in the program itself, so it's asked,
-// and asked again when one of the files where it keeps that has changed. Somebody whose program finds other settings (in a config
-// folder of its own, or in the folder where it works) may run on something else, so that's asked there.
+// and asked again when one of the files where it keeps that has changed. Somebody whose program finds other settings (in the folder
+// where it works, or where its environment says) may run on something else, so that's asked there.
 
 import * as fs from "node:fs";
 import type { Assistant } from "../shared/types.ts";
@@ -12,11 +12,14 @@ import type { Harness, Has, Place } from "./harness.ts";
 import type { Home } from "./home.ts";
 
 /** Whose program it is, and where that starts. */
-export type Whose = Pick<Assistant, "harness" | "config" | "folder" | "env"> & { cwd: string };
+export type Whose = Pick<Assistant, "harness" | "folder" | "env"> & { cwd: string };
 
 interface Options {
     home: Home;
-    env: Record<string, string>;
+    /** What that program is started with. */
+    env(h: Harness["info"]): Record<string, string>;
+    /** Whether the folder with its settings isn't there: it would make itself a new one. */
+    lost(h: Harness["info"]): boolean;
     /** That program, when it's on this computer. */
     runner(id: string): Harness | undefined;
     /** Something else is known about it now. */
@@ -39,16 +42,24 @@ export class Models {
     close(): void { this.over = true; }
 
     of(h: Harness["info"]): Has { return this.all[h.id] ?? { models: h.models, usual: h.usual }; }
-    private get usually(): Place { return { cwd: this.o.home.scratch, env: this.o.env }; }
+    private usually(h: Harness): Place { return { cwd: this.o.home.scratch, env: this.o.env(h.info) }; }
 
     /** Asks that one, whatever it said before. */
     async ask(id: string): Promise<void> {
         const h = this.o.runner(id);
         if (!h?.has) return;
-        this.stamps.set(id, stamp(h.settles?.(this.usually) ?? []));
+        const at = this.usually(h);
+        this.stamps.set(id, stamp(h.settles?.(at) ?? []));
+        if (this.o.lost(h.info)) return;
         fs.mkdirSync(this.o.home.scratch, { recursive: true });
-        const is = await h.has(this.usually).catch(() => null);
-        if (is && (is.models.length || is.usual)) this.knows(id, is);
+        const is = await h.has(at).catch(() => null);
+        if (is && (is.models.length || is.usual) && JSON.stringify(this.usually(h)) === JSON.stringify(at)) this.knows(id, is);
+    }
+    /** Its settings are somewhere else from now on. */
+    moved(id: string): void {
+        for (const [key, x] of this.theirs) if (x.id === id) this.theirs.delete(key);
+        if (this.all[id]?.usual) this.knows(id, { ...this.all[id], usual: null });
+        void this.ask(id);
     }
     private knows(id: string, is: Has): void {
         if (this.over || JSON.stringify(this.all[id]) === JSON.stringify(is)) return;
@@ -61,7 +72,7 @@ export class Models {
 
     /** For those who are asked about: whether their files have changed since. */
     look(): void {
-        for (const [id, was] of this.stamps) { const h = this.o.runner(id); if (h?.settles && stamp(h.settles(this.usually)) !== was) void this.ask(id); }
+        for (const [id, was] of this.stamps) { const h = this.o.runner(id); if (h?.settles && stamp(h.settles(this.usually(h))) !== was) void this.ask(id); }
         for (const x of this.theirs.values()) if (stamp(x.files) !== x.stamp) this.asks(x);
     }
 
@@ -69,11 +80,11 @@ export class Models {
     at(who: Whose, trusted: boolean): Has | null {
         const h = this.o.runner(who.harness);
         if (!h) return null;
-        const usual = this.of(h.info), said = Object.keys(who.env).some((k) => /model|effort/i.test(k)), env = { ...this.o.env, ...(who.config && h.info.config ? { [h.info.config]: who.config } : {}), ...who.env }, at = { cwd: who.cwd, env };
+        const usual = this.of(h.info), said = Object.keys(who.env).some((k) => /model|effort/i.test(k)), own = !!h.info.config && !!who.env[h.info.config], at = { cwd: who.cwd, env: { ...this.o.env(h.info), ...who.env } };
         if (!h.has || !h.settles || !trusted) return usual;
-        const known = h.settles(this.usually), files = h.settles(at);
-        if (!said && files.every((f) => known.includes(f) || !who.config && !fs.existsSync(f))) return usual;
-        const key = JSON.stringify([who.harness, who.config, who.cwd, said ? who.env : null]), before = this.theirs.get(key);
+        const known = h.settles(this.usually(h)), files = h.settles(at);
+        if (!said && files.every((f) => known.includes(f) || !own && !fs.existsSync(f))) return usual;
+        const key = JSON.stringify([who.harness, who.cwd, said || own ? who.env : null]), before = this.theirs.get(key);
         if (before) return before.has ?? usual;
         const x = { id: who.harness, at, files, stamp: "", has: null };
         this.theirs.set(key, x);

@@ -156,21 +156,17 @@ test("a question of the program's own is shown with its answers", async () => {
     } finally { await t.close(); }
 });
 
-test("what somebody is started with, and another config folder", async () => {
+test("what somebody is started with, and another config folder for their program", async () => {
     const t = await start(), { page } = t;
     try {
         const work = path.join(t.home, "work");
         fs.mkdirSync(work);
         await t.call("hatch", { name: "Boo" });
-        await t.call("hatch", { name: "Pip", config: work });
         await page.click('.row[data-id="boo"]');
         await page.click(".head >> text=About");
         await page.click(".card .chip.started");
         await page.fill('.sheet [aria-label="Options"]', "--settings x");
         await page.fill('.sheet [aria-label="Environment"]', "TRY_A=1\nTRY_B");
-        // (one that somebody else has already is there to be picked)
-        await page.click(".sheet .chip.config");
-        await page.click(".menu .menu-item:has-text('work')");
         await page.click(".sheet >> text=Save");
         await page.waitForSelector(".wrong >> text=“TRY_B” needs an =");
         await page.fill('.sheet [aria-label="Environment"]', "TRY_A=1\nTRY_B=");
@@ -181,7 +177,19 @@ test("what somebody is started with, and another config folder", async () => {
         await page.waitForSelector(".wrong >> text=--effort is on its card already");
         await page.fill('.sheet [aria-label="Options"]', "--betas cake");
         await page.click(".sheet >> text=Save");
-        await page.waitForSelector(".card .chip.started >> text=Config folder, options, 2 variables");
+        await page.waitForSelector(".card .chip.started >> text=Options, 2 variables");
+        // where that program has its settings is for all that run on it
+        const row = page.locator(".sheet .set-row", { hasText: "Programs" }), picks = async (item: string): Promise<void> => { await row.locator("button", { hasText: "Claude Code" }).click(); await page.click(`.menu .menu-item:has-text("${item}")`); };
+        await t.app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [x] })) as never; }, work);
+        await page.click(".side-foot >> text=Settings");
+        assert.equal(await row.locator("small").count(), 0);
+        await picks("Another folder…");
+        await row.locator("small", { hasText: /^Claude Code: .*work$/ }).waitFor();
+        await picks("Default");
+        await row.locator("small").waitFor({ state: "detached" });
+        await picks("Another folder…");
+        await row.locator("small").waitFor();
+        await page.click(".sheet >> text=Done");
         await t.write("!say Here.");
         await page.waitForSelector(".msg.it >> text=Here.");
         const with_ = t.entries("Boo").find((e) => e.args)!;

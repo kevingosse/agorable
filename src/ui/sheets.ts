@@ -21,7 +21,7 @@ import { sourceSheet } from "./source.ts";
 import { undress } from "./slot.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, Brought, Chat, ExtensionInfo, RoomInfo, Settings, SourceInfo, Time } from "../shared/types.ts";
+import type { Assistant, Brought, Chat, ExtensionInfo, HarnessInfo, RoomInfo, Settings, SourceInfo, Time } from "../shared/types.ts";
 import { pressed, written } from "../shared/keys.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
@@ -98,16 +98,11 @@ export function folderChip(folder: string | null, change: (folder: string | null
     return h("button.chip.folder", { type: "button", title: folder ?? "", onclick: (e: MouseEvent) => menu(items(), near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.6 })) }, icon("folder", 14), h("span", folder ? inShort(folder, long) : "None"), icon("down", 12));
 }
 
-/** Its own options and environment, and another place for what the program has set up. For few people. */
+/** Its own options and environment. For few people. */
 export function startedWith(p: Person): void {
-    const runs = infoOf(p.harness), program = programOf(p.harness, p.harness), wrong = h("p.wrong", { role: "alert" });
+    const program = programOf(p.harness, p.harness), wrong = h("p.wrong", { role: "alert" });
     const area = (label: string, value: string, placeholder: string): HTMLTextAreaElement => { const el = h("textarea.code", { rows: "4", spellcheck: "false", "aria-label": label, placeholder, oninput: () => { wrong.textContent = ""; } }) as HTMLTextAreaElement; el.value = value; return el; };
     const options = area("Options", p.options, "--verbose"), env = area("Environment", Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join("\n"), "NAME=value");
-    let config = p.config;
-    const others = [...new Set([...people.values()].flatMap((x) => (x.harness === p.harness && x.config) || []))], where = h("div"), draw = (): void => fill(where, h("button.chip.folder.config", { type: "button", title: config ?? "", onclick: (e: MouseEvent) => menu([
-        { label: "Default", check: !config, act: () => { config = null; draw(); } }, ...others.map((f) => ({ label: inShort(f), icon: "folder" as const, check: f === config, act: () => { config = f; draw(); } })), "-",
-        { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) { config = f; draw(); } }); } }], near(e)) }, icon("folder", 14), h("span", config ? inShort(config) : "Default"), icon("down", 12)));
-    draw();
     const save = async (): Promise<void> => {
         const all: Record<string, string> = {};
         for (const line of env.value.split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l.trim())) {
@@ -115,9 +110,9 @@ export function startedWith(p: Person): void {
             if (i < 1) { wrong.textContent = `“${line.trim()}” needs an =`; return; }
             all[line.slice(0, i).trim()] = line.slice(i + 1);
         }
-        try { await ask.changing(p.id, { options: options.value.replace(/\s*\n\s*/g, " ").trim(), env: all, config }); close(); } catch (err) { wrong.textContent = err instanceof Error ? err.message : String(err); }
+        try { await ask.changing(p.id, { options: options.value.replace(/\s*\n\s*/g, " ").trim(), env: all }); close(); } catch (err) { wrong.textContent = err instanceof Error ? err.message : String(err); }
     };
-    open(`${p.name}: launch options`, h("div", field(program, options), field("Environment", env), runs?.config ? field("Config folder", where) : null, wrong), [cancel(), h("button.btn.main", { onclick: () => void save() }, "Save")]);
+    open(`${p.name}: launch options`, h("div", field(program, options), field("Environment", env), wrong), [cancel(), h("button.btn.main", { onclick: () => void save() }, "Save")]);
 }
 
 // ---------- somebody new; or another name and body for somebody who's there ----------
@@ -348,6 +343,12 @@ function keysField(): HTMLElement {
     return el;
 }
 
+/** One of those programs: a click says where it has its settings, if that can be somewhere else. */
+function program(x: HarnessInfo): HTMLElement {
+    const { [x.id]: at, ...others } = settings.configs, put = (to?: string): void => ask.set({ configs: to ? { ...others, [x.id]: to } : others });
+    return !x.config ? h("span.btn.small.only", x.program) : h("button.btn.small", { onclick: (e: MouseEvent) => menu([{ title: "Config folder" }, { label: "Default", check: !at, act: () => put() }, at ? { label: inShort(at, 30), tip: at, check: true } : null, "-",
+        { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) put(f); }); } }], near(e)) }, x.program);
+}
 /** Models that don't come with one of those programs. */
 function models(row: Row): (HTMLElement | null)[] {
     const here = sources.filter((s) => s.here && !s.added), added = sources.filter((s) => s.added), many = (s: SourceInfo): string => { const n = s.models.filter((m) => m.tools && !m.away).length; return `${n || "No"} model${n === 1 ? "" : "s"}`; };
@@ -368,7 +369,7 @@ export function settingsSheet(): void {
     const chats = (x: Partial<Run>): void => keepUsual({ ...usual()!, ...x });
     const draw = (): void => redraws(body, () => fill(body,
         row("Look", choice<Settings["look"]>([["system", "System"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
-        row("Programs", h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, icon("plus", 13), "Add…"), list(installed().map((x) => x.program)) || "None"),
+        row("Programs", h("div.chips", installed().map(program), h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true })) }, icon("plus", 13), "Add…")), installed().filter((x) => settings.configs[x.id]).map((x) => `${x.program}: ${inShort(settings.configs[x.id]!, 30)}`).join(", ")),
         ...models(row),
         installed().length ? row("New chats", h("div.chips", modelChip(usual()!, chats, { follows: true }), effortChip(usual()!, chats, { follows: true }))) : null,
         row("Permissions", permissionsChip({ harness: "", model: "", permissions: settings.permissions }, ({ permissions }) => ask.set({ permissions: permissions ?? "auto" }))),

@@ -202,6 +202,9 @@ export class Chats {
         this.a.tell({ type: "ahead", harness: x?.on.harness ?? "", live, ...(why ? { why } : {}) });
     }
     private saidAhead = "[null,null]";
+    /** Those programs have their settings somewhere else from now on. (A chat that's there goes on, and is told what was said when it starts
+     *  the next time) */
+    moved(programs: string[]): void { if (this.ahead && programs.includes(this.ahead.s.on)) this.ahead.s.renew(); }
 
     /** Starts it, if it isn't there, and gives it what hasn't been read yet: that isn't part of what was said before. tries: how many
      *  times it couldn't go on where it was. anew: it can't, so it's told what was said, and goes on from there. */
@@ -239,7 +242,7 @@ export class Chats {
         const { a } = this, { home } = a, run = still?.run ?? path.join(home.run, `chat.${whose.id || randomUUID().slice(0, 8)}`), where = (): string => chatKey(whose.id);
         fs.mkdirSync(home.scratch, { recursive: true });
         const s: Session = a.begin(where(), still, {
-            called: "This chat", folder: null, config: null, harness, permissions: permissions ?? a.settings.permissions,
+            called: "This chat", folder: null, harness, permissions: permissions ?? a.settings.permissions,
             start: { name: null, model, effort, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before, path.join(a.extensions.dir, "GUIDE.md"), this.mayOffer(whose.id)) },
         }, {
             changed: () => { if (!whose.id) return this.aheadIs(); a.noteUp(); this.changed(whose.id); },

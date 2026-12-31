@@ -181,8 +181,8 @@ export const claude: Harness = {
     },
 
     // (it has one memory for a whole repository)
-    knows(folder) {
-        const about = repository(folder), dir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects", about.replace(/[^A-Za-z0-9]/g, "-"), "memory");
+    knows(folder, env) {
+        const about = repository(folder), dir = path.join(env.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects", about.replace(/[^A-Za-z0-9]/g, "-"), "memory");
         return fs.existsSync(dir) ? { dir, about } : null;
     },
 

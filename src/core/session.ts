@@ -309,7 +309,9 @@ export class Session {
     get listened(): boolean { return this.ready; }
     get working(): boolean { return this.busy; }
     /** Where it is, to go on with that another time. */
-    get up(): Up { return { talk: this.talk, busy: this.busy || this.wondering, ...(this.behind.length ? { behind: this.behind.filter((b) => !b.keeps).map((b) => b.what) } : {}) }; }
+    get up(): Up { return { talk: this.talk, config: this.config, busy: this.busy || this.wondering, ...(this.behind.length ? { behind: this.behind.filter((b) => !b.keeps).map((b) => b.what) } : {}) }; }
+    /** Where its program has its settings, and its sessions. Null: where it always does. */
+    get config(): string | null { const { config } = this.harness.info; return config && this.env[config] || null; }
     /** What it runs on. */
     get on(): string { return this.harness.info.id; }
     /** The user has said that it never has to ask. (What it says about itself can take that back. But anything that runs there can

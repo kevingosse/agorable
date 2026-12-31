@@ -170,8 +170,12 @@ test("how it's started for each of the ways to ask, and what's set once it's the
     const theirs = path.join(t.home, "theirs"), FREE = "https://example.com/modes#free";
     fs.mkdirSync(theirs);
     await until(() => t.a.harnesses[0]!.models.length > 1);
+    // (it's tried out again with that)
+    const tried = t.all().length;
+    t.a.set({ configs: { nova: theirs } });
+    await until(() => t.all().slice(tried).some((e) => e.tried && e.env.NOVA_HOME === theirs) && t.a.harnesses[0]!.usual);
     for (const [permissions, args, level, set] of [["ask", ["--fast"], "mine", [["how", "careful"]]], ["edits", ["--fast"], "mine", [["how", "quick"]]], ["auto", ["--judge", "--fast"], "auto", [["how", FREE], ["loud", true]]], ["never", ["--fast"], "mine", [["how", FREE]]]] as const) {
-        const before = t.all().length, id = t.hatch({ name: permissions, permissions, model: "nova-2-mini", options: "--fast", config: theirs, env: { MY_LEVEL: "mine" } });
+        const before = t.all().length, id = t.hatch({ name: permissions, permissions, model: "nova-2-mini", options: "--fast", env: { MY_LEVEL: "mine" } });
         t.a.write(id, "!say Hello.");
         await says(t, id, "Hello.");
         const now = t.all().slice(before), [s] = now.filter((e) => e.started);

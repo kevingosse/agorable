@@ -45,8 +45,6 @@ export interface Assistant {
     wakes: "anybody" | string[];
     /** Null: as in the settings. */
     permissions: Permissions | null;
-    /** Where the program it runs on has its settings and its sign-in. Null: where it always does. */
-    config: string | null;
     /** Options for the program it runs on, as they'd be typed in a terminal. */
     options: string;
     /** What it finds in its environment, besides what everybody does. Some are there and empty, and that means something too. */
@@ -321,6 +319,8 @@ export interface Settings {
     order: string[];
     /** For the assistants that have nothing else on their card. */
     permissions: Permissions;
+    /** By program: where it has its settings and its sign-in, when that isn't where it always does. */
+    configs: Record<string, string>;
     /** What the user is told about when the window isn't in front. mine: what's said to them, and what needs their OK. */
     tell: "all" | "mine" | "nothing";
     sound: boolean;

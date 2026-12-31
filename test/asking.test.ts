@@ -76,14 +76,14 @@ test("what only changes how things look, or itself, isn't asked", async () => {
     t.a.answer(boo, q.id, "yes");
     await until(() => t.a.get(pip).name === "Moss");
     // and so is what gives it more to do, or more to say
-    for (const to of [{ permissions: "never" }, { wakes: "anybody" }, { folder: t.home }, { always: true }, { env: { A: "1" } }, { config: t.home }, { model: "opus" }]) {
+    for (const to of [{ permissions: "never" }, { wakes: "anybody" }, { folder: t.home }, { always: true }, { env: { A: "1" } }, { model: "opus" }]) {
         uses(t, boo, "change", { what: "you", to });
         const one = await question(t, boo);
         t.a.answer(boo, one.id, "no");
         await t.idle(boo);
     }
-    const { permissions, wakes, folder, always, env, config, model } = t.a.get(boo);
-    assert.deepEqual({ permissions, wakes, folder, always, env, config, model }, { permissions: null, wakes: [], folder: null, always: false, env: {}, config: null, model: "default" });
+    const { permissions, wakes, folder, always, env, model } = t.a.get(boo);
+    assert.deepEqual({ permissions, wakes, folder, always, env, model }, { permissions: null, wakes: [], folder: null, always: false, env: {}, model: "default" });
 });
 
 test("what can't be is said to it, and the user isn't bothered", async () => {
@@ -160,6 +160,26 @@ test("what a yes gives away is read first, and a long text can't hide it or pass
     uses(t, boo, "make_room", { name: "garden" });
     assert.match((await told(t, "Boo", "make_room", 1)).text!, /There's a room called “garden” already/);
     assert.deepEqual([t.a.live(boo).ask, t.a.get(pip).name], [null, "Pip"]);
+});
+
+test("where a program has its settings: the user says yes, and it's for all that run on it", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" }), work = path.join(t.home, "work");
+    fs.mkdirSync(work);
+    uses(t, boo, "change", { what: "settings", to: { configs: { "Claude Code": work } } });
+    const q = await question(t, boo);
+    assert.deepEqual([q.what, q.change], ["Change Agorable's settings", { before: "Config folders: the usual ones", after: `Config folders: Claude Code: ${work}` }]);
+    t.a.answer(boo, q.id, "yes");
+    await heard(t, "Boo", /Whoever is awake there notices from the next time they wake up/);
+    assert.deepEqual(t.a.settings.configs, { claude: work });
+    // what can't be isn't asked, and it isn't on a card
+    for (const [n, what, to, says] of [[2, "settings", { configs: { claude: path.join(t.home, "nowhere") } }, /there's no folder/], [3, "settings", { configs: { nova: work } }, /it's one of these: claude/], [4, "settings", { configs: work }, /it's programs, and a folder for each/], [5, "you", { config: work }, /A card has no "config"/]] as const) {
+        uses(t, boo, "change", { what, to });
+        assert.match((await told(t, "Boo", "change", n)).text!, says);
+    }
+    uses(t, boo, "change", { what: "settings", to: { configs: { claude: null } } });
+    t.a.answer(boo, (await question(t, boo)).id, "yes");
+    await until(() => !Object.keys(t.a.settings.configs).length);
 });
 
 test("one that never asks doesn't ask that either", async () => {

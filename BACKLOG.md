@@ -36,7 +36,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] Something to do at a set time, every day or on some of them: it wakes up for that, and what was missed is done once
 - [x] Its card, the others', rooms, the settings, somebody new: whatever the user can change, by asking for it
 - [x] When the program has to be set up or signed in to, its terminal comes up by itself, and goes away once that's done
-- [x] Another config folder for the program, for the few who need that
+- [x] Another config folder for a program, in the settings, for the few who need that
 - [x] Options and environment of its own, for those who need them
 - [x] Whatever else the program asks before it starts is shown in the window, with its own answers
 - [x] Its model, how hard that one thinks and how much it asks are always there, by their names, for assistants and for chats, asleep or awake: asked from the program itself, also when nobody has chosen anything. Another one counts at once, and it goes on where it was

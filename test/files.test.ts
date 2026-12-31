@@ -75,7 +75,7 @@ test("what an assistant is allowed to do isn't in its own folder", () => {
     home.saveAssistant(a);
     const file = path.join(home.folderOf("boo"), "assistant.json"), own = JSON.parse(fs.readFileSync(file, "utf8"));
     assert.ok(!("permissions" in own) && !("wakes" in own));
-    fs.writeFileSync(file, JSON.stringify({ ...own, permissions: "never", wakes: "anybody", first: "Do it.", options: "--x", env: { A: "1" }, config: "C:/x", folder: "C:/", harness: "other", model: "big", effort: "max", always: true, ownMemory: true }));
+    fs.writeFileSync(file, JSON.stringify({ ...own, permissions: "never", wakes: "anybody", first: "Do it.", options: "--x", env: { A: "1" }, folder: "C:/", harness: "other", model: "big", effort: "max", always: true, ownMemory: true }));
     assert.deepEqual(new Home(home.root).assistants(), [a], "whatever it writes there");
     // (with a version that had where it works in its folder only, that's taken over once)
     const allowed = path.join(home.root, "allowed.json"), { boo } = JSON.parse(fs.readFileSync(allowed, "utf8")) as { boo: Record<string, unknown> }, was = { harness: "codex", model: "m", folder: "D:/cake", ownMemory: true, always: true };
@@ -156,7 +156,7 @@ test("a room that was made before it could be a place is a chat, and so is one t
 });
 
 test("what's worth telling the user when they're elsewhere", () => {
-    const settings: Settings = { look: "system", side: "wide", order: ["rooms", "assistants", "chats"], permissions: "auto", tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live }), chat = { id: "sea", title: "The sea" } as Chat;
+    const settings: Settings = { look: "system", side: "wide", order: ["rooms", "assistants", "chats"], permissions: "auto", configs: {}, tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, askKeys: "Ctrl+Space", title: "", owl: "gold" }, boo = { id: "boo", name: "Boo" } as Assistant, live = (ask: Ask | null) => ({ ...boo, live: { ask } as Live }), chat = { id: "sea", title: "The sea" } as Chat;
     const worth = notices(() => ({ settings, assistant: () => live(null), room: () => ({ name: "Kitchen" }) as RoomInfo, chat: () => chat })), line = (where: string, l: Partial<Line>): News => ({ type: "line", where, line: { at: 1, from: "boo", name: "Boo", text: "", ...l } });
     assert.deepEqual(worth(line("boo", { text: "**Done**, in `a.txt`" })), { where: "boo", title: "Boo", body: "Done, in a.txt", mine: true });
     assert.equal(worth(line("boo", { from: "you", text: "x" })), null);

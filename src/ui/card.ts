@@ -73,7 +73,7 @@ export class Card {
     private draw(): void {
         const p = people.get(this.id);
         if (!p) return;
-        const vars = Object.keys(p.env).length, own = [p.config ? "Config folder" : "", p.options ? "Options" : "", vars ? `${vars} ${vars > 1 ? "variables" : "variable"}` : ""].filter(Boolean);
+        const vars = Object.keys(p.env).length, own = [p.options ? "Options" : "", vars ? `${vars} ${vars > 1 ? "variables" : "variable"}` : ""].filter(Boolean);
         const { files, at } = this.memory, others = [...people.values()].filter((x) => x.id !== p.id), set = (patch: Partial<Person>): void => ask.change(p.id, patch);
         const seg = h("div.seg", { role: "radiogroup", "aria-label": "Awake", onkeydown: arrows }, ([[false, "When needed"], [true, "Always"]] as const).map(([v, name]) => h("button", { role: "radio", "aria-checked": String(p.always === v), tabindex: p.always === v ? "0" : "-1", class: p.always === v ? "on" : "", onclick: () => { set({ always: v }); if (v && !awake(p)) ask.wake(p.id); } }, name)));
         paint(this.el, accentOf(p.species, p.coat));

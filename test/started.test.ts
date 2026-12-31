@@ -11,6 +11,7 @@ import { suite, test } from "node:test";
 import { piped } from "../src/core/running.ts";
 import { Terminals } from "../src/core/terminals.ts";
 import { split } from "../src/core/words.ts";
+import { chatKey } from "../src/shared/types.ts";
 import { agora, folder, port, remove, until } from "./help.ts";
 
 suite("started", { concurrency: 4 }, () => {
@@ -72,20 +73,76 @@ test("it gets its options and its environment, and what's empty is there and emp
     assert.equal(t.a.get(boo).options, '--betas cake --note "two words"');
     // none of it is in a file that it may write in
     const own = fs.readFileSync(path.join(t.a.home.folderOf(boo), "assistant.json"), "utf8");
-    for (const word of ["options", "env", "config", "first", "permissions"]) assert.ok(!own.includes(`"${word}"`), word);
+    for (const word of ["options", "env", "first", "permissions"]) assert.ok(!own.includes(`"${word}"`), word);
 });
 
-test("the program can have its settings and its sign-in in another folder", async () => {
+/** Which config folder each start was with, and whether it went on with something. */
+const configs = (t: Awaited<ReturnType<typeof agora>>, who: string): unknown[] => t.entries(who).flatMap((e) => (e.args ? [[e.config, e.args.includes("--resume")]] : []));
+
+test("a program can have its settings and its sign-in in another folder, and that counts for all that runs on it", async () => {
     await using t = await agora();
-    const work = path.join(t.home, "work"), boo = t.a.hatch({ name: "Boo", config: work }), obol = t.a.hatch({ name: "Obol" });
+    const work = path.join(t.home, "work"), other = path.join(t.home, "other"), boo = t.a.hatch({ name: "Boo" }), obol = t.a.hatch({ name: "Obol", env: { CLAUDE_CONFIG_DIR: other } }), chat = chatKey(t.a.begins("One"));
     t.a.write(boo, "!say Here.");
-    assert.equal(t.a.live(boo).status, "asleep");
-    assert.match(t.lines(boo).at(-1)!.text, /is gone/);
+    await Promise.all([boo, chat].map(t.idle));
+    t.a.set({ configs: { claude: work } });
+    t.a.write(obol, "!say Here.");
+    await t.idle(obol);
+    assert.deepEqual(configs(t, "Obol"), [[other, false]], "one can still have another one in its environment");
+    const next = chatKey(t.a.begins("Two"));
+    await until(() => /The config folder .*work is gone/.test(t.lines(next).at(-1)?.text ?? ""));
+    await assert.rejects(t.a.think("Hello", { harness: "claude", model: "default", cwd: t.home }), /is gone/);
     fs.mkdirSync(work);
-    for (const id of [boo, obol]) { t.a.write(id, "!say Here."); await t.idle(id); }
-    assert.deepEqual([t.entries("Boo").find((e) => e.args)!.config, t.entries("Obol").find((e) => e.args)!.config], [work, process.env.CLAUDE_CONFIG_DIR ?? null]);
-    // and it's in no file that it may write in
-    assert.ok(!fs.readFileSync(path.join(t.a.home.folderOf(boo), "assistant.json"), "utf8").includes("config"));
+    await t.a.think("Hello", { harness: "claude", model: "default", cwd: t.home });
+    assert.equal(t.entries("task").at(-1)!.config, work);
+    t.a.write(next, "Three");
+    await until(() => t.lines(next).some((l) => l.from === "it"));
+    assert.deepEqual(configs(t, "chat"), [[null, false], [work, false]]);
+    // whoever's awake goes on where that conversation is, and is in the new one from the next time it wakes up
+    t.a.change(boo, { model: "haiku" });
+    await until(() => configs(t, "Boo").length === 2);
+    await t.idle(boo);
+    t.a.stop(boo);
+    await until(() => t.a.live(boo).status === "asleep");
+    t.a.wake(boo);
+    await t.idle(boo);
+    assert.deepEqual(configs(t, "Boo"), [[null, false], [null, true], [work, false]]);
+});
+
+test("a restart goes on in the config folder where the conversation is, as long as that's there", async () => {
+    const t = await agora(), [one, two] = ["one", "two"].map((d) => path.join(t.home, d)) as [string, string], boo = t.a.hatch({ name: "Boo" });
+    for (const d of [one, two]) fs.mkdirSync(d);
+    t.a.set({ configs: { claude: one } });
+    t.a.write(boo, "!say Here.");
+    await t.idle(boo);
+    t.a.set({ configs: { claude: two } });
+    const u = await t.again();
+    await u.idle(boo);
+    assert.deepEqual(configs(u, "Boo"), [[one, false], [one, true]]);
+    await u.a.close();
+    fs.rmSync(one, { recursive: true });
+    await using v = await agora({ home: t.home });
+    await v.idle(boo);
+    assert.deepEqual(configs(v, "Boo").slice(2), [[two, true]]);
+});
+
+test("what was on each card until 0.3 is for all now, and somebody who had another one keeps it", async () => {
+    const t = await agora(), [work, other] = ["work", "other"].map((d) => path.join(t.home, d)) as [string, string], all = ["Boo", "Pip", "Moss", "Obol"].map((name) => t.a.hatch({ name })), [boo, , moss, obol] = all as [string, string, string, string];
+    for (const d of [work, other]) fs.mkdirSync(d);
+    await t.a.close();
+    const file = path.join(t.home, "allowed.json"), was = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, object>, had = [other, work, work, null];
+    // (the first one of them isn't what most had)
+    fs.writeFileSync(file, JSON.stringify(Object.fromEntries([moss, boo, all[1]!, obol].map((id, i) => [id, { ...was[id], config: had[i] }]))));
+    const u = await agora({ home: t.home }), is = (x: typeof u): unknown[] => [x.a.settings.configs, ...all.map((id) => x.a.get(id).env)], now = [{ claude: work }, {}, {}, { CLAUDE_CONFIG_DIR: other }, {}];
+    assert.deepEqual(is(u), now);
+    assert.doesNotMatch(fs.readFileSync(file, "utf8"), /"config": "/);
+    for (const id of [boo, moss, obol]) u.a.write(id, "!say Here.");
+    await Promise.all([boo, moss, obol].map(u.idle));
+    assert.deepEqual(["Boo", "Moss", "Obol"].map((who) => configs(u, who)), [[[work, false]], [[other, false]], [[work, false]]]);
+    // and that's only done once
+    u.a.set({ configs: {} });
+    await u.a.close();
+    await using v = await agora({ home: t.home });
+    assert.deepEqual(is(v), [{}, ...now.slice(1)]);
 });
 
 test("a program that was never set up is shown to the user, until it has started", async () => {

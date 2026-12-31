@@ -414,8 +414,8 @@ export interface Its {
     scratch: string;
     /** What comes first for one that's written for Node (see resources/extension/node.cjs). */
     plain: string;
-    /** What every program is started with from here. */
-    env: Record<string, string>;
+    /** What it's started with from here. */
+    env(): Record<string, string>;
     log(line: string): void;
     /** There's something new to know about it. */
     news(): void;
@@ -503,12 +503,13 @@ async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: 
 
 /** One of them, for the rest of Agorable: a program like any other. */
 export function brought(its: Its): Runner {
-    const { id, name, dir, is, log, running } = its, of = JSON.stringify([is.command, is.env]), says = `AGORABLE_${id.toUpperCase().replaceAll("-", "_")}`;
-    // (one that isn't there for this command says nothing about it)
-    const known = (): Learned | null => { const x = readJson<Learned>(its.keeps); return x?.of === of ? x : null; };
+    const { id, name, dir, is, log, running } = its, of = (env = its.env()): string => { const dir = is.config && env[is.config]; return JSON.stringify([is.command, is.env, ...(dir ? [dir] : [])]); }, says = `AGORABLE_${id.toUpperCase().replaceAll("-", "_")}`;
+    // (one that isn't there for this command says nothing about it, and neither does one that had its settings somewhere else)
+    const known = (): Learned | null => { const x = readJson<Learned>(its.keeps); return x?.of === of() ? x : null; };
     // (a conversation that goes on is on what it was on, and not on what a new one would be)
-    const learned = (m: Met, t: Talk | null, again = false): void => {
-        const was = known(), has = t ? hasOf(t) : null, now: Learned = { of, version: m.version, models: has?.models.length ? has.models : was?.models ?? [], usual: (again ? null : has?.usual) ?? was?.usual ?? null };
+    const learned = (by: string) => (m: Met, t: Talk | null, again = false): void => {
+        if (by !== of()) return;
+        const was = known(), has = t ? hasOf(t) : null, now: Learned = { of: by, version: m.version, models: has?.models.length ? has.models : was?.models ?? [], usual: (again ? null : has?.usual) ?? was?.usual ?? null };
         if (JSON.stringify(now) !== JSON.stringify(was)) { writeJson(its.keeps, now); its.news(); }
     };
     /** What starts it, or null when that isn't on this computer. */
@@ -531,11 +532,11 @@ export function brought(its: Its): Runner {
         void wire.ended.then(() => running.delete(wire));
         return wire;
     };
-    let trying: Promise<void> | null = null, isThere: boolean | null = null, looked = 0;
+    let trying: { by: string; is: Promise<void> } | null = null, isThere: boolean | null = null, looked = 0;
     /** Starts it once, for its version and its models, and to see whether it works at all. */
-    const tries = async (): Promise<void> => {
+    const tries = async (by: string): Promise<void> => {
         fs.mkdirSync(its.scratch, { recursive: true });
-        const level = levelOf("ask"), wire: Wire = start(launch(level, its.scratch, [], its.env), (m) => { if (m.id !== undefined) wire.refuse(m.id); });
+        const level = levelOf("ask"), wire: Wire = start(launch(level, its.scratch, [], its.env()), (m) => { if (m.id !== undefined) wire.refuse(m.id); });
         try {
             const met = await meet(wire);
             let talk: Talk | null = null;
@@ -544,7 +545,7 @@ export function brought(its: Its): Runner {
             if (talk) for (const [name, { set }] of Object.entries(is.levels)) for (const [what, value] of Object.entries(set)) try { setting(talk, what, value); } catch (err) { log(`"${name}": ${err instanceof Error ? err.message : String(err)}`); }
             if (talk) for (const [what, value] of Object.entries(level.set)) await put(wire, talk, what, value);
             if (talk && obj(met.can.sessionCapabilities).close) await wire.ask("session/close", { sessionId: talk.id }, 3000).catch(() => {});
-            learned(met, talk);
+            learned(by)(met, talk);
         } finally { wire.leave(); }
     };
     return {
@@ -559,14 +560,15 @@ export function brought(its: Its): Runner {
         // (one that wasn't there may have come since)
         there() { if (isThere === null || !isThere && Date.now() - looked > 2000) { looked = Date.now(); isThere = !!command(); } return isThere; },
         async has() {
-            if (!known()) try { await (trying ??= tries()); } catch (err) { its.fails(err instanceof Error ? err.message : String(err)); } finally { trying = null; }
+            const by = of();
+            if (!known()) try { if (trying?.by !== by) trying = { by, is: tries(by) }; await trying.is; } catch (err) { its.fails(err instanceof Error ? err.message : String(err)); } finally { if (trying?.by === by) trying = null; }
             const { models = [], usual = null } = known() ?? {};
             return { models, usual };
         },
         launch(s) {
             const level = levelOf(s.permissions), how = launch(level, s.cwd, s.options, s.env, (env) => around(env, s));
             let wire: Wire | null = null;
-            return { ...how, served: { join: (_, ears) => join(its, (hear) => (wire = start(how, hear)), how, level, s, learned, ears), leave: async () => { wire?.leave(); await wire?.ended; } } };
+            return { ...how, served: { join: (_, ears) => join(its, (hear) => (wire = start(how, hear)), how, level, s, learned(of(s.env)), ears), leave: async () => { wire?.leave(); await wire?.ended; } } };
         },
         refuses: () => null,
         reads: is.reads,

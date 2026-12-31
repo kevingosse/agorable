@@ -82,12 +82,12 @@ test("somebody who's asleep has a model too: what's set up, and that's looked at
     assert.deepEqual([shown(u, boo), shown(u, pip)], [["Opus 7", "max", "auto"], ["Haiku 6", null, "ask"]]);
 });
 
-test("one with a config folder, or a folder with settings of its own, may run on something else", async () => {
+test("with another config folder, or a folder with settings of its own, it may run on something else", async () => {
     const config = setUp({ model: "sonnet" }), work = folder(), usual = setUp({});
     fs.mkdirSync(path.join(work, ".claude"));
     setUp({ model: "haiku" }, path.join(work, ".claude"));
     await using t = await agora({ env: { CLAUDE_CONFIG_DIR: usual } });
-    const boo = t.a.hatch({ name: "Boo", config }), pip = t.a.hatch({ name: "Pip" }), obol = t.a.hatch({ name: "Obol", folder: work });
+    const boo = t.a.hatch({ name: "Boo", env: { CLAUDE_CONFIG_DIR: config } }), pip = t.a.hatch({ name: "Pip" }), obol = t.a.hatch({ name: "Obol", folder: work });
     await until(() => shown(t, boo)[0] === "Sonnet 7");
     assert.deepEqual(shown(t, pip), ["Opus 7", "high", "auto"]);
     // (its program isn't started in a folder that the user hasn't trusted yet)
@@ -97,6 +97,12 @@ test("one with a config folder, or a folder with settings of its own, may run on
     t.a.home.trust(work);
     shown(t, obol);
     await until(() => asked(t).includes(work));
+    // (what was said about the one before counts for nobody any more, but for whoever has their own)
+    t.a.set({ configs: { claude: setUp({ model: "haiku" }) } });
+    await until(() => shown(t, pip)[0] === "Haiku 6");
+    assert.deepEqual([shown(t, boo)[0], t.a.harnesses[0]!.usual?.model], ["Sonnet 7", "claude-haiku-6"]);
+    t.a.set({ configs: {} });
+    await until(() => shown(t, pip)[0] === "Opus 7");
 });
 
 test("another model, effort or permission counts at once, and it goes on where it was", async () => {

@@ -138,7 +138,6 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
         show: (v: Assistant["wakes"], a) => (v === "anybody" ? "anybody" : v.map(a.name).join(", ")),
     },
     ownMemory: { about: "whether it remembers in a way of its own, from before it came here. If not, Agorable keeps its memory", as: yes, show: truth("its own", "Agorable's") },
-    config: { about: "another folder where the program it runs on has its settings and its sign-in, as a full path. Empty: the usual one. Few people need that", much: true, as: folder },
     options: { about: "options for the program it runs on, as they'd be typed in a terminal. Few people need that", much: true, as: words(4000) },
     env: {
         about: "variables for its environment, by name. Those you give are added; null takes one away. Few people need that", much: true,
@@ -211,6 +210,16 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     visits: { about: "how the user is told: whoever has something for them comes out on their desktop, says it and goes back in, or it's a notification of the system", free: true, as: yes, show: truth("the mascots", "the system") },
     tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's for them", all: "Everything", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v), show: (v: Settings["tell"]) => ({ mine: "for me", all: "all", nothing: "none" })[v] },
     permissions: { about: "how much the assistants ask before they do something, when their card doesn't say", much: true, choices: () => HOW_MUCH, as: (v) => one(HOW_MUCH, v), show: (v: keyof typeof LEVEL) => LEVEL[v] },
+    configs: {
+        about: 'other folders where programs have their settings and their sign-in, by program, as full paths: {"claude": "D:/work/claude"}. Those you give are changed, and null is the usual one again. It counts for everybody on that program. Few people need that', much: true,
+        as: (v, { a, is }) => {
+            if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error('it\'s programs, and a folder for each: {"claude": "D:/work/claude"}');
+            const can = Object.fromEntries(a.harnesses.filter((h) => h.config).map((h) => [h.id, h.program])), all_ = { ...is.configs };
+            for (const [k, x] of Object.entries(v)) { const id = one(can, k), at = folder(x); if (at) all_[id] = at; else delete all_[id]; }
+            return all_;
+        },
+        show: (v: Settings["configs"], a) => Object.entries(v).map(([id, at]) => `${programs(a)[id] ?? id}: ${at}`).join("; ") || "the usual ones",
+    },
     stays: { about: "whether everybody stays at work when the window is closed. If not, that quits", as: yes, show: truth("yes", "no") },
     chatsOn: { about: "the program that new chats run on, and new assistants when nobody says which", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v), show: (v: string, a) => programs(a)[v] ?? "the first one that's there" },
     chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || a.usual), as: (v, { a, is }) => model(a, is.chatsOn || a.usual, v), show: (v: string, a, _, is) => usually(comes(a, { ...ofChats(a, is), model: v, effort: null }).model, v !== "default") },
@@ -243,15 +252,15 @@ const SYSTEM: Record<keyof System, Field> = {
 };
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
-    job: "Role", role: "Instructions", species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "On start", folder: "Folder", harness: "Program", options: "Launch options", wakes: "Can wake", ownMemory: "Memory", config: "Config folder", env: "Environment",
-    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Other services", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    job: "Role", role: "Instructions", species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "On start", folder: "Folder", harness: "Program", options: "Launch options", wakes: "Can wake", ownMemory: "Memory", env: "Environment",
+    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Other services", configs: "Config folders", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
 const list = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const all = (x: unknown): string[] => (Array.isArray(x) ? x : String(x ?? "").split(",")).map((s) => String(s).trim()).filter(Boolean);
 /** What counts only from the next time it wakes up. */
-const LATER = ["role", "personality", "name", "job", "folder", "config", "options", "env", "ownMemory"];
+const LATER = ["role", "personality", "name", "job", "folder", "options", "env", "ownMemory"];
 /** What it starts again for, once its turn is over. */
 const AGAIN = ["harness", "model", "effort", "permissions"];
 
@@ -433,7 +442,7 @@ export class Deeds {
         const change = { before: [c.before, s.before].filter(Boolean).join("\n"), after: [c.after, s.after].filter(Boolean).join("\n") };
         return {
             what: "Change Agorable's settings", detail: "", change, free: c.free && !Object.keys(s.patch).length,
-            act: async () => { if (Object.keys(c.patch).length) a.set(c.patch); for (const [k, v] of Object.entries(s.patch)) await this.system![k as keyof System](v as boolean); return `It's done: ${change.after.replaceAll("\n", "; ")}.`; },
+            act: async () => { if (Object.keys(c.patch).length) a.set(c.patch); for (const [k, v] of Object.entries(s.patch)) await this.system![k as keyof System](v as boolean); return `It's done: ${change.after.replaceAll("\n", "; ")}.${c.patch.configs ? " Whoever is awake there notices from the next time they wake up." : ""}`; },
         };
     }
 
