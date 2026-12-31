@@ -144,8 +144,10 @@ test("the mouse goes through where there's nothing; who it is, and a small conve
         const own = await d.bounds(d.own(boo)), next = await d.talk();
         assert.ok(next.y + next.height <= own!.y + FEET.y - 60 && Math.abs(next.x + next.width / 2 - own!.x - FEET.x) < 260, JSON.stringify([own, next]));
         // (the mouse goes through everything around it)
-        const passes = (x: number, y: number): Promise<boolean> => d.point(s, x, y).then(() => t.app.evaluate(() => !(globalThis as any).desktop.small.takes)), box = (await s.locator(".small-talk").boundingBox())!;
-        assert.deepEqual([await passes(box.x + 60, box.y + box.height - 40), await passes(box.x + 60, box.y - 30), await passes(box.x + 60, box.y - 4)], [false, true, false]);
+        const box = (await s.locator(".small-talk").boundingBox())!, takes = async (y: number, is: boolean): Promise<void> => { await d.point(s, box.x + 60, y); await d.eventually(() => t.app.evaluate((_, is) => (globalThis as any).desktop.small.takes === is, is), `${is ? "it takes" : "it lets through"} what's at ${y}`); };
+        await takes(box.y + box.height - 40, true);
+        await takes(box.y - 30, false);
+        await takes(box.y - 4, true);
         await s.fill("textarea", "!say Water it tonight.");
         await s.press("textarea", "Enter");
         await s.waitForSelector(".msg.named >> text=Water it tonight.");
