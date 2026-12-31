@@ -30,6 +30,12 @@ function desk(t: T) {
         /** It's where it was going. (A click while it flies looks like it's being carried: here the mouse follows the window) */
         lands: (who: string) => eventually(async () => { const w = await bounds(own(who)), at = (await t.call("snapshot")).out[who]; return w && at && w.x === at.x - FEET.x && w.y === at.y - FEET.y; }, `${who} where its feet have to be`),
         small: () => page("small.html"),
+        /** Where the small conversation is on the screen, once it's there and nothing of it moves. */
+        async talk(): Promise<Area> {
+            const p = await page("small.html"), where = async (): Promise<Area | null> => { const w = await bounds("small.html"), r = await p.locator(".small-talk").boundingBox().catch(() => null); return w?.visible && r ? { x: Math.round(w.x + r.x), y: Math.round(w.y + r.y), width: Math.round(r.width), height: Math.round(r.height) } : null; };
+            let was = "";
+            return eventually(async () => { const is = await where(), now = JSON.stringify(is), same = is && now === was; was = now; await wait(60); return same ? is : null; }, "the small conversation");
+        },
         /** How much of its window lets what's behind it be seen, out of 100. */
         clear: (page: string): Promise<number> => t.app.evaluate(async ({ BrowserWindow }, page) => { const b = (await BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes(page))!.webContents.capturePage()).toBitmap(); let n = 0; for (let i = 3; i < b.length; i += 4) if (!b[i]) n++; return (n * 400) / b.length; }, page),
         gone: (who: string) => eventually(async () => !(await bounds(own(who))), `${who} away from the desktop`),
@@ -84,14 +90,14 @@ test("somebody comes out, says over its head what it has to say, and goes home",
         await t.page.waitForSelector(".begin");
         await t.call("write", pip, "!say I'm looking.\n!say Soup.");
         await d.eventually(async () => (await d.said()).some((n) => n.where === pip), "a notice for the one that's in the window");
+        await t.idle(pip);
+        assert.deepEqual((await d.said()).filter((n) => n.where === pip).map((n) => n.body), ["Soup."]);
 
         await t.page.click(`.row[data-id="${boo}"]`);
         await t.page.click(".head .to-out");
         await d.gone(boo);
         assert.deepEqual(await d.out(), {});
         assert.deepEqual(t.errors, []);
-        await t.idle(pip);
-        assert.deepEqual((await d.said()).filter((n) => n.where === pip).map((n) => n.body), ["Soup."]);
     } finally { await t.close(); }
 });
 
@@ -135,8 +141,11 @@ test("the mouse goes through where there's nothing; who it is, and a small conve
         await b.mouse.click(FEET.x, FEET.y - 40);
         const s = await d.small();
         await s.waitForSelector(".small-talk textarea");
-        const [own, next] = await Promise.all([d.bounds(d.own(boo)), d.eventually(async () => { const x = await d.bounds("small.html"); return x?.visible ? x : null; }, "the small conversation")]);
+        const own = await d.bounds(d.own(boo)), next = await d.talk();
         assert.ok(next.y + next.height <= own!.y + FEET.y - 60 && Math.abs(next.x + next.width / 2 - own!.x - FEET.x) < 260, JSON.stringify([own, next]));
+        // (the mouse goes through everything around it)
+        const passes = (x: number, y: number): Promise<boolean> => d.point(s, x, y).then(() => t.app.evaluate(() => !(globalThis as any).desktop.small.takes)), box = (await s.locator(".small-talk").boundingBox())!;
+        assert.deepEqual([await passes(box.x + 60, box.y + box.height - 40), await passes(box.x + 60, box.y - 30), await passes(box.x + 60, box.y - 4)], [false, true, false]);
         await s.fill("textarea", "!say Water it tonight.");
         await s.press("textarea", "Enter");
         await s.waitForSelector(".msg.named >> text=Water it tonight.");
@@ -404,6 +413,56 @@ test("the small conversation is closed like any window, and then it speaks for i
         await b.waitForSelector(".bubble >> text=Here I am.");
         await b.mouse.click(FEET.x, FEET.y - 40);
         await d.eventually(async () => (await d.bounds("small.html"))?.visible, "it's open again");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("the small conversation is as big as the user pulls it, and what's in its box stays in there", async () => {
+    // (with two programs, it also says whose model it is; and there's the ring)
+    const t = await start({ on: ["claude", "codex"] }), d = desk(t), size = ({ width, height }: Area) => ({ width, height });
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal", permissions: "edits" });
+        await t.call("write", boo, `!context 300000\n!say ${"The basil needs water, and the mint does too. ".repeat(20)}`);
+        await t.idle(boo);
+        // (as tall as it can be there: over its head)
+        await t.call("takeOut", boo, { x: SCREEN.x + 800, y: 880 });
+        const b = await d.stands(boo);
+        let s!: Page;
+        const opens = async (): Promise<Area> => { await d.lands(boo); await d.point(b, FEET.x, FEET.y - 40); await b.mouse.click(FEET.x, FEET.y - 40); s = await d.small(); await s.waitForSelector(".small-talk textarea"); return d.talk(); };
+        const shuts = async (): Promise<void> => { await s.keyboard.press("Escape"); await d.eventually(async () => !(await d.bounds("small.html"))!.visible, "it's shut"); };
+        const pull = async (edge: string, dx: number, dy: number): Promise<Area> => { const r = (await s.locator(edge).boundingBox())!, x = r.x + r.width / 2, y = r.y + r.height / 2; await s.mouse.move(x, y); await s.mouse.down(); await s.mouse.move(x + dx, y + dy, { steps: 4 }); await s.mouse.up(); return d.talk(); };
+        /** What sticks out of the row under the box, or can't be read in there. */
+        const out = (): Promise<string[]> => s.evaluate(() => { const row = document.querySelector(".composer-row")!, r = row.getBoundingClientRect(); return [...[...row.children].flatMap((x) => (x.classList.contains("runs-on") ? [...x.children] : [x])).filter((x) => { const c = x.getBoundingClientRect(); return c.width && (c.right > r.right + 1 || c.left < r.left - 1); }), ...[...row.querySelectorAll(".chip > span")].filter((x) => x.scrollWidth > x.clientWidth)].map((x) => x.className || x.textContent!); });
+        const first = await opens();
+        await s.waitForSelector(".composer-row .ring:visible");
+        const brand = (): Promise<boolean> => s.locator(".composer-row .brand").isVisible();
+        assert.deepEqual(await s.locator(".small-edge").evaluateAll((all) => all.map((x) => x.className.replace("small-edge ", ""))), ["top", "left", "right", "top left", "top right"]);
+        assert.deepEqual(await out(), []);
+        const end = (): Promise<number> => s.locator(".talk-log").evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+        assert.ok(await end() < 2);
+
+        // Only the edge that's pulled moves; and the last thing that was said stays in sight.
+        const wide = await pull(".small-edge.top.left", -150, -100);
+        assert.deepEqual(wide, { x: first.x - 150, y: first.y - 100, width: first.width + 150, height: first.height + 100 });
+        assert.ok(await end() < 2);
+        assert.deepEqual([await out(), await brand()], [[], true]);
+        await shuts();
+        const again = await opens();
+        assert.deepEqual([size(again), again.y], [size(wide), wide.y], "as big as it was left");
+
+        // As small as it gets, all of it can still be used. And it doesn't leave the screen, nor its place over its head.
+        const least = await pull(".small-edge.top.right", -2000, 2000);
+        assert.ok(least.width < first.width && least.width >= 300 && least.height < first.height && least.height >= 200, JSON.stringify(least));
+        assert.deepEqual([await out(), await brand(), least.y + least.height], [[], false, first.y + first.height]);
+        assert.ok(await end() < 2);
+        const most = await pull(".small-edge.top:not(.left, .right)", 0, -2000);
+        assert.ok(most.y >= SCREEN.y && most.height > first.height && most.y + most.height === first.y + first.height, JSON.stringify(most));
+        const broad = await pull(".small-edge.left:not(.top)", -3000, 0);
+        assert.ok(broad.width > first.width && broad.width < 900 && broad.x >= SCREEN.x, JSON.stringify(broad));
+
+        // Twice on an edge, and it's as it was at first.
+        await s.locator(".small-edge.right:not(.top)").dblclick();
+        await d.eventually(async () => JSON.stringify(await d.talk()) === JSON.stringify(first), "as at first");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

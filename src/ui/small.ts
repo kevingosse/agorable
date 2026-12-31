@@ -134,13 +134,41 @@ function line(): void {
 
 // ---------- the small conversation ----------
 
-function talk({ where, grows, files = [] }: { where: string; grows: "up" | "down"; files?: string[] }): void {
+type Side = "top" | "bottom" | "left" | "right";
+/** Where it is in its window, which reaches as far as it can be pulled. fixed: it's as tall as that, whatever is in it. free: the edges
+ *  that can be pulled. */
+interface Near { where: string; grows: "up" | "down"; files?: string[]; size: { left: number; width: number; height: number; fixed: boolean }; free: Side[]; least: { width: number; height: number }; most: { width: number; height: number; left: number; right: number } }
+const clamp = (v: number, from: number, to: number): number => Math.max(from, Math.min(v, to));
+
+function talk({ where, grows, files = [], size, free, least, most }: Near): void {
     const t = new Talk(where), title = h("b"), job = h("span.dim"), chat = !!chatAt(where);
     shown = { where, focus: () => t.focus(), dispose: () => { off(); t.dispose(); } };
     const dress = (): void => { const p = people.get(where), c = chatAt(where); if (!p && !c) return desk("shut"); fill(title, p?.name ?? c!.title); fill(job, p?.job ?? ""); if (p) paint(el, accentOf(p.species, p.coat)); };
     const el = h("section.small-talk", { class: grows }, h("header.small-head", title, job, h("span.grow"),
         h("button.btn.small", { onclick: () => desk("home", { where }) }, chat ? "Done" : "Back to the window"),
         button("Open in Agorable", "sidebar", () => desk("show", { where })), button("Close", "close", () => desk("shut"))), t.el);
+    const place = (): void => { Object.assign(el.style, { left: `${size.left}px`, width: `${size.width}px`, height: size.fixed ? `${size.height}px` : "", maxHeight: `${size.height}px` }); };
+    /** The edge that's pulled follows the mouse, and the others stay where they are. */
+    const pull = (e: PointerEvent, sides: Side[]): void => {
+        if (e.button) return;
+        e.preventDefault();
+        const edge = e.currentTarget as HTMLElement, { left, width } = size, tall = el.offsetHeight, right = left + width, has = (x: Side): boolean => sides.includes(x);
+        const move = (m: PointerEvent): void => {
+            const dx = m.clientX - e.clientX, dy = m.clientY - e.clientY;
+            if (has("right")) size.width = clamp(width + dx, least.width, Math.min(most.width, most.right - left));
+            if (has("left")) { size.width = clamp(width - dx, least.width, Math.min(most.width, right - most.left)); size.left = right - size.width; }
+            if (has("top") || has("bottom")) { size.height = clamp(tall + (has("top") ? -dy : dy), least.height, most.height); size.fixed = true; }
+            place();
+        };
+        const over = (): void => { edge.removeEventListener("pointermove", move); edge.removeEventListener("lostpointercapture", over); if (size.width !== width || el.offsetHeight !== tall) desk("sized", { width: size.width, height: size.fixed ? size.height : 0 }); };
+        edge.setPointerCapture(e.pointerId);
+        edge.addEventListener("pointermove", move);
+        edge.addEventListener("lostpointercapture", over);
+    };
+    const across = free.filter((x) => x === "left" || x === "right"), along = free.filter((x) => x === "top" || x === "bottom");
+    // (twice: as big as it was at first)
+    for (const sides of [...free.map((x) => [x]), ...along.flatMap((x) => across.map((y) => [x, y]))]) el.append(h("div.small-edge", { class: sides.join(" "), onpointerdown: (e: PointerEvent) => pull(e, sides), ondblclick: () => desk("sized", {}) }));
+    place();
     const off = on("cast person", (id) => { if (id === where) dress(); });
     dress();
     fill(document.body, el);
@@ -154,7 +182,7 @@ function talk({ where, grows, files = [] }: { where: string; grows: "up" | "down
 /** Where there's something to click: the mouse goes through the rest. */
 let told = "";
 function hot(): void {
-    const areas = [...document.querySelectorAll(".small-talk, .ask-line, .ask-list, .ask-why, .ask > .tray, .menu")].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height).map((r) => ({ x: Math.floor(r.left), y: Math.floor(r.top), width: Math.ceil(r.width), height: Math.ceil(r.height) })), now = JSON.stringify(areas);
+    const areas = [...document.querySelectorAll(".small-talk, .small-edge, .ask-line, .ask-list, .ask-why, .ask > .tray, .menu")].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height).map((r) => ({ x: Math.floor(r.left), y: Math.floor(r.top), width: Math.ceil(r.width), height: Math.ceil(r.height) })), now = JSON.stringify(areas);
     if (now !== told) { told = now; desk("hot", { areas }); }
 }
 new MutationObserver(() => requestAnimationFrame(hot)).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style", "class"] });
@@ -172,7 +200,7 @@ bridge.onDesk((what, data) => {
         shown?.dispose();
         shown = null;
         document.body.replaceChildren();
-        if (what === "ask") line(); else if (what === "talk") talk(d as Parameters<typeof talk>[0]);
+        if (what === "ask") line(); else if (what === "talk") talk(d as Near);
         (shown as { focus(): void } | null)?.focus();
         hot();
         void drawn().then(() => desk("done", { n: d.n }));

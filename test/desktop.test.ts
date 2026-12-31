@@ -101,11 +101,19 @@ test("room for one more, and for a conversation next to it", () => {
     // on a screen that's still there, and whole
     assert.deepEqual(onScreen([screen, { x: 1920, y: 0, width: 1280, height: 1000 }], { x: 5000, y: -40 }, me), { x: 1920 + 1280 - 36, y: 94 });
     assert.deepEqual(onScreen([screen], { x: 700, y: 500 }, me), { x: 700, y: 500 });
-    const size = { width: 400, height: 480 };
-    assert.deepEqual(beside(screen, stands({ x: 900, y: 1000 }), size), { x: 700, y: 1000 - 90 - 14 - 480, ...size, grows: "up" });
-    assert.deepEqual(beside(screen, stands({ x: 1880, y: 1000 }), size), { x: 1920 - 408, y: 416, ...size, grows: "up" });
-    assert.deepEqual(beside(screen, stands({ x: 900, y: 200 }), size), { x: 952, y: 110, ...size, grows: "down" });
-    for (let x = 40; x < 1900; x += 60) for (let y = 100; y < 1040; y += 60) { const r = beside(screen, stands({ x, y }), size); assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.width <= 1920 && r.y + r.height <= 1040 && (r.x + r.width <= x - 36 || r.x >= x + 36 || r.y + r.height <= y - 90), JSON.stringify([x, y, r])); }
+    const size = { width: 400, height: 480 }, at = (p: { x: number; y: number }, s = size) => { const { room: _, ...r } = beside(screen, stands(p), s); return r; };
+    assert.deepEqual(at({ x: 900, y: 1000 }), { x: 700, y: 1000 - 90 - 14 - 480, ...size, grows: "up", free: ["top", "left", "right"] });
+    assert.deepEqual(at({ x: 1880, y: 1000 }), { x: 1920 - 408, y: 416, ...size, grows: "up", free: ["top", "left", "right"] });
+    assert.deepEqual(at({ x: 900, y: 200 }), { x: 952, y: 110, ...size, grows: "down", free: ["bottom", "right"] });
+    assert.deepEqual(at({ x: 1800, y: 560 }), { x: 1800 - 52 - 400, y: 80, ...size, grows: "up", free: ["top", "left"] });
+    // (bigger than it can be there: it's where most of it can be)
+    assert.deepEqual(at({ x: 900, y: 1000 }, { width: 780, height: 2000 }), { x: 952, y: 6, width: 780, height: 1026, grows: "up", free: ["top", "right"] });
+    // Whatever its size, it's on the screen and not over whoever it's next to; and as far as it can be pulled, that stays so.
+    for (const s of [size, { width: 780, height: 900 }, { width: 300, height: 1500 }, { width: 5000, height: 200 }]) for (let x = 40; x < 1900; x += 60) for (let y = 100; y < 1040; y += 60) {
+        const { room, ...r } = beside(screen, stands({ x, y }), s);
+        for (const a of [r, room]) assert.ok(a.width > 200 && a.height > 100 && a.x >= 0 && a.y >= 0 && a.x + a.width <= 1920 && a.y + a.height <= 1040 && (a.x + a.width <= x - 36 || a.x >= x + 36 || a.y + a.height <= y - 90), JSON.stringify([s, x, y, r, room]));
+        assert.ok(r.x >= room.x && r.y >= room.y && r.x + r.width <= room.x + room.width && r.y + r.height <= room.y + room.height, JSON.stringify([s, x, y, r, room]));
+    }
 });
 
 test("what opens over an icon next to the clock is on the screen, wherever the bar is", () => {

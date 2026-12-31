@@ -123,10 +123,12 @@ export class Talk {
             on("look", () => { this.asks = null; this.inPlace(); }),
             on("day", () => this.days()),
             (() => { const sized = new ResizeObserver(() => this.cuts()); sized.observe(this.words); return () => sized.disconnect(); })(),
+            // (there's less room for it: the window is made smaller, or what's typed makes the box grow)
+            (() => { const sized = new ResizeObserver(() => { if (this.follow) this.bottom(); }); sized.observe(this.log); return () => sized.disconnect(); })(),
             on("extensions", () => { const { near } = this; if (this.shape()) this.redraw(); this.shown?.refresh(); this.above?.refresh(); for (const o of [...this.offers, ...this.drawn]) o.refresh(); if (near) this.bottom(); }),
         ];
         // (when somebody goes back up to what was said long ago)
-        this.log.addEventListener("scroll", () => { const { top } = this; this.top = this.log.scrollTop; if (this.top < top && !this.near) this.follow = false; if (this.log.scrollTop < 60) void this.earlier(); else if (this.past && this.near) void this.later(); });
+        this.log.addEventListener("scroll", () => { const { top } = this; this.top = this.log.scrollTop; if (this.near && !this.past) this.follow = true; else if (this.top < top) this.follow = false; if (this.log.scrollTop < 60) void this.earlier(); else if (this.past && this.near) void this.later(); });
         requestAnimationFrame(() => { if (this.follow) this.bottom(); });
         // (what was said in a chat of another day isn't here yet)
         if (!lines.has(id)) void ask.earlier(id, 0).then((all) => { if (!lines.has(id)) lines.set(id, all); if (!this.past) this.redraw(); });

@@ -49,12 +49,23 @@ export function over(area: Area, icon: Area, { width, height }: { width: number;
     return { x: Math.round(clamp(x, area.x + 8, right - width - 8)), y: Math.round(clamp(low ? icon.y - height - 8 : icon.y + icon.height + 8, area.y + 8, bottom - height - 8)), width: Math.round(width), height: Math.round(height) };
 }
 
-/** Where a conversation goes next to somebody: over its head if there's room for all of it, beside it if there isn't. What's in it
- *  grows from its bottom, or from its top. */
-export function beside(area: Area, p: Standing, { width, height }: { width: number; height: number }): Area & { grows: "up" | "down" } {
-    const right = area.x + area.width, bottom = area.y + area.height, over = p.y - p.tall - 14 - height;
-    if (over >= area.y + 6) return { x: Math.round(clamp(p.x - width / 2, area.x + 8, right - width - 8)), y: Math.round(over), width, height, grows: "up" };
-    const x = p.x + p.half + 16 + width < right - 8 ? p.x + p.half + 16 : p.x - p.half - 16 - width, low = p.y - area.y > area.height / 2;
-    const y = low ? Math.min(p.y, bottom - 8) - height : p.y - p.tall;
-    return { x: Math.round(clamp(x, area.x + 8, right - width - 8)), y: Math.round(clamp(y, area.y + 6, Math.max(area.y + 6, bottom - height - 8))), width, height, grows: low ? "up" : "down" };
+export type Side = "top" | "bottom" | "left" | "right";
+/** Where a conversation is, next to somebody. */
+export interface Next extends Area {
+    /** What's in it grows from its bottom, or from its top. */
+    grows: "up" | "down";
+    /** The edges that the user can pull, and how far they go. The others are on the side of whoever it's next to. */
+    free: Side[];
+    room: Area;
+}
+/** Where a conversation goes next to somebody: over its head if there's room for all of it, beside it if there isn't. When there
+ *  isn't enough room anywhere, it's where most of it can be. */
+export function beside(area: Area, p: Standing, { width, height }: { width: number; height: number }): Next {
+    const left = area.x + 8, top = area.y + 6, right = area.x + area.width - 8, bottom = area.y + area.height - 8, low = p.y - area.y > area.height / 2;
+    const over: Area = { x: left, y: top, width: right - left, height: p.y - p.tall - 14 - top }, after: Area = { x: p.x + p.half + 16, y: top, width: right - p.x - p.half - 16, height: bottom - top }, before: Area = { ...after, x: left, width: p.x - p.half - 16 - left };
+    const much = (r: Area): number => Math.min(width, Math.max(0, r.width)) * Math.min(height, Math.max(0, r.height));
+    const r = over.height >= height ? over : [after, before, over].reduce((most, r) => (much(r) > much(most) ? r : most)), w = Math.round(Math.min(width, r.width)), hh = Math.round(Math.min(height, r.height)), up = r === over || low;
+    const x = Math.round(r === over ? clamp(p.x - w / 2, left, right - w) : r === after ? r.x : r.x + r.width - w), y = Math.round(r === over ? r.y + r.height - hh : clamp(low ? p.y - hh : p.y - p.tall, top, bottom - hh));
+    const from = r === after ? x : left, to = r === before ? x + w : right;
+    return { x, y, width: w, height: hh, grows: up ? "up" : "down", free: [up ? "top" : "bottom", ...(r === after ? [] : ["left" as const]), ...(r === before ? [] : ["right" as const])], room: up ? { x: from, y: top, width: to - from, height: y + hh - top } : { x: from, y, width: to - from, height: bottom - y } };
 }

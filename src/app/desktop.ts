@@ -12,6 +12,7 @@
 import { BrowserWindow, globalShortcut, powerMonitor, screen } from "electron";
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions, WebContents } from "electron";
 import type { Agora } from "../core/agora.ts";
+import { readJson, writeJson } from "../core/files.ts";
 import { chatKey } from "../shared/types.ts";
 import type { Line, News, Point } from "../shared/types.ts";
 import { beside, holds, nearest, onScreen, roomFor } from "./room.ts";
@@ -20,9 +21,12 @@ import type { Area } from "./room.ts";
 const MAC = process.platform === "darwin", WINDOWS = process.platform === "win32";
 /** The window of one of them has room for what it says, over its head and on both sides. And that's where its feet are in there. */
 const OWN = { width: 800, height: 620 }, FEET = { x: 400, y: 594 };
-const TALK = { width: 420, height: 500 }, ASK = { width: 680, height: 470 };
-/** Around what's in the window of the conversation, there's room for its shadow. */
-const SHADOW = 24;
+const ASK = { width: 680, height: 470 };
+/** The small conversation, as long as the user hasn't made it bigger or smaller; and how small and how wide it can be. (What's said in it
+ *  doesn't get any wider than that.) */
+const TALK = { width: 412, height: 462 }, LEAST = { width: 340, height: 230 }, WIDEST = 780;
+/** Around it, there's room for its shadow. */
+const SHADOW = { top: 14, rest: 24 };
 /** That many can come out by themselves at the same time. With more, it's a crowd, and not news. */
 const VISITS = 3;
 // Over the other windows, but under the taskbar, the menus and the Dock. (On Windows, being right under the taskbar should also take
@@ -44,9 +48,15 @@ export interface Shell {
     icon(): Area | null;
     /** What every page of Agorable is opened with. */
     pages: { origin: string; preferences: BrowserWindowConstructorOptions["webPreferences"] };
+    /** Where it's written down how big the user wants the small conversation to be. */
+    file: string;
     /** For tests: nothing is seen, no key is taken, and the mouse is wherever a page says. */
     aside: boolean;
 }
+
+/** How big the small conversation is, once the user has pulled at it. height: only if that was changed too. Until then it's only as tall as
+ *  what's in it. */
+interface Big { width: number; height?: number }
 
 /** One of those windows, and the page in it. */
 class Soft {
@@ -118,6 +128,7 @@ export class Desktop {
     private o: Shell;
     private own = new Map<string, Own>();
     private small: Soft | null = null;
+    private big: Big | null;
     /** What that one shows; and with whom, when it's a conversation. */
     private mode: "ask" | "talk" | null = null;
     private where: string | null = null;
@@ -147,6 +158,7 @@ export class Desktop {
     constructor(a: Agora, o: Shell) {
         this.a = a;
         this.o = o;
+        this.big = readJson<Big>(o.file);
     }
 
     begin(): void {
@@ -415,7 +427,7 @@ export class Desktop {
 
     private little(): Soft {
         if (this.small && !this.small.gone) return this.small;
-        const s = this.small = new Soft(this.make("small.html", TALK), true);
+        const s = this.small = new Soft(this.make("small.html", ASK), true);
         // (what comes right after it's shown can be a part of that)
         const left = (): void => { if (!this.away && !this.o.aside && !s.gone && !s.win.isFocused()) void this.shut(); };
         s.win.on("blur", () => { if (Date.now() - this.shownAt > 200) left(); else setTimeout(left, 250); });
@@ -470,8 +482,11 @@ export class Desktop {
         if (this.where) this.own.get(this.where)?.tell("talks", false);
         this.where = who;
         s.tell("talks", true);
-        const at = this.a.out[who] ?? s.at, a = nearest(this.areas, at), wide = SHADOW - 8, { grows, ...bounds } = beside({ x: a.x - wide, y: a.y - 8, width: a.width + 2 * wide, height: a.height + 8 + wide }, { ...at, half: s.half - SHADOW + 6, tall: s.tall - SHADOW + 6 }, TALK);
-        void this.opens("talk", bounds, { where: who, grows, files });
+        // Its window reaches as far as the user could pull it, and lets everything through where it isn't. If the window itself changed size
+        // with every move of the mouse, what's in it would shake: Windows moves the window at once, and its page is drawn a moment later.
+        const at = this.a.out[who] ?? s.at, a = nearest(this.areas, at), { x, y, width, height, grows, free, room } = beside({ x: a.x + 8, y: a.y + 6, width: a.width - 16, height: a.height - 14 }, { ...at, half: s.half + 6, tall: s.tall + 6 }, { ...TALK, ...this.big });
+        const left = Math.max(room.x, x + width - WIDEST), right = Math.min(room.x + room.width, x + WIDEST);
+        void this.opens("talk", { x: left - SHADOW.rest, y: room.y - SHADOW.top, width: right - left + 2 * SHADOW.rest, height: room.height + SHADOW.top + SHADOW.rest }, { where: who, grows, files, free, size: { left: x - left + SHADOW.rest, width, height, fixed: !!this.big?.height }, least: LEAST, most: { width: WIDEST, height: room.height, left: SHADOW.rest, right: right - left + SHADOW.rest } });
     }
     /** Something was asked in the line, and that's who answers. It comes out from there. */
     private sent(who: string, from: Point): void {
@@ -529,6 +544,15 @@ export class Desktop {
             case "home": return this.done(String(d.where));
             // (it has said what it came for)
             case "leaves": return this.a.callBack(String(d.where));
+            case "sized": {
+                const who = this.where;
+                if (!d.width && !this.big) return;
+                this.big = d.width ? { width: Math.round(Number(d.width)), ...(d.height ? { height: Math.round(Number(d.height)) } : {}) } : null;
+                try { writeJson(this.o.file, this.big); } catch { /* then it's for as long as Agorable runs */ }
+                // (as it was at first: that may be somewhere else)
+                if (!this.big && who) { this.where = null; this.talk(who); }
+                return;
+            }
             case "settings": void this.shut(); this.o.front(); return this.o.tell("settings");
         }
         if (!own) return;

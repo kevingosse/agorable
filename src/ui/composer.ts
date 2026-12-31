@@ -80,7 +80,11 @@ export function composer({ id, placeholder, chips = [], beside, send }: { id: st
     });
     const pick = (): void => void bridge.pickFiles().then((f) => { tray.add(f); text.focus(); });
     const adds = button("Add files", "clip", (e) => { const more = there.brings?.(adds, box) ?? []; if (more.length) menu([{ label: "Files…", icon: "clip", act: pick }, ...more], near(e, { up: true })); else pick(); }, "add-file");
-    const el = h("form.composer", { onsubmit: (e: Event) => { e.preventDefault(); submit(); } }, from, tray.el, text, h("div.composer-row", adds, chips, h("span.grow"), beside, go));
+    const row = h("div.composer-row", adds, chips, h("span.grow"), beside, go), el = h("form.composer", { onsubmit: (e: Event) => { e.preventDefault(); submit(); } }, from, tray.el, text, row);
+    // (as much of it as there's room for: that depends on how long the names are)
+    const fits = (): void => { row.classList.remove("less", "least"); for (const x of ["less", "least"]) if ([...row.querySelectorAll(".chip > span")].some((s) => s.scrollWidth > s.clientWidth)) row.classList.add(x); };
+    new ResizeObserver(fits).observe(row);
+    new MutationObserver(fits).observe(row, { childList: true, characterData: true, subtree: true });
     el.querySelector(".add-file")!.setAttribute("type", "button");
     el.addEventListener("click", (e) => { if (e.target === el || (e.target as Element).classList.contains("composer-row")) text.focus(); });
     const shows = (b: Begun | null): void => {

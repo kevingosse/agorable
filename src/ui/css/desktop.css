@@ -27,11 +27,17 @@ body.out > .body > canvas { filter: drop-shadow(0 2px 3px rgba(20, 12, 30, .22))
 .crumb { position: absolute; width: 6px; height: 6px; margin: -3px; box-shadow: 0 0 0 1px rgba(43, 34, 51, .35); pointer-events: none; }
 
 /* ---------- the small conversation (small.ts) ---------- */
-.small-talk { position: absolute; left: 24px; right: 24px; bottom: 24px; display: flex; flex-direction: column; max-height: calc(100% - 38px); min-height: 170px; border-radius: 13px; background: var(--bg); color: var(--t1); box-shadow: 0 0 0 1px var(--line2), 0 8px 24px rgba(14, 8, 26, .36); container: app / inline-size; animation: small-talk .14s ease-out; } @keyframes small-talk { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+.small-talk { position: absolute; bottom: 24px; display: flex; flex-direction: column; min-height: 170px; border-radius: 13px; background: var(--bg); color: var(--t1); box-shadow: 0 0 0 1px var(--line2), 0 8px 24px rgba(14, 8, 26, .36); container: app / inline-size; animation: small-talk .14s ease-out; } @keyframes small-talk { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 .small-talk.down { bottom: auto; top: 14px; }
 .small-head { display: flex; align-items: center; gap: 7px; height: 42px; padding: 0 8px 0 16px; flex: none; font-size: 13px; }
-.small-head b, .small-head .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .small-head b { flex: 0 1 auto; } .small-head .dim { flex: 0 10 auto; } .small-head .btn { flex: none; }
-.small-talk .talk { flex: 0 1 auto; min-height: 0; } .small-talk .talk-log { flex: 0 1 auto; padding: 6px 16px 14px; } .small-talk .talk-foot { padding: 0 12px 12px; } .small-talk .talk-lines { gap: 13px; }
+.small-head b, .small-head .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .small-head b { flex: 0 1 auto; } .small-head .dim { flex: 0 1000 auto; } .small-head .btn { flex: none; } @container app (max-width: 350px) { .small-head .dim { display: none; } }
+.small-talk .talk { flex: 1 1 auto; min-height: 0; } .small-talk .talk-log { flex: 1 1 auto; padding: 6px 16px 14px; } .small-talk .talk-foot { padding: 0 12px 12px; } .small-talk .talk-lines { gap: 13px; }
+/* (where it's pulled: more on its outside, where there's nothing to click) */
+.small-edge { position: absolute; z-index: 7; touch-action: none; }
+.small-edge.top, .small-edge.bottom { left: 0; right: 0; height: 9px; cursor: ns-resize; } .small-edge.left, .small-edge.right { top: 0; bottom: 0; width: 9px; cursor: ew-resize; }
+.small-edge.top { top: -6px; } .small-edge.bottom { bottom: -6px; } .small-edge.left { left: -6px; } .small-edge.right { right: -6px; }
+.small-edge:is(.top, .bottom):is(.left, .right) { width: 18px; height: 18px; } .small-edge.top:is(.left, .right) { bottom: auto; } .small-edge.bottom:is(.left, .right) { top: auto; } .small-edge.left:is(.top, .bottom) { right: auto; } .small-edge.right:is(.top, .bottom) { left: auto; }
+.small-edge.top.left, .small-edge.bottom.right { cursor: nwse-resize; } .small-edge.top.right, .small-edge.bottom.left { cursor: nesw-resize; }
 
 /* ---------- the line that asks something, from any program ---------- */
 .ask { position: absolute; left: 24px; right: 24px; top: 104px; color: var(--t1); }
@@ -40,7 +46,7 @@ body.out > .body > canvas { filter: drop-shadow(0 2px 3px rgba(20, 12, 30, .22))
 .ask-line textarea { flex: 1; min-width: 0; min-height: 32px; max-height: 180px; padding: 4px 0; border: 0; background: none; resize: none; font-size: 16px; line-height: 24px; } .ask-line textarea:focus-visible { outline: none; } .ask-line textarea::placeholder { color: var(--t3); }
 .ask-line .whom { height: 32px; background: var(--a-soft); color: var(--t1); }
 .ask-line .add-file { height: 32px; color: var(--t3); }
-.ask-line .runs-on .chip { height: 32px; flex: none; } .ask-line .runs-on .chip:not(.never) { color: var(--t3); }
+.ask-line .runs-on .chip { height: 32px; flex: none; } .ask-line .runs-on .runs-with { max-width: 210px; } .ask-line .runs-on .chip:not(.never) { color: var(--t3); }
 .ask-hint { display: flex; align-items: center; gap: 5px; height: 32px; color: var(--t3); font-size: 12.5px; white-space: nowrap; } .ask-hint kbd { padding: 3px 5px; border-radius: 5px; background: var(--hover); } .ask-hint kbd + kbd, .ask-hint span + kbd { margin-left: 7px; }
 .ask-list { margin-top: 8px; padding: 5px; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line2), 0 8px 24px rgba(14, 8, 26, .3); } .ask-list:empty { display: none; }
 .ask-option { display: flex; align-items: center; gap: 9px; width: 100%; height: 36px; padding: 0 9px; border-radius: 8px; text-align: left; } .ask-option.on, .ask-option:hover { background: var(--hover); } .ask-option .dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

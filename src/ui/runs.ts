@@ -141,7 +141,7 @@ export function effortChip(d: Run, change: Change, { live = wouldBe(d), follows 
     const usual = comesTo(infoOf(d.harness), { model: d.model, effort: null }).effort;
     return h("button.chip.effort", { type: "button", title: "Effort", onclick: (e: MouseEvent) => menu([{ title: "Effort" },
         follows ? { label: usually(usual ? effortName(usual) : undefined), check: d.effort === null, act: () => change({ effort: null }) } : null,
-        ...all.map((x): Item => ({ label: effortName(x), check: live.effort === x && !(follows && d.effort === null), act: () => change({ effort: x }) }))], under(e)) }, live.effort ? effortName(live.effort) : "Default effort", down());
+        ...all.map((x): Item => ({ label: effortName(x), check: live.effort === x && !(follows && d.effort === null), act: () => change({ effort: x }) }))], under(e)) }, h("span", live.effort ? effortName(live.effort) : "Default effort"), down());
 }
 
 export function permissionsChip(d: Pick<Run, "harness" | "model" | "permissions">, change: (x: { permissions: Permissions | null }) => void, { live, follows = false }: { live?: Pick<Used, "permissions">; follows?: boolean } = {}): HTMLElement {
@@ -149,5 +149,5 @@ export function permissionsChip(d: Pick<Run, "harness" | "model" | "permissions"
     return h("button.chip.permissions", { type: "button", class: is, title: is === "edits" && chosen === "auto" && real(chosen) === is ? "No Auto with this model" : PERMISSIONS[is].note, onclick: (e: MouseEvent) => menu([{ title: "Permissions" },
         follows ? { label: usually(PERMISSIONS[real(settings.permissions)].name), check: d.permissions === null, act: () => change({ permissions: null }) } : null,
         ...(Object.keys(PERMISSIONS) as Permissions[]).filter((p) => real(p) === p).map((p): Item => ({ label: PERMISSIONS[p].name, tip: PERMISSIONS[p].note, check: is === p && !(follows && d.permissions === null), danger: p === "never", act: () => change({ permissions: p }) }))], under(e, 0.5)) },
-        PERMISSIONS[is].name, down());
+        h("span", PERMISSIONS[is].name), down());
 }

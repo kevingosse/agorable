@@ -398,6 +398,9 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
 .composer textarea:focus-visible { outline: none; }
 textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .composer-row { display: flex; align-items: center; gap: 4px; margin: 6px 0 0 -6px; }
+/* (without enough room for all of it, see composer.ts: whose model it is goes first, then the arrows, and then the end of its name) */
+.composer-row .chip { flex: 0 1 auto; min-width: 26px; } .composer-row .chip.runs-with { flex-shrink: 1000; min-width: 60px; } .chip.runs-with { min-width: 0; } .runs-on .chip > span { overflow: hidden; text-overflow: ellipsis; } .runs-on .chip .icon { flex: none; }
+.composer-row.less .brand, .composer-row.least .runs-on .icon { display: none; } .composer-row.less .runs-on .chip { gap: 3px; padding: 0 6px; } .composer-row.least { gap: 2px; } .composer-row.least .runs-on .chip { padding: 0 5px; }
 .chip.still, .chip.still:hover { background: none; color: var(--t3); cursor: inherit; }
 .chip.to { background: var(--hover); color: var(--t1); font-weight: 500; }
 .chip.to:hover { background: var(--press); }
