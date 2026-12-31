@@ -24,7 +24,7 @@ function nameOf(at: string): string {
     return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-/** s: the one to change. Null: another one. then: what comes back once it's done. */
+/** s: the one to change. Null: another one. then: what comes back after it. */
 export function sourceSheet(s: SourceInfo | null = null, then: () => void = close): void {
     let found: Pick<Source, "at" | "speaks" | "models" | "is"> | null = null, looking = false, words = "";
     const picked = new Map<string, LentModel>(s?.models.map((m) => [m.id, m]) ?? []);

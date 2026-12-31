@@ -12,7 +12,8 @@ import { button, fill, h, icon, paint } from "./dom.ts";
 import * as home from "./home.ts";
 import { kit } from "./kit.ts";
 import { accentOf, anyBody, choices, still as picture } from "./look.ts";
-import { installed, runChips, usual } from "./runs.ts";
+import { runChips } from "./chips.ts";
+import { canRun, usual } from "./runs.ts";
 import type { Run } from "./runs.ts";
 import { freshName, toneField } from "./sheets.ts";
 import { ask, chats, failed, people } from "./state.ts";
@@ -43,7 +44,7 @@ export function start(id: string): void {
     const c = chats.get(id);
     if (!c) return;
     if (!making.has(id)) {
-        const { harness, model, effort, permissions } = c, on = installed().some((x) => x.id === harness) ? null : usual();
+        const { harness, model, effort, permissions } = c, on = canRun(c) ? null : usual();
         making.set(id, { name: freshName(), job: "", role: "", personality: "", on: on ?? { harness, model, effort, permissions }, look: null, notes: [], left: "", is: "reading", why: "" });
         void read(id);
     }

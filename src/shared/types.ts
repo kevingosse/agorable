@@ -261,8 +261,10 @@ export interface HarnessInfo {
     models: Model[];
     /** What it runs on when nobody says which: that's as the user has set it up there. Null: nobody can say. */
     usual: { model: string; effort: string | null } | null;
-    /** Null when it isn't on this computer. */
+    /** Null when it isn't on this computer, or when nobody has looked for it: that's only done for those that are used. */
     version: string | null;
+    /** The user has set it up, or has added the extension that brings it. The others are only there to be added. */
+    used: boolean;
     /** Where to get it. */
     site: string;
     /** The variable that tells it to have its settings and its sign-in somewhere else. Null: it can't. */
@@ -335,6 +337,8 @@ export interface SourceInfo extends Source {
     here: boolean;
     /** The user has added it. */
     added: boolean;
+    /** They have, or they've set it up: that's for what's on this computer already. The others are only there to be added. */
+    used: boolean;
     /** Whether it answers. (Those that aren't here are only asked when there's something to ask) */
     on: boolean;
     /** Whether it can be started from here. */
@@ -360,6 +364,9 @@ export interface Settings {
     permissions: Permissions;
     /** By program: where it has its settings and its sign-in, when that isn't where it always does. */
     configs: Record<string, string>;
+    /** What the user has set up to run on, of what Agorable knows by itself: its programs, and what runs models on this computer. (All
+     *  else that they've added is an extension, or one of the sources) */
+    providers: string[];
     /** What the user is told about when the window isn't in front. mine: what's said to them, and what needs their OK. */
     tell: "all" | "mine" | "nothing";
     sound: boolean;
@@ -399,6 +406,8 @@ export interface Snapshot {
     settings: Settings;
     harnesses: HarnessInfo[];
     sources: SourceInfo[];
+    /** Pictures of programs, as data: addresses, in one colour. Those that aren't there have none, or it isn't known yet. */
+    marks: Record<string, string>;
     assistants: (Assistant & { live: Live })[];
     rooms: RoomInfo[];
     chats: (Chat & { live: Live })[];
@@ -523,6 +532,7 @@ export type News =
     /** One of the programs came or went, or has told which models it can run on. */
     | { type: "harnesses"; harnesses: HarnessInfo[] }
     | { type: "sources"; sources: SourceInfo[] }
+    | { type: "marks"; marks: Record<string, string> }
     /** That one doesn't answer without a key, and only the user should have that in their hands. */
     | { type: "wants-key"; id: string }
     /** How the program is that was started ahead, for the next thing that's asked. Null: there's none any more. why: it ended by itself. */

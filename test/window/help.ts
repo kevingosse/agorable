@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { _electron } from "playwright-core";
 import type { Page } from "playwright-core";
 import { harnesses, saysWhere } from "../../src/core/harnesses.ts";
-import { folder, remove, runs, until } from "../help.ts";
+import { folder, remove, runs, setUp, until } from "../help.ts";
 import type { Entry } from "../help.ts";
 
 const ROOT = path.join(import.meta.dirname, "../..");
@@ -28,9 +28,11 @@ export function pretend(home: string, id = "claude"): string {
 export const nowhere = (home: string): string => { const dir = path.join(home, "nowhere"); fs.mkdirSync(dir, { recursive: true }); return dir; };
 const file = (dir: string, id: string): string => path.join(dir, process.platform === "win32" ? `${id}.cmd` : id);
 
-/** on: which programs there are, Claude Code if that isn't said. */
-export async function start(o: { home?: string; on?: string[]; trust?: "known" | "asks"; env?: Record<string, string> } = {}) {
+/** on: which programs there are, Claude Code if that isn't said. providers: what's set up, all of those if that isn't said. null: Agorable
+ *  finds that out by itself, as from an older version. */
+export async function start(o: { home?: string; on?: string[]; trust?: "known" | "asks"; env?: Record<string, string>; providers?: string[] | null } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl"), errors: string[] = [];
+    if (o.providers !== null) setUp(home, o.providers ?? [...(o.on ?? ["claude"]), "ollama", "lmstudio"]);
     // (a stand-in that writes down what it's told does that in a home of its own, not in that of whoever runs this. That one's a
     // folder of the tests already: see ../help.ts)
     const env = { ...process.env, AGORABLE_HOME: home, COPILOT_HOME: path.join(home, "copilot"), GROK_HOME: path.join(home, "grok"), ...Object.fromEntries(harnesses.map(({ info: { id } }) => [saysWhere(id), (o.on ?? ["claude"]).includes(id) ? pretend(home, id) : file(nowhere(home), id)])), PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", AGORABLE_ASIDE: "1", AGORABLE_STAYS: "30000", ...o.env } as Record<string, string>;
@@ -95,6 +97,17 @@ export async function chips(page: Page, model: string, effort: string | null, pe
 }
 /** What can be picked in the menu that's open. */
 export const labels = (page: Page): Promise<string[]> => page.locator(".menu-item .menu-label").allInnerTexts();
+/** In the one that a model is picked from: all that's set up, and what the one has that's looked at. */
+export const shelves = (page: Page): Promise<string[]> => page.locator('.picker [role="tab"] .menu-label').allInnerTexts();
+export const choices = (page: Page): Promise<string[]> => page.locator('.picker [role="option"] .menu-label').allInnerTexts();
+/** Another model is picked. from: of that one. */
+export async function pick(page: Page, model: string, from = "", inside = ".composer"): Promise<void> {
+    await page.click(`${inside} .chip.runs-with`);
+    if (from) await page.click(`.picker [role="tab"]:has(.menu-label:text-is("${from}"))`);
+    await page.click(`.picker [role="option"]:has(.menu-label:text-is("${model}"))`);
+}
+/** The user comes back to the window, after something was done elsewhere. */
+export const comesBack = (page: Page): Promise<unknown> => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
 /** For page.evaluate: what of those who move can't be seen, because it's past the edge of what it's drawn on, of something around it, or of the window. */
 export const cut = (): string[] => [...document.querySelectorAll<HTMLCanvasElement>(".body canvas")].flatMap((c) => {

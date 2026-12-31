@@ -10,10 +10,11 @@ import "./css/base.css";
 import "./css/app.css";
 import "./css/desktop.css";
 import { Body, caretOf } from "./bodies.ts";
-import { button, fill, h, icon, paint } from "./dom.ts";
+import { button, fill, h, icon, menusFit, paint } from "./dom.ts";
 import { Tray } from "./files.ts";
 import { accentOf, face, stamp } from "./look.ts";
-import { keepUsual, runChips, usual } from "./runs.ts";
+import { runChips } from "./chips.ts";
+import { keepUsual, usual } from "./runs.ts";
 import { ask, awake, begin, bridge, chatAt, chats, mac, on, people, read, rooms, settings, whatIsRead } from "./state.ts";
 import type { Person } from "./state.ts";
 import { Talk } from "./talk.ts";
@@ -26,8 +27,11 @@ import type { RoomInfo } from "../shared/types.ts";
 const desk = bridge.desk;
 /** What's shown now. */
 let shown: { where: string | null; focus(): void; dispose(): void; near?(n: object): void } | null = null;
-is({ view: () => shown?.where ?? "", show: (where) => desk("show", { where }), terminal: (where) => desk("show", { where }) });
+is({ view: () => shown?.where ?? "", show: (where) => desk("show", { where }), terminal: (where) => desk("show", { where }), providers: () => desk("providers") });
 whatIsRead((where) => where === shown?.where);
+/** What of this window is on the screen. */
+let room: Edges | null = null;
+menusFit(() => room ?? { left: 0, top: 0, right: innerWidth, bottom: innerHeight });
 await begin();
 
 // ---------- the line ----------
@@ -212,6 +216,7 @@ on("error", (text) => { const el = h("div.toast", { role: "status" }, text); doc
 const drawn = (): Promise<unknown> => (document.hidden ? Promise.resolve() : Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 200))]));
 bridge.onDesk((what, data) => {
     const d = (data ?? {}) as Record<string, any>;
+    if (d.room) room = d.room as Edges;
     if (what === "clear" || what === "ask" || what === "talk") {
         shown?.dispose();
         shown = null;

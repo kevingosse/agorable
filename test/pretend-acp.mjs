@@ -12,6 +12,7 @@
 //   apart     it has a place of its own for what it's told about itself
 //   old       it has modes and models, and no list of options
 //   thinks    how hard it thinks can be chosen
+//   models    others than its own, as [id, name]: the first one's what it's set up for
 //   ways      how one signs in, instead of the usual three
 //   wrong     what it says no with to every conversation
 //   stays     it doesn't end when nobody needs it any more, nor does what it has started
@@ -41,13 +42,13 @@ if (args.includes("login")) {
 }
 
 // (each in a file of its own: several of these run at once, and one that's half written can't be read)
-const talks = `${process.env.PRETEND_JOURNAL}.sessions`, fileOf = (id) => path.join(talks, `${id}.json`), known = (id) => (fs.existsSync(fileOf(id)) ? JSON.parse(fs.readFileSync(fileOf(id), "utf8")) : null), keep = (all) => { fs.mkdirSync(talks, { recursive: true }); fs.writeFileSync(fileOf(session), JSON.stringify(all)); };
+const talks = `${process.env.PRETEND_JOURNAL}.talks`, fileOf = (id) => path.join(talks, `${id}.json`), known = (id) => (fs.existsSync(fileOf(id)) ? JSON.parse(fs.readFileSync(fileOf(id), "utf8")) : null), keep = (all) => { fs.mkdirSync(talks, { recursive: true }); fs.writeFileSync(fileOf(session), JSON.stringify(all)); };
 const send = (m) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`), open = new Map();
 let asked = 0, session = null, its = null, server = null, working = null, part = randomUUID(), title = false;
 const update = (what) => send({ method: "session/update", params: { sessionId: session, update: what } });
 const text = (sessionUpdate, words) => update({ sessionUpdate, messageId: part, content: { type: "text", text: words } });
 
-const MODES = [["careful", "Careful"], ["quick", "Quick"], ["https://example.com/modes#free", "Free"]], MODELS = [["default", "Whatever is best"], ["nova-2", "Nova 2"], ["nova-2-mini", "Nova 2 mini"]], set = { mode: "careful", model: "nova-2", loud: false, depth: "low" };
+const MODES = [["careful", "Careful"], ["quick", "Quick"], ["https://example.com/modes#free", "Free"]], MODELS = how.models ?? [["default", "Whatever is best"], ["nova-2", "Nova 2"], ["nova-2-mini", "Nova 2 mini"]], set = { mode: "careful", model: how.models?.[0][0] ?? "nova-2", loud: false, depth: "low" };
 const its_ = () => (how.old ? { modes: { currentModeId: set.mode, availableModes: MODES.map(([id, name]) => ({ id, name })) }, models: { currentModelId: set.model, availableModels: MODELS.map(([modelId, name]) => ({ modelId, name })) } }
     : { configOptions: [
         { id: "how", category: "mode", name: "How it works", type: "select", currentValue: set.mode, options: MODES.map(([value, name]) => ({ value, name })) },

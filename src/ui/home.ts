@@ -19,7 +19,7 @@ import { programOf } from "./runs.ts";
 import * as sheets from "./sheets.ts";
 import { sourceSheet } from "./source.ts";
 import * as side from "./side.ts";
-import { listedSheet } from "./listed.ts";
+import { providersSheet } from "./providers.ts";
 import { get, looks, Slot } from "./slot.ts";
 import { ask, awake, bridge, chatAt, cmd, extensions, guests, isThere, lines, mac, members, on, out, people, read, roomAt, settings, sources, unread, whatIsRead } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
@@ -50,15 +50,16 @@ const room = () => roomAt(at);
 const chat = () => chatAt(at);
 
 export function build(root: HTMLElement): void {
-    there.is({ view, show, terminal, card, personMenu, lifts, room: sheets.room, source: (s) => sourceSheet(s), program: (then, back) => listedSheet((id) => { sheets.close(); then?.(id); }, back), turnsOn: (x) => sheets.turnOn(x), offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
+    const manage = (): void => { sheets.leave(); providersSheet(); };
+    there.is({ view, show, terminal, card, personMenu, lifts, room: sheets.room, source: (s) => { sheets.leave(); sourceSheet(s); }, providers: manage, turnsOn: (x) => { sheets.leave(); sheets.turnOn(x); }, offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
     head = h("header.head", { data: { drag: "" } });
     main = h("main.pane");
     app = h("div.app", side.build(), main);
     bar = new Bar(() => front);
     root.append(h("div.window", bar.el, app, pages));
     around.where = () => (isThere(at) ? at : null);
-    around.go = (where) => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); sheets.close(); show(where); };
-    around.draft = (to, text, by) => { if (to !== "new" && !isThere(to)) throw new Error(`There's no conversation called "${to}".`); sheets.close(); draftTo(to, text, by); };
+    around.go = (where) => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); sheets.closeAll(); show(where); };
+    around.draft = (to, text, by) => { if (to !== "new" && !isThere(to)) throw new Error(`There's no conversation called "${to}".`); sheets.closeAll(); draftTo(to, text, by); };
     on("extensions", follow);
     whatIsRead((where) => where === at && !front && kind === "talk" && document.hasFocus());
     window.addEventListener("focus", () => { if (kind === "talk" && !front) read(at); });
@@ -81,14 +82,15 @@ export function build(root: HTMLElement): void {
     on("look", () => { if (kind === "asleep" || kind === "other") open(at, undefined, false); else dressHead(); });
     on("error", (text) => toast(text));
     // (an assistant has added it, and the key is between that service and the user)
-    on("wants-key", (id) => { const s = sources.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name} needs a key: Settings, Other services`); else sourceSheet(s); });
+    on("wants-key", (id) => { const s = sources.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name} needs a key: Settings, Providers`); else sourceSheet(s); });
     on("day", () => page?.refresh?.());
     bridge.problem(toast);
     bridge.onDesk((what, data) => {
         if (what === "over") comesOver(data as Parameters<typeof comesOver>[0]);
         else if (what === "dropped") isDropped();
         else if (what === "picture") bridge.desk("picture", { who: data as string, at: pictureOf(data as string) });
-        else if (what === "settings") { tab(null); sheets.settingsSheet(); }
+        else if (what === "settings") { tab(null); sheets.leave(); sheets.settingsSheet(); }
+        else if (what === "providers") { tab(null); manage(); }
     });
     bridge.go((where, begun) => {
         const to = where !== null && (where === "new" || isThere(where)) ? where : at;

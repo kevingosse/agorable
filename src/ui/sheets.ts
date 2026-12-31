@@ -4,8 +4,9 @@
 
 // The few forms: somebody new, or another name and body; a room and its settings; letting somebody go; and the settings.
 
-import { ahead, arrows, fill, h, icon, list, menu, near, paint, redraws } from "./dom.ts";
+import { ahead, arrows, fill, h, icon, list, menu, paint, redraws, under } from "./dom.ts";
 import type { Items } from "./dom.ts";
+import { effortChip, modelChip, permissionsChip, runChips } from "./chips.ts";
 import * as easel from "./easel.ts";
 import * as extensions from "./extensions.ts";
 import { around } from "./frames.ts";
@@ -15,13 +16,13 @@ import type { Idea } from "./ideas.ts";
 import { freshColor } from "../shared/looks.ts";
 import { OWLS } from "../shared/owl.ts";
 import { accentOf, anyBody, brought as places, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
-import { effortChip, infoOf, installed, keepUsual, modelChip, permissionsChip, programOf, runChips, starter, toGet, usual } from "./runs.ts";
+import { providersSheet } from "./providers.ts";
+import { canRun, emblem, keepUsual, programOf, usual, without } from "./runs.ts";
 import type { Run } from "./runs.ts";
-import { sourceSheet } from "./source.ts";
 import { undress } from "./slot.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, Brought, Chat, ExtensionInfo, HarnessInfo, RoomInfo, Settings, SourceInfo, Time } from "../shared/types.ts";
+import type { Assistant, Brought, Chat, ExtensionInfo, RoomInfo, Settings, Time } from "../shared/types.ts";
 import { pressed, written } from "../shared/keys.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
@@ -29,14 +30,26 @@ import { lentOf, roomKey } from "../shared/types.ts";
 
 // ---------- a dialog ----------
 
-let sheet: { wrap: HTMLElement; from: Element | null; off?: () => void } | null = null;
+interface Sheet { wrap: HTMLElement; from: Element | null; off?: () => void }
+let sheet: Sheet | null = null;
+/** One that was left for another: it comes back after that, as it was. */
+let left: { sheet: Sheet; top: number; at: Element | null } | null = null;
+/** What's opened next doesn't take its place for good. */
+export function leave(): void {
+    if (!sheet || left) return;
+    left = { sheet, top: sheet.wrap.firstElementChild!.scrollTop, at: document.activeElement };
+    sheet.wrap.remove();
+    sheet = null;
+}
+function ends(): void { const was = sheet; sheet = null; was?.off?.(); was?.wrap.remove(); }
 export function open(title: string, body: HTMLElement, buttons: (HTMLElement | null)[], { width = 560, cls = "" } = {}): HTMLElement {
-    close();
+    const from = sheet ? sheet.from : document.activeElement;
+    ends();
     const el = h("div.sheet", { class: cls, role: "dialog", "aria-modal": "true", "aria-label": title, style: { width: `${width}px` } }, h("h2", title), body, h("footer.sheet-foot", buttons));
     // (a click that just misses it doesn't throw away what was typed)
     let typed = false;
     const wrap = h("div.sheet-wrap", { oninput: () => { typed = true; }, onpointerdown: (e: Event) => { const out = el.querySelector(".cancels"); if (e.target !== wrap) return; if (!typed || !out) return close(); out.classList.remove("here-it-is"); requestAnimationFrame(() => out.classList.add("here-it-is")); } }, el);
-    sheet = { wrap, from: document.activeElement };
+    sheet = { wrap, from };
     document.body.append(wrap);
     // (Tab stays in the dialog)
     document.querySelector<HTMLElement>(".window")!.inert = true;
@@ -49,13 +62,23 @@ export function open(title: string, body: HTMLElement, buttons: (HTMLElement | n
 export const whenClosed = (fn: () => void): void => { sheet!.off = fn; };
 export function close(): void {
     if (!sheet) return;
-    const { wrap, from, off } = sheet;
-    sheet = null;
-    off?.();
-    wrap.remove();
+    const { from } = sheet;
+    ends();
+    if (left) {
+        const { top, at } = left;
+        sheet = left.sheet;
+        left = null;
+        document.body.append(sheet.wrap);
+        const el = sheet.wrap.firstElementChild!;
+        el.scrollTop = top;
+        (at?.isConnected ? at as HTMLElement : el.querySelector<HTMLElement>("[data-first]"))?.focus({ preventScroll: true });
+        return;
+    }
     document.querySelector<HTMLElement>(".window")!.inert = false;
     if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
 }
+/** What comes now is somewhere else in the window. */
+export function closeAll(): void { left?.sheet.off?.(); left = null; close(); }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } });
 
 const field = (label: string, ...inside: (HTMLElement | null)[]): HTMLElement => h("div.field", h("span.field-label", label), inside);
@@ -78,13 +101,13 @@ function choice<T>(options: [T, string][], value: T, change: (v: T) => void): HT
 /** On or off. */
 const toggle = (name: string, is: boolean, change: (is: boolean) => void): HTMLElement => h("button.switch", { type: "button", role: "switch", "aria-checked": String(is), "aria-label": name, onclick: () => change(!is) }, h("i"));
 const BIN = mac ? "Trash" : "recycle bin";
-/** Something that's gone after that. */
-function sure(title: string, words: string, yes: string, act: () => void): void {
-    open(title, h("p", words), [h("button.btn", { onclick: close, data: { first: "" } }, "Cancel"), h("button.btn.danger", { onclick: () => { close(); act(); } }, yes)], { width: 400 });
+/** Something that's gone after that. back: where that was asked for, when it's a sheet too. */
+export function sure(title: string, words: string, yes: string, act: () => void, back: () => void = close): void {
+    open(title, h("p", words), [h("button.btn", { onclick: back, data: { first: "" } }, "Cancel"), h("button.btn.danger", { onclick: () => { close(); act(); if (back !== close) back(); } }, yes)], { width: 400 });
 }
 
 /** A path that fits on one line: how it begins, and above all how it ends. */
-function inShort(folder: string, long = 46): string {
+export function inShort(folder: string, long = 46): string {
     const all = folder.split(/(?<=[\\/])/);
     let out = 0;
     while (all.length - out > 2 && folder.length - all.slice(1, 1 + out).join("").length > long) out++;
@@ -95,7 +118,7 @@ export function folderChip(folder: string | null, change: (folder: string | null
     const others = [...new Set([...people.values()].flatMap((p) => p.folder ?? []))].filter((f) => f !== folder).slice(0, 6);
     const items = (): Items => [{ label: "None", icon: "close", act: () => change(null) }, others.length ? "-" : null, ...others.map((f) => ({ label: inShort(f), icon: "folder" as const, act: () => change(f) })), "-",
         { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) change(f); }); } }];
-    return h("button.chip.folder", { type: "button", title: folder ?? "", onclick: (e: MouseEvent) => menu(items(), near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top > innerHeight * 0.6 })) }, icon("folder", 14), h("span", folder ? inShort(folder, long) : "None"), icon("down", 12));
+    return h("button.chip.folder", { type: "button", title: folder ?? "", onclick: (e: MouseEvent) => menu(items(), under(e, 0.6)) }, icon("folder", 14), h("span", folder ? inShort(folder, long) : "None"), icon("down", 12));
 }
 
 /** Its own options and environment. For few people. */
@@ -171,7 +194,7 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
     let known = brought?.known ?? null;
     const drawAlong = (): void => { along.hidden = !known || !d.folder || d.ownMemory; if (known) along.textContent = `Copies ${known.many ? `${known.many} ${known.many === 1 ? "memory" : "memories"}` : "the memory"} of ${known.from}`; };
     const drawFolder = (): void => { fill(folder, folderChip(d.folder, (f) => { d.folder = f; known = null; if (f) void ask.movesIn(f).then((b) => { if (d.folder === f) { known = b.known; drawAlong(); } }); if (f && !d.job) { d.job = job.value = f.split(/[\\/]/).filter(Boolean).pop() ?? ""; label(); } drawFolder(); })); drawAlong(); };
-    const drawModel = (): void => fill(model, ...runChips(d, (x) => { Object.assign(d, x); dress(); drawModel(); label(); }, { follows: true }));
+    const drawModel = (): void => { const now = h("div", runChips(d, (x) => { Object.assign(d, x); dress(); drawModel(); label(); }, { follows: true })); if (now.innerHTML !== model.innerHTML) fill(model, ...now.childNodes); };
     const drawRooms = (): void => fill(where, [...rooms.values()].map((r) => h("button.chip", { type: "button", class: into.has(r.id) ? "on" : "", "aria-pressed": String(into.has(r.id)), onclick: () => { if (!into.delete(r.id)) into.add(r.id); drawRooms(); } }, r.name)));
     dress(); drawFolder(); drawModel(); drawRooms(); label();
 
@@ -183,6 +206,13 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
             field("Awake", choice<boolean>([[false, "When needed"], [true, "Always"]], d.always, (v) => { d.always = v; })),
             idea?.project || brought ? null : works, rooms.size ? field("Rooms", where) : null, field("Model", model), why.el]));
     open(who ? who.name : "New assistant", form, [who || !people.size ? null : h("button.btn.to-ideas", { onclick: ideas }, icon("reply", 14), "Ideas"), h("span.grow"), cancel(), go], { width: 660, cls: "wide" });
+    // (it may be left for a moment, to set up something to run on, or to remove what this one was going to run on)
+    whenClosed(on("cast", (what) => {
+        if (what || who) return;
+        const now = canRun(d) ? null : usual();
+        if (now) { Object.assign(d, { harness: now.harness, model: lentOf(now.model) ? now.model : "default", effort: null }); dress(); label(); }
+        drawModel();
+    }));
 
     function save(): void { ask.change(who!.id, { name: d.name, species: d.species, coat: d.coat }); close(); }
     async function create(): Promise<void> {
@@ -271,8 +301,8 @@ export function turnOn(x: ExtensionInfo, back?: () => void): void {
     undress(turnOn, true);
     whenClosed(() => undress(turnOn, false));
 }
-export function removeExtension(x: ExtensionInfo): void {
-    sure(`Remove ${x.name}?`, `Its folder goes to the ${BIN}.`, "Remove", () => ask.removeExtension(x.id));
+export function removeExtension(x: ExtensionInfo, back?: () => void): void {
+    sure(`Remove ${x.name}?`, [x.runsOn && without(x.id), `Its folder goes to the ${BIN}.`].filter(Boolean).join(" "), "Remove", () => ask.removeExtension(x.id), back);
 }
 
 // ---------- at set times ----------
@@ -343,22 +373,6 @@ function keysField(): HTMLElement {
     return el;
 }
 
-/** One of those programs: a click says where it has its settings, if that can be somewhere else. */
-function program(x: HarnessInfo): HTMLElement {
-    const { [x.id]: at, ...others } = settings.configs, put = (to?: string): void => ask.set({ configs: to ? { ...others, [x.id]: to } : others });
-    return !x.config ? h("span.btn.small.only", x.program) : h("button.btn.small", { onclick: (e: MouseEvent) => menu([{ title: "Config folder" }, { label: "Default", check: !at, act: () => put() }, at ? { label: inShort(at, 30), tip: at, check: true } : null, "-",
-        { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) put(f); }); } }], near(e)) }, x.program);
-}
-/** Models that don't come with one of those programs. */
-function models(row: Row): (HTMLElement | null)[] {
-    const here = sources.filter((s) => s.here && !s.added), added = sources.filter((s) => s.added), many = (s: SourceInfo): string => { const n = s.models.filter((m) => m.tools && !m.away).length; return `${n || "No"} model${n === 1 ? "" : "s"}`; };
-    return [
-        ...here.map((s) => row(s.name, !s.on && s.starts ? starter(s) : h("span.dim.is", s.on ? many(s) : "Not running"))),
-        here.some((s) => s.models.length) ? row("Context of local models", choice<number>([[16_384, "16k"], [32_768, "32k"], [65_536, "64k"], [131_072, "128k"]], settings.room, (room) => ask.set({ room }))) : null,
-        row("Other services", h("div.chips", added.map((s) => h("button.btn.small", { title: s.at, onclick: () => sourceSheet(s, settingsSheet) }, s.speaks.length ? null : icon("warn", 13), s.name)), h("button.btn.small", { onclick: () => sourceSheet(null, settingsSheet) }, icon("plus", 13), "Add…"))),
-    ];
-}
-
 declare const VERSION: string, HOMEPAGE: string;   // (see build.mjs)
 let next: { home: string; title: string; owl: string }[] = [];
 let starts: boolean | null = null, within: boolean | null = null;
@@ -369,9 +383,9 @@ export function settingsSheet(): void {
     const chats = (x: Partial<Run>): void => keepUsual({ ...usual()!, ...x });
     const draw = (): void => redraws(body, () => fill(body,
         row("Look", choice<Settings["look"]>([["system", "System"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
-        row("Programs", h("div.chips", installed().map(program), h("button.btn.small", { onclick: (e: MouseEvent) => toGet(near(e, { right: true }), settingsSheet, settingsSheet) }, icon("plus", 13), "Add…")), installed().filter((x) => settings.configs[x.id]).map((x) => `${x.program}: ${inShort(settings.configs[x.id]!, 30)}`).join(", ")),
-        ...models(row),
-        installed().length ? row("New chats", h("div.chips", modelChip(usual()!, chats, { follows: true }), effortChip(usual()!, chats, { follows: true }))) : null,
+        row("Providers", h("div.chips", harnesses.filter((x) => x.used).map((x) => h("span.prov-small", { title: x.program }, emblem(x.id, 17))), sources.map((s) => h("span.prov-small", { title: s.name }, emblem(s, 17))), h("button.btn.small", { onclick: () => providersSheet(settingsSheet) }, "Manage…"))),
+        sources.some((s) => s.here && !s.added && s.models.length) ? row("Context of local models", choice<number>([[16_384, "16k"], [32_768, "32k"], [65_536, "64k"], [131_072, "128k"]], settings.room, (room) => ask.set({ room }))) : null,
+        usual() ? row("New chats", h("div.chips", modelChip(usual()!, chats, { follows: true }), effortChip(usual()!, chats, { follows: true }))) : null,
         row("Permissions", permissionsChip({ harness: "", model: "", permissions: settings.permissions }, ({ permissions }) => ask.set({ permissions: permissions ?? "auto" }))),
         switched("Chats offer to become assistants", settings.offers, (offers) => ask.set({ offers })),
         row("Notifications", choice<Settings["tell"]>([["mine", "For me"], ["all", "All"], ["nothing", "None"]], settings.tell, (tell) => ask.set({ tell }))),

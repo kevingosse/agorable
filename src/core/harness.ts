@@ -202,7 +202,7 @@ export type Once = Launch & {
 };
 
 export interface Harness {
-    info: Omit<HarnessInfo, "version">;
+    info: Omit<HarnessInfo, "version" | "used">;
     /** The ways it can ask a model something that isn't on its own plan, the best first. None: it only runs on its own. */
     asks?: Speech[];
     /** Its version, or null when it isn't there. */

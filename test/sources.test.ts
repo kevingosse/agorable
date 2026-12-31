@@ -202,7 +202,7 @@ test("a service with a key: it's given to nobody but the service", async () => {
     await assert.rejects(t.a.sourceAt(`${p.at}/elsewhere`, KEY), /Something answers there, but it doesn't run models\./);
     const is = await t.a.sourceAt(`${p.at.replace("http://", "")}/api/v1/messages`, KEY);
     assert.deepEqual([is.at, is.speaks, is.is, is.models.map((m) => [m.id, m.name, m.tools, m.room, m.price ?? null])], [`${p.at}/api/v1`, ["messages", "responses", "chat/completions"], undefined, [["sweet/cake-4", "Sweet: Cake 4", true, 200_000, [0.3, 1.2]], ["sweet/nothing", "sweet/nothing", true, 131_072, [0, 0]], ["sweet/talker", "sweet/talker", false, 131_072, null]]]);
-    const id = t.a.keepSource({ id: null, name: "Sweets", ...is, models: is.models.slice(0, 1) }, KEY);
+    const id = await t.a.keepSource({ id: null, name: "Sweets", ...is, models: is.models.slice(0, 1) }, KEY);
     assert.deepEqual([id, kept.get(id), t.a.snapshot().sources.map((s) => [s.name, s.key, s.added])], ["sweets", `${p.at} ${KEY}`, [["Sweets", true, true]]]);
     const boo = t.a.hatch({ name: "Boo", model: "sweet/cake-4@sweets" });
     t.a.write(boo, "!ask Which cake?\n!sh node -e \"console.log(JSON.stringify(process.env))\"\n!say Done.");
@@ -228,9 +228,7 @@ test("a service with a key: it's given to nobody but the service", async () => {
     await t.idle(boo);
     t.a.dropSource(id);
     assert.deepEqual([kept.get(id), t.a.snapshot().sources], [null, []]);
-    t.a.write(boo, "!ask Anybody?");
-    await until(() => t.a.live(boo).line === "That model isn't in the settings any more.");
-    t.a.stop(boo);
+    // (whoever was awake on it has nothing to go on with)
     await until(() => t.a.live(boo).status === "asleep");
     t.a.wake(boo);
     assert.equal(t.lines(boo).at(-1)!.text, "The model sweet/cake-4 came from somewhere that isn't in the settings any more.");
@@ -241,8 +239,8 @@ test("whoever asks somebody far away may be told what their program usually is, 
     are();
     await using t = await agora({ on: [claude, codex, copilot] });
     const far = { id: null, name: "Far", at: "https://example.com/v1", speaks: ["messages", "responses"], models: [{ id: "cake", name: "Cake", room: 200_000, tools: true }, { id: "small", name: "Small", room: 32_000, tools: true }, { id: "who-knows", name: "Who knows", room: null, tools: true }] };
-    t.a.keepSource(far);
-    t.a.keepSource({ ...far, name: "Near", at: "http://localhost:8000/v1" });
+    await t.a.keepSource(far);
+    await t.a.keepSource({ ...far, name: "Near", at: "http://localhost:8000/v1" });
     const lent = (m: string) => { const l = t.a.sources.lent(m, ["responses", "messages"], "http://us")!; return [l.name, l.url, l.asks, l.here, l.room]; };
     assert.deepEqual([lent("cake@far"), lent("small@far"), lent("who-knows@far")], [["cake", "http://us/to", "responses", false, 200_000], ["small", "http://us/to", "responses", false, 32_000], ["who-knows", "http://us/to", "responses", false, 128_000]]);
     assert.deepEqual(lent("cake@near"), ["cake", "http://us/to", "responses", true, 32_768]);
@@ -262,7 +260,7 @@ test("another computer that runs Ollama gets the same as the one that's here", a
     await using t = await agora();
     const is = await t.a.sourceAt(o.at, "");
     assert.deepEqual([is.at, is.is, is.models.map((m) => m.id)], [`${o.at}/v1`, "ollama", ["cake:8b", "tiny:1b", "big:cloud"]]);
-    const id = t.a.keepSource({ id: null, name: "The big one", ...is });
+    const id = await t.a.keepSource({ id: null, name: "The big one", ...is });
     assert.equal(id, "the-big-one");
     assert.match(await t.a.think("!ask Cake?", { harness: "claude", model: "cake:8b@the-big-one", cwd: t.home }), /^I'm agorable\/cake:8b-32k\. You said: Cake\?/);
     assert.match(await t.a.think("!ask Cloud?", { harness: "claude", model: "big:cloud@the-big-one", cwd: t.home }), /^I'm big:cloud\. /, "one that runs somewhere else has all the room it wants");
@@ -347,7 +345,7 @@ test("an assistant can do all of that when it's asked, but for the key", async (
     assert.deepEqual([s!.name, s!.at, s!.speaks, s!.models], ["Sweets", `${p.at}/api/v1`, [], [{ id: "sweet/cake-4", name: "sweet/cake-4", room: null, tools: true }]]);
     // (what the window does then)
     const is = await t.a.sourceAt(s!.at, KEY, s!.id);
-    t.a.keepSource({ ...s!, ...is, models: is.models.filter((m) => m.id === "sweet/cake-4") }, KEY);
+    await t.a.keepSource({ ...s!, ...is, models: is.models.filter((m) => m.id === "sweet/cake-4") }, KEY);
     assert.deepEqual(t.a.snapshot().settings.sources.map((x) => [x.id, x.models[0]!.name, x.speaks.length]), [["sweets", "Sweet: Cake 4", 3]]);
     // One more model of the same: its key is known by now, and so is what it costs.
     await does("change", { what: "settings", to: { sources: { sweets: { models: ["sweet/cake-4", "sweet/nothing"] } } } });

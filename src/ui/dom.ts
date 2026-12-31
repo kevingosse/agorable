@@ -102,6 +102,8 @@ const ICONS: Record<string, string> = {
     book: "M8 4.2C6.6 3.2 4.6 2.9 2.4 3.2v9.2c2.2-.3 4.2 0 5.6 1 1.4-1 3.4-1.3 5.6-1V3.2C11.4 2.9 9.4 3.2 8 4.2zM8 4.2v9.2",
     bell: "M4.2 11V7.2a3.8 3.8 0 0 1 7.6 0V11l1.2 1.3H3zM6.8 14h2.4M8 3.4V2.2",
     bolt: "M9 2L3.8 9.2h3.8L7 14l5.2-7.2H8.4z",
+    chip: "M4.5 4.5h7v7h-7zM6.3 1.8v2.7M9.7 1.8v2.7M6.3 11.5v2.7M9.7 11.5v2.7M1.8 6.3h2.7M1.8 9.7h2.7M11.5 6.3h2.7M11.5 9.7h2.7",
+    key: "M10 2.5a3.5 3.5 0 1 0-2.9 5.5L3 12v1.5h2.2V12h1.5v-1.5h1.6L9 9.4A3.5 3.5 0 0 0 10 2.5zM11 5h.01",
     globe: "M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM2.2 8h11.6M8 2.2c3.2 3.4 3.2 8.2 0 11.6M8 2.2c-3.2 3.4-3.2 8.2 0 11.6",
     heart: "M8 13.2C4.4 10.6 2.4 8.6 2.4 6.2a2.8 2.8 0 0 1 5.6-.8 2.8 2.8 0 0 1 5.6.8c0 2.4-2 4.4-5.6 7z",
     star: "M8 2.4l1.7 3.6 3.9.5-2.9 2.7.8 3.9L8 11.2l-3.5 1.9.8-3.9-2.9-2.7 3.9-.5z",
@@ -160,11 +162,20 @@ export type Items = (Item | "-" | { title: string } | null | false)[];
 export interface Where { x: number; y: number; up?: boolean; right?: boolean }
 
 const layer = h("div.menus");
-export const closeMenus = (): void => layer.replaceChildren();
-export const menuIsOpen = (): boolean => !!layer.firstChild;
+/** What the keys do first in what's open. True: that one was for it. */
+let keys: ((e: KeyboardEvent) => boolean) | null = null;
+/** Who gets the keyboard back after that. */
+let had: HTMLElement | null = null;
+export function closeMenus(): void {
+    const back = layer.contains(document.activeElement) ? had : null;
+    layer.replaceChildren();
+    keys = had = null;
+    if (back?.isConnected) back.focus({ preventScroll: true });
+}
 document.addEventListener("pointerdown", (e) => { if (!layer.contains(e.target as Node)) closeMenus(); }, true);
 document.addEventListener("keydown", (e) => {
     if (!layer.firstChild) return;
+    if (keys?.(e)) { e.preventDefault(); e.stopPropagation(); return; }
     const all = [...layer.querySelectorAll<HTMLElement>(".menu-item")], at = all.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape") closeMenus();
     else if (e.key === "ArrowDown") all[(at + 1) % all.length]?.focus();
@@ -175,29 +186,46 @@ document.addEventListener("keydown", (e) => {
 }, true);
 window.addEventListener("blur", closeMenus);
 
+/** The part of the window where there's room for that: all of it, unless some of it is past the edge of the screen. */
+interface Room { left: number; top: number; right: number; bottom: number }
+let inside = (): Room => ({ left: 0, top: 0, right: innerWidth, bottom: innerHeight });
+export const menusFit = (where: () => Room): void => { inside = where; };
+export const roomFor = (): Room => inside();
 let spot: Where = { x: 0, y: 0 };
+/** Something that's there until one clicks elsewhere, or presses Escape. its: what the keys do in there. */
+export function popup(box: HTMLElement, where: Where, its: typeof keys = null): void {
+    const { x, y, up = false, right = false } = spot = where, focused = document.activeElement as HTMLElement | null, { left, top, right: end, bottom } = inside();
+    // (from one of the buttons under a box to write in, one goes on writing)
+    if (!layer.contains(focused)) had = focused?.closest(".composer, .ask-line")?.querySelector("textarea") ?? focused;
+    keys = its;
+    if (!layer.isConnected) document.body.append(layer);
+    layer.style.setProperty("--room", `${bottom - top}px`);
+    layer.replaceChildren(box);
+    const fit = (v: number, size: number, from: number, to: number): number => Math.max(from + 6, Math.min(v, to - size - 6));
+    box.style.left = `${fit(right ? x - box.offsetWidth : x, box.offsetWidth, left, end)}px`;
+    box.style.top = `${fit(up ? y - box.offsetHeight : y, box.offsetHeight, top, bottom)}px`;
+}
 /** Another one where the last one was: for what has more to choose from. */
 export const next = (items: Items): void => menu(items, spot);
 export function menu(items: Items, where: Where): void {
-    const { x, y, up = false, right = false } = spot = where;
-    const box = h("div.menu.scrolls", { role: "menu" }, items.map((it) => {
+    popup(h("div.menu.scrolls", { role: "menu" }, items.map((it) => {
         if (!it) return null;
         if (it === "-") return h("hr");
         if ("title" in it) return h("div.menu-title", it.title);
         return h("button.menu-item", { role: "menuitem", title: it.tip, class: `${it.danger ? "danger" : ""}${it.check ? " on" : ""}`, onclick: () => { closeMenus(); it.act?.(); } },
             h("span.menu-mark", it.face ?? (it.check !== undefined ? (it.check ? icon("check", 14) : "") : it.icon ? icon(it.icon, 15) : "")),
             h("span.menu-label", it.label), it.note ? h("small", it.note) : null, it.hint ? h("kbd", it.hint) : it.more ? h("span.menu-mark", icon("right", 12)) : null);
-    }));
-    if (!layer.isConnected) document.body.append(layer);
-    layer.replaceChildren(box);
-    const fit = (v: number, size: number, all: number): number => Math.max(6, Math.min(v, all - size - 6));
-    box.style.left = `${fit(right ? x - box.offsetWidth : x, box.offsetWidth, innerWidth)}px`;
-    box.style.top = `${fit(up ? y - box.offsetHeight : y, box.offsetHeight, innerHeight)}px`;
+    })), where);
 }
 /** Next to what was clicked. */
 export function near(e: Event | HTMLElement, { up = false, right = false } = {}): Where {
     const r = ((e instanceof HTMLElement ? e : e.currentTarget) as HTMLElement).getBoundingClientRect();
     return { x: right ? r.right : r.left, y: up ? r.top - 6 : r.bottom + 5, up, right };
+}
+/** The same, over it when it's further down than that. */
+export function under(e: Event, much = 0.4): Where {
+    const { top, bottom } = inside();
+    return near(e, { up: (e.currentTarget as HTMLElement).getBoundingClientRect().top - top > (bottom - top) * much });
 }
 
 // ---------- colours ----------

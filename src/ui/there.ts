@@ -8,7 +8,7 @@
 import type { Body, Who } from "./bodies.ts";
 import type { Box } from "./composer.ts";
 import type { Own } from "./drag.ts";
-import type { Items, Where } from "./dom.ts";
+import type { Items } from "./dom.ts";
 import type { Person } from "./state.ts";
 import type { ExtensionInfo, Line, RoomInfo, SourceInfo } from "../shared/types.ts";
 
@@ -25,10 +25,10 @@ export interface There {
     lifts?(el: HTMLElement, what: string, who: () => Who, shown?: () => Body, own?: Own): void;
     /** What a room is, and who's in it. */
     room?(r: RoomInfo): void;
-    /** Somewhere else that models can come from: to be added, or changed. */
-    source?(s: SourceInfo | null): void;
-    /** Another program to run on, to be added. then: what's done with it. back: what comes back when none was. */
-    program?(then?: (id: string) => void, back?: () => void): void;
+    /** All that there is to run on, to add more, or to remove some. */
+    providers(): void;
+    /** Somewhere else that models come from, to be changed. */
+    source?(s: SourceInfo): void;
     /** One that's off, to be turned on: the user sees what it wants first. */
     turnsOn?(x: ExtensionInfo): void;
     /** An extension that somebody made, to be turned on. */

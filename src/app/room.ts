@@ -20,6 +20,9 @@ export const nearest = <T extends Area>(all: T[], p: Point): T => all.reduce((be
 /** The edges of something. */
 export type Edges = Record<"left" | "top" | "right" | "bottom", number>;
 const edges = ({ x, y, width, height }: Area): Edges => ({ left: x, top: y, right: x + width, bottom: y + height });
+/** What of a window is on a screen, as that's measured in the window. */
+export const inside = (a: Area, win: Area): Edges => ({ left: Math.max(0, a.x - win.x), top: Math.max(0, a.y - win.y), right: Math.min(win.width, a.x + a.width - win.x), bottom: Math.min(win.height, a.y + a.height - win.y) });
+
 /** How far somebody's feet can go on a screen, for all of it to be seen. */
 const ground = (a: Area, { half, tall }: { half: number; tall: number }): Edges => ({ left: a.x + Math.min(half, a.width / 2), top: a.y + Math.min(tall + 4, a.height), right: a.x + a.width - Math.min(half, a.width / 2), bottom: a.y + a.height - 2 });
 /** There, or as near as it can be and still be seen whole: that screen may be gone, or smaller than it was. */

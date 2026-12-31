@@ -43,8 +43,8 @@ const KNOWN: Record<string, Known> = {
     "kimi-code": { own: "kimi", plan: "Your Kimi plan", reads: ["AGENTS.md"], levels: { ask: mode("default"), never: mode("auto") } },
     goose: { own: "goose", plan: "What you've set up in Goose", levels: { ask: { env: { GOOSE_MODE: "approve" } }, auto: { env: { GOOSE_MODE: "smart_approve" } }, never: { env: { GOOSE_MODE: "auto" } } } },
 };
-/** Those that Agorable has a way of its own for, and other names of the same. */
-const OURS = ["claude-acp", "codex-acp", "antigravity-acp", "github-copilot-cli", "grok-build"];
+/** Those that Agorable has a way of its own for, and what they're called here. Of these, it only takes their pictures. */
+const OURS: Record<string, string> = { "claude-acp": "claude", "codex-acp": "codex", "antigravity-acp": "antigravity", "github-copilot-cli": "copilot", "grok-build": "grok" };
 
 /** What one of them takes to be here. */
 interface Way { how: Listed["how"]; from: string; command: string[]; env: Record<string, string>; file?: { at: string; sha256: string; cmd: string } }
@@ -65,10 +65,12 @@ export function entries(x: unknown): Entry[] {
     return (Array.isArray(all) ? all.map(obj) : []).flatMap((a): Entry[] => {
         const id = str(a.id), name = str(a.name).trim();
         // (what an extension can be called: see extensions.ts)
-        if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id) || id.length > 40 || !/^[\p{L}\p{N}][\p{L}\p{N} ._'-]{0,39}$/u.test(name) || OURS.includes(id)) return [];
+        if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id) || id.length > 40 || !/^[\p{L}\p{N}][\p{L}\p{N} ._'-]{0,39}$/u.test(name) || Object.hasOwn(OURS, id)) return [];
         return [{ id, name, what: short(str(a.description), 200), by: short(texts(a.authors).map((x) => x.replace(/\s*<[^>]*>/, "")).join(", "), 60), license: short(str(a.license), 40), site: web(a.website) || web(a.repository) || "https://agentclientprotocol.com/get-started/agents", icon: web(a.icon), distribution: obj(a.distribution) }];
     }).sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 }
+/** Where the pictures are, by what each of them is called here. */
+const pictures = (x: unknown): [string, string][] => { const all = obj(x).agents; return (Array.isArray(all) ? all.map(obj) : []).flatMap((a): [string, string][] => { const id = str(a.id), at = str(a.icon); return SAFE.test(at) ? [[Object.hasOwn(OURS, id) ? OURS[id]! : id, at]] : []; }); };
 /** How it would get here. on: which kind of computer this is. finds: where a program with that name is on it. */
 export function wayTo({ id, distribution }: Pick<Entry, "id" | "distribution">, on = HERE, finds = (name: string): string | null => locate(name, "")): Way {
     const file = obj(obj(distribution.binary)[on]), cmd = str(file.cmd).replaceAll("\\", "/").replace(/^\.\//, ""), base = path.posix.basename(cmd).replace(/\.(exe|cmd)$/i, ""), own = KNOWN[id]?.own ?? base;
@@ -93,7 +95,8 @@ async function download(at: string, to: string, sha256: string, tells: Tells, si
         for await (const part of from as AsyncIterable<Buffer>) {
             if ((come += part.length) > MOST) throw new Error("It's too big.");
             hash.update(part);
-            if (Date.now() - told > 200) { told = Date.now(); tells(all ? Math.min(1, come / all) : null); }
+            // (that it's all there is said once it's the right file)
+            if (come !== all && Date.now() - told > 200) { told = Date.now(); tells(all ? Math.min(1, come / all) : null); }
             yield part;
         }
     }, fs.createWriteStream(to), { signal });
@@ -108,20 +111,23 @@ function unpack(file: string, to: string): Promise<void> {
 const within = (file: string, dir: string): boolean => { const rest = path.relative(fs.realpathSync(dir), fs.realpathSync(file)); return !!rest && !rest.startsWith("..") && !path.isAbsolute(rest); };
 
 /** What it takes of the rest: which extensions there are, and to have one more. */
-interface Around { file: string; has(id: string): boolean; work(id: string): string; add(id: string, dir: string): Promise<void>; tells(id: string, share: number | null): void }
+interface Around { file: string; has(id: string): boolean; work(id: string): string; add(id: string, dir: string): Promise<void>; tells(id: string, share: number | null): void; /** There are other pictures than before. */ drawn(): void }
 
 export class List {
     private o: Around;
     private all: Entry[] = [];
     private at = 0;
-    private icons = new Map<string, string>();
+    private icons: Map<string, string>;
     private asking: Promise<void> | null = null;
     private coming = new Map<string, AbortController>();
-    constructor(o: Around) { this.o = o; }
+    constructor(o: Around) { this.o = o; this.icons = new Map(Object.entries(this.kept()?.icons ?? {})); }
+    private kept(): { list: unknown; icons: Record<string, string> } | null { return readJson(this.o.file); }
+    /** Of those programs, as far as that's known. */
+    marks(of: string[]): Record<string, string> { return Object.fromEntries(of.flatMap((id) => { const is = this.icons.get(id); return is ? [[id, is]] : []; })); }
 
     private async load(): Promise<void> {
-        const kept = readJson<{ list: unknown; icons: Record<string, string> }>(this.o.file);
-        if (kept && !this.all.length) { this.all = entries(kept.list); this.icons = new Map(Object.entries(kept.icons ?? {})); }
+        const kept = this.all.length ? null : this.kept();
+        if (kept) this.all = entries(kept.list);
         try {
             const r = await fetch(process.env.AGORABLE_LIST_AT ?? AT, { signal: AbortSignal.timeout(SOON) });
             if (!r.ok) throw new Error(String(r.status));
@@ -130,11 +136,13 @@ export class List {
             this.all = all;
             this.at = Date.now();
             // (they're drawn in one colour, and shown in the text's. One that doesn't come isn't worth waiting for)
-            await Promise.all(all.map(async ({ id, icon }) => {
-                if (!icon || this.icons.has(id)) return;
+            const had = this.icons.size;
+            await Promise.all(pictures(list).map(async ([id, icon]) => {
+                if (this.icons.has(id)) return;
                 try { const i = await fetch(icon, { signal: AbortSignal.timeout(SOON / 2) }), svg = i.ok ? await i.text() : ""; if (/<svg[\s>]/.test(svg) && svg.length < 40_000) this.icons.set(id, `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`); } catch { /* then it has none */ }
             }));
             writeJson(this.o.file, { list, icons: Object.fromEntries(this.icons) });
+            if (this.icons.size !== had) this.o.drawn();
         } catch { if (!this.all.length) throw new Error("The list can't be loaded. Is this computer online?"); }
     }
     private async known(): Promise<Entry[]> {

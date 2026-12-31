@@ -119,7 +119,11 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] Such a program out of the public list of them, from the menu of what a chat runs on, the settings, and the first screen. The one that's on the computer is used, and otherwise it's downloaded and checked. Tried with the real Mistral Vibe and Gemini CLI, up to where they say that nobody's signed in
   - Mistral Vibe, Gemini CLI, Qwen Code, Kimi Code and Goose are made to ask as much as the user wants, by what their makers have written down. The others ask as they're set up
 - [ ] What was downloaded from that list stays as it was then: an "Update" when there's a newer one
-- [x] The first time: "Which one do you use?" It's only asked when there's more than one on the computer, or none
+- [x] Nothing is set up at first, whatever is on the computer. "What do you use?" is the first page: a program, what runs models on this computer, another program out of that list, or a service with a key. Whoever comes from an older version starts with what they had in use
+- [x] All that's set up is on one screen, "Providers", and that's where one is added or removed. Whoever runs on one that's removed is named before that, and sleeps until they have something else. An assistant can be asked for all of it
+- [x] The menu of models only has what's set up, with the models of one of those next to it, however many there are. Many are put together by who makes them, what's typed is looked for in all of them, and what was used last comes first
+- [ ] Whether somebody's signed in is seen on that screen, and it's where one signs in
+- [ ] A program that isn't on the computer is downloaded by Agorable and for itself only. It keeps it up to date, and deletes it once it's removed. Nothing else on the computer changes
 
 ### 11. Rooms as places
 

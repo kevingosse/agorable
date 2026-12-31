@@ -16,7 +16,7 @@ import { bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.t
 import { keysOf, written } from "../shared/keys.ts";
 import { bare } from "../shared/names.ts";
 import { arranged, partOf, PARTS } from "../shared/parts.ts";
-import { effortName, modelIn } from "../shared/runs.ts";
+import { effortName, isLocal, LOCAL, LOCALS, modelIn } from "../shared/runs.ts";
 import type { Runs } from "../shared/runs.ts";
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
@@ -85,8 +85,12 @@ const folder = (v: unknown): string | null => {
 };
 const truth = (is: string, isnt: string) => (v: boolean): string => (v ? is : isnt);
 
-/** Programs, and the models that one of them has. */
-const programs = (a: Agora): Record<string, string> => Object.fromEntries(a.harnesses.map((h) => [h.id, h.version === null ? `${h.program}, which isn't on this computer` : h.program]));
+/** Programs that somebody can run on, and the models that one of them has. */
+const programs = (a: Agora): Record<string, string> => Object.fromEntries(a.harnesses.filter((h) => h.used).map((h) => [h.id, h.version === null ? `${h.program}, which isn't on this computer` : h.program]));
+/** What can be set up to run on, of what Agorable knows by itself. */
+const providers = (a: Agora): Record<string, string> => Object.fromEntries([...a.harnesses.filter((h) => a.isOwn(h.id)).map((h) => h.id), ...LOCALS].map((id) => [id, a.nameOf(id)!]));
+/** (one that isn't used can still do the work for a model from somewhere else: what's wrong with that otherwise is said by Agora.check) */
+const program = (a: Agora, v: unknown): string => { const by = new Set(a.sources.all().flatMap((s) => s.by)); return one({ ...Object.fromEntries(a.harnesses.filter((h) => by.has(h.id)).map((h) => [h.id, h.program])), ...programs(a) }, v); };
 /** Its own, and those that come from somewhere else: whoever can't run on one of those is changed for one that can (see `able`). */
 const models = (a: Agora, harness: string): Record<string, string> => Object.fromEntries([["default", `as it's set up there: ${says(a, { harness, model: "default", effort: null })}`], ...(a.harnesses.find((h) => h.id === harness)?.models ?? []).map((m) => [m.id, m.name]), ...a.sources.all().flatMap((s) => (s.by.length ? s.models.filter((m) => m.tools).map((m) => [`${m.id}@${s.id}`, `${m.name}, ${s.here && !m.away ? "on this computer" : `at ${s.name}`}`]) : []))]);
 /** The one that's meant: by its id, by what it's called, or by what its kind is called ("opus"), and that's the newest then. */
@@ -129,7 +133,7 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
     always: { about: "whether it's awake all the time, from when Agorable starts. If not, it's awake when it's needed", much: true, as: yes, show: truth("always", "when needed") },
     first: { about: "what it has to do when it starts with nobody writing to it. Empty: nothing", much: true, as: words(4000) },
     folder: { about: "the folder it works on, as a full path. Empty: nothing in particular", much: true, as: folder },
-    harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v) },
+    harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => program(a, v) },
     model: { about: MODEL, choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => model(a, is.harness, v), show: (v: string, a, _, is) => usually(comes(a, { ...is, model: v, effort: null }).model, v !== "default") },
     effort: { about: EFFORT, choices: ({ a, is }) => strengths(a, is), as: (v, { a, is }) => strength(v, a, is), show: (v: string | null, a, _, is) => usually(comes(a, { ...is, effort: v }).effort, v !== null) },
     permissions: { about: "how much it asks before it does something. Empty: as in the settings. With a model that comes from somewhere else than its program's own plan, nobody can check what it does: auto is the same as edits then", much: true, choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: level },
@@ -177,7 +181,7 @@ function drawn(v: unknown, given: Args): string {
 const CHAT: Record<Exclude<keyof Chat, "id" | "named" | "shell" | "began" | "at" | "offer">, Field<Chat>> = {
     title: { about: "what it's called in the list", own: true, as: name(60) },
     pinned: { about: "whether it stays in the list. If not, it's there for the day, and can be looked for after that", free: true, as: yes, show: truth("always", "for the day") },
-    harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v) },
+    harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => program(a, v) },
     model: { about: MODEL, choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => model(a, is.harness, v), show: (v: string, a, _, is) => usually(comes(a, { ...is, model: v, effort: null }).model, v !== "default") },
     effort: { about: EFFORT, choices: ({ a, is }) => strengths(a, is), as: (v, { a, is }) => strength(v, a, is), show: (v: string | null, a, _, is) => usually(comes(a, { ...is, effort: v }).effort, v !== null) },
     permissions: { about: "how much it asks before it does something. Empty: as in the settings", much: true, choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: level },
@@ -223,12 +227,16 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
         },
         show: (v: Settings["configs"], a) => Object.entries(v).map(([id, at]) => `${programs(a)[id] ?? id}: ${at}`).join("; ") || "the usual ones",
     },
+    providers: {
+        about: "what there is to run on, of what Agorable knows by itself. Say all that there should be: what isn't said is removed, and whoever runs on that sleeps until they have something else. To add one more, there's program, and for services, sources",
+        choices: ({ a }) => providers(a), as: (v, { a }) => { const said = all(v).map((x) => one(providers(a), x)); return Object.keys(providers(a)).filter((id) => said.includes(id)); }, show: (v: string[], a) => list(v.map((id) => a.nameOf(id) ?? id)),
+    },
     stays: { about: "whether everybody stays at work when the window is closed. If not, that quits", as: yes, show: truth("yes", "no") },
-    chatsOn: { about: "the program that new chats run on, and new assistants when nobody says which", choices: ({ a }) => programs(a), as: (v, { a }) => one(programs(a), v), show: (v: string, a) => programs(a)[v] ?? "the first one that's there" },
+    chatsOn: { about: "the program that new chats run on, and new assistants when nobody says which", choices: ({ a }) => programs(a), as: (v, { a }) => program(a, v), show: (v: string, a) => programs(a)[v] ?? a.nameOf(v) ?? "the first one that's there" },
     chatsModel: { about: "the model that new chats run on", choices: ({ a, is }) => models(a, is.chatsOn || a.usual), as: (v, { a, is }) => model(a, is.chatsOn || a.usual, v), show: (v: string, a, _, is) => usually(comes(a, { ...ofChats(a, is), model: v, effort: null }).model, v !== "default") },
     chatsEffort: { about: "how hard that model thinks in new chats. Empty: as it's set up for that model", choices: ({ a, is }) => strengths(a, ofChats(a, is)), as: (v, { a, is }) => strength(v, a, ofChats(a, is)), show: (v: string | null, a, _, is) => usually(comes(a, { ...ofChats(a, is), effort: v }).effort, v !== null) },
     sources: {
-        about: 'other services that models come from, or other computers, by name: {"OpenRouter": {"at": "https://openrouter.ai/api/v1", "models": ["qwen/qwen3-coder"]}}. Those you give are added or changed, and null takes one away. If it wants a key, the user is asked for that in the window. Never ask for it yourself. What runs in Ollama or LM Studio on this computer is there without that',
+        about: 'other services that models come from, or other computers, by name: {"OpenRouter": {"at": "https://openrouter.ai/api/v1", "models": ["qwen/qwen3-coder"]}}. Those you give are added or changed, and null takes one away. If it wants a key, the user is asked for that in the window. Never ask for it yourself. Ollama and LM Studio on this computer aren\'t in here: those are added with program',
         as: (v, { is }) => {
             if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error('it\'s names, and what each one is: {"OpenRouter": {"at": "https://…", "models": ["…"]}}');
             let all_ = [...is.sources];
@@ -237,7 +245,7 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
                 if (x === null) { all_ = all_.filter((s) => s !== was); continue; }
                 if (!/^https?:\/\/[^\s/]+/i.test(at)) throw new Error(`where is ${called}? Its address goes in at, as in https://openrouter.ai/api/v1`);
                 const models = x.models === undefined ? was?.models ?? [] : all(x.models).map((id) => was?.models.find((m) => m.id === id) ?? { id, name: id, room: null, tools: true }), same = was?.at === at && models.every((m) => was.models.includes(m));
-                const s = { ...(was ?? { id: slug(called, (id) => ["ollama", "lmstudio"].includes(id) || all_.some((o) => o.id === id)), name: called }), at, models, speaks: same ? was.speaks : [] };
+                const s = { ...(was ?? { id: slug(called, (id) => isLocal(id) || all_.some((o) => o.id === id)), name: called }), at, models, speaks: same ? was.speaks : [] };
                 all_ = was ? all_.map((o) => (o === was ? s : o)) : [...all_, s];
             }
             return all_;
@@ -256,7 +264,7 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     job: "Role", role: "Instructions", species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "On start", folder: "Folder", harness: "Program", options: "Launch options", wakes: "Can wake", ownMemory: "Memory", env: "Environment",
-    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Other services", configs: "Config folders", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", perch: "Mascot in the conversation", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Services", providers: "Providers", configs: "Config folders", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", perch: "Mascot in the conversation", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
@@ -295,13 +303,14 @@ export class Deeds {
 
     // ---------- what's meant ----------
 
-    /** What somebody calls something: an assistant, a room, an extension, a chat, or the settings. */
-    private meant(me: string, x: unknown): { kind: "assistant" | "room" | "extension" | "chat" | "settings"; id: string } {
-        const { a } = this, s = String(x ?? "").trim(), [, kind, rest] = /^(assistant|room|extension|chat):(.+)$/i.exec(s) ?? [], low = s.toLowerCase();
+    /** What somebody calls something: an assistant, a room, an extension, a provider that's set up, a chat, or the settings. */
+    private meant(me: string, x: unknown): { kind: "assistant" | "room" | "extension" | "provider" | "chat" | "settings"; id: string } {
+        const { a } = this, s = String(x ?? "").trim(), [, kind, rest] = /^(assistant|room|extension|provider|chat):(.+)$/i.exec(s) ?? [], low = s.toLowerCase();
         if (["you", "me", "myself", "yourself", "this chat"].includes(low)) return me.startsWith("chat:") ? { kind: "chat", id: me.slice(5) } : { kind: "assistant", id: me };
         const found = [
             { kind: "assistant" as const, id: a.find(rest ?? s)?.id }, { kind: "room" as const, id: a.roomNamed(rest ?? s)?.id },
             { kind: "extension" as const, id: a.extensions.list().find((e) => [e.id, e.name.toLowerCase()].includes((rest ?? s).toLowerCase()))?.id },
+            { kind: "provider" as const, id: a.settings.providers.find((id) => [id, a.nameOf(id)?.toLowerCase()].includes((rest ?? s).toLowerCase())) },
         ].flatMap((f) => (f.id && (!kind || f.kind === kind.toLowerCase()) ? [{ kind: f.kind, id: f.id }] : []));
         if (found.length > 1) throw new Error(`There are several things called "${s}". Say which: ${found.map((f) => `"${f.kind}:${f.id}"`).join(", ")}.`);
         if (found[0]) return found[0];
@@ -328,7 +337,7 @@ export class Deeds {
             return [ones("Assistants", a.people().map((p) => `${p.name} (${p.id})${p.id === me ? ", you" : ""}`)), ones("Rooms", a.allRooms().map((r) => `${r.name} (${r.id})`)), ones("Extensions", a.extensions.list().map((x) => `${x.name} (${x.id}), ${x.on ? "on" : "off"}`)), `Chats: ${a.chats.list().length || "none"}. look_up with "chats" says which.`, 'And "settings", for Agorable itself. look_up with one of them says all that can be changed there.'].join("\n");
         }
         if (/^chats$/i.test(String(args.what).trim())) return a.chats.list().sort((x, y) => y.at - x.at).slice(0, 60).map((c) => `- ${c.title} (chat:${c.id}), ${new Date(c.at).toISOString().slice(0, 10)}${`chat:${c.id}` === me ? ", you" : ""}`).join("\n") || "There are no chats.";
-        if (/^programs$/i.test(String(args.what).trim())) return ["Programs that can be added to run on, from a public list. With change: {\"what\": \"settings\", \"to\": {\"program\": \"Goose\"}}", ...(await a.listed()).map((x) => `- ${x.name} (${x.id}), by ${x.by}: ${x.what}${x.added ? " It's added already." : x.how === "here" ? " It's on this computer." : x.how === "site" || x.how === "needs" ? ` ${x.needs ? `It needs ${x.needs.name}: ${x.needs.site}` : `The user has to get it first: ${x.site}`}` : ""}`)].join("\n");
+        if (/^programs$/i.test(String(args.what).trim())) return this.more();
         const m = this.meant(me, args.what);
         if (m.kind === "chat") { const c = a.chats.get(m.id); return [`${c.title} (id: chat:${c.id}), a chat${`chat:${c.id}` === me ? ": that's you" : ""}. With change:`, ...this.fields(CHAT, c, false), ...this.fields(PLACE, this.isOut(`chat:${c.id}`), false)].join("\n"); }
         if (m.kind === "assistant") {
@@ -342,8 +351,22 @@ export class Deeds {
             return [`${r.name} (id: ${r.id}). With change:`, ...this.fields(ROOM, r, false), "- draw (another picture behind it, that isn't there yet: what it should look like, or what should be different from the one it has, in the user's words. It's drawn in half a minute or so, and they see it before it goes there)", `- members (who's in it besides the user, as a list of ids; or add and remove, for some of them): ${JSON.stringify(r.members)}`].join("\n");
         }
         if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.page ? `\n- window (whether its page is in a window of its own, for another screen, and not among the tabs): ${x.apart}` : ""}${x.page && !x.view ? `\n- rooms (where its page is as well, next to Chat and Place, beside what's said there: a list of ids): ${JSON.stringify(x.rooms)}` : ""}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
-        return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : []), '- program (another one to run on, out of a public list, by its name. look_up with "programs" has them. One that isn\'t in there takes an extension)'].join("\n");
+        return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : []), '- program (one more to run on, by its name. look_up with "programs" has them. One that isn\'t in there takes an extension)'].join("\n");
     }
+    /** All that can be added to run on: what Agorable knows by itself, and what's in the public list. */
+    private async more(): Promise<string> {
+        const [own, listed] = await Promise.all([this.known(), this.a.listed().catch((err: Error) => err.message)]), get = (site: string): string => ` The user has to get it first: ${site}`, HAS = " It's added already.", HERE = " It's on this computer.";
+        return ['Programs that can be added to run on. With change: {"what": "settings", "to": {"program": "Goose"}}',
+            ...own.map((x) => `- ${x.name} (${x.id}).${x.used ? HAS : x.there ? HERE : get(x.site)}`),
+            ...(typeof listed === "string" ? [`There are more in a public list. ${listed}`] : ["From a public list:", ...listed.map((x) => `- ${x.name} (${x.id}), by ${x.by}: ${x.what}${x.added ? HAS : x.how === "here" ? HERE : x.needs ? ` It needs ${x.needs.name}: ${x.needs.site}` : x.how === "site" ? get(x.site) : ""}`)])].join("\n");
+    }
+    /** What Agorable knows by itself, and whether that's on this computer. */
+    private async known(): Promise<{ id: string; name: string; used: boolean; there: boolean; site: string }[]> {
+        const { a } = this, [on, from] = await Promise.all([a.look(), a.lookAround(true)]);
+        return [...on.filter((h) => a.isOwn(h.id)).map((h) => ({ id: h.id, name: h.program, used: h.used, there: h.version !== null, site: h.site })), ...LOCALS.map((id) => ({ id, name: LOCAL[id].name, used: a.settings.providers.includes(id), there: from.some((s) => s.id === id), site: LOCAL[id].site }))];
+    }
+    /** Who has nothing to run on once those are gone. */
+    private left(gone: string[], from?: string[]): string { const who = this.a.needs(gone, from).map((p) => p.name); return who.length ? `${list(who)} ${who.length > 1 ? "need" : "needs"} something else to run on then, and ${who.length > 1 ? "sleep" : "sleeps"} until that's chosen` : ""; }
     private isOut(who: string): { out: boolean } { return { out: who in this.a.out }; }
     private go(who: string, { out }: { out?: boolean }): void { if (out) this.a.takeOut(who); else if (out === false) this.a.callBack(who); }
     private async isSet(): Promise<Record<keyof System, boolean>> { return { starts: !!await this.system?.starts(), command: !!await this.system?.command() }; }
@@ -446,15 +469,22 @@ export class Deeds {
         const c = this.patch(SETTINGS, a.settings, Object.fromEntries(Object.entries(given).filter(([k]) => !system.includes(k))), false, `Agorable's settings (${this.system ? `they also have ${Object.keys(SYSTEM).join(" and ")}` : "all of them"})`), s = this.patch(SYSTEM as Record<string, Field<object>>, is, Object.fromEntries(system.map((k) => [k, given[k]])), false, "");
         if (!Object.keys(c.patch).length && !Object.keys(s.patch).length) return SAME;
         const change = { before: [c.before, s.before].filter(Boolean).join("\n"), after: [c.after, s.after].filter(Boolean).join("\n") };
+        const { providers, sources } = c.patch, gone = providers ? a.settings.providers.filter((id) => !providers.includes(id)) : [], from = sources ? a.settings.sources.map((s) => s.id).filter((id) => !sources.some((s) => s.id === id)) : [];
         return {
-            what: "Change Agorable's settings", detail: "", change, free: c.free && !Object.keys(s.patch).length,
+            what: "Change Agorable's settings", detail: this.left(gone, [...gone.filter(isLocal), ...from]), change, free: c.free && !Object.keys(s.patch).length,
             act: async () => { if (Object.keys(c.patch).length) a.set(c.patch); for (const [k, v] of Object.entries(s.patch)) await this.system![k as keyof System](v as boolean); return `It's done: ${change.after.replaceAll("\n", "; ")}.${c.patch.configs ? " Whoever is awake there notices from the next time they wake up." : ""}`; },
         };
     }
 
-    /** Another program to run on, from the list. */
+    /** Another program to run on: one that Agorable knows, or one from the list. */
     private async adds(named: unknown): Promise<Deed | string> {
-        const low = String(named ?? "").trim().toLowerCase(), x = (await this.a.listed()).find((p) => p.id === low || p.name.toLowerCase() === low);
+        const low = String(named ?? "").trim().toLowerCase(), own = Object.entries(providers(this.a)).some(([id, name]) => [id, name.toLowerCase()].includes(low)) && (await this.known()).find((p) => p.id === low || p.name.toLowerCase() === low);
+        if (own) {
+            if (own.used) return `${own.name} is there already.`;
+            if (!own.there) return `${own.name} isn't on this computer. The user gets it at ${own.site}, and it can be added then.`;
+            return { what: `Add ${own.name} to run on`, detail: "", free: false, act: async () => { await this.a.addProvider(own.id); return `${own.name} is there. Assistants and chats can run on it.`; } };
+        }
+        const x = (await this.a.listed()).find((p) => p.id === low || p.name.toLowerCase() === low);
         if (!x) throw new Error(`There's no program called "${String(named ?? "")}" in the list. look_up with "programs" has them.`);
         if (x.added) return `${x.name} is there already. If it's off, change it by its id, ${x.id}: {"on": true}.`;
         if (x.needs) return `${x.name} needs ${x.needs.name}, which isn't on this computer. The user gets it at ${x.needs.site}`;
@@ -496,7 +526,7 @@ export class Deeds {
         a.check(who);
         if (notes.length && who.ownMemory) throw new Error("It remembers in a way of its own (ownMemory), so what it should know goes in there.");
         // (what it runs on and how much it asks are said in any case, and first)
-        const seen = c.rows.filter((r) => !["name", "species", "coat", "harness", "model", "effort", "permissions"].includes(r.key)), on = named("Model", [a.harnesses.filter((h) => h.version !== null).length > 1 ? programs(a)[who.harness] : "", says(a, who)].filter(Boolean).join(", ")), known = who.folder && !who.ownMemory ? a.movesIn(who.folder).known : null, long = (r: Row): boolean => r.late > 1;
+        const seen = c.rows.filter((r) => !["name", "species", "coat", "harness", "model", "effort", "permissions"].includes(r.key)), on = named("Model", [a.harnesses.filter((h) => h.used && h.version !== null).length > 1 ? programs(a)[who.harness] : "", says(a, who)].filter(Boolean).join(", ")), known = who.folder && !who.ownMemory ? a.movesIn(who.folder).known : null, long = (r: Row): boolean => r.late > 1;
         const wakes = first ? named("First message", first) : "", learned = known ? `Copies ${known.many ? `${known.many} ${known.many > 1 ? "memories" : "memory"}` : "the memory"} of ${known.from}` : "", short = wakes.length <= LONG;
         return {
             what: `Hatch ${who.name}`, free: false,
@@ -535,6 +565,7 @@ export class Deeds {
         if (m.kind === "room") { const r = a.room(m.id); return { what: `Delete the room ${r.name}`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.closeRoom(r.id); return `The room ${r.name} is gone.`; } }; }
         if (m.kind === "chat") { const c = a.chats.get(m.id); return { what: me === `chat:${c.id}` ? "Delete this chat" : `Delete the chat “${c.title}”`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.dropChat(c.id); return "It's gone."; } }; }
         if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return { what: `Remove ${x.name}`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.removeExtension(x.id); return `${x.name} is gone.`; } }; }
+        if (m.kind === "provider") return { what: `Remove ${a.nameOf(m.id)}`, detail: this.left([m.id]), free: false, act: () => { a.dropProvider(m.id); return `${a.nameOf(m.id)} is gone from Agorable. It stays on this computer, and can be added again.`; } };
         throw new Error("That can't be taken away.");
     }
 

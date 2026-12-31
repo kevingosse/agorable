@@ -5,9 +5,9 @@ its own, and a face.
 
 **This is a first version, for trying things out.** So far:
 
-- It runs on what you already have: [Claude Code](https://claude.com/claude-code) with a Claude plan, [Codex](https://learn.chatgpt.com/docs/codex/cli) with a ChatGPT plan, [Antigravity CLI](https://antigravity.google/docs/install?tab=cli) with a Google AI plan, [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) with a Copilot plan, or [Grok Build](https://docs.x.ai/build/overview) with a Grok plan. That's your own program, unmodified, and signed in by you. Each assistant and each chat can have another one, or another model.
+- It runs on what you choose, and nothing is set up before you do: [Claude Code](https://claude.com/claude-code) with a Claude plan, [Codex](https://learn.chatgpt.com/docs/codex/cli) with a ChatGPT plan, [Antigravity CLI](https://antigravity.google/docs/install?tab=cli) with a Google AI plan, [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) with a Copilot plan, or [Grok Build](https://docs.x.ai/build/overview) with a Grok plan. That's your own program, unmodified, and signed in by you. Each assistant and each chat can have another one, or another model.
 - Or on a model of your own, with no plan at all: one that [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) runs on this computer, and then nothing that's said leaves it; or one of a service with an address and a key, such as [OpenRouter](https://openrouter.ai). Claude Code, Codex or GitHub Copilot CLI still does the work, and only asks that model. How far that goes depends on the model: one of 8 billion parameters does small jobs, and gets lost in bigger ones.
-- Or on another program that speaks the [Agent Client Protocol](https://agentclientprotocol.com), such as Mistral Vibe, Goose, Kimi Code or Gemini CLI: pick it from the public list of them, right in Agorable. What isn't in there, one of your assistants can add.
+- Or on another program that speaks the [Agent Client Protocol](https://agentclientprotocol.com), such as Mistral Vibe, Goose, Kimi Code or Gemini CLI: pick it from the public list of them, right in Agorable, and remove it there. What isn't in there, one of your assistants can add.
 - Chats, for what you ask in passing: a box, and what's answered is read while it's written (on Antigravity, GitHub Copilot and Grok, a message at a time). They're in the list for the day, and found again after that.
 - A chat that you've told things you'd have to say again the next time offers to go on as an assistant. You see what it would be and what it would remember, correct that, and it hatches.
 - Assistants. Each one is awake or asleep, and starts from its memory when it wakes up. It stands on the box where you write to it, so you see what it's up to, and its face goes with what it says.
@@ -30,8 +30,9 @@ Codex still has to be tried with a real plan. [The backlog](BACKLOG.md) says wha
 
 ## Try it
 
-You need [Node](https://nodejs.org) 24 or later, and one of the programs above. If there are several, it asks which one you
-use. If nobody's signed in there, that's done in its own terminal, right in the window.
+You need [Node](https://nodejs.org) 24 or later, and one of the programs above. The first thing it asks is what you use, and
+"Providers", in the settings and in the menu of models, is where that's changed. If nobody's signed in there, that's done in its
+own terminal, right in the window.
 
 ```
 npm install

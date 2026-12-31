@@ -15,10 +15,11 @@ import type { Page } from "./home.ts";
 import { ideas, ideaTile } from "./ideas.ts";
 import { accentOf, face, tile } from "./look.ts";
 import * as sheets from "./sheets.ts";
-import { keepUsual, runChips, usual } from "./runs.ts";
+import { runChips } from "./chips.ts";
+import { keepUsual, usual } from "./runs.ts";
 import { ask, awake, chats, failed, lines, on, out, people } from "./state.ts";
 import type { Person } from "./state.ts";
-import { asksFirst, justAnswered, needs, welcome } from "./welcome.ts";
+import { justAnswered, needs, welcome } from "./welcome.ts";
 import { uncoded } from "../shared/md.ts";
 import { nextDue } from "../shared/times.ts";
 import { chatKey } from "../shared/types.ts";
@@ -43,7 +44,7 @@ export function askNew(text: string, files: string[] = [], run = usual(), done: 
  *  could be for. */
 export function beginning(): Page {
     const run = usual(), runs = h("span.runs-on"), hint = h("div.hint"), under = h("div.under");
-    if (!run || asksFirst()) { const first = welcome(nest(EGG, "attentive").stage, home.again); paint(first.el, accentOf(EGG.species, EGG.coat)); return first; }
+    if (!run) { const first = welcome(nest(EGG, "attentive").stage, home.again); paint(first.el, accentOf(EGG.species, EGG.coat)); return first; }
     const chip = (): void => fill(runs, ...runChips(run, (x) => { Object.assign(run, x); if (!("permissions" in x)) keepUsual(run); chip(); ready(true); }));
     // (what will answer is started with the first letter: it's there by the time the question is)
     let told = 0, all = false;
@@ -70,8 +71,10 @@ export function beginning(): Page {
     box.el.after(first.el);
     if (justAnswered()) ask.getReady(run);
     const refresh = (): void => {
-        // (it may have been changed elsewhere since: in the settings, or by an assistant)
-        Object.assign(run, usual(), { permissions: run.permissions });
+        // (it may have been changed elsewhere since: in the settings, or by an assistant. And the last one may be gone)
+        const now = usual();
+        if (!now) return home.again();
+        Object.assign(run, now, { permissions: run.permissions });
         chip();
         const before = [...chats.values()].sort((a, b) => b.at - a.at);
         if (before.length) return fill(under, h("div.lately", h("h3", "Recent"), before.slice(0, all ? undefined : 5).map((c) => { const el = h("button", { onclick: () => home.show(chatKey(c.id)) }, h("span", { dir: "auto" }, c.title), h("time", when(c.at))); lifts(el, chatKey(c.id), () => ({ species: "egg", coat: c.shell })); return el; }),

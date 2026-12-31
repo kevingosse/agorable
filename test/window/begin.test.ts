@@ -6,8 +6,9 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { folder } from "../help.ts";
-import { chips, labels, nowhere, pretend, start } from "./help.ts";
+import { antigravity } from "../../src/core/antigravity.ts";
+import { folder, until } from "../help.ts";
+import { chips, choices, comesBack, labels, nowhere, pretend, shelves, start } from "./help.ts";
 
 suite("begin", { concurrency: 3 }, () => {
 
@@ -46,43 +47,57 @@ test("the first assistant: from an idea to its first answer, to sleep, and back 
     } finally { await again.close(); }
 });
 
-test("with nothing to run on, it asks what you use already, and goes on once that's there", async () => {
-    const home = folder(), t = await start({ home, on: [], env: { USERPROFILE: home, HOME: home } }), { page } = t;
+test("out of the box nothing is set up: it asks what you use, and goes on with that", async () => {
+    const home = folder(), t = await start({ home, on: ["claude", "codex"], providers: null, env: { USERPROFILE: home, HOME: home } }), { page } = t, card = (id: string) => page.locator(`.welcome .prov-new[data-id="${id}"]`), isnt = "Not on this computer";
     try {
-        await page.waitForSelector("text=Which one do you use?");
-        assert.deepEqual((await page.locator(".run").allTextContents()).slice(0, 5), ["Claude", "ChatGPT", "Google AI", "GitHub Copilot", "Grok"]);
-        await page.click('.run[data-id="claude"]');
-        assert.equal(await page.getAttribute(".run-missing a", "href"), "https://claude.com/claude-code");
-        // (somebody who's there already says why it can't start, after what it was told)
+        await page.waitForSelector("h2:text-is('What do you use?')");
+        assert.deepEqual(await page.locator(".welcome .prov-new b").allInnerTexts(), ["Claude Code", "Codex", "Antigravity CLI", "GitHub Copilot CLI", "Grok Build", "Ollama", "LM Studio", "Another program…", "A service…"]);
+        await card("antigravity").locator(`small:text-is("${isnt}")`).waitFor();
+        assert.deepEqual(await page.locator(".welcome .prov-new small").allInnerTexts(), ["Your Claude plan", "Your ChatGPT plan", isnt, isnt, isnt, isnt, isnt, "Over ACP", "OpenRouter, or any with a key"]);
+        // Somebody can be there already, and says why it can't start, after what it was told.
         const id = await t.call<string>("hatch", { name: "Boo" });
         await page.click('.row[data-id="boo"]');
         await page.waitForSelector(".begin.asleep");
         await t.write("Hello?");
-        await page.waitForSelector(".msg.note:has-text(\"isn't on this computer\")");
+        await page.waitForSelector(".msg.note:has-text(\"Claude Code isn't set up\")");
         assert.deepEqual((await t.call("snapshot")).lines[id].map((l: { from: string }) => l.from), ["you", "app"]);
+        // One that isn't here is to be had on its site. They get it, and come back.
         await page.click('[aria-label^="New chat"]');
-        await page.click('.run[data-id="antigravity"]');
-        await page.waitForSelector("text=Antigravity CLI isn't installed.");
-        // they install it, and come back
+        await t.app.evaluate(({ shell }) => { shell.openExternal = async (u: string) => { (globalThis as any).opened = u; }; });
+        await card("antigravity").click();
+        assert.equal(await until(() => t.app.evaluate(() => (globalThis as any).opened)), antigravity.info.site);
         pretend(nowhere(home), "antigravity");
-        await page.click("text=Look again");
+        await comesBack(page);
+        await card("antigravity").locator(`small:text-is("${isnt}")`).waitFor({ state: "detached" });
+        await card("antigravity").click();
         // (what it runs on is there by its name, and nothing else has to be said about it)
         await chips(page, "Gemini Neon", "High", "Auto");
         await t.write("Hello");
         await page.waitForSelector(".msg.it >> text=You said: Hello");
+        assert.deepEqual((await t.call("snapshot")).settings.providers, ["antigravity"]);
+        // With the last one gone, that's the question again.
+        await page.click('[aria-label^="New chat"]');
+        await page.waitForSelector(".chip.runs-with");
+        await t.call("dropProvider", "antigravity");
+        await page.waitForSelector("h2:text-is('What do you use?')");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
 
-test("with more than one, it asks which one, once; and any of them can be picked later", async () => {
-    const home = folder(), on = ["claude", "antigravity"], env = { USERPROFILE: home, HOME: home }, t = await start({ home, on, env }), { page } = t;
+test("with more than one, there's all of them to pick from, and what was picked last stays", async () => {
+    const home = folder(), on = ["claude", "antigravity"], env = { USERPROFILE: home, HOME: home }, t = await start({ home, on, env, providers: [] }), { page } = t;
     try {
-        await page.click('.run[data-id="antigravity"]');
-        await chips(page, "Google AI Gemini Neon", "High", "Auto");
+        await page.click('.prov-new[data-id="antigravity"]');
+        await chips(page, "Gemini Neon", "High", "Auto");
+        // Another one is added, and new chats stay on the first.
         await page.click(".chip.runs-with");
-        assert.deepEqual(await labels(page), ["Gemini Neon", "Gemini Hydrogen", "Claude", "Others", "New service…"]);
-        assert.deepEqual(await page.locator(".menu-item.on .menu-label").allInnerTexts(), ["Gemini Neon"]);
-        await page.keyboard.press("Escape");
+        assert.deepEqual([await shelves(page), await choices(page)], [["Antigravity CLI"], ["Gemini Neon", "Gemini Hydrogen"]]);
+        assert.deepEqual(await page.locator('.picker [aria-selected="true"] .menu-label').allInnerTexts(), ["Antigravity CLI", "Gemini Neon"]);
+        await page.click('.picker >> text="Providers…"');
+        await page.click('.sheet .prov-new[data-id="claude"]');
+        await page.waitForSelector('.sheet .prov[data-id="claude"] small:text-is("9.9.9")');
+        await page.click(".sheet >> text=Done");
+        await chips(page, "Google AI Gemini Neon", "High", "Auto");
         await page.click(".chip.effort");
         assert.deepEqual(await labels(page), ["Low", "High"]);
         await page.click(".menu-item:has-text('Low')");
@@ -90,9 +105,10 @@ test("with more than one, it asks which one, once; and any of them can be picked
         // (which ones it has is only known once it has been asked)
         await t.has((all) => all.harnesses.find((h: { id: string }) => h.id === "claude").models.some((m: { name: string }) => m.name === "Opus 7"));
         await page.click(".chip.runs-with");
-        await page.click(".menu-item:has-text('Claude')");
-        assert.deepEqual(await labels(page), ["Opus 7", "Sonnet 7", "Haiku 6", "More"]);
-        await page.click(".menu-item:has-text('Sonnet 7')");
+        await page.click('.picker [role="tab"]:has-text("Claude Code")');
+        assert.deepEqual([await shelves(page), await choices(page)], [["Claude Code", "Antigravity CLI"], ["Opus 7", "Sonnet 7", "Haiku 6", "Opus 6", "Haiku 4.5"]]);
+        assert.deepEqual(await page.locator(".picker .menu-title").allInnerTexts(), ["More"], "those that hardly anybody picks any more come after that");
+        await page.click(".picker >> text=Sonnet 7");
         await chips(page, "Claude Sonnet 7", "Medium", "Auto");
         await page.click(".chip.effort");
         await page.click(".menu-item:has-text('Extra high')");
@@ -101,11 +117,11 @@ test("with more than one, it asks which one, once; and any of them can be picked
         await page.click(".something");
         await chips(page, "Claude Opus 7", "High", "Auto", ".sheet");
         await page.click(".sheet .chip.runs-with");
-        assert.deepEqual((await labels(page)).slice(0, 2), ["Default (Opus 7)", "Opus 7"]);
+        assert.deepEqual((await choices(page)).slice(0, 2), ["Default (Opus 7)", "Opus 7"]);
         await page.keyboard.press("Escape");
         await page.click(".sheet >> text=Cancel");
         await page.click("text=Settings");
-        await page.waitForSelector(".sheet .set-row:has-text('Programs'):has-text('Antigravity CLI')");
+        assert.deepEqual(await page.locator('.sheet .set-row[data-id="Providers"] .prov-small').evaluateAll((all) => all.map((x) => x.getAttribute("title"))), ["Claude Code", "Antigravity CLI"]);
         assert.deepEqual(await page.locator(".sheet .set-row:has-text('New chats') .chip").allInnerTexts(), ["Claude Sonnet 7", "Extra high"]);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(true); }
@@ -155,7 +171,7 @@ test("on one that loses what it's told while nobody's signed in: that's found ou
         await page.press(".composer textarea", "Enter");
         await page.waitForSelector(".msg.it >> text=You said: Hello");
         await page.click("text=Settings");
-        await page.waitForSelector(".sheet .set-row:has-text('Programs'):has-text('GitHub Copilot CLI')");
+        await page.waitForSelector('.sheet .set-row[data-id="Providers"] [title="GitHub Copilot CLI"]');
         assert.ok(!fs.readFileSync(path.join(t.home, "journal.jsonl"), "utf8").includes('"dropped"'));
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }

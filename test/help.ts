@@ -114,8 +114,16 @@ export async function until<T>(what: () => T, ms = LONG): Promise<Truthy<Awaited
 
 export interface Entry { who: string; pid?: number; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; wide?: number; odd?: string; refused?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; alwaysLoad?: boolean; cwd?: string; instructions?: string; config?: string | null; signed?: boolean; env?: Record<string, string> }
 
-export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string>; on?: Harness[]; keys?: Keys; stays?: number; keeper?: Parameters<typeof port>[0] } = {}) {
+/** What the user has set up to run on, unless something says so in there already: all that there is in a test. */
+export function setUp(home: string, providers: string[]): void {
+    const file = path.join(home, "agorable.json"), is = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) as object : {};
+    if (!("providers" in is)) fs.writeFileSync(file, JSON.stringify({ ...is, providers }));
+}
+
+/** providers: what's set up, all that there is if that isn't said. null: Agorable finds that out by itself, as from an older version. */
+export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string>; on?: Harness[]; keys?: Keys; stays?: number; keeper?: Parameters<typeof port>[0]; providers?: string[] | null } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl");
+    if (o.providers !== null) setUp(home, o.providers ?? [...(o.on ?? [claude]).map((h) => h.info.id), "ollama", "lmstudio"]);
     process.env.AGORABLE_CLAUDE = path.join(ROOT, "test/pretend-claude.mjs");
     const a = new Agora({ home, keys: o.keys, harnesses: o.on ?? [claude], terminals: new Terminals(() => port({ home, stays: o.stays, ...o.keeper })), resources: path.join(ROOT, "resources"), env: { PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", ...o.env } }), news: News[] = [];
     a.on((n) => news.push(n));

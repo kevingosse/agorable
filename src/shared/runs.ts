@@ -6,7 +6,7 @@
 // set up the program itself, and they're shown what that comes down to: never just that it's "the usual one".
 
 import { lentOf } from "./types.ts";
-import type { Assistant, HarnessInfo, Model, Permissions } from "./types.ts";
+import type { Assistant, HarnessInfo, Model, Permissions, Settings, SourceInfo } from "./types.ts";
 
 /** What was chosen. "default", and null: as that program is set up. */
 export type Runs = Pick<Assistant, "harness" | "model" | "effort" | "permissions">;
@@ -28,6 +28,24 @@ export function modelIn(all: Model[], id: string): Model | undefined {
 
 /** The name that something is started with, to be on that one again: the one from the list, but for one with more room than that. */
 export const exactly = (id: string, is: { id: string } | null): string => (is && bare(id) === id ? is.id : id);
+
+/** What runs models on this computer, of what Agorable knows by itself: what it's called, and where it comes from. */
+export const LOCAL = { ollama: { name: "Ollama", site: "https://ollama.com/download" }, lmstudio: { name: "LM Studio", site: "https://lmstudio.ai/download" } } as const;
+export type Local = keyof typeof LOCAL;
+export const LOCALS = Object.keys(LOCAL) as Local[];
+export const isLocal = (id: string): id is Local => Object.hasOwn(LOCAL, id);
+
+/** What something new runs on, when nobody says: what the user has picked for that, as long as it's there, or else the first that is.
+ *  Null: there's nothing to run on. (A model from somewhere else needs a program that does the work, and that one doesn't have to be
+ *  one that they use) */
+export function usualOf(on: Pick<HarnessInfo, "id" | "used" | "version">[], from: Pick<SourceInfo, "id" | "by" | "models">[], { chatsOn, chatsModel, chatsEffort }: Pick<Settings, "chatsOn" | "chatsModel" | "chatsEffort">): Pick<Runs, "harness" | "model" | "effort"> | null {
+    const there = on.filter((x) => x.version !== null), used = there.filter((x) => x.used), lent = lentOf(chatsModel);
+    if (lent && from.some((x) => x.id === lent.source) && there.some((x) => x.id === chatsOn)) return { harness: chatsOn, model: chatsModel, effort: chatsEffort };
+    const [first] = used, mine = used.find((x) => x.id === chatsOn);
+    if (first) return (mine || !chatsOn) && !lent ? { harness: (mine ?? first).id, model: chatsModel, effort: chatsEffort } : { harness: (mine ?? first).id, model: "default", effort: null };
+    for (const { id, by: [does], models } of from) { const can = models.filter((m) => m.tools), m = can.find((x) => !x.away) ?? can[0]; if (does && m) return { harness: does, model: `${m.id}@${id}`, effort: null }; }
+    return null;
+}
 
 /** What a choice comes down to. model: null when nobody can say. effort: null when that can't be chosen, or when nobody can say. */
 export interface Used { model: { id: string; name: string } | null; effort: string | null; efforts: string[] }

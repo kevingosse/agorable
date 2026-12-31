@@ -13,6 +13,8 @@ import * as http from "node:http";
 import * as https from "node:https";
 import * as os from "node:os";
 import * as path from "node:path";
+import { isLocal, LOCAL, LOCALS } from "../shared/runs.ts";
+import type { Local } from "../shared/runs.ts";
 import { lentOf } from "../shared/types.ts";
 import type { LentModel, Source, SourceInfo } from "../shared/types.ts";
 import { locate, printed, short, str } from "./running.ts";
@@ -50,10 +52,6 @@ class Off extends Error {}
 type Json = Record<string, unknown>;
 export interface Answer { status: number; body: unknown }
 const ROOM = 32_768, FAR = 128_000, OUR = "agorable/";
-/** Those that are looked for on this computer, whether anybody has said so or not. */
-const LOCAL = ["ollama", "lmstudio"] as const;
-type Local = typeof LOCAL[number];
-const NAMES: Record<Local, string> = { ollama: "Ollama", lmstudio: "LM Studio" };
 /** The programs that can do the work, the best first. With small models, that made more of a difference than the model did. */
 const BEST = ["claude", "copilot", "codex"];
 
@@ -115,7 +113,7 @@ export function plain(body: Json, asks: Speech): Json {
 const no = (asks: Speech, text: string): string => JSON.stringify(asks === "messages" ? { type: "error", error: { type: "invalid_request_error", message: text } } : { error: { message: text, type: "invalid_request_error", code: null, param: null } });
 
 export class Sources {
-    private o: { added(): Source[]; room(): number; keys: Keys; can(): { id: string; asks: Speech[] }[] };
+    private o: { added(): Source[]; /** What the user has set up, of what's looked for by itself. */ used(): string[]; room(): number; keys: Keys; can(): { id: string; asks: Speech[] }[] };
     private local = new Map<Local, { at: string; on: boolean; speaks: Speech[]; models: LentModel[]; program: string | null }>();
     /** What was learned about a model of Ollama's, by what's in it. */
     private known = new Map<string, LentModel | null>();
@@ -125,12 +123,15 @@ export class Sources {
 
     // ---------- which there are ----------
 
-    all(): SourceInfo[] {
+    /** Those that the user has set up, or added. */
+    all(): SourceInfo[] { return this.every().filter((s) => s.used); }
+    /** And those on this computer that they haven't. */
+    every(): SourceInfo[] {
         const can = this.o.can(), by = (speaks: string[]): string[] => can.filter((h) => h.asks.some((s) => speaks.includes(s))).map((h) => h.id).sort((a, b) => BEST.indexOf(a) - BEST.indexOf(b));
         return [
             // (what was there before is still on the disk. And one that was never asked can most likely be asked in each of those ways)
-            ...LOCAL.flatMap((id): SourceInfo[] => { const x = this.local.get(id); return x && (x.on || x.program || x.models.length) ? [{ id, name: NAMES[id], at: `${x.at}/v1`, is: id, speaks: x.speaks, models: x.models, here: true, added: false, on: x.on, starts: !!x.program, key: false, by: by(x.speaks.length ? x.speaks : SPEECHES) }] : []; }),
-            ...this.o.added().map((s): SourceInfo => ({ ...s, here: isHere(s.at), added: true, on: true, starts: false, key: !!this.key(s), by: by(s.speaks) })),
+            ...LOCALS.flatMap((id): SourceInfo[] => { const x = this.local.get(id); return x && (x.on || x.program || x.models.length) ? [{ id, name: LOCAL[id].name, at: `${x.at}/v1`, is: id, speaks: x.speaks, models: x.models, here: true, added: false, used: this.o.used().includes(id), on: x.on, starts: !!x.program, key: false, by: by(x.speaks.length ? x.speaks : SPEECHES) }] : []; }),
+            ...this.o.added().map((s): SourceInfo => ({ ...s, here: isHere(s.at), added: true, used: true, on: true, starts: false, key: !!this.key(s), by: by(s.speaks) })),
         ];
     }
     private key(s: Pick<Source, "id" | "at">): string | null {
@@ -139,9 +140,9 @@ export class Sources {
     }
     setKey(s: Pick<Source, "id" | "at">, key: string | null): void { this.o.keys.set(s.id, key ? `${origin(s.at)} ${key}` : null); }
 
-    /** Looks for what runs models on this computer. */
-    async look(): Promise<void> {
-        await Promise.all(LOCAL.map(async (id) => {
+    /** Looks for what runs models on this computer. all: also when the user doesn't use it. */
+    async look(all = false): Promise<void> {
+        await Promise.all(LOCALS.filter((id) => all || this.o.used().includes(id)).map(async (id) => {
             const at = where(id), found = id === "ollama" ? await this.ollama(at) : await this.lmstudio(at);
             const was = this.local.get(id), speaks = !found ? was?.speaks ?? [] : was?.on && was.speaks.length ? was.speaks : spoken(await knock(`${at}/v1`, null));
             this.local.set(id, { at, on: !!found, speaks, models: found ?? was?.models ?? [], program: id === "ollama" ? locate("ollama", "AGORABLE_OLLAMA", OLLAMAS) : locate("lms", "AGORABLE_LMS", [path.join(os.homedir(), ".lmstudio", "bin")]) });
@@ -174,8 +175,8 @@ export class Sources {
         if (!x?.program) throw new Error("There's nothing to start.");
         // (asked for a list, Ollama's own command starts its app first when that isn't running)
         await printed(x.program, id === "ollama" ? ["list"] : ["server", "start"], { ms: 60_000 });
-        for (let left = 40; left; left--) { await this.look(); if (this.local.get(id as Local)?.on) return; await new Promise((r) => setTimeout(r, 500)); }
-        throw new Error(`${NAMES[id as Local]} was started, and doesn't answer yet.`);
+        for (let left = 40; left; left--) { await this.look(true); if (this.local.get(id as Local)?.on) return; await new Promise((r) => setTimeout(r, 500)); }
+        throw new Error(`${LOCAL[id as Local].name} was started, and doesn't answer yet.`);
     }
 
     /** What's at an address: how it can be asked something, and which models it says it has. What's wrong with it is thrown. was: the
@@ -206,7 +207,7 @@ export class Sources {
         const m = lentOf(model);
         if (!m) return null;
         const s = this.all().find((x) => x.id === m.source), is = s?.models.find((x) => x.id === m.id), way = asks.find((x) => s?.speaks.includes(x));
-        if (!s) throw new Error(m.source in NAMES ? `${NAMES[m.source as Local]} isn't on this computer any more.` : `The model ${m.id} came from somewhere that isn't in the settings any more.`);
+        if (!s) throw new Error(isLocal(m.source) ? `${LOCAL[m.source].name} isn't ${this.o.used().includes(m.source) ? "on this computer any more" : "set up"}.` : `The model ${m.id} came from somewhere that isn't in the settings any more.`);
         // (while it doesn't run, nobody knows what it has. That's said when it's asked something)
         if (s.on && !is) throw new Error(`${s.name} has no model called ${m.id} any more.`);
         if (s.on && !way) throw new Error(s.speaks.length ? `This program can't ask the models of ${s.name}.` : `${s.name} hasn't answered yet: its key may be missing. That's in the settings.`);

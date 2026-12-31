@@ -102,8 +102,8 @@ export class Chats {
     /** What a new one runs on, when nobody says. The user is shown which model that is and how hard it thinks, so it's really started
      *  with those, and it stays with them. */
     private usual({ harness, model, effort, permissions = null }: On): Runs {
-        const { harnesses, settings } = this.a, there = harnesses.filter((h) => h.version !== null), h = harness ?? (there.find((x) => x.id === settings.chatsOn) ?? there[0] ?? harnesses[0])!.id, theirs = h === settings.chatsOn || !settings.chatsOn;
-        const on = { harness: h, model: model ?? (theirs ? settings.chatsModel : "default"), effort: effort ?? (model === undefined && theirs ? settings.chatsEffort : null), permissions }, is = this.a.comesTo(on);
+        const usually = this.a.usually, h = harness ?? this.a.usual, theirs = h === usually?.harness ? usually : null;
+        const on = { harness: h, model: model ?? theirs?.model ?? "default", effort: effort ?? (model === undefined ? theirs?.effort : null) ?? null, permissions }, is = this.a.comesTo(on);
         return { ...on, model: this.a.startsAs(on), effort: is.effort };
     }
     /** What was chosen for it. */
@@ -160,7 +160,7 @@ export class Chats {
     }
     /** What it would be as an assistant, as it's read back by a program that can do nothing else. */
     async draft(id: string): Promise<Draft> {
-        const c = this.get(id), log = this.a.log(chatKey(id)), said = transcript(log.page(log.size, 2000, true).lines), { harness, model, effort } = this.a.harnesses.find((h) => h.id === c.harness && h.version !== null) ? c : this.usual({});
+        const c = this.get(id), log = this.a.log(chatKey(id)), said = transcript(log.page(log.size, 2000, true).lines), { harness, model, effort } = this.a.harnesses.find((h) => h.id === c.harness && h.version !== null && (h.used || lentOf(c.model))) ? c : this.usual({});
         if (!said) throw new Error("Nothing was said in there yet.");
         const d = understood(await this.a.think(reading(said), { harness, model, effort, cwd: this.a.home.scratch }));
         if (!d) throw new Error("Its answer can't be used.");

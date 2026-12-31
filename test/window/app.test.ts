@@ -179,17 +179,19 @@ test("what somebody is started with, and another config folder for their program
         await page.click(".sheet >> text=Save");
         await page.waitForSelector(".card .chip.started >> text=Options, 2 variables");
         // where that program has its settings is for all that run on it
-        const row = page.locator(".sheet .set-row", { hasText: "Programs" }), picks = async (item: string): Promise<void> => { await row.locator("button", { hasText: "Claude Code" }).click(); await page.click(`.menu .menu-item:has-text("${item}")`); };
+        const row = page.locator('.sheet .prov[data-id="claude"]'), picks = async (item: string): Promise<void> => { await row.locator('[aria-label="More about Claude Code"]').click(); await page.click('.menu-item:has-text("Config folder")'); await page.click(`.menu-item:has-text("${item}")`); };
         await t.app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [x] })) as never; }, work);
         await page.click(".side-foot >> text=Settings");
-        assert.equal(await row.locator("small").count(), 0);
+        await page.click('.sheet .set-row[data-id="Providers"] button');
+        assert.equal(await row.locator("small").innerText(), "9.9.9");
         await picks("Another folder…");
-        await row.locator("small", { hasText: /^Claude Code: .*work$/ }).waitFor();
+        await row.locator("small", { hasText: /^9\.9\.9, .*work$/ }).waitFor();
         await picks("Default");
-        await row.locator("small").waitFor({ state: "detached" });
+        await row.locator('small:text-is("9.9.9")').waitFor();
         await picks("Another folder…");
-        await row.locator("small").waitFor();
+        await row.locator("small", { hasText: /work$/ }).waitFor();
         await page.click(".sheet >> text=Done");
+        await page.click(".sheet:has-text('Settings') >> text=Done");
         await t.write("!say Here.");
         await page.waitForSelector(".msg.it >> text=Here.");
         const with_ = t.entries("Boo").find((e) => e.args)!;

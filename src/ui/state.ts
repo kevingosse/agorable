@@ -65,13 +65,16 @@ export const cmd = (key: string): string => (mac ? `⌘ ${key}` : `Ctrl ${key}`)
 export const people = new Map<string, Person>(), rooms = new Map<string, RoomInfo>(), chats = new Map<string, Asked>(), saying = new Map<string, Saying>(), lines = new Map<string, Line[]>(), unread = new Map<string, number>();
 /** How much of a program that's being added is here, from 0 to 1. Null: nobody knows. */
 export const coming = new Map<string, number | null>();
-/** Where models come from, besides the programs' own plans. */
-export let sources: SourceInfo[] = [];
+/** Where models come from, besides the programs' own plans. known: also what's on this computer, and that the user hasn't set up. */
+export let sources: SourceInfo[] = [], known: SourceInfo[] = [];
+const knows = (all: SourceInfo[]): void => { known = all; sources = all.filter((s) => s.used); };
+/** Pictures of programs, by their ids. */
+export let marks: Record<string, string> = {};
 /** Who's out on the desktop. */
 export let out: Out = {};
 /** The program that was started ahead, for the next thing that's asked. */
 export let ahead: { harness: string; live: Live } | null = null;
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", configs: {}, tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
 /** Whether there's such a conversation: an assistant's, a room's, or a chat. */
@@ -125,8 +128,11 @@ export const ask = {
     draw: (words: string, was: Drawing | null) => bridge.call("draw", words, was) as Promise<Drawing>,
     earlier: (where: string, have: number) => bridge.call("earlier", where, have) as Promise<Line[]>,
     look: async () => { harnesses = await bridge.call("look") as HarnessInfo[]; emit("cast", ""); },
-    /** What runs models on this computer. */
-    lookAround: async () => { sources = await bridge.call("lookAround") as SourceInfo[]; emit("cast", ""); },
+    /** What runs models on this computer. all: also what the user hasn't set up. */
+    lookAround: async (all = false) => { knows(await bridge.call("lookAround", all) as SourceInfo[]); emit("cast", ""); },
+    /** Over once it can be picked. */
+    addProvider: (id: string) => bridge.call("addProvider", id) as Promise<void>,
+    dropProvider: call("dropProvider") as (id: string) => void,
     startSource: (id: string) => bridge.call("startSource", id) as Promise<void>,
     /** What's at an address, with that key, or the one that the one in the settings has. */
     sourceAt: (at: string, key: string, id: string | null) => bridge.call("sourceAt", at, key, id) as Promise<Pick<Source, "at" | "speaks" | "models" | "is">>,
@@ -222,7 +228,8 @@ export async function begin(): Promise<void> {
             case "saying": saying.set(n.where, n.saying); emit("saying", n.where); break;
             case "settings": settings = n.settings; dress(); emit("cast", ""); break;
             case "harnesses": harnesses = n.harnesses; emit("cast", ""); break;
-            case "sources": sources = n.sources; emit("cast", ""); break;
+            case "sources": knows(n.sources); emit("cast", ""); break;
+            case "marks": marks = n.marks; emit("cast", ""); break;
             case "wants-key": emit("wants-key", n.id); break;
             case "ahead": ahead = n.live && { harness: n.harness, live: n.live }; emit("ahead", n.why ?? ""); break;
             case "line": {
@@ -254,7 +261,8 @@ export async function begin(): Promise<void> {
     for (const [k, v] of Object.entries(s.saying)) saying.set(k, v);
     for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
     for (const [k, v] of Object.entries(s.unread)) unread.set(k, v);
-    ({ harnesses, sources, settings, home, guests, extensions, looks, out } = s);
+    ({ harnesses, marks, settings, home, guests, extensions, looks, out } = s);
+    knows(s.sources);
     dress();
     emit("looks", "");
     hears = hear;

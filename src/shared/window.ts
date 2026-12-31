@@ -67,6 +67,8 @@ export const WINDOW: Record<string, Way> = {
     set: { by: "change" },
     look: { by: "look_up", tells: true },
     lookAround: { by: "look_up", tells: true },
+    addProvider: { by: "change", tells: true },
+    dropProvider: { by: "remove" },
     sourceAt: { only: "It's asked with the user's key, and that's for nobody else.", tells: true },
     keepSource: { by: "change", tells: true },
     dropSource: { by: "change" },

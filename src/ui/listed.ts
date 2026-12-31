@@ -6,7 +6,7 @@
 // What isn't in the list is something to ask an assistant for.
 
 import { fill, h, icon, near } from "./dom.ts";
-import { close, open, turnOn, whenClosed } from "./sheets.ts";
+import { close, closeAll, open, turnOn, whenClosed } from "./sheets.ts";
 import { another, get, wants } from "./slot.ts";
 import { ask, coming, harnesses, on } from "./state.ts";
 import type { Listed } from "../shared/types.ts";
@@ -53,7 +53,7 @@ export function listedSheet(then: (id: string) => void = close, back: () => void
         el.setAttribute("aria-label", x ? x.name : "Add a program");
         if (!x) {
             fill(body, search, list, wrong);
-            fill(foot, h("button.btn", { onclick: (e: MouseEvent) => { const at = near(e, { up: true }); close(); another(at); } }, "Something else…"), h("span.grow"), h("button.btn", { onclick: back }, "Cancel"));
+            fill(foot, h("button.btn", { onclick: (e: MouseEvent) => { const at = near(e, { up: true }); closeAll(); another(at); } }, "Something else…"), h("span.grow"), h("button.btn", { onclick: back }, "Cancel"));
             rows();
             search.focus();
             return;

@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { suite, test } from "node:test";
 import { extension, folder } from "../help.ts";
 import { standIn } from "../others.ts";
-import { chips, start } from "./help.ts";
+import { chips, pick, start } from "./help.ts";
 
 const NOVA = { name: "Nova", icon: "prompt", what: "Assistants and chats can run on Nova.", runsOn: { command: ["node", standIn("acp")], plan: "Your Nova plan", site: "https://example.com/nova", levels: { ask: { set: { mode: "Careful" } }, never: { args: ["--free"], set: { mode: "Free" } } } } };
 const brings = (home: string, runsOn: object = {}): void => extension(home, "nova", { "extension.json": { ...NOVA, runsOn: { ...NOVA.runsOn, ...runsOn } } });
@@ -35,9 +35,7 @@ test("one is agreed to, a chat runs on it, and when it's off that's said where i
         // A chat on one of its models, once it has said which ones there are.
         await t.has((s) => s.harnesses.some((h: { id: string; models: unknown[] }) => h.id === "nova" && h.models.length > 1));
         await page.click('[aria-label^="New chat"]');
-        await page.click(".chip.runs-with");
-        await page.click('.menu-item:has-text("Nova")');
-        await page.click('.menu-item:has-text("Nova 2 mini")');
+        await pick(page, "Nova 2 mini", "Nova");
         await chips(page, "Nova 2 mini", null, "Accept edits");
         await t.write("!run npm test");
         // (how much its "always" is about is in its own words)
@@ -67,8 +65,8 @@ test("one is agreed to, a chat runs on it, and when it's off that's said where i
         await page.waitForFunction(() => document.querySelector(".card .runs-with")?.getAttribute("title") === "Nova isn't on");
         assert.match(await runs.innerText(), /^Nova/);
         await runs.click();
-        await page.waitForSelector(".menu-title:text-is(\"Nova isn't on\")");
-        await page.click('.menu-item:has-text("Turn on Nova")');
+        await page.waitForSelector(".picker .pick-why:text-is(\"Nova isn't on.\")");
+        await page.click('.picker [role="option"]:has-text("Turn on Nova")');
         // (with what it wants, as anywhere else)
         await page.waitForSelector('.sheet:has-text("Turn on Nova?") h4:text-is("It wants to")');
         await page.click('.sheet button:text-is("Turn on")');
@@ -80,7 +78,7 @@ test("one is agreed to, a chat runs on it, and when it's off that's said where i
 test("nobody's signed in to one that has no terminal: that's done where the first thing is asked, in the browser or in one that's only for that", async () => {
     const home = folder(), page_ = path.join(home, "journal.jsonl.signed.page");
     brings(home);
-    const t = await start({ home, on: [], env: { PRETEND_SIGNED: "out" } }), { page } = t, needs = page.locator(".needs-first");
+    const t = await start({ home, on: [], providers: [], env: { PRETEND_SIGNED: "out" } }), { page } = t, needs = page.locator(".needs-first");
     try {
         // (with nothing else there, that's what new chats run on)
         await page.waitForSelector(".welcome");

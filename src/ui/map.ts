@@ -48,7 +48,7 @@ export function close(): void { if (!open) return; open.el.remove(); open = null
 export async function show(): Promise<void> {
     close();
     closeMenus();
-    sheets.close();
+    sheets.closeAll();
     const all = [...rooms.values()], r = roomAt(home.view()) ?? all.find((x) => x.view === "chat") ?? all[0];
     if (r) home.show(roomKey(r.id)); else home.tab(null);
     home.whole(true);

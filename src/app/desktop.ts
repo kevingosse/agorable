@@ -15,13 +15,14 @@ import type { Agora } from "../core/agora.ts";
 import { readJson, writeJson } from "../core/files.ts";
 import { chatKey } from "../shared/types.ts";
 import type { Line, News, Point } from "../shared/types.ts";
-import { along, beside, holds, nearest, onScreen, reach, roomFor } from "./room.ts";
+import { along, beside, holds, inside, nearest, onScreen, reach, roomFor } from "./room.ts";
 import type { Area, Beside, Edges } from "./room.ts";
 
 const MAC = process.platform === "darwin", WINDOWS = process.platform === "win32";
 /** The window of one of them has room for what it says, over its head and on both sides. And that's where its feet are in there. */
 const OWN = { width: 800, height: 620 }, FEET = { x: 400, y: 594 };
-const ASK = { width: 680, height: 470 };
+/** The line has room under it for what it suggests, and for the menu that a model is picked from. */
+const ASK = { width: 680, height: 560 };
 /** The small conversation, as long as the user hasn't made it bigger or smaller; and how small and how wide it can be. (What's said in it
  *  doesn't get any wider than that.) */
 const TALK = { width: 412, height: 462 }, LEAST = { width: 340, height: 230 }, WIDEST = 780;
@@ -82,6 +83,8 @@ interface Near extends Beside {
     lean: Point;
     /** While one of its edges is pulled: how that was before. */
     pulled: { feet: Point; box: Area } | null;
+    /** What its page knows of all that. */
+    told: string;
 }
 
 /** One of those windows, and the page in it. */
@@ -509,11 +512,12 @@ export class Desktop {
     ask(): void {
         if (this.mode === "ask") return void this.shut();
         // (with nothing to run on, that's where it says so)
-        if (this.o.window()?.isFocused() || !this.a.harnesses.some((h) => h.version !== null)) return this.o.front("new");
+        if (this.o.window()?.isFocused() || !this.a.usually) return this.o.front("new");
         const a = nearest(this.areas, this.cursor());
         if (this.where) this.own.get(this.where)?.tell("talks", false);
         this.where = this.next = null;
-        void this.opens("ask", () => ({ x: a.x + (a.width - ASK.width) / 2, y: a.y + a.height * 0.2, ...ASK }), () => ({}));
+        const at = { x: a.x + (a.width - ASK.width) / 2, y: a.y + a.height * 0.2, ...ASK };
+        void this.opens("ask", () => at, () => ({ room: inside(a, at) }));
     }
     /** The small conversation next to somebody who's out. */
     talk(who: string, files: string[] = []): void {
@@ -524,13 +528,18 @@ export class Desktop {
         this.where = who;
         s.tell("talks", true);
         const feet = onScreen(this.areas, this.a.out[who] ?? s.at, s), to = this.beside(s, feet), box = { ...this.spare(to, feet), width: to.width, height: to.height };
-        const n: Near = this.next = { on: to.on, grows: to.grows, box, real: box, limits: { left: 0, top: 0, right: 0, bottom: 0 }, at: { x: to.x - box.x, y: to.y - box.y }, feet, off: null, lean: { x: 0, y: 0 }, pulled: null };
+        const n: Near = this.next = { on: to.on, grows: to.grows, box, real: box, limits: { left: 0, top: 0, right: 0, bottom: 0 }, at: { x: to.x - box.x, y: to.y - box.y }, feet, off: null, lean: { x: 0, y: 0 }, pulled: null, told: "" };
         n.limits = this.limits(s, n);
-        void this.opens("talk", () => this.bounds(n), () => ({ where: who, files, least: LEAST, widest: WIDEST, ...this.told(n) }));
+        void this.opens("talk", () => this.bounds(n), () => ({ where: who, files, least: LEAST, widest: WIDEST, ...this.tells(n) }));
     }
     /** As big as the user wants it, wherever there's room for that. */
     private beside(s: Own, feet: Point, was: Near | null = null): Area & Beside { return beside(nearest(this.areas, feet), { half: s.half, tall: s.tall, ...feet }, { ...TALK, ...this.big }, was); }
-    private told({ box, grows, limits }: Near): object { return { box, grows, limits, fixed: !!this.big?.height }; }
+    /** What its page has to know. */
+    private tells(n: Near): object {
+        const is = { box: n.box, grows: n.grows, limits: n.limits, fixed: !!this.big?.height, room: inside(nearest(this.areas, n.feet), this.bounds({ ...n, off: null })) };
+        n.told = JSON.stringify(is);
+        return is;
+    }
     /** How far its window reaches beyond it, to the left and upwards. (All of a window is drawn at the scale of the screen that most of it is on:
      *  when that isn't the same everywhere, it can't go any further than this one) */
     private spare(to: Area, feet: Point): Point {
@@ -576,12 +585,13 @@ export class Desktop {
         this.follows(s, feet);
         const n = this.next;
         if (!n || this.where !== s.who || n.pulled) return;
-        const { real } = n, to = this.beside(s, feet, n), told = JSON.stringify(this.told(n)), x = real.x + Math.round((real.width - to.width) * SIDE[to.on]), y = real.y + (to.grows === "up" ? real.height - to.height : 0);
+        const { real } = n, to = this.beside(s, feet, n), { told } = n, x = real.x + Math.round((real.width - to.width) * SIDE[to.on]), y = real.y + (to.grows === "up" ? real.height - to.height : 0);
         n.box = { ...(this.scales === 1 ? { x: Math.max(SHADOW.rest, x), y: Math.max(SHADOW.top, y) } : this.spare(to, feet)), width: to.width, height: to.height };
         n.at = { x: to.x - n.box.x, y: to.y - n.box.y };
         n.limits = this.limits(s, n);
         this.set(n);
-        if (JSON.stringify(this.told(n)) !== told) this.small?.tell("near", this.told(n));
+        const now = this.tells(n);
+        if (n.told !== told) this.small?.tell("near", now);
     }
     private sized(big: Big | null): void {
         this.big = big;
@@ -592,7 +602,7 @@ export class Desktop {
         const n = this.next, s = this.where ? this.own.get(this.where) : null;
         if (!n?.pulled || !s) return;
         const there = (b: Area): Area => ({ ...b, x: n.at.x + b.x, y: n.at.y + b.y }), to = along({ half: s.half, tall: s.tall, ...n.pulled.feet }, there(n.pulled.box), there(box), n);
-        n.box = box;
+        Object.assign(n, { box, told: "" });
         if (to.x !== s.at.x || to.y !== s.at.y) this.put(s, to);
     }
     private wasPulled(box: Area, wide: boolean, tall: boolean): void {
@@ -682,7 +692,7 @@ export class Desktop {
                 Object.assign(n, { on, grows, lean: { x: 0, y: 0 } });
                 return this.settles(by, n.feet);
             }
-            case "settings": void this.shut(); this.o.front(); return this.o.tell("settings");
+            case "settings": case "providers": void this.shut(); this.o.front(); return this.o.tell(what);
         }
         if (!own) return;
         switch (what) {
