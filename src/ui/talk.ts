@@ -20,6 +20,7 @@ import { programOf, runChips, starter } from "./runs.ts";
 import { ask, awake, chatAt, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { query } from "../shared/find.ts";
+import { uncoded } from "../shared/md.ts";
 import { MARK, pictures } from "../shared/pictures.ts";
 import { lasted } from "../shared/times.ts";
 import { inOrder, isNews } from "../shared/types.ts";
@@ -71,6 +72,13 @@ export class Talk {
     private runs: HTMLElement | null = null;
     /** What it's writing now. */
     private now: HTMLElement | null = null;
+    /** What it has done since it last said something, and whether the user has that open. given: what has gone to what it said, till
+     *  that's known here. */
+    private going: HTMLElement | null = null;
+    private open = false;
+    private given = "";
+    /** The user wants to see all of what it's doing now, however long that is. */
+    private whole = false;
     private to: string | null = null;
     private prev: Line | null = null;
     private missed: number;
@@ -189,7 +197,7 @@ export class Talk {
         if (color && this.place) paint(this.log, color, this.night);
         this.odd = false;
         fill(this.lines, this.tail, this.past ? null : this.end?.el);
-        this.now = this.nobody = null;
+        this.now = this.nobody = this.going = null;
         [...this.offers, ...this.drawn].forEach((o) => o.dispose());
         this.offers = [];
         this.drawn = [];
@@ -306,6 +314,7 @@ export class Talk {
             this.now = this.said({ at: s.at, from: "it", id: s.id, text: s.text, did: s.did });
             this.now.classList.add("writing");
             ([...this.lines.children].find((x) => x instanceof HTMLElement && Number(x.dataset.at) > s.at) ?? this.tail).before(this.now);
+            if (s.did.length) this.goes(this.now);
             this.update();
         }
         if (near) this.bottom();
@@ -334,6 +343,7 @@ export class Talk {
         el.dataset.at = String(l.began ?? l.at);
         if (fresh && !written) el.classList.add("new");
         if (written) written.replaceWith(el); else this.tail.before(el);
+        if (fresh) this.goes(l.did?.length ? el : null);
         if (fresh && (near || l.from === "you")) this.bottom();
     }
     private aside(l: Line): HTMLElement | null {
@@ -378,7 +388,7 @@ export class Talk {
     private said(l: Line): HTMLElement {
         const goes = this.goesOn(l), text = [l.shown ? this.draws(l) : l.text ? wordsOf(l) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }, l.text) : null];
         if (l.from === "you") return h("div.msg.you", { title: when(l.at) === time(l.at) ? time(l.at) : `${when(l.at)}, ${time(l.at)}`, data: { line: l.id ?? (l.n ? `${this.id.slice(5)}:${l.n}` : "") } }, l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, text);
-        const did = l.did?.length ? h("details.did", h("summary", icon("right", 12), l.did.length === 1 ? h("span", { html: inline(l.did[0]!) }) : `Did ${l.did.length} things`), l.did.length > 1 ? h("ul", l.did.map((d) => h("li", { html: inline(d) }))) : null) : null;
+        const did = !l.did?.length ? null : l.did.length === 1 ? h("div.did", { html: inline(l.did[0]!) }) : h("details.did", h("summary", icon("right", 12), `Did ${l.did.length} things`), h("ul", l.did.map((d) => h("li", { html: inline(d) }))));
         if (l.from === "it") return h("div.msg.it", { class: l.onTheWay ? "on-the-way" : "", title: time(l.at), data: { line: l.id ?? "" } }, did, text, l.onTheWay ? null : h("div.msg-acts", button("Copy", "copy", (e) => { void navigator.clipboard.writeText(l.text); const b = e.currentTarget as HTMLElement; fill(b, icon("check")); setTimeout(() => fill(b, icon("copy")), 1400); })));
         const who = people.get(l.from), name = nameOf(l.from, l);
         const el = h("div.msg.it.named", { class: goes ? "more" : "" }, goes && (!who || !l.mood || l.mood === this.mood) ? null : who ? this.portrait(who, this.mood = l.mood) : h("span.tile.nobody", { style: { width: "36px", height: "36px" }, title: l.from.startsWith("program:") ? "A program on this computer" : "" }, l.from.startsWith("program:") ? icon("prompt", 17) : null),
@@ -408,12 +418,13 @@ export class Talk {
     // ---------- what goes on now, just above the box ----------
     private update(): void {
         const { near, other: p, room, chat: c } = this;
-        if (c) { const all = this.lines.querySelectorAll(".msg.it"); all.forEach((el, i) => el.classList.toggle("last", i === all.length - 1)); }
+        if (c) { const all = this.lines.querySelectorAll(".msg.it:not(.going)"); all.forEach((el, i) => el.classList.toggle("last", i === all.length - 1)); }
         redraws(this.el, () => {
             const who = this.person;
             if (this.runs) fill(this.runs, ...(c ? runChips(c, (x) => ask.changeChat(c.id, x), { live: c.live }) : who ? runChips(who, (x) => ask.change(who.id, x), { live: who.live, follows: true }) : []));
             fill(this.words, room ? this.inRoom(room) : p ? this.alone(p) : null);
         });
+        this.goes();
         if (this.perch) this.log.style.setProperty("--clear", `${this.perch.refresh()}px`);
         this.asked(p);
         for (const el of this.lines.querySelectorAll<HTMLElement>(".msg.you[data-line]")) {
@@ -425,6 +436,29 @@ export class Talk {
         const whom = this.person ?? (this.to ? people.get(this.to) : null);
         if (whom) this.reads(whom.name);
         if (near) this.bottom();
+    }
+    /** What it has done so far, at the end of what's said, the way it's there afterwards. then: what it says now, which has all of
+     *  that from here on. */
+    private goes(then: HTMLElement | null = null): void {
+        const { going: had, mood, prev } = this, did = this.past || this.place ? [] : this.other?.live.did ?? [], is = JSON.stringify(did);
+        if (then) {
+            const all = then.querySelector<HTMLDetailsElement>("details.did");
+            if (all && this.open) all.open = true;
+            this.open = false;
+            this.given = is;
+        } else if (this.given !== is) this.given = "";
+        if (!did.length || this.given === is) { had?.remove(); this.going = null; return; }
+        const last = `${is} ${prev?.at}`, ends = had && this.tail.previousElementSibling === had;
+        if (ends && had.dataset.is === last) return;
+        const el = this.said({ at: Date.now(), from: this.chat ? "it" : this.id, text: "", did }), all = el.querySelector<HTMLDetailsElement>("details.did"), was = had?.querySelector("details.did");
+        this.mood = mood;
+        // (where there are only more of them, it's still the same list: open, and with the focus, if it was)
+        if (ends && all && was && had.dataset.is!.endsWith(`] ${prev?.at}`)) { for (const part of ["summary", "ul"]) was.querySelector(part)!.replaceChildren(...all.querySelector(part)!.childNodes); had.dataset.is = last; return; }
+        had?.remove();
+        el.classList.add("going");
+        el.dataset.is = last;
+        if (all) { all.open = this.open; all.addEventListener("toggle", () => { if (this.going === el) this.open = all.open; }); }
+        this.tail.before(this.going = el);
     }
     /** What it asks, for as long as it asks that: it's only drawn once, however much goes on meanwhile. */
     private asks: { id: string; el: HTMLElement } | null = null;
@@ -466,7 +500,7 @@ export class Talk {
         if (stuck) return h("div.now-line.warn", icon("warn", 14), h("b", status === "starting" ? `${capital(p.name)} ${p.live.terminal ? "doesn't start" : "takes long to start"}` : `${capital(p.name)} hasn't got ${waiting.length > 1 ? "your messages" : "your message"}`), h("span.grow"),
             status === "starting" ? null : h("button.btn.small", { onclick: () => ask.again(p.id) }, "Send again"), p.live.terminal ? h("button.btn.small", { onclick: () => home.terminal(p.id) }, "Terminal") : null);
         if (status === "thinking" || status === "starting") return h("div.now-line", h("i.dots3"), this.now ? "Writing" : this.chat && status === "starting" ? "Starting" : doing, since(p), h("span.grow"), status === "thinking" ? this.stop(p) : null);
-        if (status === "working") return h("div.now-line", h("i.dots3"), h("b", { html: inline(doing) }), since(p), h("span.grow"), this.stop(p));
+        if (status === "working") return h("div.now-line", h("i.dots3"), h("button.now-what", { type: "button", class: this.whole ? "whole" : "", title: uncoded(doing), html: inline(doing), onclick: (e: MouseEvent) => { const { near } = this; (e.currentTarget as HTMLElement).classList.toggle("whole", this.whole = !this.whole); if (near) this.bottom(); } }), since(p), h("span.grow"), this.stop(p));
         // (it may be waiting for that itself, and nothing else would show it)
         const enough = status === "idle" && p.rests, behind = status === "idle" ? p.live.behind : [], named = behind.filter(Boolean), more = behind.length - Math.min(2, named.length);
         return h("div.now-line", behind.length ? [icon("clock", 14), h("span.now-behind", { html: inline(named.length ? `In the background: ${[...named.slice(0, 2), ...(more > 0 ? [`${more} more`] : [])].join(" · ")}` : "Working in the background"), title: named.join("\n") })] : null, enough ? [h("span.grow"), h("button.chip.enough", { onclick: () => ask.rest(p.id) }, icon("moon", 13), "Put to sleep")] : null);
@@ -485,7 +519,7 @@ export class Talk {
                 // (what goes with that one has to be read first)
                 may.length ? may : h("button.btn.small", { onclick: () => home.show(p.id) }, "See")); }),
             late.length ? h("div.now-line.warn", icon("warn", 14), h("b", `${list(late.map((p) => p.name))} ${late.length > 1 ? "haven't" : "hasn't"} read this yet`), h("span.grow"), h("button.btn.small", { onclick: () => late.forEach((p) => ask.again(p.id)) }, "Send again"))
-                : this.place ? null : h("div.now-line", busy.length ? [h("i.dots3"), h("span", { html: inline(busy.length > 1 ? `${list(busy.map((p) => p.name))} are busy` : `${busy[0]!.name}: ${busy[0]!.live.line.toLowerCase()}`) }), busy.length > 1 ? null : since(busy[0]!)] : null),
+                : this.place ? null : h("div.now-line", busy.length ? [h("i.dots3"), h("span.now-one", { title: busy.length > 1 ? "" : uncoded(busy[0]!.live.line), html: inline(busy.length > 1 ? `${list(busy.map((p) => p.name))} are busy` : `${busy[0]!.name}: ${busy[0]!.live.line.toLowerCase()}`) }), busy.length > 1 ? null : since(busy[0]!)] : null),
         ];
     }
 

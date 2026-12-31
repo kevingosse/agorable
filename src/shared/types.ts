@@ -201,6 +201,8 @@ export interface Live {
     status: Status;
     /** What it's doing, in a few words. */
     line: string;
+    /** What it did in this turn before that, since it last said something. */
+    did: string[];
     ask: Ask | null;
     /** The messages (by id, or by room and number) that haven't reached it yet. */
     waiting: string[];

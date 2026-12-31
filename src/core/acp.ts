@@ -27,7 +27,7 @@ import { inOrder } from "../shared/runs.ts";
 import type { Level, Model, Permissions, Started } from "../shared/types.ts";
 import { readJson, writeJson } from "./files.ts";
 import type { Harness, Has, Launch, Link, On, Report, Seen, Served, Start, Way } from "./harness.ts";
-import { around, asking, base, besides, byLine, cleanEnv, doing, endAll, isFree, isOrIn, locate, OURS_IS, piped, reason, short, str, whenOver, withEnv } from "./running.ts";
+import { around, asking, base, besides, byLine, cleanEnv, doing, endAll, isFree, isOrIn, locate, OURS_IS, piped, reason, short, str, whenOver, WHOLE, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 import type { Tool } from "./server.ts";
 
@@ -298,7 +298,7 @@ function atWork(c: Call, cwd: string): string {
     const [file] = places(c, cwd).at, a = act(c, cwd), name = nameOf(c);
     if (c.diffs.length > 1) return `Writing in ${c.diffs.length} files`;
     if (file && (c.kind === "delete" || c.kind === "move")) return `${c.kind === "move" ? "Moving" : "Deleting"} ${base(file)}`;
-    return (a && doing(a)) || (c.kind === "execute" && name ? `Running \`${short(name, 60)}\`` : name ? (bare(name) ? `Using ${bare(name)}` : short(name)) : "Using one of its tools");
+    return (a && doing(a)) || (c.kind === "execute" && name ? `Running \`${short(name, WHOLE)}\`` : name ? (bare(name) ? `Using ${bare(name)}` : short(name, WHOLE)) : "Using one of its tools");
 }
 const WHAT: Record<string, string> = { read: "Read a file", edit: "Change a file", delete: "Delete a file", move: "Move a file", search: "Look through files", execute: "Run a command", fetch: "Get something from the web" };
 /** What the user is shown when it asks whether it may: all that it has said about it. */

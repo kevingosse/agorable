@@ -50,7 +50,7 @@ import { Waiting } from "./waiting.ts";
 import type { Waits } from "./waiting.ts";
 import { cutShort, frame, frameRoom, instructions, notice, onTime, refused, REST, split, toDo, waited, what, withFiles, written } from "./words.ts";
 
-const ASLEEP: Session["live"] = { status: "asleep", line: "Asleep", ask: null, waiting: [], stuck: false, behind: [], since: null, needs: null, terminal: false };
+const ASLEEP: Session["live"] = { status: "asleep", line: "Asleep", did: [], ask: null, waiting: [], stuck: false, behind: [], since: null, needs: null, terminal: false };
 const SHOWN = 200, PAGE = 20, MISSED = 10, LATE = 5 * 60_000;
 /** After how long one whose program has ended counts as fallen. */
 const FALLEN = 10_000;

@@ -141,6 +141,8 @@ export function endAll(pid: number): void {
 export const str = (v: unknown): string => (typeof v === "string" ? v : "");
 export const short = (s: string, n = 80): string => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one; };
 export const base = (file: string): string => file.split(/[\\/]/).pop() ?? file;
+/** Of what it's doing: whoever shows that has room for a line, or for all of it. */
+export const WHOLE = 400;
 const LONG = 20_000, some = (s: string): string => (s.length > LONG ? `${s.slice(0, LONG)}\n(and ${s.length - LONG} more characters)` : s);
 
 /** What one has left in the background when its turn is over, and what it has set for later itself, the way Claude Code and Grok
@@ -151,7 +153,7 @@ export function behind(tasks: unknown, timers: unknown): Behind[] {
     return [
         ...all(tasks).filter((t) => !/^(completed|failed|killed|stopped)$/.test(str(t.status))).map((t) => {
             const about = str(t.description), command = str(t.command) || (t.type === "monitor" ? about : "");
-            return { id: str(t.id), what: about && about !== command ? short(about) : command ? `\`${short(command, 60)}\`` : "" };
+            return { id: str(t.id), what: about && about !== command ? short(about, WHOLE) : command ? `\`${short(command, WHOLE)}\`` : "" };
         }),
         ...all(timers).map((t) => ({ id: str(t.id), what: `something ${when(t)}`, keeps: true })),
     ];
@@ -185,13 +187,13 @@ export const besides = (input: Record<string, unknown>, said: string[]): string 
 /** What it's doing, in a few words, or null when that's nobody's business. */
 export function doing(a: Act): string | null {
     switch (a.does) {
-        case "run": return a.about ? short(a.about) : `Running \`${short(a.command, 60)}\``;
+        case "run": return a.about ? short(a.about, WHOLE) : `Running \`${short(a.command, WHOLE)}\``;
         case "read": return `Reading ${base(a.file)}`;
         case "write": return `Writing in ${base(a.file)}`;
-        case "find": return `Looking for \`${short(a.what, 50)}\``;
-        case "search": return `Searching the web for “${short(a.what, 50)}”`;
+        case "find": return `Looking for \`${short(a.what, WHOLE)}\``;
+        case "search": return `Searching the web for “${short(a.what, WHOLE)}”`;
         case "page": { let host = a.url; try { host = new URL(a.url).hostname; } catch { /* as it is */ } return `Reading a page of ${short(host, 50)}`; }
-        case "help": return a.about ? `Having somebody help: ${short(a.about, 50)}` : "Having somebody help";
+        case "help": return a.about ? `Having somebody help: ${short(a.about, WHOLE)}` : "Having somebody help";
         case "use": return `Using ${a.tool}`;
         case "nothing": return null;
     }

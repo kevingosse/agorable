@@ -47,6 +47,19 @@ test("what it only writes in its terminal isn't lost, when the user is owed an a
     assert.deepEqual([there.quiet, there.did], [true, ["Wait a little"]], "with what it did for that");
 });
 
+test("what it has done so far in its turn is told while that goes on, and each thing in full", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" }), long = `echo ${"cake ".repeat(40).trim()}`, live = () => t.a.live(boo);
+    t.a.write(boo, `!sh echo one\n!sh ${long}\n!busy 400\n!say Half of it.\n!busy 400`);
+    await until(() => live().line === "Wait a little" && live().did.length);
+    assert.deepEqual(live().did, ["Running `echo one`", `Running \`${long}\``]);
+    await until(() => t.lines(boo).some((l) => l.text === "Half of it."));
+    assert.deepEqual(live().did, [], "that goes with what it says");
+    assert.deepEqual(t.lines(boo).at(-1)!.did, ["Running `echo one`", `Running \`${long}\``, "Wait a little"]);
+    await t.idle(boo);
+    assert.deepEqual(live().did, []);
+});
+
 test("when its plan's limit is reached, it says so", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" });

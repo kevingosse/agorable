@@ -86,7 +86,7 @@ test("for as long as it's at its turn, that can be seen, and how long that has b
         await t.call("hatch", { name: "Boo" });
         await page.click('.row[data-id="boo"]');
         await t.write("!busy 3500\n!busy 1500\n!say There.");
-        await page.waitForSelector(".now-line:has(b:text-is('Wait a little')) .dots3");
+        await page.waitForSelector(".now-line:has(.now-what:text-is('Wait a little')) .dots3");
         const first = await took();
         assert.ok(first <= 2, String(first));
         await page.waitForFunction((n) => parseInt(document.querySelector(".now-line .since")?.textContent ?? "") >= n, first + 2);
@@ -186,6 +186,42 @@ test("whoever's written to stands on the box, or peeks from behind it once it's 
         await page.waitForSelector(".perch:not(.peeks) .body canvas");
         // (a chat has no portraits, and nobody stands there)
         assert.equal(await page.locator(".perch").count(), 1);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("while it's at its turn, all that it has done so far can be seen, and all of what it's doing", async () => {
+    const t = await start(), { page } = t, long = `echo ${"cakes and more ".repeat(16).trim()}`;
+    try {
+        const texts = (sel: string): Promise<string[]> => page.locator(sel).allInnerTexts();
+        await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
+        await t.write(`!sh echo one\n!busy 1500\n!sh ${long}\n!busy 2500\n!say The first part.\n!sh echo three\n!busy 2500\n!say There.`);
+        // One thing is said as it is: there's nothing to open.
+        await page.waitForSelector(".now-what >> text=Wait a little");
+        assert.deepEqual(await texts(".going .did"), ["Running echo one"]);
+        assert.equal(await page.locator(".did summary, .did .icon").count(), 0);
+        // With more of them it's a list, that stays open while it gets longer, and once it's part of what's said.
+        await page.click(".going summary >> text=Did 3 things");
+        assert.deepEqual(await texts(".going li"), ["Running echo one", "Wait a little", `Running ${long}`]);
+        await page.waitForSelector(".msg.it >> text=The first part.");
+        await page.waitForSelector(".going >> text=/^Running echo three$/");
+        assert.deepEqual(await page.locator("details.did").evaluateAll((all) => all.map((d) => [(d as HTMLDetailsElement).open, d.querySelectorAll("li").length, !!d.closest(".going")])), [[true, 4, false]]);
+        await page.waitForSelector(".msg.it >> text=There.");
+        await t.idle("boo");
+        assert.equal(await page.locator(".going").count(), 0);
+        assert.deepEqual(await texts(".msg.it.named"), await (async () => { await page.reload(); await page.waitForSelector(".msg.it >> text=There."); await page.click("details.did summary"); return texts(".msg.it.named"); })(), "it's the same when it's drawn anew");
+
+        // What it's doing has one line. All of it is a click away, and stays that way.
+        const what = page.locator(".now-what"), cut = (): Promise<boolean> => what.evaluate((el) => el.scrollWidth > el.clientWidth);
+        await t.write(`!sh node -e "setTimeout(() => {}, 4000)" ${long}`);
+        await what.waitFor();
+        assert.ok(await cut());
+        const { height } = (await what.boundingBox())!;
+        await what.click();
+        assert.ok(!await cut() && (await what.boundingBox())!.height > 1.8 * height);
+        assert.match((await what.getAttribute("title"))!, /and more$/);
+        await t.idle("boo");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
