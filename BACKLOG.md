@@ -152,6 +152,10 @@ Three reviews went over all of it: what a program or an assistant could do witho
   - A task (what an extension has done by an AI, with nobody there) can't ask. So it isn't allowed to do what it would have to ask about
   - An extension's program can do all that the user can, and a look (its style sheet) can change everything in the window, what an assistant asks included. Both are said before they're turned on, and that's always said without any look
 
+## Animations
+
+- [ ] A mascot that's petted purrs, instead of the hearts
+
 ## What takes something that isn't here
 
 - [ ] A Mac, by hand: everything there was written without one
