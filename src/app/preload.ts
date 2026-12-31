@@ -7,8 +7,9 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { News } from "../shared/types.ts";
 
-let watching: { id: string; fn: (data: string, whole: boolean) => void } | null = null;
-ipcRenderer.on("terminal", (_, id: string, data: string, whole: boolean) => { if (watching?.id === id) watching.fn(data, whole); });
+type Watcher = (data: string, whole: boolean) => void;
+const watching = new Map<string, Set<Watcher>>();
+ipcRenderer.on("terminal", (_, id: string, data: string, whole: boolean) => { for (const fn of watching.get(id) ?? []) fn(data, whole); });
 
 // An answer comes the same way as the news, and not as Electron's own answers do, which can overtake it: whatever was asked for
 // is known here by the time that it's said to be done.
@@ -27,7 +28,13 @@ contextBridge.exposeInMainWorld("agorable", {
         return value;
     },
     news(fn: (n: News) => void) { ipcRenderer.on("news", (_, n: News) => fn(n)); },
-    watch(id: string | null, fn?: (data: string, whole: boolean) => void) { watching = id && fn ? { id, fn } : null; void ipcRenderer.invoke("watch", id); },
+    /** Shows a terminal, its screen first, until what this gives is called. (It may be shown in two places at once) */
+    watch(id: string, fn: Watcher): () => void {
+        const all = watching.get(id) ?? new Set();
+        watching.set(id, all.add(fn));
+        void ipcRenderer.invoke("watch", id, true);
+        return () => { if (!all.delete(fn) || all.size) return; watching.delete(id); void ipcRenderer.invoke("watch", id, false); };
+    },
     pickFolder: () => ipcRenderer.invoke("pick-folder"),
     pickFiles: () => ipcRenderer.invoke("pick-files"),
     pathOf: (file: File) => webUtils.getPathForFile(file),

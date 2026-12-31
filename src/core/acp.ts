@@ -427,11 +427,24 @@ export interface Its {
 }
 interface Learned extends Has { of: string; version: string }
 
+/** The ways it has to sign in. how: what starts it, and nothing of what's added to that. go: for one that it goes by itself. */
+function waysOf({ methods }: Met, { plain }: Its, how: Launch, go: (id: unknown) => Promise<unknown>): Way[] {
+    const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []), env = (v: unknown): Record<string, string> => withEnv({ ...how.env, ...OURS_IS }, Object.fromEntries(Object.entries(obj(v)).filter((e): e is [string, string] => typeof e[1] === "string")));
+    return methods.flatMap((m): Way[] => {
+        const more = obj(obj(m._meta)["terminal-auth"]), first = str(more.command), name = str(m.name) || str(m.id), about = str(m.description);
+        if (m.type === "terminal") return [{ name, about, run: { ...how, args: [...how.args, ...list(m.args)], env: env(m.env) } }];
+        // (one that's written for Node says it's to be done with what it runs on itself, and that's Agorable)
+        if (first) return [{ name, about, run: { file: path.isAbsolute(first) ? first : locate(first, "") ?? first, args: [...(first === process.execPath ? ["-r", plain] : []), ...list(more.args)], cwd: how.cwd, env: env(more.env) } }];
+        // (others want something that nobody can give them from here)
+        return m.type === undefined || m.type === "agent" ? [{ name, about, async go() { await go(m.id); } }] : [];
+    });
+}
+
 /** Agorable's own tools, for a program that can ask a server, or else one that it starts itself. */
 const servers = ({ can }: Met, { url, key, bin }: Start): Json[] => (obj(can.mcpCapabilities).http === true ? [{ type: "http", name: "agorable", url: `${url}/mcp`, headers: [{ name: "Authorization", value: `Bearer ${key}` }] }]
     : [{ name: "agorable", command: process.execPath, args: [path.join(bin, "agorable.cjs"), "mcp"], env: Object.entries({ ELECTRON_RUN_AS_NODE: "1", AGORABLE_URL: url, AGORABLE_KEY: key }).map(([name, value]) => ({ name, value })) }]);
 
-async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: Launch, level: Level, s: Start, learned: (m: Met, t: Talk, again: boolean) => void, ears: Parameters<Served["join"]>[1]): Promise<Link> {
+async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: Launch, level: Level, s: Start, learned: (m: Met, t: Talk | null, again?: boolean) => void, ears: Parameters<Served["join"]>[1]): Promise<Link> {
     const k = fresh(s.cwd, (c, options = []) => isOurs(c, options, s.tools())), open = new Set<AbortController>();
     const asks = async (id: number | string, p: Json): Promise<void> => {
         const { c, said, seen, options, always } = wonders(p, k, s), say = (yes: "yes" | "no" | "always"): void => wire.answer(id, answers(pick(options, yes)));
@@ -481,7 +494,9 @@ async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: 
             // (when it's gone, that's told already)
             if (wire.gone) return;
             told = apart;
-            over(isOut(err, met) ? { is: "failed", why: `Not signed in to ${its.name}.`, out: true } : { is: "failed", why: err.message });
+            const out = isOut(err, met);
+            if (out) learned(met, null);
+            over(out ? { is: "failed", why: `Not signed in to ${its.name}.`, out } : { is: "failed", why: err.message });
         });
         return true;
     };
@@ -489,16 +504,10 @@ async function join(its: Its, start: (hear: (m: Message) => void) => Wire, how: 
         talk: "", oneByOne: true, say, async push(text) { await say(text); },
         stop() { if (!k.on || k.halted) return; k.halted = true; wire.tell("session/cancel", { sessionId: talk!.id }); for (const o of open) o.abort(); },
         close: () => wire.leave(),
-        ways: () => met.methods.flatMap((m): Way[] => {
-            const more = obj(obj(m._meta)["terminal-auth"]), name = str(m.name) || str(m.id), about = str(m.description), env = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries(obj(v)).filter((e): e is [string, string] => typeof e[1] === "string"));
-            if (m.type === "terminal") return [{ name, about, run: { ...how, args: [...how.args.slice(0, how.args.length - level.args.length - s.options.length), ...(Array.isArray(m.args) ? m.args.map(String) : [])], env: withEnv({ ...how.env, ...OURS_IS }, env(m.env)) } }];
-            // (one that's written for Node says it's to be done with what it runs on itself, and that's Agorable)
-            if (str(more.command)) return [{ name, about, run: { file: path.isAbsolute(str(more.command)) ? str(more.command) : locate(str(more.command), "") ?? str(more.command), args: [...(more.command === process.execPath ? ["-r", its.plain] : []), ...(Array.isArray(more.args) ? more.args.map(String) : [])], cwd: how.cwd, env: withEnv({ ...how.env, ...OURS_IS }, env(more.env)) } }];
-            // (it does that by itself, and then the conversation can begin. Others want something that nobody can give them from here)
-            return m.type === undefined || m.type === "agent" ? [{ name, about, async go() { await wire.ask("authenticate", { methodId: m.id }); if (!talk) await begin(); } }] : [];
-        }),
+        // (it does that by itself, and then the conversation can begin)
+        ways: () => waysOf(met, its, { ...how, args: how.args.slice(0, how.args.length - level.args.length - s.options.length) }, async (id) => { await wire.ask("authenticate", { methodId: id }); if (!talk) await begin(); }),
     };
-    try { await begin(); } catch (err) { if (!isOut(err, met) || talk) throw err; void ears.tell({ is: "account", out: true }); }
+    try { await begin(); } catch (err) { if (!isOut(err, met) || talk) throw err; learned(met, null); void ears.tell({ is: "account", out: true }); }
     return link;
 }
 
@@ -507,10 +516,11 @@ export function brought(its: Its): Runner {
     const { id, name, dir, is, log, running } = its, of = (env = its.env()): string => { const dir = is.config && env[is.config]; return JSON.stringify([is.command, is.env, ...(dir ? [dir] : [])]); }, says = `AGORABLE_${id.toUpperCase().replaceAll("-", "_")}`;
     // (one that isn't there for this command says nothing about it, and neither does one that had its settings somewhere else)
     const known = (): Learned | null => { const x = readJson<Learned>(its.keeps); return x?.of === of() ? x : null; };
-    // (a conversation that goes on is on what it was on, and not on what a new one would be)
+    // (a conversation that goes on is on what it was on, and not on what a new one would be. And where there's no way to sign in, nobody
+    // has to be)
     const learned = (by: string) => (m: Met, t: Talk | null, again = false): void => {
         if (by !== of()) return;
-        const was = known(), has = t ? hasOf(t) : null, now: Learned = { of: by, version: m.version, models: has?.models.length ? has.models : was?.models ?? [], usual: (again ? null : has?.usual) ?? was?.usual ?? null };
+        const was = known(), has = t ? hasOf(t) : null, now: Learned = { of: by, version: m.version, models: has?.models.length ? has.models : was?.models ?? [], usual: (again ? null : has?.usual) ?? was?.usual ?? null, signed: m.methods.length ? !!t : null };
         if (JSON.stringify(now) !== JSON.stringify(was)) { writeJson(its.keeps, now); its.news(); }
     };
     /** What starts it, or null when that isn't on this computer. */
@@ -562,9 +572,17 @@ export function brought(its: Its): Runner {
         there() { if (isThere === null || !isThere && Date.now() - looked > 2000) { looked = Date.now(); isThere = !!command(); } return isThere; },
         async has() {
             const by = of();
-            if (!known()) try { if (trying?.by !== by) trying = { by, is: tries(by) }; await trying.is; } catch (err) { its.fails(err instanceof Error ? err.message : String(err)); } finally { if (trying?.by === by) trying = null; }
-            const { models = [], usual = null } = known() ?? {};
-            return { models, usual };
+            // (one that began before may not have seen that somebody has signed in meanwhile)
+            while (trying?.by === by) await trying.is.catch(() => {});
+            const was = known(), wrong = (err: unknown): void => { const why = err instanceof Error ? err.message : String(err); if (was) log(why); else its.fails(why); };
+            // (where nobody was signed in, somebody may be by now. And until 0.4 that wasn't written down)
+            if (!was || !was.signed && was.signed !== null) { const now = trying = { by, is: tries(by) }; try { await now.is; } catch (err) { wrong(err); } finally { if (trying === now) trying = null; } }
+            const { models = [], usual = null, signed = null } = known() ?? {};
+            return { models, usual, signed };
+        },
+        async ways({ cwd, env }) {
+            const how = launch(NOTHING, cwd, [], env), wire: Wire = start(how, (m) => { if (m.id !== undefined) wire.refuse(m.id); });
+            try { return { all: waysOf(await meet(wire), its, how, (id) => wire.ask("authenticate", { methodId: id })), leave: () => wire.leave() }; } catch (err) { wire.leave(); throw err; }
         },
         launch(s) {
             const level = levelOf(s.permissions), how = launch(level, s.cwd, s.options, s.env, (env) => around(env, s));

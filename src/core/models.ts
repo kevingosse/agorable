@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Which models each program has, and what it runs on when nobody says. The user has set that up in the program itself, so it's asked,
-// and asked again when one of the files where it keeps that has changed. Somebody whose program finds other settings (in the folder
-// where it works, or where its environment says) may run on something else, so that's asked there.
+// Which models each program has, what it runs on when nobody says, and whether somebody's signed in there. The user has set that up in
+// the program itself, so it's asked, and asked again when one of the files where it keeps that has changed. Somebody whose program
+// finds other settings (in the folder where it works, or where its environment says) may run on something else, so that's asked there.
 
 import * as fs from "node:fs";
 import type { Assistant } from "../shared/types.ts";
@@ -31,7 +31,12 @@ const stamp = (files: string[]): string => files.map((f) => { try { return fs.st
 export class Models {
     private o: Options;
     /** By program: what it said the last time. */
-    private all: Record<string, Has>;
+    private all: Record<string, Pick<Has, "models" | "usual">>;
+    /** Whether somebody's signed in there. (That isn't kept: it may be another day by then) */
+    private signed = new Map<string, boolean | null>();
+    /** The last time that each of them was asked, and which one of those was answered last. */
+    private asked = new Map<string, { n: number; is: Promise<void> }>();
+    private heard = new Map<string, number>();
     private stamps = new Map<string, string>();
     /** For those who have other settings. Null: it's being asked, or it doesn't say. */
     private theirs = new Map<string, { id: string; own: boolean; at: Place; files: string[]; stamp: string; has: Has | null }>();
@@ -41,11 +46,18 @@ export class Models {
     constructor(o: Options) { this.o = o; this.all = o.home.models(); }
     close(): void { this.over = true; }
 
-    of(h: Harness["info"]): Has { return this.all[h.id] ?? { models: h.models, usual: h.usual }; }
+    of(h: Harness["info"]): Has & { signed: boolean | null } { return { ...(this.all[h.id] ?? { models: h.models, usual: h.usual }), signed: this.signed.get(h.id) ?? null }; }
     private usually(h: Harness): Place { return { cwd: this.o.home.scratch, env: this.o.env(h.info) }; }
 
     /** Asks that one, whatever it said before. */
-    async ask(id: string): Promise<void> {
+    ask(id: string): Promise<void> {
+        const n = (this.asked.get(id)?.n ?? 0) + 1, is = this.hears(id, n);
+        this.asked.set(id, { n, is });
+        return is;
+    }
+    /** Until it has answered what it was asked last. */
+    said(id: string): Promise<void> { return this.asked.get(id)?.is ?? Promise.resolve(); }
+    private async hears(id: string, n: number): Promise<void> {
         const h = this.o.runner(id);
         if (!h?.has) return;
         const at = this.usually(h);
@@ -53,19 +65,29 @@ export class Models {
         if (this.o.lost(h.info)) return;
         fs.mkdirSync(this.o.home.scratch, { recursive: true });
         const is = await h.has(at).catch(() => null);
-        if (is && (is.models.length || is.usual) && JSON.stringify(this.usually(h)) === JSON.stringify(at)) this.knows(id, is);
+        // (when it's asked several times at once, whoever began later knows better)
+        if (!is || this.over || n < (this.heard.get(id) ?? 0) || JSON.stringify(this.usually(h)) !== JSON.stringify(at)) return;
+        this.heard.set(id, n);
+        const { signed = null } = is, was = this.signed.get(id) ?? null;
+        this.signed.set(id, signed);
+        const told = (is.models.length > 0 || !!is.usual) && this.knows(id, is);
+        if (!told && signed !== was) this.o.news(id);
     }
     /** Its settings are somewhere else from now on, but for whoever has their own. */
     moved(id: string): void {
         for (const [key, x] of this.theirs) if (x.id === id && !x.own) this.theirs.delete(key);
+        this.signed.delete(id);
         if (this.all[id]?.usual) this.knows(id, { ...this.all[id], usual: null });
         void this.ask(id);
     }
-    private knows(id: string, is: Has): void {
-        if (this.over || JSON.stringify(this.all[id]) === JSON.stringify(is)) return;
+    /** Whether that's news. */
+    private knows(id: string, { models, usual }: Has): boolean {
+        const is = { models, usual };
+        if (this.over || JSON.stringify(this.all[id]) === JSON.stringify(is)) return false;
         this.all = { ...this.all, [id]: is };
         this.o.home.saveModels(this.all);
         this.o.news(id);
+        return true;
     }
     /** One that can't say it has told what it runs on, and nobody had chosen that. */
     learns(id: string, usual: NonNullable<Has["usual"]>): void { const h = this.o.runner(id); if (h && !this.of(h.info).usual) this.knows(id, { ...this.of(h.info), usual }); }

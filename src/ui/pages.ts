@@ -19,7 +19,7 @@ import { runChips } from "./chips.ts";
 import { keepUsual, usual } from "./runs.ts";
 import { ask, awake, chats, failed, lines, on, out, people } from "./state.ts";
 import type { Person } from "./state.ts";
-import { justAnswered, needs, welcome } from "./welcome.ts";
+import { asksFirst, justAnswered, needs, welcome } from "./welcome.ts";
 import { uncoded } from "../shared/md.ts";
 import { nextDue } from "../shared/times.ts";
 import { chatKey } from "../shared/types.ts";
@@ -44,7 +44,7 @@ export function askNew(text: string, files: string[] = [], run = usual(), done: 
  *  could be for. */
 export function beginning(): Page {
     const run = usual(), runs = h("span.runs-on"), hint = h("div.hint"), under = h("div.under");
-    if (!run) { const first = welcome(nest(EGG, "attentive").stage, home.again); paint(first.el, accentOf(EGG.species, EGG.coat)); return first; }
+    if (!run || asksFirst()) { const first = welcome(nest(EGG, "attentive").stage, home.again); paint(first.el, accentOf(EGG.species, EGG.coat)); return first; }
     const chip = (): void => fill(runs, ...runChips(run, (x) => { Object.assign(run, x); if (!("permissions" in x)) keepUsual(run); chip(); ready(true); }));
     // (what will answer is started with the first letter: it's there by the time the question is)
     let told = 0, all = false;

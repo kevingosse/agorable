@@ -422,7 +422,7 @@ function listen(a: Agora): void {
         void (async () => (a as unknown as Record<string, (...x: unknown[]) => unknown>)[method]!(...args))()
             .then((r) => answer({ value: way.tells ? r : undefined })).catch((err: unknown) => answer({ error: err instanceof Error ? err.message : String(err) }));
     });
-    ipcMain.handle("watch", (e, id: string | null) => { mine(e); a.watch(id, (data, whole) => win?.webContents.send("terminal", id, data, whole)); });
+    ipcMain.handle("watch", (e, id: string, on: boolean) => { mine(e); a.watch(id, on ? (data, whole) => win?.webContents.send("terminal", id, data, whole) : null); });
     ipcMain.handle("pick-folder", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "What it works on", properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0] ?? null; });
     ipcMain.handle("pick-files", async (e) => { mine(e); const r = await desktop!.waits(() => dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { title: "To send", properties: ["openFile", "multiSelections"] })); return r.canceled ? [] : r.filePaths; });
     ipcMain.handle("open-path", (e, file: string) => { mine(e); try { openPath(file); } catch (err) { e.sender.send("problem", err instanceof Error ? err.message : String(err)); } });

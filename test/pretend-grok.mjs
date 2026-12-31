@@ -14,15 +14,16 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { args, call, input, journal, option, options, pretend } from "./pretending.mjs";
+import { args, call, input, isSigned, journal, option, options, pretend, signedIn, signsIn } from "./pretending.mjs";
 
 const home = process.env.GROK_HOME || path.join(os.homedir(), ".grok"), text = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
 if (args.includes("--version")) { console.log("grok 1.0.122 (6601fc1d2a9d)"); process.exit(0); }
+if (args[0] === "login") await signsIn("Grok");
 if (args[0] === "models") {
     // (what each of them can do is only in a file of its own)
     const reasoning_efforts = ["high", "medium", "low"].map((value) => ({ id: value, value, label: value }));
     if (process.env.GROK_HOME) { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(path.join(home, "models_cache.json"), JSON.stringify({ models: { "grok-4.7": { info: { name: "Grok 4.7", reasoning_effort: "high", reasoning_efforts } }, "grok-4.6": { info: { name: "Grok 4.6", reasoning_effort: "medium", reasoning_efforts } } } })); }
-    console.log("You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.7-build-fast\n  - grok-4.6");
+    console.log(isSigned() ? "You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.7-build-fast\n  - grok-4.6" : "You are not authenticated.\n\nDefault model: grok-4.6\n\nAvailable models:\n  * grok-4.6 (default)");
     process.exit(0);
 }
 if (args.includes("--single")) {
@@ -62,7 +63,7 @@ const asks = (id, free = false) => makesItAsk.has(id) || (permissionMode === "de
 /** It says who made it ask. */
 const by = (id) => (makesItAsk.has(id) ? ["hook 'agent:agorable:pre_tool_use[0].hooks[0]' asks: In Agorable, it asks first."] : []);
 const MORE = "Yes, and don't ask again for anything (always-approve mode)", NO = "No, reject (type to add feedback)";
-const signedOut = `${process.env.PRETEND_JOURNAL}.signed`, wide = 100, line = "─".repeat(wide);
+const wide = 100, line = "─".repeat(wide);
 
 await pretend({
     server, refusing: true, stopKey: "\x03",
@@ -111,9 +112,9 @@ await pretend({
         return true;
     },
     async begin({ page }) {
-        if (process.env.PRETEND_SIGNED === "out" && !fs.existsSync(signedOut)) {
+        if (!isSigned()) {
             while (await page("  ~/cake\n\n\n          Approve in your browser to finish signing in.\n\n                         ABCD-1234\n\n             Make sure your browser shows this code.\n\n                    Click to copy sign-in URL\n                          Show full URL\n\n                      Waiting for approval…\n\n                          ctrl+q  quit") !== "1234");
-            fs.writeFileSync(signedOut, "");
+            fs.writeFileSync(signedIn, "");
         }
         const file = path.join(home, "trusted_folders.toml"), here = `[folders.'${process.cwd()}']`;
         if (!text(file).includes(here)) {

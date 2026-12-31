@@ -2,10 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The very first time: it has nothing to run on yet. That's the only question it asks, and it's about what people have already.
+// The very first time: it has nothing to run on yet. That's the only question it asks, and it's about what people have already. Where
+// nobody's signed in yet, that comes first.
 //
-// Whether somebody's signed in there is only known once that program has started. So it's started at once, and it says so
-// itself if there's something to do first, in its own terminal, right here.
+// Whether all's well there is only known once that program has started. So it's started at once, and it says so itself if there's
+// something to do first, in its own terminal, right here.
 
 import { choices } from "./asks.ts";
 import { fill, h, icon } from "./dom.ts";
@@ -13,21 +14,35 @@ import type { Page } from "./home.ts";
 import { providers } from "./providers.ts";
 import { programOf, usual } from "./runs.ts";
 import type { Run } from "./runs.ts";
-import { close } from "./sheets.ts";
-import { ahead, ask, on } from "./state.ts";
+import { close, isOpen, whenClear } from "./sheets.ts";
+import { ahead, ask, harnesses, on } from "./state.ts";
 import { Shell } from "./term.ts";
-import { AHEAD } from "../shared/types.ts";
+import { AHEAD, lentOf } from "../shared/types.ts";
 
+/** They were asked, and that isn't over yet. (They may go and look at something else in the middle of it) */
+let asking = false;
 /** Whether that has to be asked. */
-export const asksFirst = (): boolean => !usual();
+export function asksFirst(): boolean {
+    const run = usual();
+    asking &&= harnesses.some((x) => x.signing && x.signing.is !== "wrong" || !!run && !lentOf(run.model) && x.id === run.harness && x.signed === false);
+    return !run || asking;
+}
 /** It was answered just now. */
 let answered = false;
 export const justAnswered = (): boolean => { const was = answered; answered = false; return was; };
 
 /** nest: whoever stands over the question. next: it's answered. */
 export function welcome(nest: HTMLElement, next: () => void): Page {
-    const all = providers(close);
-    return { el: h("div.begin.welcome", h("div.begin-in", nest, h("h2", "What do you use?"), all.el)), refresh: () => { if (asksFirst()) return all.draw(); answered = true; next(); }, dispose: all.dispose };
+    // (they may have picked the wrong one, and what it says about itself may be wrong too: so there's a way on without signing in)
+    const goes = (): void => { asking = false; answered = true; next(); }, on = h("div.welcome-on", { hidden: "" }, h("button.btn.main", { onclick: goes }, "Done")), all = providers(close, () => refresh());
+    const refresh = (): void => {
+        if (usual()) asking = true;
+        // (nothing goes on behind a sheet, where they may be in the middle of adding something)
+        if (!asksFirst() && !all.busy() && !isOpen()) return goes();
+        all.draw();
+        on.hidden = !usual() || all.busy();
+    }, off = whenClear(() => refresh());
+    return { el: h("div.begin.welcome", h("div.begin-in", nest, h("h2", "What do you use?"), all.el, on)), refresh, dispose: () => { off(); all.dispose(); } };
 }
 
 /** Whether what will answer can: if not, that's said under the box, and done in its terminal, in the place of the page. */

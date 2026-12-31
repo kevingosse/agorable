@@ -30,7 +30,8 @@
 //   !half <text>            writes that, and doesn't come to the end of it until it's stopped
 //   !title <text>           what it calls this, in the title of its terminal
 //
-// Somebody's signed in, unless PRETEND_SIGNED says "out"; or "fresh", and then it wants to be set up first.
+// Somebody's signed in, unless PRETEND_SIGNED says "out"; or "fresh", and then it wants to be set up first. PRETEND_VERSION is which one
+// it is: an old one doesn't know "auth", and takes that for something to do.
 // It has four models, and is set up for the one that settings.json in CLAUDE_CONFIG_DIR says, if there's such a folder. Whoever
 // speaks with it without a word for its model is told that, unless PRETEND_OLD is set.
 // What it's asked just once, with --print, takes PRETEND_THINKS ms. The answer can be given to it: !draft <json>, or !draft-from
@@ -46,21 +47,24 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { model } from "./pretending.mjs";
+import { isSigned, model, signedIn, signsIn } from "./pretending.mjs";
 
 const args = process.argv.slice(2), option = (n) => args[args.indexOf(n) + 1];
-if (args.includes("--version")) { console.log("9.9.9 (Claude Code)"); process.exit(0); }
+if (args.includes("--version")) { console.log(`${process.env.PRETEND_VERSION ?? "9.9.9"} (Claude Code)`); process.exit(0); }
 
 // (as the real one: that depends on what the terminal says about itself)
 const SIGN = process.platform === "win32" && !process.env.TERM ? ">" : "❯";
 const config = process.env.CLAUDE_CONFIG_DIR ?? null;
 const ask = (words, signal) => model({ signal, at: `${process.env.ANTHROPIC_BASE_URL}/v1`, key: process.env.ANTHROPIC_AUTH_TOKEN, way: "messages", name: option("--model"), words });
-let signed = !["fresh", "out"].includes(process.env.PRETEND_SIGNED);
+let signed = isSigned();
 
 const LEVELS = ["low", "medium", "high", "xhigh", "max"], MODELS = {
     "claude-opus-7": { supportedEffortLevels: LEVELS, supportsAutoMode: true, effort: "high" }, "claude-sonnet-7": { supportedEffortLevels: LEVELS.slice(0, 4), supportsAutoMode: true, effort: "medium" },
     "claude-haiku-6": { supportsAutoMode: true }, "claude-opus-6": { supportedEffortLevels: LEVELS, supportsAutoMode: true, effort: "high" }, "claude-haiku-4-5-20251001": { overflow: true },
 }, KINDS = { opus: "claude-opus-7", sonnet: "claude-sonnet-7", haiku: "claude-haiku-6" };
+if (args[0] === "auth" && process.env.PRETEND_VERSION) { fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ took: args })}\n`); process.exit(0); }
+if (args[0] === "auth" && args[1] === "status") { console.log(JSON.stringify({ loggedIn: signed, authMethod: signed ? "claude.ai" : "none", apiProvider: "firstParty" }, null, 2)); process.exit(signed ? 0 : 1); }
+if (args[0] === "auth") await signsIn("Claude");
 const theirs = () => { try { return JSON.parse(fs.readFileSync(path.join(config, "settings.json"), "utf8")); } catch { return {}; } };
 /** What it runs on: that, or what it's set up for. */
 const runsOn = (id = theirs().model ?? "opus", level = theirs().effortLevel) => { const model = KINDS[id] ?? id, its = MODELS[model.replace(/\[1m\]$/, "")], all = its?.supportedEffortLevels; return { model, effort: all ? (all.includes(level) ? level : its.effort) : null }; };
@@ -183,6 +187,7 @@ async function login() {
     const code = await page("Browser didn't open? Use the url below to sign in\n\nhttps://example.com/sign-in\n\nPaste code here if prompted >");
     signed = code === "1234";
     journal({ signed });
+    if (signed) fs.writeFileSync(signedIn, "");
     if (signed) await page("Login successful. Press Enter to continue…");
 }
 

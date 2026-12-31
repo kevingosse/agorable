@@ -122,7 +122,8 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] Nothing is set up at first, whatever is on the computer. "What do you use?" is the first page: a program, what runs models on this computer, another program out of that list, or a service with a key. Whoever comes from an older version starts with what they had in use
 - [x] All that's set up is on one screen, "Providers", and that's where one is added or removed. Whoever runs on one that's removed is named before that, and sleeps until they have something else. An assistant can be asked for all of it
 - [x] The menu of models only has what's set up, with the models of one of those next to it, however many there are. Many are put together by who makes them, what's typed is looked for in all of them, and what was used last comes first
-- [ ] Whether somebody's signed in is seen on that screen, and it's where one signs in
+- [x] Whether somebody's signed in is seen on that screen, as each program says it itself, and it's where one signs in: in that program's own terminal, right under its name, or in the browser. Adding one that nobody's signed in to begins with that, and whoever was waiting for it goes on by themselves
+  - What the five programs say about it was tried with the real ones. Signing in to them wasn't, as that takes somebody's account
 - [ ] A program that isn't on the computer is downloaded by Agorable and for itself only. It keeps it up to date, and deletes it once it's removed. Nothing else on the computer changes
 
 ### 11. Rooms as places

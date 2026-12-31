@@ -71,8 +71,9 @@ export interface Start {
 
 /** Which model it is, as the program calls it, and how hard that one thinks. Null: it has only one way to. */
 export interface On { model?: string; effort?: string | null; /** The user has just chosen that, in its terminal. */ chosen?: true }
-/** The models of a program, and what it runs on when nobody says. */
-export type Has = Pick<HarnessInfo, "models" | "usual">;
+/** The models of a program, and what it runs on when nobody says. signed: whether somebody's signed in there, for one that can say
+ *  that. (Left out, or null: it can't, or nobody has to be) */
+export type Has = Pick<HarnessInfo, "models" | "usual"> & Partial<Pick<HarnessInfo, "signed">>;
 /** Where it would be started, and with what in its environment: both can have settings of their own. */
 export interface Place { cwd: string; env: Record<string, string> }
 
@@ -164,6 +165,8 @@ export type Joined = Record<string, unknown>;
 /** One way to sign in to a program that has no terminal of its own: with something that's run in one (it ends with 0 once that's done),
  *  or by itself, wherever it opens that. */
 export interface Way { name: string; about: string; run?: Launch; go?(): Promise<void> }
+/** All the ways of one that nobody runs on yet. leave: what was started to know them can end. */
+export interface Ways { all: Way[]; leave?(): void }
 export interface Link {
     /** Its own name for this session. Empty: there's none yet, because nobody's signed in. */
     talk: string;
@@ -202,7 +205,7 @@ export type Once = Launch & {
 };
 
 export interface Harness {
-    info: Omit<HarnessInfo, "version" | "used">;
+    info: Omit<HarnessInfo, "version" | "used" | "signed" | "signing">;
     /** The ways it can ask a model something that isn't on its own plan, the best first. None: it only runs on its own. */
     asks?: Speech[];
     /** Its version, or null when it isn't there. */
@@ -222,6 +225,9 @@ export interface Harness {
     signIn: string | null;
     /** What's typed there while nobody's signed in is lost, and nothing tells so. So that waits until somebody is. */
     drops?: boolean;
+    /** How one signs in when nobody runs on it yet. The first way is for most people, and the next ones are those of its `accounts`. If it
+     *  has none of those, all the ways are as good, and the user is asked. */
+    ways?(at: Place): Promise<Ways>;
     /** Why one of those options can't be used, or null. Some would cut Agorable off from the program. */
     refuses(options: string[]): string | null;
     /** The files of a folder that this program reads by itself when it starts there. */

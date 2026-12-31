@@ -16,7 +16,7 @@ import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_DAY, A_WHILE, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, paste, piped, repository, settingsIn, setupIn, short, since, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, A_WHILE, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, paste, piped, printed, repository, settingsIn, setupIn, short, signsIn, since, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
@@ -130,6 +130,14 @@ export async function usedIn(file: string): Promise<number | null> {
     } finally { await f.close(); }
 }
 
+/** Whether somebody's signed in, with a plan, a key, or whatever else it's used with. (An older one would take that for something it's
+ *  asked to do) */
+async function isSigned({ env }: Place): Promise<boolean | null> {
+    if (!since(version, "2.1.41")) return null;
+    const { out } = await printed(there(program, "Claude Code"), ["auth", "status"], { env });
+    try { const is = (JSON.parse(out) as { loggedIn?: unknown }).loggedIn; return typeof is === "boolean" ? is : null; } catch { return null; }
+}
+
 /** It says which models it has to whoever speaks with it, and what it would really use with all that's set up. Which strength a model
  *  would have, it says once that one is in its settings. (Not with "set_model": it then tries it out, with a real "Hi" to that model,
  *  on the user's plan) */
@@ -214,7 +222,7 @@ function pieces(text: string): string[] {
 export const claude: Harness = {
     info: {
         id: "claude", name: "Claude", program: "Claude Code", plan: "Your Claude plan", site: "https://claude.com/claude-code", config: "CLAUDE_CONFIG_DIR",
-        ...MEANWHILE,
+        ...MEANWHILE, accounts: ["Anthropic Console"],
     },
 
     // (it has one memory for a whole repository)
@@ -227,7 +235,7 @@ export const claude: Harness = {
         program = locate("claude", "AGORABLE_CLAUDE", [path.join(os.homedir(), ".claude", "local")]);
         return version = program && await versionOf(program);
     },
-    has,
+    async has(at) { const [is, signed] = await Promise.all([has(at), isSigned(at)]); return { ...is, signed }; },
     settles: settingsOf,
     calls: (id) => nameOf(id),
 
@@ -268,6 +276,7 @@ export const claude: Harness = {
     },
     out: (screen) => /not logged in/i.test(screen.split("\n").filter((l) => l.trim()).slice(-4).join("\n")),
     signIn: "/login",
+    ways: async (at) => ({ all: [[], ["--console"]].map((more) => signsIn(there(program, "Claude Code"), ["auth", "login", ...more], at)) }),
     // (what an organization has set decides, then what's set in the folder for this computer only. If neither says anything, one of the
     // other two is enough: its documentation says that the folder's "false" would undo the user's "true", but it doesn't)
     mutes({ cwd, env }) {

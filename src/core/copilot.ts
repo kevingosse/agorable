@@ -23,7 +23,7 @@ import type { Harness, On, Place, Report, Seen } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
-import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, freeIn, freeOf, locate, mayHold, mayIt, menu, piped, printed, settingsIn, setupIn, short, str, strays, there, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, freeIn, freeOf, locate, mayHold, mayIt, menu, piped, printed, settingsIn, setupIn, short, signsIn, str, strays, there, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
 const NAME = "GitHub Copilot CLI";
@@ -119,11 +119,11 @@ const LEFT = /waiting for background (shells|agents)/i;
 const OURS = new Set(["-p", "--prompt", "-i", "--interactive", "-r", "--resume", "--continue", "--session-id", "--connect", "--cloud", "--acp", "--server", "--headless", "--ui-server", "--stdio", "--port", "--output-format", "-s", "--silent", "-n", "--name", "-C", "--worktree", "--no-custom-instructions",
     "--mode", "--autopilot", "--plan", "--screen-reader", "--decision", "--choice", "--share", "--share-gist", "--trust-folder", "--blind", "-v", "--version", "-h", "--help"]);
 
-/** Asks its own server a few things, without any session. It says who's asking first. */
-function asked<T extends string>(methods: T[], { cwd, env }: Place, ms = 20_000): Promise<Record<T, Json>> {
+/** Asks its own server a few things, without any session. It says who's asking first. Null: it said no to that one. */
+function asked<T extends string>(methods: T[], { cwd, env }: Place, ms = 20_000): Promise<Record<T, Json | null>> {
     return new Promise((done, fail) => {
-        const p = piped({ file: there(program, NAME), args: ["--headless", "--stdio", "--no-auto-update"], cwd, env: { ...withEnv(cleanEnv(), env), ELECTRON_RUN_AS_NODE: "1" } }), clock = setTimeout(() => over(new Error("It doesn't answer.")), ms), all = {} as Record<T, Json>;
-        const over = (err: Error | null, r?: Record<T, Json>): void => { clearTimeout(clock); p.stdin.end(); p.kill(); if (err) fail(err); else done(r ?? all); };
+        const p = piped({ file: there(program, NAME), args: ["--headless", "--stdio", "--no-auto-update"], cwd, env: { ...withEnv(cleanEnv(), env), ELECTRON_RUN_AS_NODE: "1" } }), clock = setTimeout(() => over(new Error("It doesn't answer.")), ms), all = {} as Record<T, Json | null>;
+        const over = (err: Error | null, r?: Record<T, Json | null>): void => { clearTimeout(clock); p.stdin.end(); p.kill(); if (err) fail(err); else done(r ?? all); };
         p.stderr.resume();
         // (each message has its length in front)
         const say = (id: number, method: string): void => { const b = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params: {} })); p.stdin.write(`Content-Length: ${b.length}\r\n\r\n`); p.stdin.write(b); };
@@ -139,10 +139,9 @@ function asked<T extends string>(methods: T[], { cwd, env }: Place, ms = 20_000)
                 try { m = JSON.parse(got.subarray(head + 4, end).toString()) as typeof m; } catch { /* not for here */ }
                 got = got.subarray(end);
                 if (m.method) continue;
-                // (one that doesn't know the second one may still know the first)
-                if (m.error && (m.id ?? 0) < 3) return over(new Error(m.error.message ?? "It said no."));
+                if (m.error && m.id === 1) return over(new Error(m.error.message ?? "It said no."));
                 if (m.id === 1) { for (const [i, x] of methods.entries()) say(i + 2, x); continue; }
-                all[methods[m.id! - 2]!] = m.result ?? {};
+                all[methods[m.id! - 2]!] = m.error ? null : m.result ?? {};
                 if (Object.keys(all).length === methods.length) return over(null);
             }
         });
@@ -168,16 +167,20 @@ export const copilot: Harness = {
         return ok && /github copilot/i.test(out) ? /\d[\d.]*\d/.exec(out)?.[0] ?? "" : null;
     },
     async has(at) {
-        const is = await asked(["models.list", "user.settings.get"], at), all = (is["models.list"].models ?? []) as { id: string; name: string; policy?: { state?: string } | null; supportedReasoningEfforts?: string[]; defaultReasoningEffort?: string }[];
-        const set = (is["user.settings.get"].settings ?? {}) as Record<string, { value?: unknown } | undefined>, mine = str(set.model?.value), level = str(set.effortLevel?.value) || null;
+        const is = await asked(["auth.getStatus", "models.list", "user.settings.get"], at), who = is["auth.getStatus"]?.isAuthenticated, signed = typeof who === "boolean" ? who : null;
+        // (what it has is only known when somebody's signed in)
+        if (!is["models.list"]) return { models: [], usual: null, signed };
+        const all = (is["models.list"].models ?? []) as { id: string; name: string; policy?: { state?: string } | null; supportedReasoningEfforts?: string[]; defaultReasoningEffort?: string }[];
+        const set = (is["user.settings.get"]?.settings ?? {}) as Record<string, { value?: unknown } | undefined>, mine = str(set.model?.value), level = str(set.effortLevel?.value) || null;
         const models = all.filter((m) => m.id && (m.policy?.state ?? "enabled") === "enabled").map(({ id, name, supportedReasoningEfforts: can, defaultReasoningEffort: its }): Model => {
             const efforts = inOrder(can ?? []), effort = level && efforts.includes(level) ? level : its;
             return { id, name: name || id, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}) };
         });
         // (one that's chosen there may not be offered any more)
         if (mine && models.length && !models.some((m) => m.id === mine)) models.push({ id: mine, name: all.find((m) => m.id === mine)?.name || mine });
-        return { models: models.length ? models : this.info.models, usual: mine ? { model: mine, effort: level } : null };
+        return { models: models.length ? models : this.info.models, usual: mine ? { model: mine, effort: level } : null, signed };
     },
+    ways: async (at) => ({ all: [signsIn(there(program, NAME), ["login"], at)] }),
     settles: ({ cwd, env }) => [path.join(env.COPILOT_HOME || process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot"), "settings.json"), ...["settings.local.json", "settings.json"].map((f) => path.join(cwd, ".github", "copilot", f))],
 
     asks: ["responses", "chat/completions"],

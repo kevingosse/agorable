@@ -43,6 +43,7 @@ import { Server } from "./server.ts";
 import type { Caller, Result, Tool } from "./server.ts";
 import { isGone, ONCE_MORE, Session } from "./session.ts";
 import type { Again, Doors, Kept, Letter } from "./session.ts";
+import { SigningIn } from "./signing.ts";
 import { forNow, Shut, Sources } from "./sources.ts";
 import type { Keys } from "./sources.ts";
 import type { Hello, Terminals } from "./terminals.ts";
@@ -113,6 +114,7 @@ export class Agora {
     readonly chats: Chats;
     readonly sources: Sources;
     private models: Models;
+    private readonly signing: SigningIn;
     /** Those whose model isn't on their program's own plan, by the key they have: which one it is, and what's wrong with it. */
     private borrows = new Map<string, { model: string; wrong: string | null; starts?: string | null }>();
     private o: Options;
@@ -131,7 +133,7 @@ export class Agora {
     private seen: Record<string, number>;
     private told = new Map<string, string>();
     private ears = new Set<(n: News) => void>();
-    private watched: { id: string; data: (d: string, whole: boolean) => void } | null = null;
+    private watched = new Map<string, (d: string, whole: boolean) => void>();
 
     constructor(o: Options) {
         this.o = o;
@@ -156,6 +158,11 @@ export class Agora {
         this.programs = new Programs(this);
         this.deeds = new Deeds(this, o.system ?? null);
         this.extensions = new Extensions(this, this.programs, o.resources);
+        this.signing = new SigningIn({
+            terminals: o.terminals, at: ({ info }) => { fs.mkdirSync(this.home.scratch, { recursive: true }); return { cwd: this.home.scratch, env: this.startedWith(info) }; },
+            shows: (where, data, whole) => this.shows(where, data, whole), news: (id) => this.hasNow(id),
+            done: async (id) => { await this.models.ask(id); if (this.found.find((f) => f.id === id)?.signed !== false) this.goOn(id); },
+        });
         this.list = new List({ file: path.join(this.home.root, "listed.json"), has: (id) => this.extensions.has(id), work: (id) => path.join(this.extensions.dataOf(id), "coming"), add: (id, dir) => this.extensions.add(id, dir), tells: (id, share) => this.tell({ type: "coming", id, share }), drawn: () => this.tell({ type: "marks", marks: this.marks }) });
     }
 
@@ -170,7 +177,7 @@ export class Agora {
     /** Whether it's any good to know if that one is there: they use it, or it could do the work for a model from somewhere else. */
     private matters({ info, asks }: Harness): boolean { return this.uses(info.id) || !!asks && (this.kept.sources.length > 0 || LOCALS.some((id) => this.kept.providers.includes(id))); }
     /** That one isn't there any more: whoever runs on it goes to sleep. */
-    without(program: string): void { for (const s of this.awake.values()) if (s.on === program) s.stop(); }
+    without(program: string): void { this.signing.stop(program); for (const s of this.awake.values()) if (s.on === program) s.stop(); }
     /** The pictures of all that assistants can run on, or could. */
     private get marks(): Record<string, string> { return this.list.marks([...this.o.harnesses.map((h) => h.info.id), ...this.extensions.list().filter((x) => x.runsOn).map((x) => x.id)]); }
     /** What Agorable's own server has for an assistant, or for a chat. */
@@ -268,21 +275,33 @@ export class Agora {
         // And some may have come or gone meanwhile)
         const now = all.filter((f) => (this.lookedFor.get(f.id) ?? 0) < n);
         for (const f of now) this.lookedFor.set(f.id, n);
-        this.found = this.runners.flatMap(({ info }) => { const it = now.find((f) => f.id === info.id) ?? was.find((f) => f.id === info.id) ?? (this.isOwn(info.id) ? { ...info, version: null } : null); return it ? [{ ...it, ...this.models.of(info), used: this.uses(info.id) }] : []; });
+        this.found = this.runners.flatMap(({ info }) => { const it = now.find((f) => f.id === info.id) ?? was.find((f) => f.id === info.id) ?? (this.isOwn(info.id) ? { ...info, version: null } : null); return it ? [{ ...it, ...this.saysOf(info), used: this.uses(info.id) }] : []; });
         if (was.length && JSON.stringify(this.found) !== JSON.stringify(was)) this.tell({ type: "harnesses", harnesses: this.found });
         this.noteSources();
         this.extensions.looksAgain();
         for (const h of only) void this.models.ask(h.info.id);
         return this.found;
     }
-    /** What a program can run on is known now, or something else than before. */
+    /** What it said about itself, and whether the user signs in there. */
+    private saysOf(info: Harness["info"]): Pick<HarnessInfo, "models" | "usual" | "signed" | "signing"> { return { ...this.models.of(info), signing: this.signing.of(info.id) }; }
+    /** What a program can run on is known now, or something else than before; or it's about signing in there. */
     private hasNow(id: string): void {
-        const h = this.runners.find((x) => x.info.id === id), was = JSON.stringify(this.found);
+        const h = this.runners.find((x) => x.info.id === id), was = this.found, before = was.find((f) => f.id === id);
         if (this.closing || !h) return;
-        this.found = this.found.map((f) => (f.id === id ? { ...f, ...this.models.of(h.info) } : f));
-        if (JSON.stringify(this.found) !== was) this.tell({ type: "harnesses", harnesses: this.found });
+        this.found = this.found.map((f) => (f.id === id ? { ...f, ...this.saysOf(h.info) } : f));
+        if (JSON.stringify(this.found) !== JSON.stringify(was)) this.tell({ type: "harnesses", harnesses: this.found });
+        if (this.models.of(h.info).signed && !before?.signed) { this.signing.isIn(id); this.goOn(id); }
         this.allChanged();
     }
+    /** Somebody has signed in to that program: whoever couldn't answer without that can now. */
+    private goOn(id: string): void { for (const s of this.awake.values()) if (s.on === id) s.comesIn(); }
+    /** The user signs in to that program, in its terminal or wherever it opens that. n: which of its ways, when they've said that. */
+    signsIn(id: string, n: number | null = null): void {
+        const h = this.runners.find((x) => x.info.id === id);
+        if (!h?.ways || !this.found.some((f) => f.id === id && f.version !== null)) throw new Error(`One can't sign in to "${id}" from here.`);
+        this.signing.start(h, n);
+    }
+    stopsSigning(id: string): void { this.signing.stop(id); }
     private allChanged(): void { for (const id of [...this.all.keys(), ...this.chats.keys()]) this.changed(id); }
     /** The same for what runs models on this computer. all: also what the user doesn't use. */
     async lookAround(all = false): Promise<SourceInfo[]> { await this.sources.look(all === true); this.noteSources(); return this.sources.every(); }
@@ -294,21 +313,29 @@ export class Agora {
     }
     /** What's at an address, before it's added. */
     sourceAt(at: string, key: string, id: string | null = null): Promise<Pick<Source, "at" | "speaks" | "models" | "is">> { return this.sources.at(String(at), String(key ?? "").trim() || null, id); }
-    /** Whatever the user adds when there was nothing yet is what new chats run on from then on, whatever comes after it. */
+    /** Whatever the user adds when there was nothing yet is what new chats run on from then on, whatever comes after it. Where nobody's
+     *  signed in, that's as good as nothing, unless they've picked a model there. */
     private async first<T>(adds: () => T | Promise<T>): Promise<T> {
-        const was = this.usually, is = await adds(), now = was ?? this.usually;
+        const { usually: was, kept: { chatsModel } } = this, out = (id: string): boolean => this.found.some((f) => f.id === id && f.signed === false), none = !was || was.model === "default" && chatsModel === "default" && out(was.harness);
+        const is = await adds(), now = none ? usualOf(this.found.filter((f) => f.signed !== false), this.sources.all(), { chatsOn: "", chatsModel: "default", chatsEffort: null }) ?? this.usually : was;
         // (what they had may not have been said anywhere: Ollama had no models yet when it was added)
-        if (now && (!was || !this.kept.chatsOn)) this.set({ chatsOn: now.harness, chatsModel: now.model, chatsEffort: now.effort });
+        if (now && (none || !this.kept.chatsOn)) this.set({ chatsOn: now.harness, chatsModel: now.model, chatsEffort: now.effort });
         return is;
     }
     /** What one of those is called that Agorable knows by itself: a program, or what runs models here. Null: there's no such thing. */
     nameOf(id: string): string | null { return this.o.harnesses.find((h) => h.info.id === id)?.info.program ?? (isLocal(id) ? LOCAL[id].name : null); }
-    /** One more to run on, of those. It's over once it can be picked. */
+    /** One more to run on, of those. It's over once it can be picked, and once it has said whether somebody's signed in. */
     async addProvider(id: string): Promise<void> {
         const { providers } = this.kept;
         if (this.nameOf(id) === null) throw new Error(`There's no "${id}" to run on.`);
-        await this.first(async () => { if (providers.includes(id)) this.looking = this.looksFor([id]); else this.set({ providers: [...providers, id] }); await this.looking; });
+        await this.first(async () => {
+            if (providers.includes(id)) this.looking = this.looksFor([id]); else this.set({ providers: [...providers, id] });
+            await this.looking;
+            await this.hasSaid(id);
+        });
     }
+    /** Until it has said what it has, and whether somebody's signed in. (One that's slow to say it doesn't hold anybody up) */
+    private hasSaid(id: string): Promise<unknown> { return Promise.race([this.models.said(id), new Promise((r) => { setTimeout(r, 6000).unref(); })]); }
     /** Whoever runs on it sleeps until it's back, or until they have something else to run on. */
     dropProvider(id: string): void { this.set({ providers: this.kept.providers.filter((x) => x !== id) }); }
     /** Something else is used now than before. */
@@ -316,6 +343,7 @@ export class Agora {
         this.found = this.found.map((f) => ({ ...f, used: this.uses(f.id) }));
         this.tell({ type: "harnesses", harnesses: this.found });
         this.noteSources();
+        for (const id of gone) this.signing.stop(id);
         for (const s of this.awake.values()) if (isOn({ harness: s.on, model: this.borrows.get(s.key)?.model ?? "" }, gone)) s.stop();
         this.looking = this.looksFor(come);
         this.allChanged();
@@ -453,7 +481,7 @@ export class Agora {
     /** The programs that could be added to run on. */
     listed(): Promise<Listed[]> { return this.list.list(); }
     /** Over once it can be picked. */
-    async addListed(id: string, shown: Listed["runs"]): Promise<void> { await this.first(async () => { await this.list.add(String(id), shown); await this.look(this.extensions.harnesses); }); }
+    async addListed(id: string, shown: Listed["runs"]): Promise<void> { await this.first(async () => { await this.list.add(String(id), shown); await this.look(this.extensions.harnesses); await this.hasSaid(String(id)); }); }
     stopListed(id: string): void { this.list.stop(String(id)); }
     turnExtension(id: string, on: boolean, shown: string[] = []): void { this.extensions.turn(id, on, Array.isArray(shown) ? shown.map(String) : []); }
     againExtension(id: string): void { this.extensions.again(id); }
@@ -1109,7 +1137,7 @@ export class Agora {
         // (one that goes on where it was would stay on the model that it had then, whatever the program is set up for by now)
         const same = x.start.resume && model === "default" ? { ...this.choice(where), ...chosen } : null, on = same ? { model: this.startsAs(same), effort: effort ?? this.comesTo(same).effort } : { model, effort: this.strength(x.harness, chosen) };
         const its = still ? still.lent : lent ? x.start.model : null, start = (key: string): ReturnType<Harness["launch"]> => harness.launch({ ...x.start, ...on, lent, trusted, env, permissions, reads: [this.home.files, this.extensions.dir], guarded: [...this.home.guarded, ...(x.start.chat ? this.steers(cwd) : this.home.recordsOf(where))], hidden: this.home.hidden, cwd, keeps: this.home.programOf(harness.info.id), bin: this.o.bin ?? path.join(this.o.resources, "bin"), url: this.url, key, tools: () => this.toolsOf(where) });
-        const hears: Doors = { ...doors, runs: (on) => { if (on.model && x.start.model === "default" && !x.start.resume && !x.start.env[harness.info.config ?? ""]) this.models.learns(x.harness, { model: on.model, effort: on.effort ?? null }); doors.runs?.(on); } };
+        const hears: Doors = { ...doors, signed: () => void this.models.ask(x.harness), runs: (on) => { if (on.model && x.start.model === "default" && !x.start.resume && !x.start.env[harness.info.config ?? ""]) this.models.learns(x.harness, { model: on.model, effort: on.effort ?? null }); doors.runs?.(on); } };
         let noted: string | null = null;
         const keeps = (is: Kept | null): void => {
             const up: Up = { ...s.up, ...(x.falls ? { falls: x.falls } : {}) }, now = is && s.who.id !== chatKey("") ? JSON.stringify({ as: STAYED, where: s.who.id, harness: x.harness, lent: its, run: x.start.run, up, is } satisfies Stayed) : null;
@@ -1243,17 +1271,19 @@ export class Agora {
 
     // ---------- its terminal ----------
 
-    /** Shows one terminal, or none. What's on its screen comes first (whole), then what follows. */
-    watch(id: string | null, data: (d: string, whole: boolean) => void = () => {}): void {
-        if (this.watched) this.awake.get(this.watched.id)?.watch(false);
-        this.watched = id ? { id, data } : null;
-        if (id) this.awake.get(id)?.watch(true);
+    /** Shows a terminal: what's on its screen comes first (whole), then what follows. data null: it isn't looked at any more. id null:
+     *  none of them is. */
+    watch(id: string | null, data: ((d: string, whole: boolean) => void) | null = () => {}): void {
+        for (const was of id === null ? [...this.watched.keys()] : [id]) if (this.watched.delete(was)) (this.awake.get(was) ?? this.signing.terminal(was))?.watch(false);
+        if (id === null || !data) return;
+        this.watched.set(id, data);
+        (this.awake.get(id) ?? this.signing.terminal(id))?.watch(true);
     }
-    isShown(id: string): boolean { return this.watched?.id === id; }
+    isShown(id: string): boolean { return this.watched.has(id); }
     /** Something came out of that terminal. */
-    shows(id: string, data: string, whole: boolean): void { if (this.watched?.id === id) this.watched.data(data, whole); }
-    size(id: string, cols: number, rows: number): void { this.awake.get(id)?.size(cols, rows); }
-    input(id: string, data: string): void { this.awake.get(id)?.input(data); }
+    shows(id: string, data: string, whole: boolean): void { this.watched.get(id)?.(data, whole); }
+    size(id: string, cols: number, rows: number): void { (this.awake.get(id) ?? this.signing.terminal(id))?.size(cols, rows); }
+    input(id: string, data: string): void { const s = this.awake.get(id); if (s) s.input(data); else this.signing.terminal(id)?.write(data); }
 
     // ---------- what assistants do ----------
 

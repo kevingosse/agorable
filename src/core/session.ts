@@ -75,6 +75,8 @@ export interface Doors {
     refused?(what: string): void;
     /** The program found words for what this is about. */
     titled?(title: string): void;
+    /** Somebody has signed in there, as far as it can tell. */
+    signed?(): void;
     /** Nothing runs any more. why: when nobody asked for that. left: what never reached it. again: that's for its next start,
      *  because it was only going to sleep. back: it's to start at once, and to go on where it was. */
     over(why: string | null, left: Letter[], again: boolean, back: boolean): void;
@@ -424,9 +426,11 @@ export class Session {
         void this.pump();
     }
     /** Somebody has signed in. What couldn't be answered before that can be now. */
-    private isIn(): void { this.out = false; this.why = ""; this.letters.unshift(...this.missed.splice(0)); }
+    private isIn(): void { this.out = false; this.why = ""; this.letters.unshift(...this.missed.splice(0)); this.doors.signed?.(); }
     /** It starts again, and gets what it couldn't answer. */
-    private begins(): void { this.letters.unshift(...this.missed.splice(0)); this.back = true; this.stop(true); }
+    private begins(): void { this.letters.unshift(...this.missed.splice(0)); this.back = true; this.stop(true); this.doors.signed?.(); }
+    /** Somebody has signed in. That may have been here, and then it goes on by itself in a moment. */
+    comesIn(): void { setTimeout(() => { if (this.out && !this.ended) this.begins(); }, 700).unref(); }
     /** Begins to sign in, where the program does that: in its terminal, with the user. */
     async signIn(): Promise<void> {
         // (it may say that nobody's signed in before it listens to anything)

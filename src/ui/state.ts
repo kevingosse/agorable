@@ -17,7 +17,7 @@ export interface Bridge {
     region: string;
     call(method: string, ...args: unknown[]): Promise<unknown>;
     news(fn: (n: News) => void): void;
-    watch(id: string | null, fn?: (data: string, whole: boolean) => void): void;
+    watch(id: string, fn: (data: string, whole: boolean) => void): () => void;
     pickFolder(): Promise<string | null>;
     pickFiles(): Promise<string[]>;
     /** Where a file is that was dropped here. Empty for one that was only copied. */
@@ -156,6 +156,8 @@ export const ask = {
     extensionRow: call("extensionRow") as (id: string, row: string) => void,
     /** To the program it runs on, in its terminal. */
     signIn: call("signIn") as (id: string) => void,
+    signsIn: call("signsIn") as (program: string, way?: number) => void,
+    stopsSigning: call("stopsSigning") as (program: string) => void,
     movesIn: (folder: string) => bridge.call("movesIn", folder) as Promise<Brought>,
     /** The same as change, for those who want to know why it wasn't. */
     changing: (id: string, patch: Partial<Assistant>) => bridge.call("change", id, patch) as Promise<void>,

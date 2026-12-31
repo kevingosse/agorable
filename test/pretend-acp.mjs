@@ -24,10 +24,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import * as readline from "node:readline";
-import { args, journal, pretend, wait } from "./pretending.mjs";
+import { args, isSigned as signed, journal, pretend, signedIn, wait } from "./pretending.mjs";
 
 const how = { stdio: false, again: "load", apart: false, old: false, ...JSON.parse(process.env.PRETEND_ACP ?? "{}") };
-const signedIn = `${process.env.PRETEND_JOURNAL}.signed`, signed = () => process.env.PRETEND_SIGNED !== "out" || fs.existsSync(signedIn);
 
 if (args.includes("login")) {
     process.stdout.write("  Nova\n\n  Press Enter to sign in\n");

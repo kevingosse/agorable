@@ -21,7 +21,7 @@ import { inOrder } from "../shared/runs.ts";
 import type { Model, Permissions } from "../shared/types.ts";
 import type { Gate, Harness, Mute, Report } from "./harness.ts";
 import { read, write } from "./files.ts";
-import { A_DAY, around, asking, behind, besides, cleanEnv, doing, folderIn, freeIn, freeOf, isFree, locate, MANAGED, mayHold, mayIt, printed, really, repository, settingsIn, setupIn, short, str, strays, there, withEnv } from "./running.ts";
+import { A_DAY, around, asking, behind, besides, cleanEnv, doing, folderIn, freeIn, freeOf, isFree, locate, MANAGED, mayHold, mayIt, printed, really, repository, settingsIn, setupIn, short, signsIn, str, strays, there, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const NAME = "Grok Build";
@@ -150,8 +150,9 @@ export const grok: Harness = {
             const is = known[id!]?.info, efforts = inOrder((is?.reasoning_efforts ?? []).map((e) => str(e.value)).filter(Boolean)), effort = level && id === usual && efforts.includes(level) ? level : is?.reasoning_effort;
             return { id: id!, name: is?.name || id!, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}) };
         });
-        return { models, usual: usual ? { model: usual, effort: models.find((m) => m.id === usual)?.effort ?? null } : null };
+        return { models, usual: usual ? { model: usual, effort: models.find((m) => m.id === usual)?.effort ?? null } : null, signed: /^you are logged in\b/im.test(out) ? true : /^you are not (authenticated|logged in)\b/im.test(out) ? false : null };
     },
+    ways: async (at) => ({ all: [signsIn(there(program, NAME), ["login"], at)] }),
     settles: ({ env }) => [path.join(homeOf({ ...process.env, ...env }), "config.toml")],
 
     // (it has one memory for all the copies of a repository, called as that is where they come from, and one for each other folder)

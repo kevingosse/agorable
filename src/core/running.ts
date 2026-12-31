@@ -9,7 +9,7 @@ import * as cp from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Behind, Gate, Launch, Seen } from "./harness.ts";
+import type { Behind, Gate, Launch, Place, Seen, Way } from "./harness.ts";
 
 export const WINDOWS = process.platform === "win32";
 /** In seconds: a question can wait for the user that long. */
@@ -72,10 +72,10 @@ export function piped({ file, args, cwd, env }: Omit<Launch, "cwd"> & { cwd?: st
     const run = runWith(file, args);
     return cp.spawn(run.file, [run.args].flat(), { ...asIs(run), ...(cwd ? { cwd } : {}), env, stdio: ["pipe", "pipe", "pipe"], detached: !WINDOWS });
 }
-/** What it prints when it's asked something, and nothing if that goes wrong. */
-export function printed(file: string, args: string[], { env = {}, ms = 15_000 }: { env?: Record<string, string>; ms?: number } = {}): Promise<{ ok: boolean; out: string }> {
+/** What it prints when it's asked something, and nothing if that goes wrong. code: what it ended with, if it did by itself. */
+export function printed(file: string, args: string[], { env = {}, ms = 15_000 }: { env?: Record<string, string>; ms?: number } = {}): Promise<{ ok: boolean; out: string; code: number | null }> {
     const run = runWith(file, args);
-    return new Promise((done) => { cp.execFile(run.file, [run.args].flat(), { ...asIs(run), timeout: ms, maxBuffer: 8 * 1024 * 1024, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1", ...env } }, (err, out) => done({ ok: !err, out })).stdin?.end(); });
+    return new Promise((done) => { cp.execFile(run.file, [run.args].flat(), { ...asIs(run), timeout: ms, maxBuffer: 8 * 1024 * 1024, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1", ...env } }, (err, out) => done({ ok: !err, out, code: !err ? 0 : typeof err.code === "number" ? err.code : null })).stdin?.end(); });
 }
 /** Whether that version is one that already has what came with the other one. */
 export const since = (is: string | null, from: string): boolean => { const a = (is ?? "").split(".").map(Number), b = from.split(".").map(Number), i = b.findIndex((n, i) => (a[i] || 0) !== n); return i < 0 || (a[i] || 0) > b[i]!; };
@@ -107,6 +107,8 @@ export function around(more: Record<string, string>, { bin, url, key }: { bin: s
     env[PATH] = `${bin}${path.delimiter}${env[PATH] ?? ""}`;
     return { ...env, AGORABLE_URL: url, AGORABLE_KEY: key, AGORABLE_NODE: NODE.file };
 }
+/** Signing in with a program's own command for that, in a terminal and with the user. */
+export const signsIn = (file: string, args: string[], { cwd, env }: Place, name = "", about = ""): Way => ({ name, about, run: { file, args, cwd, env: withEnv({ ...cleanEnv(), ...OURS_IS }, env) } });
 /** For the programs whose hooks are commands: one that brings what a hook says here, and prints the answer. */
 export const hookCommand = (bin: string, event: string): string => (WINDOWS ? `agorable hook ${event}` : `/bin/sh '${path.join(bin, "agorable").replaceAll("'", "'\\''")}' hook ${event}`);
 

@@ -9,10 +9,12 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { args, call, input, journal, option, options, pretend, wait } from "./pretending.mjs";
+import { args, call, input, isSigned, journal, option, options, pretend, signedIn, signsIn, wait } from "./pretending.mjs";
 
 if (args.includes("--version")) { console.log("1.6.5"); process.exit(0); }
 if (args[0] === "models") { console.log("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-4-hydrogen-low\tGemini Hydrogen (Low)"); process.exit(0); }
+if (args[0] === "login" && args.includes("--status")) { console.log(isSigned() ? "Signed in as somebody (Google OAuth)." : "Not signed in."); process.exit(isSigned() ? 0 : 1); }
+if (args[0] === "login") await signsIn("Google");
 const settings = JSON.parse(option("--settings").startsWith("{") ? option("--settings") : fs.readFileSync(option("--settings"), "utf8"));
 if (args.includes("--input-format")) {
     const text = JSON.parse((await input()).split("\n")[0]).message.content;
@@ -23,13 +25,13 @@ if (args.includes("--input-format")) {
 }
 
 const dir = options("--add-dir").at(-1), { agorable: hooks } = JSON.parse(fs.readFileSync(path.join(dir, ".agents/hooks.json"), "utf8")), server = JSON.parse(fs.readFileSync(path.join(dir, ".agents/mcp_config.json"), "utf8")).mcpServers.agorable;
-const id = option("--conversation") ?? randomUUID(), log = `${process.env.PRETEND_JOURNAL}.${id}.jsonl`, signedOut = `${process.env.PRETEND_JOURNAL}.signed`;
+const id = option("--conversation") ?? randomUUID(), log = `${process.env.PRETEND_JOURNAL}.${id}.jsonl`;
 if (option("--conversation") && !fs.existsSync(log)) { console.log(`Error: conversation ${id} not found`); process.exit(1); }
 let steps = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").length : 0, invocation = 0, lastInput = "", connected = false, trusted = false;
 const write = (what) => fs.appendFileSync(log, `${JSON.stringify({ step_index: steps++, created_at: new Date().toISOString(), status: "DONE", ...what })}\n`);
 const tell = async (event, more = {}) => { const all = (hooks[event] ?? []).flatMap((h) => h.hooks ?? [h]); let said = {}; for (const h of all) said = await call(h, { conversationId: id, rootConversationId: id, transcriptPath: log, cwd: process.cwd(), hookEventName: event, lastUserInput: lastInput, modelName: option("--model") ?? "gemini-4-neon-high", ...more }); return said; };
 const its = (x) => (x.ours ? { name: `mcp_agorable_${x.name}`, args: x.input } : x.run !== undefined ? { name: "run_command", args: { CommandLine: x.run, WaitMsBeforeAsync: 5000 } } : { name: "write_file", args: { Path: x.write, Content: x.text, Overwrite: true } });
-const rule = "─".repeat(100), signed = () => process.env.PRETEND_SIGNED !== "out" || fs.existsSync(signedOut);
+const rule = "─".repeat(100), signed = () => process.env.PRETEND_SIGNED === "fresh" || isSigned();
 
 await pretend({
     server: { url: server.serverUrl, headers: server.headers },
@@ -71,7 +73,7 @@ await pretend({
     },
     async begin({ page, choose }) {
         if (process.env.PRETEND_SIGNED === "fresh") await page("Welcome to Antigravity CLI!\n\nChoose your color scheme:\n\n  > terminal\n    light\n\n    [Next]\n\n  ↑/↓ Navigate · enter Confirm");
-        while (!signed()) { const code = await page("Choose your sign-in method:\n\n> Continue with Google\n  Continue with Advanced SSO\n\n  ↑/↓ Navigate · enter Confirm"); if (code === "1234") fs.writeFileSync(signedOut, ""); await wait(200); }
+        while (!signed()) { const code = await page("Choose your sign-in method:\n\n> Continue with Google\n  Continue with Advanced SSO\n\n  ↑/↓ Navigate · enter Confirm"); if (code === "1234") fs.writeFileSync(signedIn, ""); await wait(200); }
         trusted = settings.trustedWorkspaces.includes(process.cwd());
         if (!trusted) {
             const chose = await choose({ trust: true, title: `Accessing workspace:\n\n${process.cwd()}\n\nDo you trust the contents of this project?\n\nAntigravity CLI requires permission to read, edit, and execute files here.\n`, options: ["Yes, I trust this folder", "No, exit"], at: 0 });

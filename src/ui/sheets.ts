@@ -60,6 +60,10 @@ export function open(title: string, body: HTMLElement, buttons: (HTMLElement | n
 }
 /** Does that once the one that's open is closed. */
 export const whenClosed = (fn: () => void): void => { sheet!.off = fn; };
+export const isOpen = (): boolean => !!sheet;
+const behind = new Set<() => void>();
+/** Does that each time that there's none left in front of the page, until what it gives is called. */
+export function whenClear(fn: () => void): () => void { behind.add(fn); return () => { behind.delete(fn); }; }
 export function close(): void {
     if (!sheet) return;
     const { from } = sheet;
@@ -76,6 +80,7 @@ export function close(): void {
     }
     document.querySelector<HTMLElement>(".window")!.inert = false;
     if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
+    for (const fn of [...behind]) fn();
 }
 /** What comes now is somewhere else in the window. */
 export function closeAll(): void { left?.sheet.off?.(); left = null; close(); }

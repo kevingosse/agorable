@@ -60,6 +60,8 @@ export const WINDOW: Record<string, Way> = {
     // the user's part
     answer: { only: "An assistant can't say yes to itself." },
     signIn: { only: "Signing in is between the user and the program." },
+    signsIn: { only: "Signing in is between the user and the program." },
+    stopsSigning: { only: "Signing in is between the user and the program." },
     input: { only: "The terminal is shown to the user, and typed in by them." },
     size: { only: "It's the window that has a size." },
     snapshot: { by: "look_up", tells: true },

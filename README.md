@@ -31,8 +31,8 @@ Codex still has to be tried with a real plan. [The backlog](BACKLOG.md) says wha
 ## Try it
 
 You need [Node](https://nodejs.org) 24 or later, and one of the programs above. The first thing it asks is what you use, and
-"Providers", in the settings and in the menu of models, is where that's changed. If nobody's signed in there, that's done in its
-own terminal, right in the window.
+"Providers", in the settings and in the menu of models, is where that's changed. If nobody's signed in there yet, that comes next,
+in the terminal of that program, right in the window.
 
 ```
 npm install

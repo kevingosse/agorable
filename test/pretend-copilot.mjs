@@ -16,10 +16,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { args, call, input, journal, model, option, options, pretend, SHOWN } from "./pretending.mjs";
+import { args, call, input, isSigned as signed, journal, model, option, options, pretend, SHOWN, signedIn, signsIn } from "./pretending.mjs";
 
 const print = (type, data) => console.log(JSON.stringify({ type, data }));
 if (args.includes("--version")) { console.log("GitHub Copilot CLI 1.0.129.\nRun 'copilot update' to check for updates."); process.exit(0); }
+if (args[0] === "login") await signsIn("GitHub");
 if (args.includes("--headless")) {
     let got = Buffer.alloc(0);
     const say = (m) => { const b = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...m })); process.stdout.write(`Content-Length: ${b.length}\r\n\r\n`); process.stdout.write(b); };
@@ -31,7 +32,10 @@ if (args.includes("--headless")) {
             const { id, method } = JSON.parse(got.subarray(head + 4, end).toString());
             got = got.subarray(end);
             if (method === "connect") { say({ method: "account.authChanged", params: {} }); say({ id, result: { ok: true, protocolVersion: 4, version: "1.0.129" } }); }
-            if (method === "models.list") say({ id, result: { models: [{ id: "auto", name: "Auto", policy: null }, { id: "gpt-6-luna", name: "GPT-6 Luna", policy: { state: "enabled" }, supportedReasoningEfforts: ["low", "medium", "high"], defaultReasoningEffort: "medium" }, { id: "not-for-you", name: "Not for you", policy: { state: "disabled" } }] } });
+            if (method === "auth.getStatus") say({ id, result: signed() ? { isAuthenticated: true, authType: "user" } : { isAuthenticated: false } });
+            // (what it has depends on who that is)
+            if (method === "models.list" && !signed()) say({ id, error: { code: -32603, message: "Not authenticated. Please authenticate first." } });
+            else if (method === "models.list") say({ id, result: { models: [{ id: "auto", name: "Auto", policy: null }, { id: "gpt-6-luna", name: "GPT-6 Luna", policy: { state: "enabled" }, supportedReasoningEfforts: ["low", "medium", "high"], defaultReasoningEffort: "medium" }, { id: "not-for-you", name: "Not for you", policy: { state: "disabled" } }] } });
             if (method === "user.settings.get") say({ id, result: { settings: process.env.PRETEND_USUAL ? { model: { value: process.env.PRETEND_USUAL } } : {} } });
         }
     }
@@ -49,7 +53,7 @@ if (option("--output-format") === "json") {
 const plugin = option("--plugin-dir"), { hooks } = JSON.parse(fs.readFileSync(path.join(plugin, JSON.parse(fs.readFileSync(path.join(plugin, "plugin.json"), "utf8")).hooks), "utf8"));
 const server = JSON.parse(fs.readFileSync(option("--additional-mcp-config").replace(/^@/, ""), "utf8")).mcpServers.agorable, resumed = args.find((a) => a.startsWith("--resume="))?.slice(9);
 for (const dir of options("--add-dir")) if (!fs.existsSync(dir)) { console.error(`error: option '--add-dir <directory>' argument '${dir}' is invalid. Directory does not exist or cannot be accessed: ${dir}`); process.exit(1); }
-const id = resumed ?? randomUUID(), log = path.join(process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot"), "session-state", id, "events.jsonl"), signedOut = `${process.env.PRETEND_JOURNAL}.signed`;
+const id = resumed ?? randomUUID(), log = path.join(process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot"), "session-state", id, "events.jsonl");
 if (resumed && !fs.existsSync(log)) { console.error(`Error: No session or task matched '${id}'`); process.exit(1); }
 fs.mkdirSync(path.dirname(log), { recursive: true });
 const write = (type, data) => fs.appendFileSync(log, `${JSON.stringify({ type, data, id: randomUUID(), timestamp: new Date().toISOString(), parentId: null })}\n`);
@@ -57,7 +61,7 @@ write(resumed ? "session.resume" : "session.start", { sessionId: id, selectedMod
 const tell = async (event, more = {}) => { let said = {}; for (const h of hooks[event] ?? []) said = await call(h, { sessionId: id, timestamp: Date.now(), cwd: process.cwd(), ...more }); return said; };
 const its = (x) => (x.ours ? { toolName: `agorable-${x.name}`, toolArgs: x.input } : x.run !== undefined ? { toolName: "powershell", toolArgs: { command: x.run, description: "Run something", shellId: "1", mode: "sync", initial_wait: 30 } } : { toolName: "create", toolArgs: { path: x.write, file_text: x.text } });
 
-const signed = () => process.env.PRETEND_SIGNED !== "out" || fs.existsSync(signedOut), wasOut = !signed();
+const wasOut = !signed();
 const MODES = { manual: "Manual Approval", assisted: "Assisted Permissions", "allow-all": "Allow All" };
 let mode = args.includes("--allow-all") ? "allow-all" : process.env.PRETEND_MODE ?? "manual", begun = false;
 // (once its judge has looked at something, it can explain that too, and says all of it in fewer words)
@@ -116,7 +120,7 @@ await pretend({
         const to = /^\/permissions (\S+)$/.exec(text)?.[1], say = (what) => { s.said.push(what); draw(); return true; };
         if (to) { mode = to; journal({ mode }); return say(`● ${MODES[mode]} is enabled for this session.`); }
         if (text === "/login") {
-            void (async () => { while (!signed()) if (await page(`What account do you want to log into?\n\n❯ 1. GitHub.com\n  2. GitHub Enterprise Cloud with data residency (*.ghe.com)\n  3. Your organization (Microsoft Entra)\n\n${foot()}`) === "1234") fs.writeFileSync(signedOut, ""); draw(); })();
+            void (async () => { while (!signed()) if (await page(`What account do you want to log into?\n\n❯ 1. GitHub.com\n  2. GitHub Enterprise Cloud with data residency (*.ghe.com)\n  3. Your organization (Microsoft Entra)\n\n${foot()}`) === "1234") fs.writeFileSync(signedIn, ""); draw(); })();
             return true;
         }
         if (!signed()) { journal({ dropped: text }); return say("✗ You must be logged in to send messages. Please run /login"); }

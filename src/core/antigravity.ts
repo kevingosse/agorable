@@ -16,7 +16,7 @@ import type { Model, Permissions } from "../shared/types.ts";
 import type { Harness, Report } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
 import { TOOLS } from "./tools.ts";
-import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, printed, settingsIn, setupIn, short, str, there, versionOf, withEnv } from "./running.ts";
+import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, printed, settingsIn, setupIn, short, signsIn, str, there, versionOf, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const NAME = "Antigravity CLI";
@@ -92,7 +92,7 @@ export const antigravity: Harness = {
     },
     // (how hard one thinks is a part of its name there: "Neon (High)" is neon-high)
     async has({ env }) {
-        const { out } = program ? await printed(program, ["models"], { ms: 30_000, env }) : { out: "" }, kinds = new Map<string, { id: string; name: string; effort: string | null }[]>();
+        const [{ out }, { code }] = program ? await Promise.all([printed(program, ["models"], { ms: 30_000, env }), printed(program, ["login", "--status"], { env })]) : [{ out: "" }, { code: null }], kinds = new Map<string, { id: string; name: string; effort: string | null }[]>();
         for (const l of out.split("\n")) {
             const [id, name] = l.trim().split("\t"), effort = id && STRENGTH.exec(id)?.[1];
             if (!id || !name) continue;
@@ -105,8 +105,9 @@ export const antigravity: Harness = {
             const first = those.find((m) => m === usual) ?? (those[0]!.effort === "low" ? those.find((m) => m.effort === "medium") : null) ?? those[0]!;
             return { id: first.id, name: first.name, ...(first.effort ? { efforts: inOrder(those.map((m) => m.effort!)), effort: first.effort, also: Object.fromEntries(those.filter((m) => m !== first).map((m) => [m.id, m.effort])) } : {}) };
         });
-        return { models, usual: usual ? { model: usual.id, effort: usual.effort } : null };
+        return { models, usual: usual ? { model: usual.id, effort: usual.effort } : null, signed: code === 0 ? true : code === 1 ? false : null };
     },
+    ways: async (at) => ({ all: [signsIn(there(program, NAME), ["login"], at)] }),
     settles: () => [settingsOf()],
     runs: (body) => { const model = str(body.modelName); return model ? { model, effort: STRENGTH.exec(model)?.[1] ?? null } : null; },
 

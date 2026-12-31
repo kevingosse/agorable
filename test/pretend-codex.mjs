@@ -5,12 +5,13 @@
 // A stand-in for Codex (see pretending.mjs). As with the real one: a server is what runs, and it tells everybody who has joined
 // all that goes on; its terminal is only one of them; it asks everybody, and the first answer counts; it goes on after a no; and
 // without the sandbox that Windows has, it doesn't start when there are files that it must never read (PRETEND_BOX is "none").
+// PRETEND_SIGNED is "elsewhere" when its models are somebody else's: nobody's signed in to OpenAI then, and nobody has to be.
 
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { args, input, journal, model, option, options, pretend, wait } from "./pretending.mjs";
+import { args, input, isSigned as signed, journal, model, option, options, pretend, signedIn, signsIn, wait } from "./pretending.mjs";
 
 if (args.includes("--version")) { console.log("codex-cli 0.178.0"); process.exit(0); }
 if (args[0] === "features") { console.log("hooks                                    stable             true\nprefer_mxc                               under development  false\ngoals                                    stable             true\nplugins                                  stable             true\napps                                     stable             true"); process.exit(0); }
@@ -29,14 +30,15 @@ if (args[0] === "exec") {
     process.exit(0);
 }
 
-const sessions = `${process.env.PRETEND_JOURNAL}.threads`, signedIn = `${process.env.PRETEND_JOURNAL}.signed`, signed = () => !["out", "fresh"].includes(process.env.PRETEND_SIGNED) || fs.existsSync(signedIn);
+const sessions = `${process.env.PRETEND_JOURNAL}.threads`, elsewhere = process.env.PRETEND_SIGNED === "elsewhere", account = () => ({ account: signed() && !elsewhere ? { type: "chatgpt", planType: "plus" } : null, requiresOpenaiAuth: !elsewhere });
+if (args[0] === "login") await signsIn("ChatGPT");
 
 if (args[0] === "app-server" && !args.includes("--listen")) {
     let left = "";
     for await (const d of process.stdin.setEncoding("utf8")) for (left += d; left.includes("\n"); left = left.slice(left.indexOf("\n") + 1)) {
         const { id, method } = JSON.parse(left.slice(0, left.indexOf("\n"))), [model = null, effort = null] = process.env.PRETEND_USUAL?.split(" ") ?? [], some = (all) => all.map((reasoningEffort) => ({ reasoningEffort, description: "" }));
         const all = [["gpt-7-sol", "GPT-7-Sol", { isDefault: true, defaultReasoningEffort: "medium", supportedReasoningEfforts: some(["low", "medium", "high", "xhigh"]) }], ["gpt-7-luna", "GPT-7-Luna", { defaultReasoningEffort: "low", supportedReasoningEfforts: some(["low", "medium"]) }], ["gpt-6", "GPT-6", { upgradeInfo: { model: "gpt-7-sol" } }], ["gpt-old", "GPT-Old", { hidden: true }]];
-        console.log(JSON.stringify({ id, result: method === "model/list" ? { data: all.map(([id, displayName, more]) => ({ id, displayName, hidden: false, ...more })), nextCursor: null } : method === "config/read" ? { config: { model, model_reasoning_effort: effort } } : {} }));
+        console.log(JSON.stringify({ id, result: method === "model/list" ? { data: all.map(([id, displayName, more]) => ({ id, displayName, hidden: false, ...more })), nextCursor: null } : method === "config/read" ? { config: { model, model_reasoning_effort: effort } } : method === "account/read" ? account() : {} }));
     }
     process.exit(0);
 }
@@ -162,7 +164,7 @@ async function answer(who, { id, method, params: p, result }) {
     const say = (result) => who.send({ id, result }), no = (message) => who.send({ id, error: { code: -32600, message } });
     if (method === "initialize") { who.in = true; who.deaf = p.capabilities?.optOutNotificationMethods ?? []; return say({ userAgent: "pretend" }); }
     if (method === "config/read") return say({ config: { developer_instructions: process.env.PRETEND_TOLD ?? null, features: null } });
-    if (method === "account/read") return say({ account: signed() ? { type: "chatgpt", planType: "plus" } : null, requiresOpenaiAuth: true });
+    if (method === "account/read") return say(account());
     if (method === "account/login/start") { fs.writeFileSync(signedIn, ""); say({ type: "apiKey" }); tell("account/updated", { authMode: "apikey", planType: null }); return; }
     if (method === "thread/start" || method === "thread/resume" && thread !== p.threadId) {
         if (p.config?.default_permissions && process.env.PRETEND_BOX === "none") return no("windows unelevated restricted-token sandbox cannot enforce deny-read restrictions directly; refusing to run unsandboxed");

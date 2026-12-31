@@ -265,6 +265,12 @@ export interface HarnessInfo {
     version: string | null;
     /** The user has set it up, or has added the extension that brings it. The others are only there to be added. */
     used: boolean;
+    /** Whether somebody's signed in there, as it says itself. Null: it hasn't said that, or nobody has to be. */
+    signed: boolean | null;
+    /** The user signs in there now, or has tried to. */
+    signing: Signing | null;
+    /** What one can sign in to there next to what most people have, by name. */
+    accounts?: string[];
     /** Where to get it. */
     site: string;
     /** The variable that tells it to have its settings and its sign-in somewhere else. Null: it can't. */
@@ -274,6 +280,12 @@ export interface HarnessInfo {
     /** It has nobody who could decide what looks risky. */
     judges?: false;
 }
+
+/** Signing in to a program when nobody runs on it yet. begins: it's being started for that. which: there's more than one way, and the
+ *  user says which. terminal: it's done in there. browser: it has opened that by itself, and it's waited for. wrong: nothing came of it. */
+export type Signing = { is: "begins" | "terminal" | "browser" } | { is: "which"; ways: { name: string; about: string }[] } | { is: "wrong"; why: string };
+/** What that terminal is called. */
+export const signInKey = (program: string): string => `sign-in:${program}`;
 
 /** How it's made to ask as much as it should: more on its command line, in its environment, or set once it's there. */
 export interface Level { args: string[]; env: Record<string, string>; set: Record<string, string | boolean> }

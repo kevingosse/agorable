@@ -22,8 +22,10 @@
 //   !die                    it ends by itself
 //
 // At the end of its turn it writes what it was told, unless it has written something else. PRETEND_SIGNED is "out" when nobody's
-// signed in, and "fresh" when it was never started before. In its terminal, a slash opens a list, and the key that stops it only
+// signed in ("out:codex": only to that one), and "fresh" when it was never started before. In its terminal, a slash opens a list, and the key that stops it only
 // closes that then. What it got goes to the file PRETEND_JOURNAL.
+//
+// Each has a command to sign in with, too: see signsIn. From then on somebody is, in all that's started after that.
 
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
@@ -39,6 +41,25 @@ export const SHOWN = 16;
 /** PRETEND_SLOW: for how long after it has started Enter does nothing, in ms. */
 const listens = Date.now() + Number(process.env.PRETEND_SLOW ?? 0);
 export const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify(what)}\n`); };
+/** The file that's there once somebody has signed in, and whether anybody is. */
+export const signedIn = `${process.env.PRETEND_JOURNAL}.signed`;
+const [is, only = ""] = (process.env.PRETEND_SIGNED ?? "in").split(":"), wasOut = ["out", "fresh"].includes(is) && process.argv[1].includes(`pretend-${only}`);
+export const isSigned = () => !wasOut || fs.existsSync(signedIn);
+/** Its command to sign in: it opens the user's browser, says where that is in case it didn't, and takes the code from there. It's done
+ *  with "1234", and it goes wrong with any other. "wait" is done in the browser, and it's still there afterwards, as some are. */
+export async function signsIn(name) {
+    journal({ login: args, pid: process.pid });
+    console.log(`Opening your browser to sign in to ${name}...\n\nIf it didn't open, go to:\nhttps://example.com/sign-in?for=${"0123456789".repeat(9)}&end=1\n\nPaste the code here:`);
+    for await (const d of process.stdin.setEncoding("utf8")) {
+        const code = d.trim();
+        if (!code) continue;
+        journal({ code });
+        if (["1234", "wait"].includes(code)) fs.writeFileSync(signedIn, "");
+        if (code === "wait") { console.log("Go back to your browser"); continue; }
+        console.log(code === "1234" ? "Signed in." : `That code is too old, or it's for somebody else. Sign in once more, and paste the one that you're given then.\nSee https://example.com/why`);
+        process.exit(code === "1234" ? 0 : 1);
+    }
+}
 export async function input() { let text = ""; for await (const d of process.stdin.setEncoding("utf8")) text += d; return text; }
 
 /** Asks its model something, at the address that it was told: at ends with /v1. What it says, or what's wrong. */

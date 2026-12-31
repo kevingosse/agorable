@@ -24,7 +24,7 @@ import type { Harness, Has, Launch, Link, Place, Report, Seen, Served, Start } f
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_WHILE, around, asking, base, besides, changing, cleanEnv, doing, isFree, isOrIn, locate, piped, printed, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_WHILE, around, asking, base, besides, changing, cleanEnv, doing, isFree, isOrIn, locate, piped, printed, setupIn, short, signsIn, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
 const NAME = "Codex";
@@ -370,35 +370,40 @@ function linked(wire: Wire, k: Known, its: Its, view: () => Launch): Link {
 }
 
 interface Told { id: string; displayName: string; hidden: boolean; isDefault?: boolean; upgradeInfo?: object | null; defaultReasoningEffort?: string; supportedReasoningEfforts?: { reasoningEffort: string }[] }
-/** Its models, and what it's set up for. It only tells that to somebody who has joined, so that's done for a moment. */
+/** Its models, what it's set up for, and whether somebody's signed in. It only tells that to somebody who has joined, so that's done for
+ *  a moment. */
 function has(file: string, { cwd, env }: Place): Promise<Has> {
     return new Promise((done) => {
         const p = piped({ file, args: ["app-server"], cwd, env: { ...withEnv(cleanEnv(), env), ELECTRON_RUN_AS_NODE: "1" } }), ask = (id: number, method: string, params: Json): void => { p.stdin.write(`${JSON.stringify({ id, method, params })}\n`); };
         let out = "";
         p.stderr.resume();
-        let set: { model?: string | null; model_reasoning_effort?: string | null } = {};
-        const late = setTimeout(() => p.stdin.end(), 15_000), end = (all: Told[]): void => {
+        let set: { model?: string | null; model_reasoning_effort?: string | null } = {}, all: Told[] | null = null, signed: boolean | null | undefined;
+        const late = setTimeout(() => p.stdin.end(), 15_000), end = (): void => {
             clearTimeout(late);
             p.stdin.end();
+            all ??= [];
             const usual = all.find((x) => x.id === set.model) ?? (set.model ? null : all.find((x) => x.isDefault)), level = set.model_reasoning_effort;
             const models = all.filter((x) => !x.hidden || x === usual).map((x): Model => {
                 const efforts = inOrder((x.supportedReasoningEfforts ?? []).map((e) => e.reasoningEffort)), effort = level && efforts.includes(level) ? level : x.defaultReasoningEffort;
                 return { id: x.id, name: x.displayName || x.id, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}), ...(x !== usual && (x.upgradeInfo || /\bdeprecated\b/i.test(x.displayName)) ? { less: true } : {}) };
             });
-            done({ models, usual: usual || set.model ? { model: usual?.id ?? set.model!, effort: level ?? usual?.defaultReasoningEffort ?? null } : null });
+            done({ models, usual: usual || set.model ? { model: usual?.id ?? set.model!, effort: level ?? usual?.defaultReasoningEffort ?? null } : null, ...(signed === undefined ? {} : { signed }) });
         };
-        p.on("error", () => end([])).on("close", () => end([]));
+        p.on("error", end).on("close", end);
         p.stdin.on("error", () => {});
         p.stdout.setEncoding("utf8").on("data", (d: string) => {
             out += d;
             for (let n; (n = out.indexOf("\n")) >= 0;) {
                 const line = out.slice(0, n);
                 out = out.slice(n + 1);
-                let m: { id?: number; result?: { data?: Told[]; config?: typeof set } };
+                let m: { id?: number; result?: { data?: Told[]; config?: typeof set; account?: object | null; requiresOpenaiAuth?: boolean } };
                 try { m = JSON.parse(line) as typeof m; } catch { continue; }
                 if (m.id === 1) ask(2, "config/read", { cwd });
-                if (m.id === 2) { set = m.result?.config ?? {}; ask(3, "model/list", {}); }
-                if (m.id === 3) end(m.result?.data ?? []);
+                if (m.id === 2) { set = m.result?.config ?? {}; ask(3, "model/list", {}); ask(4, "account/read", {}); }
+                if (m.id === 3) all = m.result?.data ?? [];
+                // (its models may be somebody else's, and then nobody has to be signed in)
+                if (m.id === 4) signed = m.result?.requiresOpenaiAuth ? !!m.result.account : null;
+                if (all && signed !== undefined) end();
             }
         });
         ask(1, "initialize", WE);
@@ -438,6 +443,7 @@ export const codex: Harness = {
         return version;
     },
     has: (at) => (program ? has(program, at) : Promise.resolve({ models: [], usual: null })),
+    ways: async (at) => ({ all: [signsIn(there(program, NAME), ["login"], at)] }),
     settles: ({ cwd, env }) => [path.join(env.CODEX_HOME || process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "config.toml"), path.join(cwd, ".codex", "config.toml")],
 
     asks: ["responses"],
