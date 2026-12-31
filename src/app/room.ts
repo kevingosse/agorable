@@ -17,10 +17,15 @@ const far = (a: Area, p: Point): number => Math.hypot(p.x - clamp(p.x, a.x, a.x 
 /** The screen where that is, or the nearest one. */
 export const nearest = <T extends Area>(all: T[], p: Point): T => all.reduce((best, a) => (far(a, p) < far(best, p) ? a : best));
 
+/** The edges of something. */
+export type Edges = Record<"left" | "top" | "right" | "bottom", number>;
+const edges = ({ x, y, width, height }: Area): Edges => ({ left: x, top: y, right: x + width, bottom: y + height });
+/** How far somebody's feet can go on a screen, for all of it to be seen. */
+const ground = (a: Area, { half, tall }: { half: number; tall: number }): Edges => ({ left: a.x + Math.min(half, a.width / 2), top: a.y + Math.min(tall + 4, a.height), right: a.x + a.width - Math.min(half, a.width / 2), bottom: a.y + a.height - 2 });
 /** There, or as near as it can be and still be seen whole: that screen may be gone, or smaller than it was. */
-export function onScreen(all: Area[], p: Point, { half, tall }: { half: number; tall: number }): Point {
-    const a = nearest(all, p);
-    return { x: clamp(p.x, a.x + Math.min(half, a.width / 2), a.x + a.width - Math.min(half, a.width / 2)), y: clamp(p.y, a.y + Math.min(tall + 4, a.height), a.y + a.height - 2) };
+export function onScreen(all: Area[], p: Point, me: { half: number; tall: number }): Point {
+    const g = ground(nearest(all, p), me);
+    return { x: clamp(p.x, g.left, g.right), y: clamp(p.y, g.top, g.bottom) };
 }
 
 /** Room for one more: near `to` (at first, the lower right corner), beside Agorable's window rather than over it, and never on
@@ -49,23 +54,45 @@ export function over(area: Area, icon: Area, { width, height }: { width: number;
     return { x: Math.round(clamp(x, area.x + 8, right - width - 8)), y: Math.round(clamp(low ? icon.y - height - 8 : icon.y + icon.height + 8, area.y + 8, bottom - height - 8)), width: Math.round(width), height: Math.round(height) };
 }
 
-export type Side = "top" | "bottom" | "left" | "right";
-/** Where a conversation is, next to somebody. */
-export interface Next extends Area {
-    /** What's in it grows from its bottom, or from its top. */
-    grows: "up" | "down";
-    /** The edges that the user can pull, and how far they go. The others are on the side of whoever it's next to. */
-    free: Side[];
-    room: Area;
-}
+/** On which side of somebody a conversation is: over their head, on their right ("after") or on their left. And whether what's in it
+ *  grows from its bottom, or from its top. */
+export interface Beside { on: "over" | "after" | "before"; grows: "up" | "down" }
+/** How far it stays from the edges of the screen, from a head, and from a side. */
+const EDGE = { x: 16, top: 12, bottom: 16 }, HEAD = 20, HIP = 22;
+/** While somebody is carried around, it only goes to another side of them when there's that much more room than it needs there. */
+const CLEAR = 40;
 /** Where a conversation goes next to somebody: over its head if there's room for all of it, beside it if there isn't. When there
- *  isn't enough room anywhere, it's where most of it can be. */
-export function beside(area: Area, p: Standing, { width, height }: { width: number; height: number }): Next {
-    const left = area.x + 8, top = area.y + 6, right = area.x + area.width - 8, bottom = area.y + area.height - 8, low = p.y - area.y > area.height / 2;
-    const over: Area = { x: left, y: top, width: right - left, height: p.y - p.tall - 14 - top }, after: Area = { x: p.x + p.half + 16, y: top, width: right - p.x - p.half - 16, height: bottom - top }, before: Area = { ...after, x: left, width: p.x - p.half - 16 - left };
-    const much = (r: Area): number => Math.min(width, Math.max(0, r.width)) * Math.min(height, Math.max(0, r.height));
-    const r = over.height >= height ? over : [after, before, over].reduce((most, r) => (much(r) > much(most) ? r : most)), w = Math.round(Math.min(width, r.width)), hh = Math.round(Math.min(height, r.height)), up = r === over || low;
-    const x = Math.round(r === over ? clamp(p.x - w / 2, left, right - w) : r === after ? r.x : r.x + r.width - w), y = Math.round(r === over ? r.y + r.height - hh : clamp(low ? p.y - hh : p.y - p.tall, top, bottom - hh));
-    const from = r === after ? x : left, to = r === before ? x + w : right;
-    return { x, y, width: w, height: hh, grows: up ? "up" : "down", free: [up ? "top" : "bottom", ...(r === after ? [] : ["left" as const]), ...(r === before ? [] : ["right" as const])], room: up ? { x: from, y: top, width: to - from, height: y + hh - top } : { x: from, y, width: to - from, height: bottom - y } };
+ *  isn't enough room anywhere, it's where most of it can be. was: where it is now, and how far the user has pulled it from there. */
+export function beside(area: Area, p: Standing, { width, height }: { width: number; height: number }, was: Beside & { lean?: Point } | null = null): Area & Beside {
+    const left = area.x + EDGE.x, top = area.y + EDGE.top, right = area.x + area.width - EDGE.x, bottom = area.y + area.height - EDGE.bottom, after = p.x + p.half + HIP, before = p.x - p.half - HIP;
+    const all: Record<Beside["on"], Area> = { over: { x: left, y: top, width: right - left, height: p.y - p.tall - HEAD - top }, after: { x: after, y: top, width: right - after, height: bottom - top }, before: { x: left, y: top, width: before - left, height: bottom - top } };
+    // (where it is already, it can be as big as there's room for: that's never quite a whole number)
+    const fits = (k: Beside["on"]): boolean => { const more = was?.on === k ? -1 : was ? CLEAR : 0; return all[k].width >= width + (k === "over" ? -1 : more) && all[k].height >= height + (k === "over" ? more : -1); };
+    const much = (k: Beside["on"]): number => Math.min(width, Math.max(0, all[k].width)) * Math.min(height, Math.max(0, all[k].height));
+    const sides = was?.on === "before" ? ["before", "after"] as const : ["after", "before"] as const, on = fits("over") ? "over" : sides.find(fits) ?? ([...sides, "over"] as const).reduce((most, k) => (much(k) > much(most) ? k : most));
+    const middle = area.y + area.height / 2 + (was && was.on !== "over" ? (was.grows === "up" ? -CLEAR : CLEAR) : 0), grows = on === "over" || p.y > middle ? "up" : "down", lean = was?.lean && was.on === on && was.grows === grows ? was.lean : { x: 0, y: 0 };
+    const r = all[on], w = Math.round(Math.min(width, r.width)), hh = Math.round(Math.min(height, r.height));
+    return {
+        x: Math.round(on === "over" ? clamp(p.x - w / 2 + lean.x, left, right - w) : on === "after" ? r.x : r.x + r.width - w),
+        y: Math.round(on === "over" ? r.y + r.height - hh : clamp((grows === "up" ? p.y - hh : p.y - p.tall) + lean.y, top, bottom - hh)),
+        width: w, height: hh, on, grows,
+    };
+}
+/** Where they stand once its edges were pulled. The edge that's right over them, or right beside them, takes them along; and the others do once
+ *  they get there. was: where it was when they stood at p. */
+export function along(p: Standing, was: Area, now: Area, { on }: Beside): Point {
+    const a = edges(was), b = edges(now);
+    return {
+        x: on === "over" ? clamp(p.x, b.left + Math.min(p.half, p.x - a.left), b.right - Math.min(p.half, a.right - p.x)) : on === "after" ? p.x + b.left - a.left : p.x + b.right - a.right,
+        y: on === "over" ? p.y + b.bottom - a.bottom : clamp(p.y, b.top + Math.min(p.tall, p.y - a.top), b.bottom - Math.min(0, a.bottom - p.y)),
+    };
+}
+/** How far each of its edges can be pulled: as long as it's on the screen, and so are they. */
+export function reach(area: Area, p: Standing, now: Area, { on }: Beside): Edges {
+    const g = ground(area, p), b = edges(now), all = { left: area.x + EDGE.x, top: area.y + EDGE.top, right: area.x + area.width - EDGE.x, bottom: area.y + area.height - EDGE.bottom };
+    if (on === "over") all.bottom = Math.min(all.bottom, b.bottom + g.bottom - p.y);
+    if (on === "after") all.left = Math.max(all.left, b.left + g.left - p.x);
+    if (on === "before") all.right = Math.min(all.right, b.right + g.right - p.x);
+    // (where it is now is always possible)
+    return { left: Math.min(all.left, b.left), top: Math.min(all.top, b.top), right: Math.max(all.right, b.right), bottom: Math.max(all.bottom, b.bottom) };
 }

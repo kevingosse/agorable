@@ -15,8 +15,8 @@ import type { Agora } from "../core/agora.ts";
 import { readJson, writeJson } from "../core/files.ts";
 import { chatKey } from "../shared/types.ts";
 import type { Line, News, Point } from "../shared/types.ts";
-import { beside, holds, nearest, onScreen, roomFor } from "./room.ts";
-import type { Area } from "./room.ts";
+import { along, beside, holds, nearest, onScreen, reach, roomFor } from "./room.ts";
+import type { Area, Beside, Edges } from "./room.ts";
 
 const MAC = process.platform === "darwin", WINDOWS = process.platform === "win32";
 /** The window of one of them has room for what it says, over its head and on both sides. And that's where its feet are in there. */
@@ -27,6 +27,8 @@ const ASK = { width: 680, height: 470 };
 const TALK = { width: 412, height: 462 }, LEAST = { width: 340, height: 230 }, WIDEST = 780;
 /** Around it, there's room for its shadow. */
 const SHADOW = { top: 14, rest: 24 };
+/** How long it takes to get to the other side of somebody. */
+const SLIDE = 170;
 /** That many can come out by themselves at the same time. With more, it's a crowd, and not news. */
 const VISITS = 3;
 // Over the other windows, but under the taskbar, the menus and the Dock. (On Windows, being right under the taskbar should also take
@@ -35,6 +37,9 @@ const LEVEL = "floating";
 const CLEAR = "#00000000";
 const isChat = (who: string): boolean => who.startsWith("chat:");
 const ease = (k: number): number => k * k * (3 - 2 * k);
+const whole = ({ x, y, width, height }: Area): Area => ({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) });
+/** How much of the difference is on its left, when the small conversation gets wider or narrower. */
+const SIDE = { over: 0.5, after: 0, before: 1 };
 
 /** What the app has to do with it. */
 export interface Shell {
@@ -57,6 +62,27 @@ export interface Shell {
 /** How big the small conversation is, once the user has pulled at it. height: only if that was changed too. Until then it's only as tall as
  *  what's in it. */
 interface Big { width: number; height?: number }
+
+/** The small conversation, and where it is next to somebody. */
+interface Near extends Beside {
+    /** Where it is in its window, as tall as it can get. That window reaches further than it does, to the left and upwards: as far as those
+     *  edges could be pulled. If the window itself moved with them, what's in it would shake: Windows moves it at once, and its page
+     *  is drawn a moment later. (It's only larger to the right and downwards while an edge is pulled there: nothing moves then) */
+    box: Area;
+    /** As tall as it is now. */
+    real: Area;
+    /** How far its edges can be pulled, in its window too. */
+    limits: Edges;
+    /** Where that window belongs on the screen, with whoever it's next to standing there. */
+    at: Point;
+    feet: Point;
+    /** It's on the way there: how far off it was, and since when. */
+    off: (Point & { since: number }) | null;
+    /** The user has pulled it to one side: how far that is from where it would be. */
+    lean: Point;
+    /** While one of its edges is pulled: how that was before. */
+    pulled: { feet: Point; box: Area } | null;
+}
 
 /** One of those windows, and the page in it. */
 class Soft {
@@ -129,6 +155,8 @@ export class Desktop {
     private own = new Map<string, Own>();
     private small: Soft | null = null;
     private big: Big | null;
+    private next: Near | null = null;
+    private slide: NodeJS.Timeout | null = null;
     /** What that one shows; and with whom, when it's a conversation. */
     private mode: "ask" | "talk" | null = null;
     private where: string | null = null;
@@ -176,6 +204,7 @@ export class Desktop {
         if (this.bound) globalShortcut.unregister(this.bound);
         if (this.mouse) clearTimeout(this.mouse);
         if (this.top) clearInterval(this.top);
+        if (this.slide) clearInterval(this.slide);
         for (const s of this.softs()) { if (s instanceof Own && s.flight) clearInterval(s.flight); s.win.destroy(); }
         this.own.clear();
         this.small = null;
@@ -225,6 +254,8 @@ export class Desktop {
         }
         for (const s of this.own.values()) if (!(s.who in out) && this.hand?.who !== s.who) void this.goes(s);
         this.places();
+        const by = this.where && this.hand?.who !== this.where ? this.own.get(this.where) : null, at = by && !by.leaves ? out[by.who] : null;
+        if (at) this.settles(by!, onScreen(this.areas, at, by!));
     }
     private get guess(): { half: number; tall: number } { return { half: 14 * this.a.settings.size, tall: 30 * this.a.settings.size }; }
     /** Where there's room for one more, on the screen where that is. */
@@ -385,7 +416,6 @@ export class Desktop {
     private lift(who: string, from: "window" | "desktop", at: Point): void {
         const s = this.ready(who);
         if (s.flight) { clearInterval(s.flight); s.flight = null; }
-        if (this.where === who) void this.shut();
         this.hand = { who, at, t: performance.now(), over: false, grip: from === "desktop" ? { x: at.x - s.at.x, y: at.y - s.at.y } : { x: 0, y: -Math.round(s.tall * 0.55) } };
         s.tell("hand", { up: true, pops: from === "window" });
         this.put(s, { x: at.x - this.hand.grip.x, y: at.y - this.hand.grip.y });
@@ -396,10 +426,13 @@ export class Desktop {
         const h = this.hand, s = h && this.own.get(h.who), t = performance.now();
         if (!h || !s || (at.x === h.at.x && at.y === h.at.y)) return;
         this.put(s, { x: at.x - h.grip.x, y: at.y - h.grip.y });
+        this.follows(s);
         s.tell("hand", { up: true, vx: ((at.x - h.at.x) * 1000) / Math.max(4, t - h.t), vy: ((at.y - h.at.y) * 1000) / Math.max(4, t - h.t) });
         // (over the window, that one says what it would mean to drop it there)
         const w = this.window, over = !!w && holds(w, at);
         if (!over && h.over) s.tell("says", "");
+        // (dropped there, it goes home, and the conversation next to it is over. And over the head of whoever says so, there's that one)
+        if (over !== h.over && this.where === h.who) { this.small?.tell("faint", over); if (over) s.win.moveTop(); }
         if (over || h.over) this.o.window()?.webContents.send("desk", "over", over ? { who: h.who, x: at.x - w!.x, y: at.y - w!.y } : null);
         Object.assign(h, { at, t, over });
     }
@@ -411,6 +444,7 @@ export class Desktop {
         s.held = false;
         s.tell("hand", { up: false });
         s.tell("says", "");
+        if (this.where === h.who && !(h.over && really)) this.small?.tell("faint", false);
         if (h.over) this.o.window()?.webContents.send("desk", really ? "dropped" : "over", really ? { who: h.who } : null);
         // Back into the window, or back to where it was.
         if (h.over || !really) {
@@ -433,10 +467,10 @@ export class Desktop {
         s.win.on("blur", () => { if (Date.now() - this.shownAt > 200) left(); else setTimeout(left, 250); });
         // (closed with the keyboard, as any window can be: it's shut like with Escape, and there for the next time)
         s.win.on("close", (e) => { if (this.began) { e.preventDefault(); void this.shut(); } });
-        s.win.on("closed", () => { if (this.small !== s) return; if (this.where) this.own.get(this.where)?.tell("talks", false); this.small = this.mode = this.where = null; });
+        s.win.on("closed", () => { if (this.small !== s) return; if (this.where) this.own.get(this.where)?.tell("talks", false); this.small = this.mode = this.where = this.next = null; });
         return s;
     }
-    private async opens(mode: "ask" | "talk", bounds: Area, data: object): Promise<void> {
+    private async opens(mode: "ask" | "talk", where: () => Area, data: () => object): Promise<void> {
         const s = this.little(), turn = ++this.turn;
         this.mode = mode;
         this.shownAt = Date.now();
@@ -445,8 +479,9 @@ export class Desktop {
         // (or what was there would be seen for an instant in the new place)
         else if (s.win.isVisible()) await s.asks("clear");
         if (turn !== this.turn || s.gone) return;
-        s.win.setBounds({ x: Math.round(bounds.x), y: Math.round(bounds.y), width: bounds.width, height: bounds.height });
-        await s.asks(mode, data);
+        // (by now: whoever it's next to may have been picked up since)
+        s.win.setBounds(whole(where()));
+        await s.asks(mode, data());
         if (turn !== this.turn || s.gone) return;
         this.shownAt = Date.now();
         if (this.o.aside) return s.win.showInactive();
@@ -454,10 +489,11 @@ export class Desktop {
         s.win.focus();
     }
     async shut(): Promise<void> {
-        const s = this.small, turn = ++this.turn;
+        const s = this.small, turn = ++this.turn, by = this.where ? this.own.get(this.where) : null, pulled = !!this.next?.pulled;
         if (!s || !this.mode) return;
-        if (this.where) this.own.get(this.where)?.tell("talks", false);
-        this.mode = this.where = null;
+        by?.tell("talks", false);
+        this.mode = this.where = this.next = null;
+        if (by && pulled) this.stays(by);
         await s.asks("clear");
         if (turn !== this.turn || s.gone) return;
         // (Windows gives the keyboard back to whoever had it before when a window is minimized, but not when it's hidden)
@@ -471,8 +507,8 @@ export class Desktop {
         if (this.o.window()?.isFocused() || !this.a.harnesses.some((h) => h.version !== null)) return this.o.front("new");
         const a = nearest(this.areas, this.cursor());
         if (this.where) this.own.get(this.where)?.tell("talks", false);
-        this.where = null;
-        void this.opens("ask", { x: a.x + (a.width - ASK.width) / 2, y: a.y + a.height * 0.2, ...ASK }, {});
+        this.where = this.next = null;
+        void this.opens("ask", () => ({ x: a.x + (a.width - ASK.width) / 2, y: a.y + a.height * 0.2, ...ASK }), () => ({}));
     }
     /** The small conversation next to somebody who's out. */
     talk(who: string, files: string[] = []): void {
@@ -482,11 +518,96 @@ export class Desktop {
         if (this.where) this.own.get(this.where)?.tell("talks", false);
         this.where = who;
         s.tell("talks", true);
-        // Its window reaches as far as the user could pull it, and lets everything through where it isn't. If the window itself changed size
-        // with every move of the mouse, what's in it would shake: Windows moves the window at once, and its page is drawn a moment later.
-        const at = this.a.out[who] ?? s.at, a = nearest(this.areas, at), { x, y, width, height, grows, free, room } = beside({ x: a.x + 8, y: a.y + 6, width: a.width - 16, height: a.height - 14 }, { ...at, half: s.half + 6, tall: s.tall + 6 }, { ...TALK, ...this.big });
-        const left = Math.max(room.x, x + width - WIDEST), right = Math.min(room.x + room.width, x + WIDEST);
-        void this.opens("talk", { x: left - SHADOW.rest, y: room.y - SHADOW.top, width: right - left + 2 * SHADOW.rest, height: room.height + SHADOW.top + SHADOW.rest }, { where: who, grows, files, free, size: { left: x - left + SHADOW.rest, width, height, fixed: !!this.big?.height }, least: LEAST, most: { width: WIDEST, height: room.height, left: SHADOW.rest, right: right - left + SHADOW.rest } });
+        const feet = onScreen(this.areas, this.a.out[who] ?? s.at, s), to = this.beside(s, feet), box = { ...this.spare(to, feet), width: to.width, height: to.height };
+        const n: Near = this.next = { on: to.on, grows: to.grows, box, real: box, limits: { left: 0, top: 0, right: 0, bottom: 0 }, at: { x: to.x - box.x, y: to.y - box.y }, feet, off: null, lean: { x: 0, y: 0 }, pulled: null };
+        n.limits = this.limits(s, n);
+        void this.opens("talk", () => this.bounds(n), () => ({ where: who, files, least: LEAST, widest: WIDEST, ...this.told(n) }));
+    }
+    /** As big as the user wants it, wherever there's room for that. */
+    private beside(s: Own, feet: Point, was: Near | null = null): Area & Beside { return beside(nearest(this.areas, feet), { half: s.half, tall: s.tall, ...feet }, { ...TALK, ...this.big }, was); }
+    private told({ box, grows, limits }: Near): object { return { box, grows, limits, fixed: !!this.big?.height }; }
+    /** How far its window reaches beyond it, to the left and upwards. (All of a window is drawn at the scale of the screen that most of it is on:
+     *  when that isn't the same everywhere, it can't go any further than this one) */
+    private spare(to: Area, feet: Point): Point {
+        const a = nearest(this.areas, feet), all = { x: SHADOW.rest + WIDEST - LEAST.width, y: SHADOW.top + Math.max(...this.areas.map((x) => x.height)) - LEAST.height };
+        return this.scales === 1 ? all : { x: Math.max(SHADOW.rest, Math.min(all.x, to.x - a.x)), y: Math.max(SHADOW.top, Math.min(all.y, to.y - a.y)) };
+    }
+    private get scales(): number { return this.o.aside ? 1 : new Set(screen.getAllDisplays().map((d) => d.scaleFactor)).size; }
+    private limits(s: Own, { box, at, feet, on, grows }: Near): Edges {
+        const l = reach(nearest(this.areas, feet), { half: s.half, tall: s.tall, ...feet }, { ...box, x: at.x + box.x, y: at.y + box.y }, { on, grows });
+        return { left: Math.max(SHADOW.rest, l.left - at.x), top: Math.max(SHADOW.top, l.top - at.y), right: l.right - at.x, bottom: l.bottom - at.y };
+    }
+    /** Where its window is now. */
+    private bounds({ box, at, off, pulled, limits }: Near): Area {
+        const right = box.x + box.width, bottom = box.y + box.height, still = this.still(off);
+        return { x: at.x + still.x, y: at.y + still.y, width: (pulled ? Math.max(right, Math.min(limits.right, pulled.box.x + WIDEST)) : right) + SHADOW.rest, height: (pulled ? Math.max(bottom, limits.bottom) : bottom) + SHADOW.rest };
+    }
+    private still(off: Near["off"]): Point { const k = off ? 1 - ease(Math.min(1, (performance.now() - off.since) / SLIDE)) : 0; return { x: (off?.x ?? 0) * k, y: (off?.y ?? 0) * k }; }
+    private set(n: Near): void { if (this.small && !this.small.gone) this.small.win.setBounds(whole(this.bounds(n))); }
+    /** Whoever it's next to is somewhere else, and it goes along, as it is: its page has nothing to draw for that. When it has to be on
+     *  another side of them, it isn't there at once, or one would lose sight of it. */
+    private follows(s: Own, feet = onScreen(this.areas, s.at, s)): void {
+        const n = this.next;
+        if (!n || this.where !== s.who || n.pulled) return;
+        const { at: was, real } = n, to = this.beside(s, feet, n);
+        if (to.on !== n.on || to.grows !== n.grows) Object.assign(n, { on: to.on, grows: to.grows, lean: { x: 0, y: 0 } });
+        n.at = { x: to.x + (to.width - real.width) * SIDE[to.on] - real.x, y: to.y + (to.grows === "up" ? to.height - real.height : 0) - real.y };
+        if (Math.hypot(n.at.x - was.x, n.at.y - was.y) > Math.hypot(feet.x - n.feet.x, feet.y - n.feet.y) + 10) {
+            const still = this.still(n.off);
+            n.off = { x: was.x + still.x - n.at.x, y: was.y + still.y - n.at.y, since: performance.now() };
+            this.slide ??= setInterval(() => {
+                const n = this.next;
+                if (n?.off && performance.now() - n.off.since > SLIDE) n.off = null;
+                if (n) this.set(n);
+                if (!n?.off) { clearInterval(this.slide!); this.slide = null; }
+            }, 8);
+        }
+        n.feet = feet;
+        this.set(n);
+    }
+    /** They stay there: it's as big as it can be there, grows the way that's right there, and can be pulled as far as that goes now. The edges
+     *  that are next to them stay where they are in its window: so it doesn't move while that's drawn. */
+    private settles(s: Own, feet = onScreen(this.areas, s.at, s)): void {
+        this.follows(s, feet);
+        const n = this.next;
+        if (!n || this.where !== s.who || n.pulled) return;
+        const { real } = n, to = this.beside(s, feet, n), told = JSON.stringify(this.told(n)), x = real.x + Math.round((real.width - to.width) * SIDE[to.on]), y = real.y + (to.grows === "up" ? real.height - to.height : 0);
+        n.box = { ...(this.scales === 1 ? { x: Math.max(SHADOW.rest, x), y: Math.max(SHADOW.top, y) } : this.spare(to, feet)), width: to.width, height: to.height };
+        n.at = { x: to.x - n.box.x, y: to.y - n.box.y };
+        n.limits = this.limits(s, n);
+        this.set(n);
+        if (JSON.stringify(this.told(n)) !== told) this.small?.tell("near", this.told(n));
+    }
+    private sized(big: Big | null): void {
+        this.big = big;
+        try { writeJson(this.o.file, big); } catch { /* then it's for as long as Agorable runs */ }
+    }
+    /** One of its edges is where the user has pulled it, and whoever stands there goes along. */
+    private pulls(box: Area): void {
+        const n = this.next, s = this.where ? this.own.get(this.where) : null;
+        if (!n?.pulled || !s) return;
+        const there = (b: Area): Area => ({ ...b, x: n.at.x + b.x, y: n.at.y + b.y }), to = along({ half: s.half, tall: s.tall, ...n.pulled.feet }, there(n.pulled.box), there(box), n);
+        n.box = box;
+        if (to.x !== s.at.x || to.y !== s.at.y) this.put(s, to);
+    }
+    private wasPulled(box: Area, wide: boolean, tall: boolean): void {
+        this.pulls(box);
+        const n = this.next, s = this.where ? this.own.get(this.where) : null;
+        if (!n?.pulled || !s) return;
+        Object.assign(n, { pulled: null, feet: s.at, real: box });
+        if (wide || tall) {
+            this.sized({ width: wide ? box.width : this.big?.width ?? TALK.width, ...(tall ? { height: box.height } : this.big?.height ? { height: this.big.height } : {}) });
+            n.lean = { x: 0, y: 0 };
+            const to = this.beside(s, s.at, n), up = to.grows === "up";
+            n.lean = { x: n.at.x + box.x - to.x, y: n.at.y + box.y + (up ? box.height : 0) - to.y - (up ? to.height : 0) };
+        }
+        this.settles(s, s.at);
+        this.stays(s);
+    }
+    /** Where it stands now is where it's kept. */
+    private stays(s: Own): void {
+        const at = this.a.out[s.who];
+        if (at && (at.x !== Math.round(s.at.x) || at.y !== Math.round(s.at.y))) this.a.takeOut(s.who, s.at, !!at.visit); else this.places();
     }
     /** Something was asked in the line, and that's who answers. It comes out from there. */
     private sent(who: string, from: Point): void {
@@ -534,7 +655,7 @@ export class Desktop {
         switch (what) {
             case "ready": return s.begins();
             case "done": return s.done(Number(d.n));
-            case "hot": s.hot = d.areas as Area[]; return;
+            case "hot": s.hot = d.areas as Area[]; if (d.box && s === this.small && this.next) this.next.real = d.box as Area; return;
             case "takes": s.take(!!d.is); return;
             // (while something is selected with the mouse, that can go past what's there)
             case "held": s.held = !!d.is; return;
@@ -544,14 +665,17 @@ export class Desktop {
             case "home": return this.done(String(d.where));
             // (it has said what it came for)
             case "leaves": return this.a.callBack(String(d.where));
-            case "sized": {
-                const who = this.where;
-                if (!d.width && !this.big) return;
-                this.big = d.width ? { width: Math.round(Number(d.width)), ...(d.height ? { height: Math.round(Number(d.height)) } : {}) } : null;
-                try { writeJson(this.o.file, this.big); } catch { /* then it's for as long as Agorable runs */ }
-                // (as it was at first: that may be somewhere else)
-                if (!this.big && who) { this.where = null; this.talk(who); }
-                return;
+            case "pull": { const n = this.next, by = this.where ? this.own.get(this.where) : null; if (n && by) { Object.assign(n, { off: null, pulled: { feet: by.at, box: d.box } }); this.set(n); } return; }
+            case "pulls": return this.pulls(d.box as Area);
+            case "pulled": return this.wasPulled(d.box as Area, !!d.wide, !!d.tall);
+            // As big as it was at first, and where it would be then.
+            case "usual": {
+                const n = this.next, by = this.where ? this.own.get(this.where) : null;
+                if (!n || !by) return;
+                this.sized(null);
+                const { on, grows } = this.beside(by, n.feet);
+                Object.assign(n, { on, grows, lean: { x: 0, y: 0 } });
+                return this.settles(by, n.feet);
             }
             case "settings": void this.shut(); this.o.front(); return this.o.tell("settings");
         }

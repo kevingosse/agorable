@@ -27,8 +27,8 @@ body.out > .body > canvas { filter: drop-shadow(0 2px 3px rgba(20, 12, 30, .22))
 .crumb { position: absolute; width: 6px; height: 6px; margin: -3px; box-shadow: 0 0 0 1px rgba(43, 34, 51, .35); pointer-events: none; }
 
 /* ---------- the small conversation (small.ts) ---------- */
-.small-talk { position: absolute; bottom: 24px; display: flex; flex-direction: column; min-height: 170px; border-radius: 13px; background: var(--bg); color: var(--t1); box-shadow: 0 0 0 1px var(--line2), 0 8px 24px rgba(14, 8, 26, .36); container: app / inline-size; animation: small-talk .14s ease-out; } @keyframes small-talk { from { opacity: 0; transform: translateY(8px) scale(.98); } }
-.small-talk.down { bottom: auto; top: 14px; }
+.small-talk { position: absolute; display: flex; flex-direction: column; min-height: 170px; border-radius: 13px; background: var(--bg); color: var(--t1); box-shadow: 0 0 0 1px var(--line2), 0 8px 24px rgba(14, 8, 26, .36); container: app / inline-size; animation: small-talk .14s ease-out; } @keyframes small-talk { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+.small-talk { transition: opacity .12s; } .small-talk.faint { opacity: .35; }
 .small-head { display: flex; align-items: center; gap: 7px; height: 42px; padding: 0 8px 0 16px; flex: none; font-size: 13px; }
 .small-head b, .small-head .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .small-head b { flex: 0 1 auto; } .small-head .dim { flex: 0 1000 auto; } .small-head .btn { flex: none; } @container app (max-width: 350px) { .small-head .dim { display: none; } }
 .small-talk .talk { flex: 1 1 auto; min-height: 0; } .small-talk .talk-log { flex: 1 1 auto; padding: 6px 16px 14px; } .small-talk .talk-foot { padding: 0 12px 12px; } .small-talk .talk-lines { gap: 13px; }

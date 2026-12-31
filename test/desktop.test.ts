@@ -6,7 +6,8 @@
 
 import assert from "node:assert/strict";
 import { suite, test } from "node:test";
-import { beside, onScreen, over, roomFor } from "../src/app/room.ts";
+import { along, beside, onScreen, over, reach, roomFor } from "../src/app/room.ts";
+import type { Area, Beside, Edges } from "../src/app/room.ts";
 import { keysOf, pressed, written } from "../src/shared/keys.ts";
 import { agora, until } from "./help.ts";
 
@@ -101,19 +102,59 @@ test("room for one more, and for a conversation next to it", () => {
     // on a screen that's still there, and whole
     assert.deepEqual(onScreen([screen, { x: 1920, y: 0, width: 1280, height: 1000 }], { x: 5000, y: -40 }, me), { x: 1920 + 1280 - 36, y: 94 });
     assert.deepEqual(onScreen([screen], { x: 700, y: 500 }, me), { x: 700, y: 500 });
-    const size = { width: 400, height: 480 }, at = (p: { x: number; y: number }, s = size) => { const { room: _, ...r } = beside(screen, stands(p), s); return r; };
-    assert.deepEqual(at({ x: 900, y: 1000 }), { x: 700, y: 1000 - 90 - 14 - 480, ...size, grows: "up", free: ["top", "left", "right"] });
-    assert.deepEqual(at({ x: 1880, y: 1000 }), { x: 1920 - 408, y: 416, ...size, grows: "up", free: ["top", "left", "right"] });
-    assert.deepEqual(at({ x: 900, y: 200 }), { x: 952, y: 110, ...size, grows: "down", free: ["bottom", "right"] });
-    assert.deepEqual(at({ x: 1800, y: 560 }), { x: 1800 - 52 - 400, y: 80, ...size, grows: "up", free: ["top", "left"] });
+    const size = { width: 400, height: 480 }, at = (p: { x: number; y: number }, s = size) => beside(screen, stands(p), s);
+    assert.deepEqual(at({ x: 900, y: 1000 }), { x: 700, y: 1000 - 90 - 20 - 480, ...size, on: "over", grows: "up" });
+    assert.deepEqual(at({ x: 1880, y: 1000 }), { x: 1920 - 416, y: 410, ...size, on: "over", grows: "up" });
+    assert.deepEqual(at({ x: 900, y: 200 }), { x: 958, y: 110, ...size, on: "after", grows: "down" });
+    assert.deepEqual(at({ x: 1800, y: 560 }), { x: 1800 - 58 - 400, y: 80, ...size, on: "before", grows: "up" });
     // (bigger than it can be there: it's where most of it can be)
-    assert.deepEqual(at({ x: 900, y: 1000 }, { width: 780, height: 2000 }), { x: 952, y: 6, width: 780, height: 1026, grows: "up", free: ["top", "right"] });
-    // Whatever its size, it's on the screen and not over whoever it's next to; and as far as it can be pulled, that stays so.
-    for (const s of [size, { width: 780, height: 900 }, { width: 300, height: 1500 }, { width: 5000, height: 200 }]) for (let x = 40; x < 1900; x += 60) for (let y = 100; y < 1040; y += 60) {
-        const { room, ...r } = beside(screen, stands({ x, y }), s);
-        for (const a of [r, room]) assert.ok(a.width > 200 && a.height > 100 && a.x >= 0 && a.y >= 0 && a.x + a.width <= 1920 && a.y + a.height <= 1040 && (a.x + a.width <= x - 36 || a.x >= x + 36 || a.y + a.height <= y - 90), JSON.stringify([s, x, y, r, room]));
-        assert.ok(r.x >= room.x && r.y >= room.y && r.x + r.width <= room.x + room.width && r.y + r.height <= room.y + room.height, JSON.stringify([s, x, y, r, room]));
+    assert.deepEqual(at({ x: 900, y: 1000 }, { width: 780, height: 2000 }), { x: 958, y: 12, width: 780, height: 1012, on: "after", grows: "up" });
+});
+
+const shape = ({ left, top, right, bottom }: Edges): Area => ({ x: left, y: top, width: right - left, height: bottom - top });
+
+test("a conversation is next to somebody on the screen, however far its edges are pulled, and they go along with it", () => {
+    const screen = { x: -1920, y: 40, width: 1920, height: 1040 }, me = { half: 36, tall: 90 }, right = screen.x + screen.width, bottom = screen.y + screen.height;
+    /** It's on the screen, they are too, and it isn't over them. */
+    const fine = (p: { x: number; y: number }, a: Area, why: unknown): void => {
+        const s = onScreen([screen], p, me);
+        assert.ok(Math.hypot(s.x - p.x, s.y - p.y) < 0.01 && a.x >= screen.x && a.y >= screen.y && a.x + a.width <= right && a.y + a.height <= bottom && (a.x + a.width <= p.x - 36 || a.x >= p.x + 36 || a.y + a.height <= p.y - 90), JSON.stringify([p, a, why]));
+    };
+    for (const s of [{ width: 400, height: 480 }, { width: 780, height: 900 }, { width: 300, height: 1500 }, { width: 1500, height: 200 }]) for (let x = screen.x + 40; x < right - 20; x += 60) for (let y = 140; y < bottom; y += 60) {
+        const p = { x, y, ...me }, r = beside(screen, p, s), l = reach(screen, p, r, r), was: Edges = { left: r.x, top: r.y, right: r.x + r.width, bottom: r.y + r.height };
+        assert.ok(r.width > 200 && r.height > 100, JSON.stringify([s, x, y, r]));
+        fine(p, r, s);
+        // Each edge, as far as it goes to both sides; and two of them at the corners.
+        const small: Edges = { left: was.right - 200, top: was.bottom - 100, right: was.left + 200, bottom: was.top + 100 };
+        for (const to of [l, small]) for (const pulled of [["left"], ["top"], ["right"], ["bottom"], ["left", "top"], ["right", "top"], ["left", "bottom"], ["right", "bottom"]] as (keyof Edges)[][]) {
+            const now = { ...was };
+            for (const k of pulled) now[k] = to[k];
+            const a = shape(now), q = along(p, r, a, r), why = [s, p, r, pulled, a, q];
+            fine(q, a, why);
+            // (as near as before, and over the head of nobody else)
+            if (r.on === "over") assert.ok(Math.abs(q.y - a.y - a.height - (y - r.y - r.height)) < 0.01 && q.x >= a.x && q.x <= a.x + a.width, JSON.stringify(why));
+            else assert.ok(Math.abs(r.on === "after" ? a.x - q.x - (r.x - x) : q.x - a.x - a.width - (x - r.x - r.width)) < 0.01 && q.y >= Math.min(a.y + 82, y) && q.y <= Math.max(a.y + a.height + 14, y), JSON.stringify(why));
+            // (nobody is moved around for nothing)
+            if (to === l && !pulled.includes(r.on === "over" ? "bottom" : r.on === "after" ? "left" : "right")) assert.deepEqual(q, { x, y });
+        }
     }
+});
+
+test("while somebody is carried around, the conversation next to them doesn't go back and forth", () => {
+    const screen = { x: 0, y: 0, width: 1920, height: 1040 }, size = { width: 400, height: 480 }, me = { half: 36, tall: 90.4 };
+    let was: Beside | null = null;
+    const at = (x: number, y: number, s = size): string => { const r = beside(screen, { x, y, ...me }, s, was); was = r; return `${r.on} ${r.grows}`; };
+    // (over the head as long as there's room for it, and there again only when there's more than that)
+    assert.deepEqual([at(900, 1000), at(900, 604), at(900, 600), at(900, 610), at(900, 640), at(900, 644), at(900, 610)], ["over up", "over up", "after up", "after up", "after up", "over up", "over up"]);
+    assert.deepEqual([at(900, 540), at(900, 500), at(900, 470), at(900, 510), at(900, 550), at(900, 570)], ["after up", "after up", "after down", "after down", "after down", "after up"]);
+    assert.deepEqual([at(1440, 300), at(1460, 300), at(1440, 300), at(1400, 300), at(400, 300)], ["after down", "before down", "before down", "before down", "after down"]);
+    // As big as there's room for over their head, and pulled to one side: it stays there, and it stays like that when they move.
+    const p = { x: 900, y: 1000, ...me }, over = beside(screen, p, size), l = reach(screen, p, over, over), tall = { width: 400, height: Math.round(over.y + over.height - l.top) };
+    assert.equal(beside(screen, p, tall, over).on, "over");
+    assert.equal(beside(screen, p, tall, { ...over, lean: { x: -100, y: 0 } }).x, over.x - 100);
+    assert.equal(beside(screen, { ...p, x: 100 }, size, { ...over, lean: { x: -100, y: 0 } }).x, 16);
+    // (on another side, that's over)
+    assert.deepEqual(beside(screen, { ...p, y: 300 }, size, { ...over, lean: { x: -100, y: 30 } }), beside(screen, { ...p, y: 300 }, size, over));
 });
 
 test("what opens over an icon next to the clock is on the screen, wherever the bar is", () => {

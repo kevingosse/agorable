@@ -130,8 +130,8 @@ around it. Then what it's for in the first place. One commit for each piece, and
 ### 12. Out on the desktop
 
 - [x] An assistant or a chat can be taken out of the window. It stays where it's put, and says there what it has to say
-- [x] A small conversation next to it, without opening the window
-- [x] It's as big as the user pulls it, by its edges and its corners, and twice on an edge makes it as it was. What's next to a long model name stays in its box
+- [x] A small conversation next to it, without opening the window. Whoever is carried somewhere else takes it along, and it stays whole on the screen
+- [x] It's as big as the user pulls it, by any of its edges and corners, and twice on an edge makes it as it was. Whoever stands at that edge goes along with it. What's next to a long model name stays in its box
 - [x] For who wants that, news comes in person instead of with a notification: whoever has something to say comes out, says it, and goes back in
 - [x] Ctrl+Space asks anything from anywhere; it can be another key, or none
 

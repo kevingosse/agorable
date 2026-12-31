@@ -438,14 +438,15 @@ test("the small conversation is as big as the user pulls it, and what's in its b
         const first = await opens();
         await s.waitForSelector(".composer-row .ring:visible");
         const brand = (): Promise<boolean> => s.locator(".composer-row .brand").isVisible();
-        assert.deepEqual(await s.locator(".small-edge").evaluateAll((all) => all.map((x) => x.className.replace("small-edge ", ""))), ["top", "left", "right", "top left", "top right"]);
+        assert.equal(await s.locator(".small-edge").count(), 8);
         assert.deepEqual(await out(), []);
         const end = (): Promise<number> => s.locator(".talk-log").evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
         assert.ok(await end() < 2);
 
         // Only the edge that's pulled moves; and the last thing that was said stays in sight.
-        const wide = await pull(".small-edge.top.left", -150, -100);
+        const wide = await pull(".small-edge.top.left", -150, -100), out880 = { x: SCREEN.x + 800, y: 880 };
         assert.deepEqual(wide, { x: first.x - 150, y: first.y - 100, width: first.width + 150, height: first.height + 100 });
+        assert.deepEqual((await d.out())[boo], out880);
         assert.ok(await end() < 2);
         assert.deepEqual([await out(), await brand()], [[], true]);
         await shuts();
@@ -459,12 +460,147 @@ test("the small conversation is as big as the user pulls it, and what's in its b
         assert.ok(await end() < 2);
         const most = await pull(".small-edge.top:not(.left, .right)", 0, -2000);
         assert.ok(most.y >= SCREEN.y && most.height > first.height && most.y + most.height === first.y + first.height, JSON.stringify(most));
-        const broad = await pull(".small-edge.left:not(.top)", -3000, 0);
+        const broad = await pull(".small-edge.left:not(.top, .bottom)", -3000, 0);
         assert.ok(broad.width > first.width && broad.width < 900 && broad.x >= SCREEN.x, JSON.stringify(broad));
 
-        // Twice on an edge, and it's as it was at first.
-        await s.locator(".small-edge.right:not(.top)").dblclick();
-        await d.eventually(async () => JSON.stringify(await d.talk()) === JSON.stringify(first), "as at first");
+        // Twice on an edge, and it's as it was at first, over whoever has moved in the meantime.
+        await s.locator(".small-edge.right:not(.top, .bottom)").dblclick();
+        const at = (await d.out())[boo]!;
+        await d.eventually(async () => JSON.stringify(await d.talk()) === JSON.stringify({ ...first, x: at.x - first.width / 2 }), "as at first");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("pulled at the bottom, the small conversation takes along whoever stands under it; and beside it, whoever is there", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" }), put = async (x: number, y: number): Promise<void> => { await t.call("takeOut", boo, { x: SCREEN.x + x, y }); await d.lands(boo); };
+        await t.call("write", boo, `!say ${"The basil needs water, and the mint does too. ".repeat(20)}`);
+        await t.idle(boo);
+        await put(800, 700);
+        const b = await d.stands(boo);
+        await d.point(b, FEET.x, FEET.y - 40);
+        await b.mouse.click(FEET.x, FEET.y - 40);
+        const s = await d.small();
+        await s.waitForSelector(".small-talk textarea");
+        await s.fill("textarea", "half a sen");
+        const origin = async (): Promise<number[]> => { const w = (await d.bounds("small.html"))!; return [w.x, w.y]; };
+        const pull = async (edge: string, dx: number, dy: number, meanwhile?: () => Promise<void>): Promise<Area> => { const still = await origin(), r = (await s.locator(edge).boundingBox())!, x = r.x + r.width / 2, y = r.y + r.height / 2; await s.mouse.move(x, y); await s.mouse.down(); await s.mouse.move(x + dx, y + dy, { steps: 4 }); await meanwhile?.(); await s.mouse.up(); await d.lands(boo); const a = await d.talk(); assert.deepEqual(await origin(), still, "its window doesn't move, or what's in it would shake"); return a; };
+        const feet = async (): Promise<{ x: number; y: number }> => (await d.out())[boo]!, low = ({ y, height }: Area): number => y + height;
+        const first = await d.talk(), gap = 700 - low(first);
+        assert.ok(gap > 80 && gap < 140, JSON.stringify(first));
+
+        // They go along with it, as it's pulled; and stay there.
+        const lower = await pull(".small-edge.bottom:not(.left, .right)", 0, 90, async () => { await d.eventually(async () => (await d.bounds(d.own(boo)))!.y === 790 - FEET.y, "it goes along"); });
+        assert.deepEqual([lower, await feet()], [{ ...first, height: first.height + 90 }, { x: SCREEN.x + 800, y: 790 }]);
+        // (as far as the bottom of the screen, and as small as it can be)
+        const lowest = await pull(".small-edge.bottom:not(.left, .right)", 0, 900);
+        assert.deepEqual([lowest.y, (await feet()).y, (await feet()).y - low(lowest)], [first.y, SCREEN.height - 2, gap]);
+        const short = await pull(".small-edge.bottom.right", 60, -900);
+        assert.deepEqual([short.x, short.y, short.width, (await feet()).y - low(short)], [first.x, first.y, first.width + 60, gap]);
+        assert.ok(short.height >= 200 && short.height < 260, JSON.stringify(short));
+        // One at its side pushes them once it gets there.
+        const broad = await pull(".small-edge.left:not(.top, .bottom)", -200, 0);
+        assert.deepEqual([broad, (await feet()).x], [{ ...short, x: short.x - 200, width: short.width + 200 }, SCREEN.x + 800]);
+        const narrow = await pull(".small-edge.right:not(.top, .bottom)", -900, 0), at = await feet(), left = narrow.x + narrow.width - at.x;
+        assert.ok(narrow.x === broad.x && narrow.width < first.width && left > 20 && left < 60, JSON.stringify([narrow, at]));
+
+        // Up there, it's at their side: then it's that edge that they go along with.
+        await put(500, 200);
+        const side = await d.talk();
+        assert.ok(side.x > SCREEN.x + 530 && side.y < 200, JSON.stringify(side));
+        const moved = await pull(".small-edge.left:not(.top, .bottom)", -120, 0);
+        assert.deepEqual([moved, await feet()], [{ ...side, x: side.x - 120, width: side.width + 120 }, { x: SCREEN.x + 380, y: 200 }]);
+        const down = await pull(".small-edge.bottom:not(.left, .right)", 0, 150);
+        assert.deepEqual([down, await feet()], [{ ...moved, height: moved.height + 150 }, { x: SCREEN.x + 380, y: 200 }]);
+        assert.equal(await s.inputValue("textarea"), "half a sen");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("carried around, the small conversation goes along with whoever it's next to, and stays on the screen", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" });
+        await t.call("write", boo, "!say Hello.");
+        await t.idle(boo);
+        await t.call("takeOut", boo, { x: SCREEN.x + 800, y: 880 });
+        const b = await d.stands(boo);
+        await d.lands(boo);
+        await d.point(b, FEET.x, FEET.y - 40);
+        await b.mouse.click(FEET.x, FEET.y - 40);
+        const s = await d.small(), feet = async (): Promise<{ x: number; y: number }> => { const w = (await d.bounds(d.own(boo)))!; return { x: w.x + FEET.x, y: w.y + FEET.y }; };
+        await s.waitForSelector(".small-talk textarea");
+        await s.fill("textarea", "half a sen");
+        /** Where it's drawn from what's typed there: another one in its place would have forgotten that. */
+        await s.evaluate(() => { (document.querySelector(".small-talk") as any).same = true; });
+        const same = (): Promise<unknown> => s.evaluate(() => (document.querySelector(".small-talk") as any)?.same && document.querySelector<HTMLTextAreaElement>(".small-talk textarea")!.value);
+        const first = await d.talk();
+        assert.ok(first.y + first.height < 800 && first.height < 400, JSON.stringify(first));
+
+        await b.mouse.down();
+        /** The hand goes there, step by step: and all along, it's whole on the screen, and not over them. */
+        const carry = async (x: number, y: number): Promise<Area> => {
+            for (let i = 0; i < 60; i++) {
+                const f = await feet(), dx = SCREEN.x + x - f.x, dy = y - f.y, k = Math.min(1, 90 / Math.hypot(dx, dy));
+                if (Math.abs(dx) < 1 && Math.abs(dy) < 1) break;
+                await b.mouse.move(FEET.x + dx * k, FEET.y - 40 + dy * k);
+                await wait(12);
+                assert.ok((await d.bounds("small.html"))!.visible, "it's still there");
+            }
+            // (here the mouse goes along with the window that it's in)
+            await b.mouse.move(FEET.x, FEET.y - 40);
+            const a = await d.talk(), f = await feet();
+            assert.ok(a.x >= SCREEN.x && a.y >= 0 && a.x + a.width <= SCREEN.x + SCREEN.width && a.y + a.height <= SCREEN.height && (a.x >= f.x + 30 || a.x + a.width <= f.x - 30 || a.y + a.height <= f.y - 60), JSON.stringify([a, f]));
+            assert.equal(await same(), "half a sen");
+            return a;
+        };
+        const left = await carry(600, 760);
+        assert.deepEqual(left, { ...first, x: first.x - 200, y: first.y - 120 });
+        // (no room over its head: at its side)
+        const up = await carry(600, 200), f = await feet();
+        assert.ok(up.x > f.x + 30 && up.y < f.y - 60 && up.y > f.y - 160 && up.width === first.width && up.height === first.height, JSON.stringify([up, f]));
+        const corner = await carry(1440, 200);
+        assert.ok(corner.x + corner.width < SCREEN.x + 1410, JSON.stringify(corner));
+        const back = await carry(1000, 880);
+        assert.deepEqual(back, { ...first, x: first.x + 200 });
+        // (not over the window, or it goes home)
+        const last = await carry(1400, 300), origin = async (): Promise<number[]> => { const w = (await d.bounds("small.html"))!; return [w.x, w.y]; }, still = await origin();
+        await b.mouse.up();
+        await d.eventually(async () => (await d.out())[boo]?.y === 300, "it's put down");
+        // It stays right there; what's said next makes it taller, away from where they stand.
+        assert.deepEqual([await d.talk(), await same(), await origin()], [last, "half a sen", still]);
+        await t.call("write", boo, `!say ${"The basil needs water, and the mint does too. ".repeat(20)}`);
+        const more = await d.eventually(async () => { const a = await d.talk(); return a.height > last.height + 60 ? a : null; }, "it's taller");
+        assert.deepEqual({ ...more, height: 0 }, { ...last, height: 0 });
+        // (nobody has clicked elsewhere, and it's still for what's typed)
+        await s.keyboard.press("Escape");
+        await d.eventually(async () => !(await d.bounds("small.html"))!.visible, "it's shut");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("carried over Agorable's window, the small conversation is about to go; dropped there, it's gone", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" }), w = await t.app.evaluate(({ BrowserWindow }, page) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL() === page)!.getBounds(), t.page.url());
+        await t.call("takeOut", boo, { x: SCREEN.x + 1400, y: 880 });
+        const b = await d.stands(boo);
+        await d.lands(boo);
+        await d.point(b, FEET.x, FEET.y - 40);
+        await b.mouse.click(FEET.x, FEET.y - 40);
+        const s = await d.small();
+        await s.waitForSelector(".small-talk textarea");
+        await b.mouse.down();
+        const carry = async (x: number, y: number): Promise<void> => { for (let i = 0; i < 60; i++) { const o = (await d.bounds(d.own(boo)))!, dx = x - o.x - FEET.x, dy = y - o.y - FEET.y, k = Math.min(1, 120 / Math.hypot(dx, dy)); if (Math.abs(dx) < 1 && Math.abs(dy) < 1) break; await b.mouse.move(FEET.x + dx * k, FEET.y - 40 + dy * k); await wait(12); } await b.mouse.move(FEET.x, FEET.y - 40); };
+        await carry(w.x + 600, w.y + 500);
+        await s.waitForSelector(".small-talk.faint");
+        await carry(w.x + w.width + 150, w.y + 500);
+        await s.waitForSelector(".small-talk:not(.faint)");
+        await carry(w.x + 600, w.y + 500);
+        await b.mouse.up();
+        await d.gone(boo);
+        await d.eventually(async () => !(await d.bounds("small.html"))!.visible, "it's shut");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
