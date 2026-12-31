@@ -225,7 +225,7 @@ test("a name that nobody can have is said where it's typed, and another one will
         await page.click('[aria-label="New assistant"]');
         await page.click(".sheet >> text=Something else");
         await page.fill('.sheet [aria-label="Its role"]', "Works on Agorable");
-        for (const [name, why] of [["Agorable", "Nobody can be called “Agorable”"], ["boo", "There's Boo already"]] as const) {
+        for (const [name, why] of [["Agorable", "“Agorable” is the app's own name"], ["boo", "There's Boo already"]] as const) {
             await page.fill('.sheet [aria-label="Name"]', name);
             await page.waitForSelector(".sheet .wrong", { state: "hidden" });
             await page.click(makes);
