@@ -334,7 +334,9 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
 /* with a portrait */
 .msg.named { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; }
 .msg.named > .tile { cursor: pointer; }
-.msg.named.more .msg-main { grid-column: 2; }
+.msg.named.more .msg-main { grid-column: 2; grid-row: 1; }
+/* (another face for somebody who goes on: next to the first line, and no higher than that) */
+.msg.named.more > .tile { margin: -7px 0; }
 .msg-main { min-width: 0; }
 .msg-who { display: flex; align-items: baseline; gap: 8px; line-height: 1.35; margin-bottom: 2px; }
 .msg-who time { font-size: 11.5px; color: var(--t3); }

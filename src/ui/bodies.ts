@@ -167,6 +167,8 @@ export class Body {
     private laptop = { on: false, t: -9 };
     private sign: Sign | null = null;
     private signT = 0;
+    /** Until then its face says how it feels, and not what it's up to. */
+    private felt = -9;
     private watches: { x: number; y: number; until: number } | null = null;
 
     constructor(who: Who) {
@@ -241,7 +243,19 @@ export class Body {
         if (was === "asleep" && doing !== "failed") this.play(doing === "attentive" ? null : "stretch");
         if (was && doing === "asleep") this.play("yawn");
         // (it doesn't fall asleep before your eyes because you open its page)
-        this.acting.setExpression(MOODS[doing], was ? now() : now() - 60, { hold: doing === "thinking" });
+        // (it goes on for a moment with the face it has just said something with, unless it needs somebody)
+        if (SIGN[doing] || doing === "asleep") this.felt = -9;
+        this.settles(was ? now() : now() - 60);
+        this.changed();
+    }
+    private settles(t: number): void { if (this.doing) this.acting.setExpression(MOODS[this.doing], Math.max(t, this.felt), { hold: this.doing === "thinking" }); }
+    /** It said something, and feels like that about it. After a while its face is that of what it's up to again. */
+    feels(mood: string): void {
+        const t = now();
+        if (this.doing === "asleep") return;
+        this.acting.setExpression(mood, t);
+        this.felt = t + 10;
+        this.settles(t);
         this.changed();
     }
     /** How it feels: it relaxes after a while, unless it's one of those above. */

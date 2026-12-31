@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { BODIES, freshBody } from "../shared/looks.ts";
 import type { Bodies } from "../shared/looks.ts";
+import { moodOf, MOODS } from "../shared/moods.ts";
 import { bare, called, isMeant } from "../shared/names.ts";
 import { kept, reads } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
@@ -1178,6 +1179,8 @@ export class Agora {
 
     private call(s: Session, tool: string, args: Record<string, unknown>): Result | Promise<Result> {
         const me = s.who.id, chat = isChat(me), text = typeof args.text === "string" ? args.text.trim() : "", files = Array.isArray(args.files) ? args.files.map(String) : [], more = files.length ? { files } : {};
+        // (one that isn't there is no reason not to say it)
+        const mood = moodOf(args.mood), felt = mood ? { mood } : {}, faceless = args.mood && !mood ? ` There's no mood "${String(args.mood)}", so it went without one. There's ${MOODS.join(", ")}.` : "";
         const lost = ["say", "post", "send"].includes(tool) ? files.find((f) => !path.isAbsolute(f) || !fs.existsSync(f)) : undefined;
         if (lost !== undefined) return no(`Nothing was sent: there's no file "${lost}". Give full paths.`);
         if (chat && TOOLS.some((t) => t.name === tool) && !CHAT_TOOLS.some((t) => t.name === tool)) return no("That's for assistants. You're a chat: the user reads what you write, and there's nobody else here.");
@@ -1190,8 +1193,8 @@ export class Agora {
                 if (!text && !files.length) return no("There's nothing to say in that.");
                 if (again(this.log(me).lines.at(-1))) return { text: "You've just said that, and they have it. It isn't said a second time." };
                 const did = s.spoke();
-                this.add(me, { at: Date.now(), from: me, name: this.name(me), text, ...more, ...(did.length ? { did } : {}) });
-                return { text: "Said." };
+                this.add(me, { at: Date.now(), from: me, name: this.name(me), text, ...more, ...felt, ...(did.length ? { did } : {}) });
+                return { text: `Said.${faceless}` };
             }
             case "post": {
                 const r = room();
@@ -1207,8 +1210,8 @@ export class Agora {
                     const shown = missed.slice(-MISSED);
                     return no(`Not posted: somebody spoke since message ${seen}.${missed.length > shown.length ? ` You missed ${missed.length} messages, and these are the last ${shown.length}. read_messages has the others, from ${seen + 1}.` : ""} Read this, and if what you wanted to say still makes sense, post it with last_seen ${last}.\n\n${this.give(r, shown)}`);
                 }
-                const line = this.number(r, { at: Date.now(), from: me, name: this.name(me), text, ...more });
-                return { text: `Posted. It's message ${line.n}, and that's now the last one you've read there.` };
+                const line = this.number(r, { at: Date.now(), from: me, name: this.name(me), text, ...more, ...felt });
+                return { text: `Posted. It's message ${line.n}, and that's now the last one you've read there.${faceless}` };
             }
             case "read_messages": {
                 const r = room();

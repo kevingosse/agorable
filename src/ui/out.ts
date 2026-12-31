@@ -105,6 +105,7 @@ function place(): void {
 let last = 0;
 function said(l: Line): void {
     last = l.at;
+    if (l.mood) body.feels(l.mood);
     const text = l.text.trim(), flat = plain(text), long = flat.length > LONG || !!l.files?.length || !!l.shown;
     const words = flat.length > LONG ? h("div", h("p", `${flat.slice(0, LONG).replace(/\s\S*$/, "")}…`)) : h("div", { html: md(text) });
     if (l.files?.length) words.append(h("p.with-files", icon("file", 14), l.files.length > 1 ? `${l.files.length} files` : "A file"));

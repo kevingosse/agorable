@@ -10,6 +10,7 @@ import "./engine/glyphs.js";
 import "./engine/rig.js";
 import "./engine/body.js";
 import "./engine/pack.js";
+import "./engine/acting.js";
 import "./engine/mascots.js";
 import "./engine/wardrobe.js";
 import "./engine/scenes.js";
@@ -52,13 +53,20 @@ export function sight(d: Drawing, color: string): HTMLElement {
 export const view = (scene: string, color: string): HTMLElement => h("span.view", scenery(scene, { w: 300, h: 190, foot: 172, color, scale: 1 }).el);
 
 const W = 80, H = 64, GX = 40, GY = 57;   // the stage they're drawn on, and where they stand
-// What a face says of what somebody is up to.
+// What a face says of what somebody is up to. If it's none of those: the mood that something was said in.
 const FACES: Record<string, object> = {
     working: { lookY: 0.8 }, asleep: { eyes: "closed" }, starting: { eyes: "closed" }, thinking: { mouth: "flat", lookX: 0.7, lookY: -0.7 },
     asking: { eyes: "wide", mouth: "o" }, failed: { eyes: "sad", mouth: "wobble" },
     // (for whoever draws one)
     side: { view: "side" }, back: { view: "back" },
 };
+function faceOf(mood: string): object {
+    const known = FACES[mood];
+    if (known || !(mood in engine().EXPR)) return known ?? {};
+    // (its arms and its feet stay where they are: it's the same size in all of them)
+    const { eyes, mouth, blush, tint, tintK, lookX, lookY } = engine().feel(mood, 0);
+    return { eyes, mouth, blush, tint, tintK, lookX, lookY };
+}
 const stills = new Map<string, { url: string; w: number; h: number }>();
 let frame: InstanceType<ReturnType<typeof engine>["Frame"]> | null = null;
 
@@ -70,7 +78,7 @@ export function still(species: string, coat: string, mood = "idle"): { url: stri
     const { mascot } = kit.tailor(species, coat);
     engine().useMascot(mascot);
     frame.clear();
-    mascot.draw(frame, GX, GY, { eyes: "normal", aL: 0.15, aR: 0.15, noShadow: true, ...FACES[mood] }, 0);
+    mascot.draw(frame, GX, GY, { eyes: "normal", aL: 0.15, aR: 0.15, noShadow: true, ...faceOf(mood) }, 0);
     const r = frame.bbox()!;
     const small = h("canvas", { width: r.w, height: r.h }) as HTMLCanvasElement, ctx = small.getContext("2d")!, img = ctx.createImageData(r.w, r.h), px = new Uint32Array(img.data.buffer);
     for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const sx = r.x + x, sy = r.y + y; px[y * r.w + x] = sx < 0 || sy < 0 || sx >= W || sy >= H ? 0 : frame.data[sy * W + sx]!; }

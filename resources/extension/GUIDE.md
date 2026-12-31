@@ -142,9 +142,9 @@ agorable.log("something odd");                 // in its log
 await agorable.people();                       // people: [{ id, name, job, status, line, rooms }]
 agorable.on("assistant", (a) => {});           // people: somebody's status changed
 await agorable.rooms();                        // read: [{ id, name, about, members, last }]
-await agorable.read("garden", { last: 50 });   // read: [{ n, from, name, text, files, at }]. Or { from: 120 }
+await agorable.read("garden", { last: 50 });   // read: [{ n, from, name, text, files, mood, at }]. Or { from: 120 }
 agorable.on("message", (m) => {});             // read: something was said in a room
-await agorable.talk("obol", { last: 50 });     // talks: [{ who, from, name, text, files, at }]. from: "you" (the user), an assistant's id,
+await agorable.talk("obol", { last: 50 });     // talks: [{ who, from, name, text, files, mood, at }]. from: "you" (the user), an assistant's id,
                                                // or "letter": somebody else wrote to it, and name says who
 agorable.on("said", (m) => {});                // talks: something was said there. who: in whose conversation
 await agorable.post("garden", "All green");    // post

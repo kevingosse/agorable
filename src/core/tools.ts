@@ -5,19 +5,21 @@
 // The tools that every assistant has, whatever it runs on. They're the only way it has to be heard. A chat is read as it
 // writes, so it only has those that do something in Agorable for the user.
 
+import { MOODS } from "../shared/moods.ts";
 import { DAYS } from "../shared/times.ts";
 import type { Tool } from "./server.ts";
 
 const text = { type: "string" }, tool = (name: string, description: string, properties: Record<string, unknown> = {}, required = Object.keys(properties)): Tool => ({ name, description, inputSchema: { type: "object", properties, required } });
 
 const files = { type: "array", items: text, description: "Pictures or files to show with it: their full paths." };
+const mood = { type: "string", enum: MOODS, description: "How you feel about what you say, if you do: it's on your face, next to it." };
 
 export const TOOLS: Tool[] = [
-    tool("say", "Say something to the user, in your own conversation with them. It's the only thing they hear from you there.", { text: { ...text, description: "What you say. Simple Markdown is fine." }, files }, ["text"]),
+    tool("say", "Say something to the user, in your own conversation with them. It's the only thing they hear from you there.", { text: { ...text, description: "What you say. Simple Markdown is fine." }, mood, files }, ["text"]),
     tool("post", "Post a message in one of your rooms, for everybody there, the user included. If somebody spoke since the last message you've read, it isn't posted, and you're shown what you missed.", {
         room: { ...text, description: "The id of the room." },
         last_seen: { type: "integer", description: "The number of the last message you've read in that room. 0 if nothing was ever said there." },
-        text, files,
+        text, mood, files,
     }, ["room", "last_seen", "text"]),
     tool("read_messages", "Read what was said in one of your rooms, for instance while you were asleep. What's said while you're awake is sent to you anyway.", {
         room: { ...text, description: "The id of the room." },

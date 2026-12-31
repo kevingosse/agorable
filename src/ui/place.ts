@@ -272,6 +272,7 @@ export class Place {
         if (l.from === "you") return this.yours(l);
         const f = this.folk.get(l.from);
         if (!f || !this.scene) return;
+        if (l.mood) f.body.feels(l.mood);
         const files = (l.files ?? []).map((x) => x.split(/[\\/]/).pop()).join(", "), text = plain(l.text) || files, long = text.length > LONG;
         // (a question stays until it's answered, and the words are in the chat anyway)
         if (!f.asks) {

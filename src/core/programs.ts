@@ -47,11 +47,11 @@ export class Programs {
     }
 
     message(room: string, l: Line): Record<string, unknown> {
-        return { type: "message", room, n: l.n, from: l.from, name: l.from === "you" ? "You" : l.name ?? this.a.name(l.from), text: l.text, ...(l.files?.length ? { files: l.files } : {}), ...(l.to ? { to: l.to } : {}), at: new Date(l.at).toISOString() };
+        return { type: "message", room, n: l.n, from: l.from, name: l.from === "you" ? "You" : l.name ?? this.a.name(l.from), text: l.text, ...(l.files?.length ? { files: l.files } : {}), ...(l.mood ? { mood: l.mood } : {}), ...(l.to ? { to: l.to } : {}), at: new Date(l.at).toISOString() };
     }
     /** The same for what's said in private, between the user and an assistant, or in a letter that it got. */
     told(who: string, l: Line): Record<string, unknown> {
-        return { who, from: l.letter ? "letter" : l.from, name: l.letter ?? (l.from === "you" ? "You" : l.name ?? this.a.name(l.from)), text: l.text, ...(l.files?.length ? { files: l.files } : {}), at: new Date(l.at).toISOString() };
+        return { who, from: l.letter ? "letter" : l.from, name: l.letter ?? (l.from === "you" ? "You" : l.name ?? this.a.name(l.from)), text: l.text, ...(l.files?.length ? { files: l.files } : {}), ...(l.mood ? { mood: l.mood } : {}), at: new Date(l.at).toISOString() };
     }
     private who(as: unknown): { id: string; name: string } {
         const name = String(as ?? "").replace(/\s+/g, " ").trim();

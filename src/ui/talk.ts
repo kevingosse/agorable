@@ -265,7 +265,7 @@ export class Talk {
     }
     /** What came before goes in front of what's there: with thousands of lines, drawing all of them again takes seconds. */
     private inFront(older: Line[], those: Line[]): void {
-        const { lines: all, tail, prev, now, nobody, odd } = this, up = this.log.scrollHeight - this.log.scrollTop, next = those.find((l) => all.querySelector(`:scope > [data-at="${l.at}"]`)), top = next && all.querySelector<HTMLElement>(`:scope > [data-at="${next.at}"]`), box = h("div", h("i"));
+        const { lines: all, tail, prev, now, nobody, odd, mood } = this, up = this.log.scrollHeight - this.log.scrollTop, next = those.find((l) => all.querySelector(`:scope > [data-at="${l.at}"]`)), top = next && all.querySelector<HTMLElement>(`:scope > [data-at="${next.at}"]`), box = h("div", h("i"));
         Object.assign(this, { lines: box, tail: box.lastElementChild, prev: null, now: null, nobody: null, odd: false });
         for (const l of inOrder(older)) this.add(l);
         this.tail.remove();
@@ -279,7 +279,7 @@ export class Talk {
             if (turns.length && under && (dark(turns.at(-1)!) === dark(under)) !== goes) for (const x of turns) x.classList.toggle("odd");
             if (those.some((l) => l.from === "you")) for (const b of box.querySelectorAll(".wake")) b.remove();
         }
-        Object.assign(this, { lines: all, tail, prev, now, nobody, odd });
+        Object.assign(this, { lines: all, tail, prev, now, nobody, odd, mood });
         all.prepend(...box.childNodes);
         this.follow = false;
         this.log.scrollTop = this.log.scrollHeight - up;
@@ -364,7 +364,7 @@ export class Talk {
         const you = l.from === "you", who = you ? undefined : people.get(l.from), goes = this.goesOn(l);
         if (!goes) this.odd = !this.odd;
         const el = h("div.msg.tiny", { class: `${you ? "from-you" : ""}${goes ? " more" : ""}${this.odd ? " odd" : ""}` },
-            h("span.tiny-who", goes ? null : [who ? face(who, 20) : h("i.nobody", l.from.startsWith("program:") ? icon("prompt", 14) : null), h("b.msg-name", { title: you ? "" : nameOf(l.from, l) }, you ? "You" : nameOf(l.from, l))]),
+            h("span.tiny-who", goes ? null : [who ? face(who, 20, l.mood) : h("i.nobody", l.from.startsWith("program:") ? icon("prompt", 14) : null), h("b.msg-name", { title: you ? "" : nameOf(l.from, l) }, you ? "You" : nameOf(l.from, l))]),
             h("div.tiny-said", l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, l.text ? wordsOf(l) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }, l.text) : null),
             h("time", { title: when(l.at) === time(l.at) ? "" : when(l.at, false) }, time(l.at)));
         paint(el, who ? accentOf(who.species, who.coat) : "#8A8296", this.night);
@@ -376,7 +376,7 @@ export class Talk {
         const did = l.did?.length ? h("details.did", h("summary", icon("right", 12), l.did.length === 1 ? h("span", { html: inline(l.did[0]!) }) : `Did ${l.did.length} things`), l.did.length > 1 ? h("ul", l.did.map((d) => h("li", { html: inline(d) }))) : null) : null;
         if (l.from === "it") return h("div.msg.it", { class: l.onTheWay ? "on-the-way" : "", title: time(l.at), data: { line: l.id ?? "" } }, did, text, l.onTheWay ? null : h("div.msg-acts", button("Copy", "copy", (e) => { void navigator.clipboard.writeText(l.text); const b = e.currentTarget as HTMLElement; fill(b, icon("check")); setTimeout(() => fill(b, icon("copy")), 1400); })));
         const who = people.get(l.from), name = nameOf(l.from, l);
-        const el = h("div.msg.it.named", { class: goes ? "more" : "" }, goes ? null : who ? this.portrait(who) : h("span.tile.nobody", { style: { width: "36px", height: "36px" }, title: l.from.startsWith("program:") ? "A program on this computer" : "" }, l.from.startsWith("program:") ? icon("prompt", 17) : null),
+        const el = h("div.msg.it.named", { class: goes ? "more" : "" }, goes && (!who || !l.mood || l.mood === this.mood) ? null : who ? this.portrait(who, this.mood = l.mood) : h("span.tile.nobody", { style: { width: "36px", height: "36px" }, title: l.from.startsWith("program:") ? "A program on this computer" : "" }, l.from.startsWith("program:") ? icon("prompt", 17) : null),
             h("div.msg-main", goes ? null : h("div.msg-who", h("b.msg-name", name), h("time", time(l.at)), l.quiet ? h("span.quietly", { title: "In its terminal" }, "wrote") : null),
                 did, text));
         paint(el, who ? accentOf(who.species, who.coat) : "#8A8296");
@@ -389,8 +389,10 @@ export class Talk {
         this.drawn.push(d);
         return d.el;
     }
-    private portrait(p: Person): HTMLElement {
-        const el = tile(p, 36);
+    /** The face that was drawn last next to what's said. Somebody who goes on only has another one there when that's not the same. */
+    private mood: string | undefined;
+    private portrait(p: Person, mood?: string): HTMLElement {
+        const el = tile(p, 36, mood);
         el.title = `${p.name}${p.job ? `: ${p.job}` : ""}`;
         el.addEventListener("click", () => (home.view() === p.id ? home.card?.() : home.show(p.id)));
         el.addEventListener("contextmenu", (e) => { e.preventDefault(); if (home.personMenu) menu(home.personMenu(p), { x: e.clientX, y: e.clientY }); });

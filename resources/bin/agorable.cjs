@@ -40,6 +40,9 @@ In an assistant's terminal, the user is asked before a room changes, somebody el
 
   --as <name>        who's speaking, outside of an assistant's terminal (or AGORABLE_AS)
   --file <path>      goes with what's said. More than once for several
+  --mood <mood>      with say and post, in an assistant's terminal: what's on its face there. It's one of happy, laugh,
+                     excited, love, proud, smug, wink, thinking, curious, idea, confused, surprised, concerned, sad, shy,
+                     determined, cool
   --json             the answer as JSON
   --wait [seconds]   if Agorable doesn't run, waits until it does. With follow: also comes back after a restart
   --home <folder>    another Agorable than the usual one (or AGORABLE_HOME)
@@ -55,7 +58,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- the command line ----------
 
-const TAKES = ["as", "home", "from", "last", "seen", "about", "members", "add", "remove", "rooms", "title", "to", "place", "width", "height", "draws", "data", "in"], MANY = ["file", "after"], MAYBE = ["wait", "read"], ALONE = ["json", "people", "help", "dark", "all"];
+const TAKES = ["as", "home", "from", "last", "seen", "mood", "about", "members", "add", "remove", "rooms", "title", "to", "place", "width", "height", "draws", "data", "in"], MANY = ["file", "after"], MAYBE = ["wait", "read"], ALONE = ["json", "people", "help", "dark", "all"];
 function parse(args) {
     const words = [], o = { file: [], after: [] };
     for (let i = 0; i < args.length; i++) {

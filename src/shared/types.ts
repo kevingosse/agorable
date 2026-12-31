@@ -4,6 +4,7 @@
 
 // What the window and the rest of Agorable say to each other.
 
+import type { Mood } from "./moods.ts";
 import type { Drawing } from "./scene.ts";
 
 /** What an assistant is up to. Asleep only means that nothing is running for it. */
@@ -155,6 +156,8 @@ export interface Line {
     text: string;
     /** Files that go with it: where they are. */
     files?: string[];
+    /** How whoever said it feels about it: it's on their face. */
+    mood?: Mood;
     /** In a room: who it's for, when it's for one of them. */
     to?: string;
     /** In an assistant's own conversation: somebody else wrote that to it. Their name. */
