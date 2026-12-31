@@ -148,7 +148,7 @@ async function main() {
     if (first && words.length) args[first] = words.shift();
     if (first && args[first] === undefined && !["open", "sleep"].includes(command)) end(2, `agorable ${command} needs to know ${first === "room" ? "which room" : first === "name" ? "what it's called" : first === "id" ? "which extension" : "who"}.`);
     if (words.length === 1 && words[0] === "-") { let text = ""; process.stdin.setEncoding("utf8"); for await (const d of process.stdin) text += d; args.text = text; } else if (words.length) args.text = words.join(" ");
-    for (const k of ["from", "last", "seen", "about", "members", "add", "remove", "title", "read", "place", "width", "height", "dark", "draws", "data"]) if (o[k] !== undefined) args[k] = o[k];
+    for (const k of ["from", "last", "seen", "mood", "about", "members", "add", "remove", "title", "read", "place", "width", "height", "dark", "draws", "data"]) if (o[k] !== undefined) args[k] = o[k];
     if (o.to !== undefined && args.to === undefined) args.to = o.to;
     if (command === "search") { if (!args.text) end(2, "agorable search needs to know which words."); if (o.in !== undefined) args.room = o.in; if (o.all) args.all = true; }
     for (const k of ["from", "last", "seen", "width", "height"]) if (args[k] !== undefined && !/^\d+$/.test(args[k])) end(2, `--${k} takes a number.`);
