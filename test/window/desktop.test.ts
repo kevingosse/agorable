@@ -30,6 +30,8 @@ function desk(t: T) {
         /** It's where it was going. (A click while it flies looks like it's being carried: here the mouse follows the window) */
         lands: (who: string) => eventually(async () => { const w = await bounds(own(who)), at = (await t.call("snapshot")).out[who]; return w && at && w.x === at.x - FEET.x && w.y === at.y - FEET.y; }, `${who} where its feet have to be`),
         small: () => page("small.html"),
+        /** How much of its window lets what's behind it be seen, out of 100. */
+        clear: (page: string): Promise<number> => t.app.evaluate(async ({ BrowserWindow }, page) => { const b = (await BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().includes(page))!.webContents.capturePage()).toBitmap(); let n = 0; for (let i = 3; i < b.length; i += 4) if (!b[i]) n++; return (n * 400) / b.length; }, page),
         gone: (who: string) => eventually(async () => !(await bounds(own(who))), `${who} away from the desktop`),
         /** The mouse goes there, in the window of that page. */
         async point(p: Page, x: number, y: number): Promise<void> { await t.app.evaluate((_, [url, x, y]) => (globalThis as any).desktop.points(url, x, y), [p.url(), x, y] as const); await wait(90); },
@@ -84,6 +86,25 @@ test("somebody comes out, says over its head what it has to say, and goes home",
         await t.page.click(".head .to-out");
         await d.gone(boo);
         assert.deepEqual(await d.out(), {});
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("what's behind them can be seen, around somebody and around the line that asks something", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo" });
+        await t.call("takeOut", boo);
+        await d.stands(boo);
+        await d.lands(boo);
+        const own = await d.clear(d.own(boo));
+        assert.ok(own > 90, `${own}% of its window is clear`);
+        await d.asks();
+        const line = await d.small();
+        await line.waitForSelector(".ask-line");
+        await d.eventually(async () => (await d.bounds("small.html"))?.visible, "the line");
+        const small = await d.clear("small.html");
+        assert.ok(small > 40 && small < 95, `${small}% of the window of the line is clear`);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
