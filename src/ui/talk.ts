@@ -14,6 +14,7 @@ import { attached } from "./files.ts";
 import { accentOf, face, sight, tile } from "./look.ts";
 import { there as home } from "./there.ts";
 import type { Part as Piece } from "./there.ts";
+import { Perch } from "./perch.ts";
 import { Place } from "./place.ts";
 import { programOf, runChips, starter } from "./runs.ts";
 import { ask, awake, chatAt, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
@@ -94,8 +95,9 @@ export class Talk {
         if (this.room) this.chip = h("button.chip.to", { type: "button", title: "To", onclick: (e: MouseEvent) => this.aim(e) });
         else this.runs = h("span.runs-on");
         this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone", chips: [this.chip, this.runs].filter((x) => x !== null), send: (text, files) => { if (this.past) this.toNow(); if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
+        if (this.person) this.perch = new Perch(id, this.box.text, this.words);
         this.above = home.above?.((change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
-        this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.above?.el, this.box.el)));
+        this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.perch?.el, this.above?.el, this.box.el)));
         drops(this.el, this.box.tray);
         if (this.room) this.address(this.box.to);
         if (this.chat) this.end = home.end?.(this.chat.id, (change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
@@ -129,12 +131,14 @@ export class Talk {
     private drawn: Piece[] = [];
     /** Of a chat: what it could become. */
     private end: Piece | null = null;
+    /** Who stands on it: the assistant that's written to there. */
+    private perch: Perch | null = null;
     /** What extensions say above the box. */
     private above: Piece | null;
     /** How the room is shown; and what shows it, when that's an extension. */
     private as = "chat";
     private shown: Piece | null = null;
-    dispose(): void { this.end?.dispose(); this.above?.dispose(); this.shown?.dispose(); this.place?.dispose(); CSS.highlights.delete("found"); this.offs.forEach((f) => f()); [...this.offers, ...this.drawn].forEach((o) => o.dispose()); this.el.remove(); }
+    dispose(): void { this.perch?.dispose(); this.end?.dispose(); this.above?.dispose(); this.shown?.dispose(); this.place?.dispose(); CSS.highlights.delete("found"); this.offs.forEach((f) => f()); [...this.offers, ...this.drawn].forEach((o) => o.dispose()); this.el.remove(); }
 
     // ---------- as a chat, as a place, or the way an extension shows it ----------
     /** True: it wasn't shown that way before. */
@@ -310,6 +314,7 @@ export class Talk {
     // ---------- a line ----------
     private add(l: Line, fresh = false): void {
         if (fresh) this.place?.said(l);
+        if (fresh && l.from === this.id) this.perch?.said(l);
         if (fresh && this.past) return;
         // (where the end is has to be measured, which takes long with hundreds of lines: only for those that come one by one)
         // (what it was writing is all there now, and stays where it is: something else may have come after it)
@@ -409,6 +414,7 @@ export class Talk {
             if (this.runs) fill(this.runs, ...(c ? runChips(c, (x) => ask.changeChat(c.id, x), { live: c.live }) : who ? runChips(who, (x) => ask.change(who.id, x), { live: who.live, follows: true }) : []));
             fill(this.words, room ? this.inRoom(room) : p ? this.alone(p) : null);
         });
+        if (this.perch) this.log.style.setProperty("--clear", `${this.perch.refresh()}px`);
         this.asked(p);
         for (const el of this.lines.querySelectorAll<HTMLElement>(".msg.you[data-line]")) {
             const id = el.dataset.line!;

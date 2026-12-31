@@ -107,6 +107,44 @@ test("for as long as it's at its turn, that can be seen, and how long that has b
     } finally { await t.close(); }
 });
 
+test("whoever's written to stands on the box, till the user hides it; and has the face that goes with its words", async () => {
+    const t = await start(), { page } = t;
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "obol", coat: "taupe" }), say = (text: string, mood?: string): string => `!tool say ${JSON.stringify({ text, mood })}`;
+        await page.click(`.row[data-id="${boo}"]`);
+        await t.write([say("One.", "proud"), say("Two.", "proud"), say("Three."), say("Four.", "sad")].join("\n"));
+        await page.waitForSelector(".msg.named >> text=Four.");
+        await t.idle(boo);
+        // (one that goes on with the same face doesn't show it again)
+        const faces = await page.locator(".msg.named").evaluateAll((all) => all.map((el) => el.querySelector<HTMLImageElement>(".tile img")?.src ?? ""));
+        assert.deepEqual(faces.map(Boolean), [true, false, false, true]);
+        assert.notEqual(faces[0], faces[3]);
+        assert.equal(await page.locator(".msg.named .tile").first().evaluate((el) => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
+
+        // Its feet are on the box, it's in front of nothing that's said, and what goes on is written next to it.
+        const at = (sel: string): Promise<{ x: number; y: number; width: number; height: number }> => page.locator(sel).first().boundingBox().then((b) => b!);
+        const [it, box, line, last] = [await at(".perch .body-grab"), await at(".composer"), await at(".now-line"), await at(".msg.named:has-text('Four.') .msg-main")];
+        assert.ok(Math.abs(it.y + it.height - box.y) < 8, `${it.y + it.height} on ${box.y}`);
+        assert.ok(it.x + it.width <= line.x + 3 && it.x + it.width < last.x + 20 && last.y + last.height < it.y, JSON.stringify({ it, line, last }));
+
+        await page.click(".perch .body-grab");
+        await page.waitForSelector(".card");
+        await page.click(".perch .body-grab");
+        await page.waitForSelector(".card", { state: "detached" });
+        await page.click(".perch .body-grab", { button: "right" });
+        await page.click(".menu-item:has-text('Hide mascot')");
+        await page.waitForSelector(".perch .body", { state: "detached" });
+        await t.has((all) => all.settings.perch === false);
+        assert.equal((await at(".now-line")).x, box.x, "nothing makes room for it any more");
+        await page.click('.head [aria-label="More"]');
+        await page.click(".menu-item:has-text('Show mascot')");
+        await page.waitForSelector(".perch .body canvas");
+        // (a chat has no portraits, and nobody stands there)
+        assert.equal(await page.locator(".perch").count(), 1);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("what it has left going in the background is shown under what it said, until that's over", async () => {
     const t = await start(), { page } = t;
     try {

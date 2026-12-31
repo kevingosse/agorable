@@ -224,6 +224,8 @@ export class Body {
     /** On the page. */
     feet(): { x: number; y: number } { const r = this.el.getBoundingClientRect(); return { x: r.left, y: r.top }; }
     get tall(): number { return -this.mascot.top * this.k; }
+    /** The same from the ground, for one that floats. */
+    get high(): number { return ((this.mascot.float ?? 0) - this.mascot.top) * this.k; }
     get half(): number { return this.mascot.halfWidth * this.k; }
     /** Whether that point of the page is on it, or next to it by one of its pixels. */
     holds(x: number, y: number): boolean {

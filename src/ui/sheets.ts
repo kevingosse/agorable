@@ -379,6 +379,7 @@ export function settingsSheet(): void {
         settings.tell === "nothing" ? null : switched("Sound", settings.sound, (sound) => ask.set({ sound })),
         row("Quick question", keysField(), bound === "taken" ? "Another program has those keys" : null),
         row("Mascots on the desktop", choice<number>([[2, "Small"], [3, "Medium"], [4, "Big"]], settings.size, (size) => ask.set({ size }))),
+        switched("Mascot in the conversation", settings.perch, (perch) => ask.set({ perch })),
         switched("Keep running when closed", settings.stays, (stays) => ask.set({ stays })),
         starts === null ? null : switched("Start with the computer", starts, (is) => { starts = is; void bridge.starts(is); draw(); }),
         within === null ? null : switched("“agorable” command", within, (yes) => { within = yes; draw(); bridge.within(yes).catch(() => { within = !yes; draw(); }); }),

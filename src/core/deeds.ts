@@ -206,6 +206,7 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     order: { about: 'the parts of that list, from the top, as in "Assistants, Rooms, Chats". What isn\'t said comes after', free: true, as: (v, { a }) => inOrder(a, v), show: (v: string[], a) => { const is = parts(a); return list(arranged(v, Object.keys(is)).map((x) => is[x]!)); } },
     title: { about: "what this Agorable is called, when there are several on this computer", free: true, as: line(24) },
     owl: { about: "the colour of the owl on its icon", free: true, choices: () => Object.keys(OWLS), as: (v) => one(Object.keys(OWLS), v) },
+    perch: { about: "whether an assistant's mascot stands on the box where the user writes to it", free: true, as: yes, show: truth("yes", "no") },
     sound: { about: "whether there's a sound when the user is told something", free: true, as: yes, show: truth("yes", "no") },
     visits: { about: "how the user is told: whoever has something for them comes out on their desktop, says it and goes back in, or it's a notification of the system", free: true, as: yes, show: truth("the mascots", "the system") },
     tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's for them", all: "Everything", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v), show: (v: Settings["tell"]) => ({ mine: "for me", all: "all", nothing: "none" })[v] },
@@ -253,7 +254,7 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     job: "Role", role: "Instructions", species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "On start", folder: "Folder", harness: "Program", options: "Launch options", wakes: "Can wake", ownMemory: "Memory", env: "Environment",
-    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Other services", configs: "Config folders", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Other services", configs: "Config folders", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", perch: "Mascot in the conversation", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 

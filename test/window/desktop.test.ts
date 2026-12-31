@@ -430,6 +430,14 @@ test("picked up wherever it's shown: in its nest, on its card, in a place; and i
         await home();
         await page.click(".head button[aria-pressed]");
 
+        // From the box where it's written to: nobody stands there while it's out.
+        await t.call("wake", boo);
+        await t.idle(boo);
+        await carryOut(".perch .body-grab");
+        await page.waitForSelector(".perch .body", { state: "detached" });
+        await home();
+        await page.waitForSelector(".perch .body canvas");
+
         await page.click(`.row[data-id="room:${room}"]`);
         await page.waitForSelector(".place .body canvas >> nth=1");
         // Within the room there's nothing to say about that, and it's back where it stood.

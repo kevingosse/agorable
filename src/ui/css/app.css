@@ -288,7 +288,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 /* ---------- what's said ---------- */
 .talk { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .talk.takes { background: var(--a-softer); }
-.talk-log { flex: 1; min-height: 0; overflow: hidden auto; padding: 14px 24px 22px; cursor: auto; user-select: text; -webkit-user-select: text; }
+.talk-log { flex: 1; min-height: 0; overflow: hidden auto; padding: 14px 24px max(22px, var(--clear, 0px)); cursor: auto; user-select: text; -webkit-user-select: text; }
 .talk-log:focus-visible { outline: none; }
 .talk-lines, .talk-col { width: 100%; max-width: 740px; margin: 0 auto; }
 .talk[data-kind="channel"] .talk-lines, .talk[data-kind="channel"] .talk-col { max-width: 860px; }
@@ -378,6 +378,8 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
 .talk-foot { position: relative; padding: 0 24px 16px; flex: none; }
 .ask-bar + .now-line:empty { display: none; }
 .now-line { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 2px 6px; color: var(--t2); font-size: 13px; }
+/* (whoever stands on the box is higher than this line: see --clear) */
+.perch { position: relative; z-index: 1; height: 0; } .perch .body-grab { pointer-events: auto; cursor: pointer; }
 .now-line b { font-weight: 500; color: var(--t1); }
 .now-line .dots3 { flex: none; color: var(--a-text); } .since { flex: none; color: var(--t3); font-variant-numeric: tabular-nums; }
 .now-behind { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

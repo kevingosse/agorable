@@ -64,6 +64,7 @@ export function redraws(el: HTMLElement, draw: () => void): void {
 const ICONS: Record<string, string> = {
     brush: "M13.3 2.7L7.4 8.8M7.6 8.6c-1.5-1-3.4 0-3.6 1.8-.1 1.1-.6 1.8-1.5 2.2 2.2.9 5.2.4 5.7-1.8.2-.8-.1-1.6-.6-2.2z",
     plus: "M8 3v10M3 8h10",
+    mascot: "M3 13V6.6A3.6 3.6 0 016.6 3h2.8A3.6 3.6 0 0113 6.6V13l-1.7-1.3L9.7 13 8 11.7 6.3 13l-1.6-1.3zM6.2 7v1.5M9.8 7v1.5",
     close: "M4 4l8 8M12 4l-8 8",
     out: "M9.5 2.5h4v4M13.5 2.5l-6 6M11.5 9.2v4.3h-9v-9h4.3",
     home: "M2.6 7.7L8 2.9l5.4 4.8M4.2 6.5v6.4h7.6V6.5M6.9 12.9V9.6h2.2v3.3",

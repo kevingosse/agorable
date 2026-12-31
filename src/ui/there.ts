@@ -5,7 +5,7 @@
 // What a conversation asks of the window it's in. There are two of those: Agorable's own (home.ts), and the small one next to
 // somebody who's out on the desktop (small.ts). What can't be done in that one is left out here, and isn't offered.
 
-import type { Who } from "./bodies.ts";
+import type { Body, Who } from "./bodies.ts";
 import type { Box } from "./composer.ts";
 import type { Items, Where } from "./dom.ts";
 import type { Person } from "./state.ts";
@@ -21,7 +21,7 @@ export interface There {
     card?(): void;
     personMenu?(p: Person): Items;
     /** Its picture can be picked up there: see drag.ts. */
-    lifts?(el: HTMLElement, what: string, who: () => Who): void;
+    lifts?(el: HTMLElement, what: string, who: () => Who, shown?: () => Body): void;
     /** What a room is, and who's in it. */
     room?(r: RoomInfo): void;
     /** Somewhere else that models can come from: to be added, or changed. */
