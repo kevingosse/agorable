@@ -16,6 +16,7 @@ import { there as home } from "./there.ts";
 import type { Part as Piece } from "./there.ts";
 import { Perch } from "./perch.ts";
 import { Place } from "./place.ts";
+import { Ring } from "./ring.ts";
 import { programOf, runChips, starter } from "./runs.ts";
 import { ask, awake, chatAt, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
@@ -70,6 +71,7 @@ export class Talk {
     private chip: HTMLElement | null = null;
     /** What it runs on. */
     private runs: HTMLElement | null = null;
+    private ring: Ring | null = null;
     /** What it's writing now. */
     private now: HTMLElement | null = null;
     /** What it has done since it last said something, and whether the user has that open. given: what has gone to what it said, till
@@ -101,8 +103,8 @@ export class Talk {
         this.log = h("div.talk-log", { role: "log", tabindex: "-1" }, this.lines = h("div.talk-lines", this.tail));
         this.words = h("div.talk-now");
         if (this.room) this.chip = h("button.chip.to", { type: "button", title: "To", onclick: (e: MouseEvent) => this.aim(e) });
-        else this.runs = h("span.runs-on");
-        this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone", chips: [this.chip, this.runs].filter((x) => x !== null), send: (text, files) => { if (this.past) this.toNow(); if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
+        else { this.runs = h("span.runs-on"); this.ring = new Ring(); }
+        this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone", chips: [this.chip, this.runs].filter((x) => x !== null), beside: this.ring?.el, send: (text, files) => { if (this.past) this.toNow(); if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
         if (this.person) this.perch = new Perch(id, this.box.text, this.words);
         this.above = home.above?.((change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
         this.el = h("div.talk", { data: { kind: this.room ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.perch?.el, this.above?.el, this.box.el)));
@@ -425,6 +427,7 @@ export class Talk {
             fill(this.words, room ? this.inRoom(room) : p ? this.alone(p) : null);
         });
         this.goes();
+        this.ring?.shows(p?.live.context ?? null);
         if (this.perch) this.log.style.setProperty("--clear", `${this.perch.refresh()}px`);
         this.asked(p);
         for (const el of this.lines.querySelectorAll<HTMLElement>(".msg.you[data-line]")) {

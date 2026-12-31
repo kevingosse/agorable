@@ -51,7 +51,8 @@ export function draft(id: string, text: string, files: string[], by: string | nu
 const boxes = new Set<{ id: string; el: HTMLElement; shows(b: Begun | null): void }>();
 window.addEventListener("storage", (e) => { if (e.key?.startsWith(KEY)) for (const b of boxes) if (!b.el.isConnected) boxes.delete(b); else if (e.key === KEY + b.id) b.shows(begun(b.id)); });
 
-export function composer({ id, placeholder, chips = [], send }: { id: string; placeholder: string; chips?: HTMLElement[]; send: (text: string, files: string[]) => void }): Box {
+/** beside: what's next to its button. */
+export function composer({ id, placeholder, chips = [], beside, send }: { id: string; placeholder: string; chips?: HTMLElement[]; beside?: HTMLElement | undefined; send: (text: string, files: string[]) => void }): Box {
     const had = begun(id), text = h("textarea", { rows: "1", placeholder, "aria-label": placeholder, dir: "auto" }) as HTMLTextAreaElement, go = h("button.send", { title: "Send", "aria-label": "Send", type: "submit" }, icon("up")) as HTMLButtonElement;
     const grow = (): void => { text.style.height = "auto"; text.style.height = `${Math.min(text.scrollHeight, 160)}px`; };
     // What somebody else has put there is theirs until the user has seen it: whoever was typing somewhere else when it came would
@@ -79,7 +80,7 @@ export function composer({ id, placeholder, chips = [], send }: { id: string; pl
     });
     const pick = (): void => void bridge.pickFiles().then((f) => { tray.add(f); text.focus(); });
     const adds = button("Add files", "clip", (e) => { const more = there.brings?.(adds, box) ?? []; if (more.length) menu([{ label: "Files…", icon: "clip", act: pick }, ...more], near(e, { up: true })); else pick(); }, "add-file");
-    const el = h("form.composer", { onsubmit: (e: Event) => { e.preventDefault(); submit(); } }, from, tray.el, text, h("div.composer-row", adds, chips, h("span.grow"), go));
+    const el = h("form.composer", { onsubmit: (e: Event) => { e.preventDefault(); submit(); } }, from, tray.el, text, h("div.composer-row", adds, chips, h("span.grow"), beside, go));
     el.querySelector(".add-file")!.setAttribute("type", "button");
     el.addEventListener("click", (e) => { if (e.target === el || (e.target as Element).classList.contains("composer-row")) text.focus(); });
     const shows = (b: Begun | null): void => {

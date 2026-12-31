@@ -105,12 +105,15 @@ let now = runsOn(args.includes("--model") ? option("--model") : undefined, args.
 const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? "");
 const print = (s) => process.stdout.write(`${s.replaceAll("\n", "\r\n")}\r\n`);
 
+/** What it writes down, and what it says about how full its context is (see !context). */
+const transcript = `${process.env.PRETEND_JOURNAL}.${session}.jsonl`;
+
 // ---------- hooks ----------
 async function hook(event, body = {}, signal) {
     const out = [];
     if (event === "PostToolUse") ran = Date.now();
     for (const { hooks } of settings.hooks[event] ?? []) for (const x of hooks) {
-        const input = JSON.stringify({ hook_event_name: event, session_id: session, permission_mode: mode, model: now.model, ...(now.effort && /Tool|Stop/.test(event) ? { effort: { level: now.effort } } : {}), ...body });
+        const input = JSON.stringify({ hook_event_name: event, session_id: session, transcript_path: transcript, permission_mode: mode, model: now.model, ...(/Tool|Stop/.test(event) ? { context_window: { context_window_size: 1_000_000 } } : {}), ...(now.effort && /Tool|Stop/.test(event) ? { effort: { level: now.effort } } : {}), ...body });
         if (x.type === "command") await new Promise((done) => { const p = spawn(x.command, x.args, { env: { ...process.env, CLAUDE_CODE_MESSAGING_SOCKET: inbox, CLAUDE_CODE_MESSAGING_TOKEN: token }, stdio: ["pipe", "ignore", "ignore"] }); p.on("close", done).on("error", done); p.stdin.end(input); });
         else try { const r = await fetch(x.url, { method: "POST", body: input, signal, headers: Object.fromEntries(Object.entries(x.headers).map(([k, v]) => [k, known(v)])) }); if (r.ok) out.push(await r.json()); else journal({ hook: event, status: r.status }); } catch { /* as the real one: it goes on */ }
     }
@@ -244,6 +247,7 @@ async function run() {
             if (order === "deaf") deaf = true;
             // (as a whole program is when the computer has far too much to do)
             if (order === "freeze") setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, +a), 300);
+            if (order === "context") fs.appendFileSync(transcript, `${JSON.stringify({ type: "assistant", message: { usage: { input_tokens: 2, cache_creation_input_tokens: 998, cache_read_input_tokens: +a - 1500, output_tokens: 500 } } })}\n`);
             if (order === "last") last = rest;
             if (order === "later") {
                 const task = { id: randomUUID().slice(0, 8), type: "shell", status: "running", description: [b, ...more].join(" "), command: b ? "count" : "" };

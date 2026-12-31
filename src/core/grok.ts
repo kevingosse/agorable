@@ -287,6 +287,12 @@ ${words}
         },
     },
 
+    async context(body) {
+        const file = str(body.transcriptPath);
+        if (body.subagentType || !file) return null;
+        const s = settingsOf(await fs.promises.readFile(path.join(path.dirname(file), "signals.json"), "utf8"));
+        return { used: Number(s.contextTokensUsed) || 0, size: Number(s.contextWindowTokens) || 0 };
+    },
     gate(screen) {
         // (nothing there shows which one Enter would pick)
         if (!box(screen) && /do you trust the contents of this directory/i.test(screen) && /^\s*Yes, proceed\s+y\s*$/m.test(screen) && /^\s*No, quit\s+n\s*$/m.test(screen)) return { what: "trust", detail: folderIn(screen.split("\n").slice(screen.split("\n").findIndex((l) => /do you trust/i.test(l))).join("\n")), options: ["Yes, proceed", "No, quit"], at: 0, keys: ["y", "n"] };

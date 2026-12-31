@@ -136,6 +136,7 @@ export function means({ method, params: p }: Message, k: Known): Report[] {
         case "account/updated": return k.account ? [{ is: "account", out: !p.authMode }] : [];
         case "thread/name/updated": return mine && str(p.threadName).trim() ? [{ is: "titled", title: short(str(p.threadName), 60) }] : [];
         case "thread/settings/updated": { const s = (p.threadSettings ?? {}) as Json; return mine && str(s.model) ? [{ is: "runs", model: str(s.model), effort: str(s.effort) || null, chosen: true }] : []; }
+        case "thread/tokenUsage/updated": { const u = (p.tokenUsage ?? {}) as { last?: Json; modelContextWindow?: unknown }; return mine && u.modelContextWindow ? [{ is: "context", used: Number(u.last?.totalTokens) || 0, size: Number(u.modelContextWindow) || 0 }] : []; }
         case "model/rerouted": return mine && str(p.toModel) ? [{ is: "runs", model: str(p.toModel) }] : [];
         case "turn/started":
             if (!mine) return [];
@@ -206,7 +207,7 @@ export function means({ method, params: p }: Message, k: Known): Report[] {
 
 /** What it needn't tell: there's a lot of it, and nobody here listens. */
 const QUIET = ["command/exec/outputDelta", "item/commandExecution/outputDelta", "item/commandExecution/terminalInteraction", "item/fileChange/outputDelta", "item/fileChange/patchUpdated", "item/mcpToolCall/progress", "item/plan/delta", "item/reasoning/summaryPartAdded", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta",
-    "thread/tokenUsage/updated", "thread/status/changed", "thread/started", "turn/diff/updated", "turn/plan/updated", "account/rateLimits/updated", "mcpServer/startupStatus/updated", "skills/changed", "app/list/updated"];
+    "thread/status/changed", "thread/started", "turn/diff/updated", "turn/plan/updated", "account/rateLimits/updated", "mcpServer/startupStatus/updated", "skills/changed", "app/list/updated"];
 const WE = { clientInfo: { name: "agorable", title: "Agorable", version: "1" } };
 
 interface Wire { ask(method: string, params: Json): Promise<Json>; answer(id: number | string, result: unknown): void; refuse(id: number | string): void; close(): void }

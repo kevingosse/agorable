@@ -197,6 +197,13 @@ export interface Shown { ext: string; name: string; file: string; data: unknown 
 export type Answer = "yes" | "no" | "always";
 
 /** What only matters while Agorable runs. */
+/** How full the context of a conversation is, in tokens: all that its model has in front of it. */
+export interface Context {
+    used: number;
+    size: number;
+    /** About where its program sums it up by itself, to go on with less. Left out: it doesn't say. */
+    sums?: number;
+}
 export interface Live {
     status: Status;
     /** What it's doing, in a few words. */
@@ -213,6 +220,8 @@ export interface Live {
     behind: string[];
     /** Since when it's been at its turn. Null: it isn't, or nobody knows. */
     since: number | null;
+    /** Null: it isn't awake, it hasn't answered anything yet, or its program doesn't say. */
+    context: Context | null;
     /** The program it runs on needs the user. terminal: there's something to do in its own terminal now, to set it up or to sign
      *  in. sign-in: nobody's signed in, and that has to be begun. browser: they're signing in where it has opened that, and it
      *  waits until they have. look: nothing moves in its terminal any more, so it may be asking something there that isn't known. */

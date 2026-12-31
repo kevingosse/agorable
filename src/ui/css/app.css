@@ -402,6 +402,11 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .chip.to { background: var(--hover); color: var(--t1); font-weight: 500; }
 .chip.to:hover { background: var(--press); }
 .composer.aimed .chip.to { background: var(--a-soft); }
+.ring { position: relative; display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; color: var(--t3); cursor: default; } .ring[hidden] { display: none; }
+.ring svg { width: 18px; height: 18px; fill: none; stroke: var(--line2); stroke-width: 2.4; transform: rotate(-90deg); } .ring .part { stroke: currentColor; }
+.ring.nearly { color: #B97A10; } [data-look="dark"] .ring.nearly { color: #F2C766; }
+.ring-tip { position: absolute; right: -4px; bottom: calc(100% + 8px); z-index: 5; display: grid; padding: 8px 12px 9px; border-radius: 9px; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), 0 6px 20px rgba(30, 20, 45, .14); color: var(--t2); font-size: 12.5px; line-height: 1.5; white-space: nowrap; visibility: hidden; opacity: 0; transition: opacity .12s; pointer-events: none; }
+.ring-tip b { color: var(--t1); font-weight: 600; } .ring:hover .ring-tip, .ring:focus-visible .ring-tip { visibility: visible; opacity: 1; }
 .send { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--a); color: var(--on-a); flex: none; }
 .send .icon { stroke-width: 1.8; }
 .send:hover { filter: brightness(1.06); }

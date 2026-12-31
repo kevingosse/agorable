@@ -40,6 +40,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] Options and environment of its own, for those who need them
 - [x] Whatever else the program asks before it starts is shown in the window, with its own answers
 - [x] Its model, how hard that one thinks and how much it asks are always there, by their names, for assistants and for chats, asleep or awake: asked from the program itself, also when nobody has chosen anything. Another one counts at once, and it goes on where it was
+- [x] How full its context is, and where it's summed up: a ring next to the box, and an assistant who's asked can say it. (Antigravity only says how much is used, and not how much fits)
 - [x] Its memory can be looked into: its files, and what's new in them since the last time. When something's wrong in there, it's told, and does the correcting
 
 ### 4. The `agorable` command

@@ -226,6 +226,32 @@ test("while it's at its turn, all that it has done so far can be seen, and all o
     } finally { await t.close(); }
 });
 
+test("how full its context is, next to the button: a ring, and what that means under the mouse", async () => {
+    const t = await start(), { page } = t, ring = page.locator(".composer .ring"), tip = ring.locator(".ring-tip");
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
+        await t.write("!say Hi.");
+        await t.idle("boo");
+        assert.ok(!await ring.isVisible(), "nobody knows yet");
+        await t.write("!context 179000");
+        await ring.waitFor();
+        const part = async (): Promise<number> => parseFloat((await ring.locator(".part").getAttribute("stroke-dasharray"))!);
+        assert.ok(Math.abs(await part() - 48.8) < 0.1, String(await part()));
+        assert.ok(!await tip.isVisible());
+        await ring.hover();
+        await tip.waitFor();
+        assert.equal((await tip.innerText()).replace(/\n+/g, "\n"), "Context\n179k of 1M tokens\nSummed up at about 367k");
+        const [box, about] = [(await page.locator(".composer").boundingBox())!, (await tip.boundingBox())!];
+        assert.ok(about.y + about.height <= box.y + box.height && about.x + about.width <= box.x + box.width + 1, "none of it is outside of the window");
+        assert.equal(await page.locator(".ring.nearly").count(), 0);
+        await t.idle("boo");
+        await t.write("!context 330000");
+        await page.waitForSelector(".ring.nearly");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("what it has left going in the background is shown under what it said, until that's over", async () => {
     const t = await start(), { page } = t;
     try {

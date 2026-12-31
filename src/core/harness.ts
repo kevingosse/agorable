@@ -12,7 +12,7 @@
 // Served).
 
 import type { ChildProcess } from "node:child_process";
-import type { Ask, HarnessInfo, Permissions } from "../shared/types.ts";
+import type { Ask, Context, HarnessInfo, Permissions } from "../shared/types.ts";
 import type { Tool } from "./server.ts";
 import type { Lent, Speech } from "./sources.ts";
 
@@ -121,6 +121,8 @@ type Told =
     | { is: "titled"; title: string }
     /** What it runs on now. Left out: it doesn't say. */
     | ({ is: "runs" } & On)
+    /** How full its context is. */
+    | ({ is: "context" } & Context)
     | { is: "nothing" };
 
 /** A question that the program asks on its screen, and that no hook tells about. Most come before it starts. */
@@ -271,6 +273,8 @@ export interface Harness {
         /** What it runs on, by what's written there or next to it. */
         on?(file: string): Promise<On | null>;
     };
+    /** How full its context is, for one that only writes that down: this hook says where. That may be a moment after it. */
+    context?(body: Record<string, unknown>, at: Place): Promise<Context | null>;
     /** What it runs on now, if this hook says so. */
     runs?(body: Record<string, unknown>): On | null;
     /** The models it can run on, and which one that is when nobody says. No model is asked anything for that. */

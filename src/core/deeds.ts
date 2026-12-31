@@ -11,6 +11,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { inWords } from "../shared/context.ts";
 import { bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
 import { keysOf, written } from "../shared/keys.ts";
 import { bare } from "../shared/names.ts";
@@ -331,7 +332,8 @@ export class Deeds {
         if (m.kind === "chat") { const c = a.chats.get(m.id); return [`${c.title} (id: chat:${c.id}), a chat${`chat:${c.id}` === me ? ": that's you" : ""}. With change:`, ...this.fields(CHAT, c, false), ...this.fields(PLACE, this.isOut(`chat:${c.id}`), false)].join("\n"); }
         if (m.kind === "assistant") {
             const p = a.get(m.id);
-            return [`${p.name} (id: ${p.id})${p.id === me ? ", that's you" : ""}. With change:`, ...this.fields(CARD, p, m.id === me), ...this.fields(PLACE, this.isOut(p.id), false),
+            const { context } = a.live(p.id);
+            return [`${p.name} (id: ${p.id})${p.id === me ? ", that's you" : ""}.${context ? ` Its context: ${inWords(context).join(". ")}.` : ""} With change:`, ...this.fields(CARD, p, m.id === me), ...this.fields(PLACE, this.isOut(p.id), false),
                 `With set_time, what it has to do at set times: ${p.times.length ? "" : "nothing yet."}`, ...p.times.map((t) => `- ${t.at}, ${which(t)}: ${t.what} (id: ${t.id})`)].join("\n");
         }
         if (m.kind === "room") {

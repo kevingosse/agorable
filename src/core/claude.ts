@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { modelIn } from "../shared/runs.ts";
-import type { Model, Permissions } from "../shared/types.ts";
+import type { Context, Model, Permissions } from "../shared/types.ts";
 import type { Harness, Has, Inbox, Place, Report } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
@@ -92,6 +92,43 @@ function nameOf(id: string, shown = ""): string {
 }
 /** Where it reads what it's set up for, what counts most first. */
 const settingsOf = ({ cwd, env }: Place): string[] => [MANAGED, path.join(cwd, ".claude", "settings.local.json"), path.join(cwd, ".claude", "settings.json"), path.join(env.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json")];
+
+/** Where it sums a conversation up by itself, as its documentation has it: once there's no room left for an answer, and 13,000 more,
+ *  in what it takes for full. That's 400,000 for a model that has a million by itself. Null: it's told not to. */
+export function sumsAt(size: number, model: string, at: Place): number | null {
+    const files = settingsOf(at).map(settingsIn), env = (k: string): string => at.env[k] ?? files.map((f) => (f.env as Record<string, unknown> | undefined)?.[k]).find((v) => v !== undefined)?.toString() ?? process.env[k] ?? "";
+    const many = (v: unknown): number | null => { const [, n, k] = /^\s*(\d+(?:\.\d+)?)\s*([km]?)\s*$/i.exec(String(v ?? "")) ?? []; return Number(n) * ({ k: 1e3, m: 1e6 }[k?.toLowerCase() ?? ""] ?? 1) || null; };
+    if (/^(1|true)$/i.test(env("DISABLE_AUTO_COMPACT")) || /^(1|true)$/i.test(env("DISABLE_COMPACT")) || files.map((f) => f.autoCompactEnabled).find((v) => typeof v === "boolean") === false) return null;
+    // (in one file, what's said of that model counts more than what's said of all of them. "auto" is as if nobody had said anything)
+    const said = files.map((f) => (f.modelSettings as Record<string, { autoCompactWindow?: unknown }> | undefined)?.[model]?.autoCompactWindow ?? f.autoCompactWindow).find((v) => v !== undefined);
+    const full = Math.min(size, many(env("CLAUDE_CODE_AUTO_COMPACT_WINDOW")) ?? many(said) ?? (size >= 1e6 && !/(opus|sonnet)-4-[56]\b/.test(model) ? 400_000 : size));
+    const last = full - Math.min(20_000, many(env("CLAUDE_CODE_MAX_OUTPUT_TOKENS")) ?? 20_000) - 13_000, part = many(env("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"));
+    return part ? Math.min(last, full * part / 100) : last;
+}
+/** How much it was given the last time, by the end of what it writes down: with what it answered, that's what it has now. Or what was
+ *  left once it was summed up. */
+export async function usedIn(file: string): Promise<number | null> {
+    const f = await fs.promises.open(file, "r");
+    try {
+        const { size } = await f.stat();
+        // (what a tool has answered may be long, like a picture)
+        for (const much of [2 ** 18, 2 ** 22, 2 ** 25]) {
+            const { buffer, bytesRead } = await f.read(Buffer.alloc(Math.min(much, size)), 0, Math.min(much, size), Math.max(0, size - much));
+            for (const line of buffer.subarray(0, bytesRead).toString("utf8").split("\n").reverse()) {
+                if (!/"usage"|"compact_boundary"/.test(line)) continue;
+                let d: { type?: string; subtype?: string; isSidechain?: boolean; message?: { model?: string; usage?: Record<string, unknown> }; compactMetadata?: { postTokens?: number } };
+                try { d = JSON.parse(line) as typeof d; } catch { continue; }
+                if (d.isSidechain) continue;
+                if (d.subtype === "compact_boundary") return d.compactMetadata?.postTokens ?? null;
+                const u = d.message?.usage, used = d.type === "assistant" && u ? ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].reduce((n, k) => n + (Number(u[k]) || 0), 0) : 0;
+                // (something that went wrong is written down as an answer, too)
+                if (used) return used;
+            }
+            if (much >= size) break;
+        }
+        return null;
+    } finally { await f.close(); }
+}
 
 /** It says which models it has to whoever speaks with it, and what it would really use with all that's set up. Which strength a model
  *  would have, it says once that one is in its settings. (Not with "set_model": it then tries it out, with a real "Hi" to that model,
@@ -303,6 +340,14 @@ export const claude: Harness = {
     permissions(body) {
         const mode = body.permission_mode === "manual" ? "default" : body.permission_mode;
         return body.agent_id ? null : (Object.keys(MODES) as Permissions[]).find((p) => MODES[p] === mode) ?? null;
+    },
+    async context(body, at): Promise<Context | null> {
+        const size = Number((body.context_window as { context_window_size?: number } | undefined)?.context_window_size) || 0, file = str(body.transcript_path);
+        if (body.agent_id || !size || !file) return null;
+        const used = await usedIn(file), sums = sumsAt(size, str(body.model), at);
+        // (a small one from somewhere else was told that there's a little more: see elsewhere)
+        const really = at.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST && size < 65_000 ? Math.round((size - 13_000) / 0.8) : size;
+        return used ? { used, size: really, ...(sums && sums > 0 ? { sums } : {}) } : null;
     },
     // (which strength that is, only what its tools and the end of a turn are about says. And a helper may have another one)
     runs(body) {

@@ -320,6 +320,7 @@ function seen(c: Call, cwd: string): Seen {
 /** What one of its updates means. */
 export function means(u: Json, k: Known): Report[] {
     if (u.sessionUpdate === "session_info_update") return k.titles && str(u.title).trim() ? [{ is: "titled", title: short(str(u.title), 60) }] : [];
+    if (u.sessionUpdate === "usage_update") return [{ is: "context", used: Number(u.used) || 0, size: Number(u.size) || 0 }];
     if (!k.on) return [];
     switch (u.sessionUpdate) {
         case "agent_message_chunk": {
@@ -336,7 +337,7 @@ export function means(u: Json, k: Known): Report[] {
             c.over = true;
             return [...told, { is: "tool-over", id: c.id }];
         }
-        // (what it thinks, what it plans, what it can be told with "/", how much of its memory is used)
+        // (what it thinks, what it plans, what it can be told with "/")
         default: return [];
     }
 }

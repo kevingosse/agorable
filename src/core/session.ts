@@ -25,7 +25,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Runs } from "../shared/runs.ts";
-import type { Answer, Ask, Live, Permissions, Saying } from "../shared/types.ts";
+import type { Answer, Ask, Context, Live, Permissions, Saying } from "../shared/types.ts";
 import type { Behind, Gate, Harness, Inbox, Joined, Launch, Link, On, Report, Seen, Served, Way } from "./harness.ts";
 import type { Up } from "./home.ts";
 import { paste, plain, short, typing } from "./running.ts";
@@ -88,12 +88,12 @@ export interface Again { tool: string; args: Record<string, unknown> }
 /** What's known of one that runs. is: those below, by their names. joined: for one that has a server (see Link.keeps). */
 export interface Kept { key: string; is: Record<string, unknown>; tools: [string, string | null][]; may: [string, Seen][]; theirs: string[]; wants: Again[]; joined: Joined | null }
 /** (Whoever adds something to a session says whether that's part of it. There's a test for that) */
-export const KEPT = ["did", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
+export const KEPT = ["did", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
 /** How long that may wait, in milliseconds. (What one of its hooks tells doesn't: it's kept before that's answered) */
 const SOON = 100;
 
 /** How long it takes to worry, in milliseconds. (Shorter in some tests.) */
-export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000, watch: 400 };
+export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000, watch: 400, written: 1000 };
 /** One that couldn't go on with a session tries again after so long: its program may be in the middle of an update. */
 export const ONCE_MORE = [2500, 10_000];
 /** Unless it says that there's no such session any more. */
@@ -189,6 +189,9 @@ export class Session {
     private ran = 0;
     /** When its turn began. */
     private since = 0;
+    /** How full its context is, and when that's looked up again. */
+    private context: Context | null = null;
+    private later: NodeJS.Timeout | undefined;
     /** What it has left going when its last turn was over. */
     private behind: Behind[] = [];
     private batch: { at: number; did: number } | null = null;
@@ -326,7 +329,7 @@ export class Session {
         const status = ask || this.setting || this.elsewhere || this.frozen ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
         const line = { asking: ask ? "Needs your OK" : this.setting ? "Needs an answer" : this.frozen ? "May need an answer" : "Signing in", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
         const at = this.doing ? this.did.lastIndexOf(this.doing) : -1;
-        return { status, line, did: this.busy ? this.did.filter((_, i) => i !== at) : [], ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, behind: this.behind.map((b) => b.what), since: (this.busy && this.since) || null, needs: this.setting ? "terminal" : this.elsewhere ? "browser" : this.out ? "sign-in" : this.frozen ? "look" : null, terminal: this.screen || this.setting };
+        return { status, line, did: this.busy ? this.did.filter((_, i) => i !== at) : [], ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, behind: this.behind.map((b) => b.what), since: (this.busy && this.since) || null, context: this.context, needs: this.setting ? "terminal" : this.elsewhere ? "browser" : this.out ? "sign-in" : this.frozen ? "look" : null, terminal: this.screen || this.setting };
     }
     /** Something should have arrived by now, or it should have started. */
     private get stuck(): boolean {
@@ -744,6 +747,7 @@ export class Session {
         this.permissions = this.harness.permissions(body) ?? this.permissions;
         this.called = this.harness.session(body) ?? this.called;
         this.isOn(this.harness.runs?.(body));
+        this.fills(body);
         const said = await this.hears(r, gone);
         // (whatever it's answered, the next Agorable has to know that this was heard)
         this.keepNow();
@@ -758,11 +762,28 @@ export class Session {
         this.doors.runs?.({ ...now, ...(chosen ? { chosen } : {}) });
         this.doors.changed();
     }
+    private isFull({ used, size, sums }: Context): void {
+        // (it has gone past that, so it isn't where that was thought to be)
+        const now = { used, size, ...(sums && used <= sums * 1.03 ? { sums } : {}) };
+        if (this.ended || !(used > 0 && size > 0) || JSON.stringify(now) === JSON.stringify(this.context)) return;
+        this.context = now;
+        this.doors.changed();
+    }
+    private fills(body: Record<string, unknown>): void {
+        const look = async (): Promise<void> => { const c = await this.harness.context!(body, { cwd: this.cwd, env: this.env }).catch(() => null); if (c) this.isFull(c); };
+        if (!this.harness.context) return;
+        void look();
+        // (what it has just been answered may only be written down after that)
+        clearTimeout(this.later);
+        this.later = setTimeout(() => void look(), pace.written);
+        this.later.unref();
+    }
     /** One thing that it tells, and what it's answered. gone: nobody waits for that any more. */
     private async hears(r: Report, gone: AbortSignal): Promise<unknown> {
         // (whatever it still begins with now comes to nothing)
         if (this.stopping) return r.answer ?? null;
         if (r.is === "runs") { const { is: _, ...on } = r; this.isOn(on); return null; }
+        if (r.is === "context") { this.isFull(r); return null; }
         if (r.is !== "nothing") this.goesOn();
         switch (r.is) {
             case "ready":
@@ -1002,6 +1023,7 @@ export class Session {
         }).catch(() => {}));
     }
     private notes(r: Report): void {
+        if (r.is === "context") return this.isFull(r);
         // (the beginning of a turn has a hook. But it may go wrong before it has begun, and then that's about what it was just given)
         if (!this.busy) {
             if (r.is !== "failed" || !this.sent.length) return;

@@ -299,6 +299,7 @@ export const copilot: Harness = {
                 // (that's also what it writes when it was told that it may not do something)
                 case "abort": return [{ is: "stopped" }];
                 case "session.error": return failed(d);
+                case "session.usage_record": { const u = (d.usage ?? {}) as Json; return [{ is: "context", used: (Number(u.inputTokens) || 0) + (Number(u.outputTokens) || 0), size: Number(u.maxPromptTokens) || 0 }]; }
                 default: return [];
             }
         },
