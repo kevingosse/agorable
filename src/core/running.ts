@@ -59,10 +59,10 @@ export function runWith(file: string, args: string[]): Run {
     return node ? { file: node, args: [...first.split(/\s+/).filter(Boolean), path.join(dir, script!), ...args] } : byCmd(file, args);
 }
 /** The same, in a terminal. On Windows, Electron only finds the one it's started in when something else that's in there starts it.
- *  (What's typed there is another matter: see resources/extension/node.cjs.) */
+ *  (That's so under both of its names. What's typed there is another matter: see resources/extension/node.cjs.) */
 export function inTerminal(file: string, args: string[]): Run {
     const run = runWith(file, args);
-    return WINDOWS && process.versions.electron && run.file === NODE.file && typeof run.args !== "string" ? byCmd(run.file, run.args) : run;
+    return WINDOWS && process.versions.electron && [NODE.file, process.execPath].includes(run.file) && typeof run.args !== "string" ? byCmd(run.file, run.args) : run;
 }
 const asIs = ({ args }: Run): { windowsHide: true; windowsVerbatimArguments: boolean } => ({ windowsHide: true, windowsVerbatimArguments: typeof args === "string" });
 
