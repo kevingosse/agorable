@@ -130,6 +130,8 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 - [x] An assistant or a chat can be taken out of the window. It stays where it's put, and says there what it has to say
 - [x] A small conversation next to it, without opening the window
+- [ ] In that small conversation, the ring and the send button stay in the box: next to a long model name, they're pushed out of it
+- [ ] It can be made bigger or smaller
 - [x] For who wants that, news comes in person instead of with a notification: whoever has something to say comes out, says it, and goes back in
 - [x] Ctrl+Space asks anything from anywhere; it can be another key, or none
 
