@@ -260,7 +260,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 .leaf-head b { overflow: hidden; text-overflow: ellipsis; }
 .leaf-head .dim { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
 .leaf-head .btn { flex: none; }
-.leaf-body { flex: 1; overflow: auto; padding: 16px 20px 24px; user-select: text; -webkit-user-select: text; }
+.leaf-body { flex: 1; overflow: auto; padding: 16px 20px 24px; cursor: auto; user-select: text; -webkit-user-select: text; }
 .leaf-body:focus-visible { outline-offset: -2px; }
 .leaf-body > .dim { font-size: 13px; }
 .leaf-picture { max-width: 100%; border-radius: 8px; }
@@ -289,7 +289,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 /* ---------- what's said ---------- */
 .talk { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .talk.takes { background: var(--a-softer); }
-.talk-log { flex: 1; min-height: 0; overflow: hidden auto; padding: 14px 24px 22px; user-select: text; -webkit-user-select: text; }
+.talk-log { flex: 1; min-height: 0; overflow: hidden auto; padding: 14px 24px 22px; cursor: auto; user-select: text; -webkit-user-select: text; }
 .talk-log:focus-visible { outline: none; }
 .talk-lines, .talk-col { width: 100%; max-width: 740px; margin: 0 auto; }
 .talk[data-kind="channel"] .talk-lines, .talk[data-kind="channel"] .talk-col { max-width: 860px; }
@@ -548,7 +548,7 @@ a.path:hover { text-decoration-color: currentColor; }
 .mail { display: flex; align-items: center; justify-content: center; gap: 5px; } .mail:empty { display: none; }
 .letter details[open] .preview { display: none; }
 /* a question of the program's own, as it's written there */
-.ask-screen { max-height: 260px; margin: 8px 0 11px; padding: 8px 11px; overflow: auto; border-radius: 7px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.ask-screen { max-height: 260px; margin: 8px 0 11px; padding: 8px 11px; overflow: auto; border-radius: 7px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; cursor: auto; user-select: text; }
 .ask-screen:empty { display: none; } .ask-screen:empty + .ask-options { margin-top: 9px; }
 .ask-options { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; } .ask-options .btn { height: auto; min-height: 32px; text-align: left; white-space: normal; } .ask-options .btn:has(small) { flex-direction: column; align-items: flex-start; gap: 0; padding-block: 5px; } .ask-options small { font-weight: 400; color: var(--t3); }
 .card h4 { margin: 12px 0 2px; font-size: 12px; font-weight: 600; color: var(--t3); }

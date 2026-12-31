@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /* What somebody says over its head (bubbles.ts): cream by day and by night, in a frame of the mascots' own pixels (--px). */
-.bubble { position: absolute; width: max-content; max-width: min(236px, 100% - 20px); color: #2B2233; font: 13px/1.48 var(--ui); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; animation: bubble .16s steps(3, end); }
+.bubble { position: absolute; width: max-content; max-width: min(236px, 100% - 20px); color: #2B2233; font: 13px/1.48 var(--ui); overflow-wrap: anywhere; cursor: auto; user-select: text; -webkit-user-select: text; animation: bubble .16s steps(3, end); }
 @keyframes bubble { from { transform: scale(.72) translateY(8px); opacity: .3; } }
 .bubble:has(.bubble-buttons) { max-width: min(300px, 100% - 20px); }
 .bubble.nowhere { visibility: hidden; }
