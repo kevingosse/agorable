@@ -196,7 +196,7 @@ test("what it has left going in the background is shown under what it said, unti
         await t.call("hatch", { name: "Boo" });
         await page.click('.row[data-id="boo"]');
         // (some programs only say that something goes on)
-        await t.write("!later 600\n!say Something goes on.");
+        await t.write("!later 2500\n!say Something goes on.");
         await page.waitForSelector(".now-behind >> text=/^Working in the background$/");
         await page.waitForSelector(".now-behind", { state: "detached" });
         await t.idle("boo");
