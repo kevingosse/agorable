@@ -270,7 +270,7 @@ const CALLED: Record<string, string> = {
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
-const list = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+const list = (names: string[], and = "and"): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${and} ${names.at(-1)}`);
 const all = (x: unknown): string[] => (Array.isArray(x) ? x : String(x ?? "").split(",")).map((s) => String(s).trim()).filter(Boolean);
 /** What counts only from the next time it wakes up. */
 const LATER = ["role", "personality", "name", "job", "folder", "options", "env", "ownMemory"];
@@ -359,7 +359,7 @@ export class Deeds {
     private async more(): Promise<string> {
         const [own, listed] = await Promise.all([this.known(), this.a.listed().catch((err: Error) => err.message)]), get = (site: string): string => ` The user has to get it first: ${site}`, HERE = " It's on this computer.", has = (id: string): string => ` It's added already.${signedOut(this.a, id) ? ` ${SIGNS}` : ""}`;
         return ['Programs that can be added to run on. With change: {"what": "settings", "to": {"program": "Goose"}}',
-            ...own.map((x) => `- ${x.name} (${x.id}).${x.used ? has(x.id) : x.there ? HERE : get(x.site)}`),
+            ...own.map((x) => `- ${x.name} (${x.id}).${x.used ? has(x.id) : x.there ? HERE : this.a.canGet(x.id) ? " It isn't on this computer: Agorable downloads it then, only for itself." : get(x.site)}`),
             ...(typeof listed === "string" ? [`There are more in a public list. ${listed}`] : ["From a public list:", ...listed.map((x) => `- ${x.name} (${x.id}), by ${x.by}: ${x.what}${x.added ? has(x.id) : x.how === "here" ? HERE : x.needs ? ` It needs ${x.needs.name}: ${x.needs.site}` : x.how === "site" ? get(x.site) : ""}`)])].join("\n");
     }
     /** What Agorable knows by itself, and whether that's on this computer. */
@@ -482,9 +482,14 @@ export class Deeds {
     private async adds(named: unknown): Promise<Deed | string> {
         const low = String(named ?? "").trim().toLowerCase(), own = Object.entries(providers(this.a)).some(([id, name]) => [id, name.toLowerCase()].includes(low)) && (await this.known()).find((p) => p.id === low || p.name.toLowerCase() === low);
         if (own) {
-            if (own.used) return `${own.name} is there already.`;
-            if (!own.there) return `${own.name} isn't on this computer. The user gets it at ${own.site}, and it can be added then.`;
-            return { what: `Add ${own.name} to run on`, detail: "", free: false, act: async () => { await this.a.addProvider(own.id); return `${own.name} is there. ${signedOut(this.a, own.id) ? SIGNS : "Assistants and chats can run on it."}`; } };
+            if (own.used && (own.there || !this.a.canGet(own.id))) return `${own.name} is there already.`;
+            if (!own.there && !this.a.canGet(own.id)) return `${own.name} isn't on this computer. The user gets it at ${own.site}, and it can be added then.`;
+            const comes = own.there ? null : await this.a.toGet(own.id);
+            return { what: own.used ? `Download ${own.name}` : `Add ${own.name} to run on`, detail: comes ? `Version ${comes.version} is downloaded from ${comes.from}, only for Agorable` : "", free: false, act: async () => {
+                await this.a.addProvider(own.id);
+                const alone = isLocal(own.id) && !(await this.a.lookAround()).find((s) => s.id === own.id)?.by.length;
+                return `${own.name} is there. ${alone ? `Its models need a program that does the work, and none of those is on this computer: ${list(this.a.workers, "or")}. Ask the user which one they'd like, and add it the same way.` : signedOut(this.a, own.id) ? SIGNS : "Assistants and chats can run on it."}`;
+            } };
         }
         const x = (await this.a.listed()).find((p) => p.id === low || p.name.toLowerCase() === low);
         if (!x) throw new Error(`There's no program called "${String(named ?? "")}" in the list. look_up with "programs" has them.`);
@@ -567,7 +572,11 @@ export class Deeds {
         if (m.kind === "room") { const r = a.room(m.id); return { what: `Delete the room ${r.name}`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.closeRoom(r.id); return `The room ${r.name} is gone.`; } }; }
         if (m.kind === "chat") { const c = a.chats.get(m.id); return { what: me === `chat:${c.id}` ? "Delete this chat" : `Delete the chat “${c.title}”`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.dropChat(c.id); return "It's gone."; } }; }
         if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return { what: `Remove ${x.name}`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.removeExtension(x.id); return `${x.name} is gone.`; } }; }
-        if (m.kind === "provider") return { what: `Remove ${a.nameOf(m.id)}`, detail: this.left([m.id]), free: false, act: () => { a.dropProvider(m.id); return `${a.nameOf(m.id)} is gone from Agorable. It stays on this computer, and can be added again.`; } };
+        if (m.kind === "provider") {
+            // (some have their settings elsewhere, and so do those that were given another folder for them)
+            const own = a.harnesses.find((h) => h.id === m.id && h.own), goes = !!own && !a.isWorker(m.id), too = own?.config && !a.settings.configs[m.id] ? ", and its settings go to the recycle bin" : "";
+            return { what: `Remove ${a.nameOf(m.id)}`, detail: [this.left([m.id]), goes ? `The program is deleted${too}` : own ? "The program stays, for models that run on it" : ""].filter(Boolean).join("\n"), free: false, act: () => { a.dropProvider(m.id); return `${a.nameOf(m.id)} is gone from Agorable. ${goes ? "It can be downloaded" : "It stays on this computer, and can be added"} again.`; } };
+        }
         throw new Error("That can't be taken away.");
     }
 

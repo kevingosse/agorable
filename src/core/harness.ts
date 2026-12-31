@@ -13,6 +13,7 @@
 
 import type { ChildProcess } from "node:child_process";
 import type { Ask, Context, HarnessInfo, Permissions } from "../shared/types.ts";
+import type { Own } from "./running.ts";
 import type { Tool } from "./server.ts";
 import type { Lent, Speech } from "./sources.ts";
 
@@ -205,11 +206,12 @@ export type Once = Launch & {
 };
 
 export interface Harness {
-    info: Omit<HarnessInfo, "version" | "used" | "signed" | "signing">;
+    info: Omit<HarnessInfo, "version" | "used" | "signed" | "signing" | "getting" | "own">;
     /** The ways it can ask a model something that isn't on its own plan, the best first. None: it only runs on its own. */
     asks?: Speech[];
-    /** Its version, or null when it isn't there. */
-    find(): Promise<string | null>;
+    /** Its version, or null when it isn't there. own: the one that Agorable has for itself, which comes before any that's on this
+     *  computer. */
+    find(own?: Own | null): Promise<string | null>;
     launch(start: Start): Launch & { served?: Served };
     /** To join one again that has gone on by itself: with what was kept of it, and how it was started. What happened in the meantime
      *  is told as if it happened then. */

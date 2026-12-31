@@ -90,7 +90,7 @@ export interface Again { tool: string; args: Record<string, unknown> }
 /** What's known of one that runs. is: those below, by their names. joined: for one that has a server (see Link.keeps). */
 export interface Kept { key: string; is: Record<string, unknown>; tools: [string, string | null][]; may: [string, Seen][]; theirs: string[]; wants: Again[]; joined: Joined | null }
 /** (Whoever adds something to a session says whether that's part of it. There's a test for that) */
-export const KEPT = ["did", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
+export const KEPT = ["file", "did", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
 /** How long that may wait, in milliseconds. (What one of its hooks tells doesn't: it's kept before that's answered) */
 const SOON = 100;
 
@@ -226,6 +226,8 @@ export class Session {
     /** Something went wrong, for one that only writes that down. */
     private wrong: Extract<Report, { is: "failed" }> | null = null;
     private ending: Promise<void> | null = null;
+    /** The program that it was started with. (Empty: that was an Agorable that didn't write this down) */
+    file = "";
     private env: Record<string, string> = {};
     /** Where it was started. */
     private cwd = "";
@@ -254,12 +256,13 @@ export class Session {
         this.doors = { ...doors, changed: () => { this.keepSoon(); doors.changed(); } };
         this.key = was?.key ?? randomUUID();
         if (was) Object.assign(this, was.is, { tools: new Map(was.tools), may: new Map(was.may), theirs: new Set(was.theirs) });
-        const { served, ...how } = was ? { file: "", args: [], cwd: this.cwd, env: this.env, ...(was.joined ? { served: harness.again!(was.joined, { cwd: this.cwd, env: this.env }) } : {}) } : launch(this.key), ears: Ears = {
+        const { served, ...how } = was ? { file: this.file, args: [], cwd: this.cwd, env: this.env, ...(was.joined ? { served: harness.again!(was.joined, { cwd: this.cwd, env: this.env }) } : {}) } : launch(this.key), ears: Ears = {
             data: (d, whole) => doors.data(d, whole),
             title: (t) => { const about = harness.title(t); if (about) doors.titled?.(about); },
             // (one that has never got as far as listening usually says why)
             exit: (code, why, last) => { const end = !this.ready && short((last ?? "").split("\n").filter((l) => l.trim()).slice(-4).join(" "), 300); this.exit(why ?? `${harness.info.program} ended by itself${code ? ` (code ${code})` : ""}${end ? `: ${end}` : "."}`); },
         };
+        this.file = how.file;
         this.env = how.env;
         this.cwd = how.cwd;
         this.screen = !served || !!served.at;

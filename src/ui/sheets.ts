@@ -105,7 +105,7 @@ function choice<T>(options: [T, string][], value: T, change: (v: T) => void): HT
 
 /** On or off. */
 const toggle = (name: string, is: boolean, change: (is: boolean) => void): HTMLElement => h("button.switch", { type: "button", role: "switch", "aria-checked": String(is), "aria-label": name, onclick: () => change(!is) }, h("i"));
-const BIN = mac ? "Trash" : "recycle bin";
+export const BIN = mac ? "Trash" : "recycle bin";
 /** Something that's gone after that. back: where that was asked for, when it's a sheet too. */
 export function sure(title: string, words: string, yes: string, act: () => void, back: () => void = close): void {
     open(title, h("p", words), [h("button.btn", { onclick: back, data: { first: "" } }, "Cancel"), h("button.btn.danger", { onclick: () => { close(); act(); if (back !== close) back(); } }, yes)], { width: 400 });

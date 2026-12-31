@@ -30,6 +30,8 @@
 //   keeper.json                      how Agorable gets back in to those who go on without it, when it's started again
 //   run/                             what the programs behind the assistants need while they run
 //   programs/<id>/                   what one of those programs keeps, when it isn't to use the user's own settings
+//   installed/                       those that Agorable has downloaded for itself, with their settings, and installed.json says which
+//                                    version of each is started (see installed.ts)
 //   problems.txt                     what went wrong in Agorable itself, if anything did
 //
 // An assistant is its folder: copied somewhere else, it's the same one there. What it's allowed to do isn't in there, because

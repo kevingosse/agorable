@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 import { args, call, input, isSigned, journal, option, options, pretend, signedIn, signsIn } from "./pretending.mjs";
 
 const home = process.env.GROK_HOME || path.join(os.homedir(), ".grok"), text = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
-if (args.includes("--version")) { console.log("grok 1.0.122 (6601fc1d2a9d)"); process.exit(0); }
+if (args.includes("--version")) { console.log(`grok ${process.env.PRETEND_IS ?? "1.0.122"} (6601fc1d2a9d)`); process.exit(0); }
 if (args[0] === "login") await signsIn("Grok");
 if (args[0] === "models") {
     // (what each of them can do is only in a file of its own)

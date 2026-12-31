@@ -5,7 +5,7 @@
 // Another program to run on, out of the public list of them: one looks for it, sees what it is and what it would run, and has it.
 // What isn't in the list is something to ask an assistant for.
 
-import { fill, h, icon, near } from "./dom.ts";
+import { bar, fill, fills, h, icon, near } from "./dom.ts";
 import { close, closeAll, open, turnOn, whenClosed } from "./sheets.ts";
 import { another, get, wants } from "./slot.ts";
 import { ask, coming, harnesses, on } from "./state.ts";
@@ -62,13 +62,13 @@ export function listedSheet(then: (id: string) => void = close, back: () => void
         fill(body, h("p", x.what), h("p.dim.program-by", face(x), h("span", [x.by, x.license].filter(Boolean).join(", ")), h("a.inline", { href: x.site, target: "_blank" }, "Website")),
             gets ? h("p.x-lacks", icon("warn", 14), `${gets.name} isn't on this computer.`)
             : [h("h4", "It wants to"), wants([`runs:${JSON.stringify(x.runs)}`]), h("p.dim.program-from", x.how === "here" ? `Uses yours: ${x.from}` : x.how === "download" ? `Downloads it from ${x.from}` : "Downloads it the first time")],
-            busy ? h("div.coming", { role: "progressbar", "aria-label": `Adding ${x.name}`, ...(share === null ? {} : { "aria-valuenow": String(Math.round(share * 100)) }) }, h("i", { class: share === null ? "some" : "", style: { width: share === null ? "" : `${share * 100}%` } })) : null, wrong);
+            busy ? bar(`Adding ${x.name}`, share) : null, wrong);
         fill(foot, h("button.btn", { onclick: () => { if (busy) { stopped = true; ask.stopListed(x.id); } else again(); } }, busy ? "Stop" : "Back"), gets ? h("a.btn.main", { href: gets.site, target: "_blank" }, `Get ${gets.name}`) : h("button.btn.main", { disabled: busy, onclick: () => void add(x) }, busy ? "Adding…" : "Add"));
         foot.querySelector<HTMLElement>(".main:not(:disabled)")?.focus();
     }
     const el = open("Add a program", body, [], { width: 460 });
     el.querySelector(".sheet-foot")!.replaceWith(foot);
-    const off = on("coming", (id) => { if (busy && id === one?.id) { share = coming.get(id) ?? null; const i = body.querySelector<HTMLElement>(".coming i"); if (i) { i.classList.toggle("some", share === null); i.style.width = share === null ? "" : `${share * 100}%`; } } });
+    const off = on("coming", (id) => { if (busy && id === one?.id) { share = coming.get(id) ?? null; const el = body.querySelector(".coming"); if (el) fills(el, share); } });
     const came = (): void => { if (one && !busy && (one.needs || one.how === "site")) void load(); };
     window.addEventListener("focus", came);
     whenClosed(() => { off(); window.removeEventListener("focus", came); if (busy) ask.stopListed(one!.id); });

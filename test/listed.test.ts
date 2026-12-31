@@ -76,7 +76,7 @@ test("nothing is kept of what isn't the right file, of what has no program in it
     const { its, one, binary } = t.list, nothing = async (id: string, why: RegExp): Promise<void> => { const x = (await t.a.listed()).find((l) => l.id === id)!; await assert.rejects(t.a.addListed(id, x.runs), why); assert.deepEqual(t.has(), []); assert.ok(!fs.existsSync(path.join(t.home, "extension-data", id, "coming"))); };
     its.agents = [one("wrong", "Wrong", binary({ sha256: SHA })), one("empty", "Empty", binary({ cmd: "./in/nothing" })), one("gone", "Gone", binary({ archive: t.list.at.replace("registry.json", "gone.zip") })), one("stella", "Stella", binary())];
     its.slow = 0;
-    await nothing("wrong", /That isn't the file that the list says it is/);
+    await nothing("wrong", /That isn't the file that it's said to be/);
     await nothing("empty", /There's no nothing in what was downloaded/);
     await nothing("gone", /says 404/);
     its.slow = 20_000;

@@ -3,19 +3,20 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // All that there is to run on: what the user has set up, and under that, what else there could be. It's a sheet, and also the very first
-// page: with nothing set up yet, one click there is all it takes. Where nobody's signed in, that's done right there, in the terminal of
-// that program.
+// page: with nothing set up yet, one click there is all it takes. A program that isn't on this computer is downloaded, for Agorable only.
+// Where nobody's signed in, that's done right there, in the terminal of that program.
 
-import { fill, h, icon, menu, near, next, redraws } from "./dom.ts";
+import { bar, fill, fills, h, icon, menu, near, next, redraws } from "./dom.ts";
 import type { Icon, Items } from "./dom.ts";
 import { listedSheet } from "./listed.ts";
-import { emblem, sign, starter, without, WORKERS } from "./runs.ts";
-import { close, inShort, open, removeExtension, sure, turnOn, whenClosed } from "./sheets.ts";
+import { emblem, sign, starter, without, WORKERS, works, WORKS } from "./runs.ts";
+import { BIN, close, inShort, open, removeExtension, sure, turnOn, whenClosed } from "./sheets.ts";
 import { ails, itsMenu } from "./slot.ts";
 import { sourceSheet } from "./source.ts";
-import { ask, bridge, extensions, harnesses, known, on, settings, sources } from "./state.ts";
+import { ask, bridge, coming, extensions, harnesses, known, on, settings, sources } from "./state.ts";
 import { Shell } from "./term.ts";
-import { isLocal, LOCAL, LOCALS } from "../shared/runs.ts";
+import { LOCAL, LOCALS } from "../shared/runs.ts";
+import type { Local } from "../shared/runs.ts";
 import { signInKey } from "../shared/types.ts";
 import type { ExtensionInfo, HarnessInfo, SourceInfo } from "../shared/types.ts";
 
@@ -32,20 +33,23 @@ function settle(el: HTMLElement, all: HTMLElement[]): void {
     for (const [i, x] of all.entries()) if (el.children[i] !== x) el.insertBefore(x, el.children[i] ?? null);
 }
 
-/** back: how one comes back to it from another sheet. added: one more is there, and it's known whether somebody's signed in. */
-export function providers(back: () => void, added: () => void = () => {}): { el: HTMLElement; draw(): void; busy(): boolean; dispose(): void } {
+/** back: how one comes back to it from another sheet. added: one more is there, and it's known whether somebody's signed in. busy: they're in
+ *  the middle of something there. comes: something is on its way, and that takes a while. */
+export function providers(back: () => void, added: () => void = () => {}): { el: HTMLElement; draw(): void; busy(): boolean; comes(): boolean; dispose(): void } {
     const rows = h("div.provs"), cards = h("div.prov-add"), title = h("h3.prov-title", "Add"), wrong = h("p.wrong", { role: "alert" }), el = h("div.providers", rows, title, cards, wrong);
     /** The rows, and the terminals that are open in some of them. */
     const kept = new Map<string, HTMLElement>(), terms = new Map<string, Shell>();
-    let busy = "";
+    /** What they wait for, and whose download they've stopped. */
+    const waits = new Set<string>(), stopped = new Set<string>();
 
-    async function add(id: string): Promise<void> {
-        if (busy) return;
-        busy = id;
+    async function add(id: string, does: (id: string) => Promise<void> = ask.addProvider): Promise<void> {
+        if (waits.has(id)) return;
+        waits.add(id);
         wrong.textContent = "";
         draw();
-        try { await ask.addProvider(id); } catch (err) { wrong.textContent = err instanceof Error ? err.message : String(err); }
-        busy = "";
+        // (what went wrong with a download is said where that was)
+        try { await does(id); } catch (err) { if (!stopped.delete(id) && !harnesses.some((x) => x.id === id && x.getting)) wrong.textContent = err instanceof Error ? err.message : String(err); }
+        waits.delete(id);
         // (they've gone somewhere else, and that would open their browser)
         if (!el.isConnected) return;
         first(id);
@@ -53,15 +57,16 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
         added();
     }
     /** One that they've just added: there's nothing else to do with it before somebody's signed in. */
-    const first = (id: string): void => { if (harnesses.find((x) => x.id === id)?.signed === false) ask.signsIn(id); };
-    const remove = (name: string, id: string, does: () => void): void => { const who = without(id); if (who) sure(`Remove ${name}?`, who, "Remove", does, back); else does(); };
+    const first = (id: string): void => { if (harnesses.find((x) => x.id === id && x.used)?.signed === false) ask.signsIn(id); };
+    /** goes: what else becomes of it. */
+    const remove = (name: string, id: string, does: () => void, goes = ""): void => { const says = [without(id), goes].filter(Boolean).join(" "); if (says) sure(`Remove ${name}?`, says, "Remove", does, back); else does(); };
 
     // ---------- what's set up ----------
 
-    /** is: what's wrong with it, or missing. fine: what isn't. button: what to do about that. more: what's under it, to do or to know. */
-    function row(id: string, face: string | SourceInfo, name: string, about: string, { is = "", fine = "", button = null, more = null, items }: { is?: string; fine?: string; button?: HTMLElement | null; more?: HTMLElement | null; items: Items }): HTMLElement {
+    /** is: what's wrong with it, or missing. fine: what isn't. goes: what it's busy with. button: what to do about that. more: what's under it, to do or to know. */
+    function row(id: string, face: string | SourceInfo, name: string, about: string, { is = "", fine = "", goes = "", button = null, more = null, items }: { is?: string; fine?: string; goes?: string; button?: HTMLElement | null; more?: HTMLElement | null; items: Items }): HTMLElement {
         const el = kept.get(id) ?? h("div.prov", { data: { id } }), head = h("div.prov-head", emblem(face, 20), h("span", h("b", name), about ? h("small", about) : null),
-            is ? h("span.prov-is", is) : fine ? h("span.prov-is.fine", icon("check", 13), fine) : null, button, h("button.icon-btn", { "aria-label": `More about ${name}`, onclick: (e: MouseEvent) => menu(items, near(e, { right: true })) }, icon("dots", 16)));
+            goes ? h("span.prov-is.goes", goes) : is ? h("span.prov-is", is) : fine ? h("span.prov-is.fine", icon("check", 13), fine) : null, button, items.length ? h("button.icon-btn", { "aria-label": `More about ${name}`, onclick: (e: MouseEvent) => menu(items, near(e, { right: true })) }, icon("dots", 16)) : null);
         el.querySelector(".prov-head")?.remove();
         el.querySelector(".prov-more")?.remove();
         el.prepend(head, ...(more ? [h("div.prov-more", more)] : []));
@@ -83,10 +88,30 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
         if (signed === false) return { is: OUT, button: h("button.btn.small.main", { onclick: () => ask.signsIn(id) }, "Sign in"), more: signing?.is === "wrong" ? h("p.wrong", { role: "alert" }, signing.why) : null };
         return signed ? { fine: "Signed in" } : {};
     }
+    const share = (id: string): number | null => coming.get(id) ?? null, soFar = (is: number | null): string => (is === null ? "Downloading…" : is === 1 ? "Getting it ready…" : `Downloading… ${Math.floor(is * 100)}%`);
+    /** Agorable gets that one for itself, or it has tried to. */
+    function getting({ id, program, getting: g }: HarnessInfo): Pick<Parameters<typeof row>[4], "is" | "goes" | "button" | "more"> {
+        const stop = (): void => { if (waits.has(id)) stopped.add(id); ask.stopsGetting(id); }, is = share(id);
+        return g!.is === "wrong" ? { is: "Not downloaded", button: h("button.btn.small.main", { onclick: () => void add(id) }, "Try again"), more: h("p.wrong", { role: "alert" }, g!.why) }
+            : { goes: soFar(is), button: h("button.btn.small", { onclick: stop }, "Cancel"), more: bar(`Downloading ${program}`, is === 1 ? null : is) };
+    }
+    /** (it's told several times in a second: whatever they're about to click on stays where it is) */
+    const comes = (id: string): void => {
+        const el = harnesses.find((x) => x.id === id)?.getting?.is === "comes" ? kept.get(id) : undefined, at = el?.querySelector(".coming"), is = share(id);
+        if (!at) return;
+        fills(at, is === 1 ? null : is);
+        el!.querySelector(".prov-is")!.textContent = soFar(is);
+    };
     function program(x: HarnessInfo): HTMLElement {
         const e = extensions.find((y) => y.id === x.id), at = settings.configs[x.id], here = x.version !== null;
         const others: Items = here && x.signed === false ? (x.accounts ?? []).map((name, i) => ({ label: `Sign in with ${name}`, icon: "key", act: () => ask.signsIn(x.id, i + 1) })) : [];
-        return row(x.id, x.id, x.program, [x.version, at && inShort(at, 34)].filter(Boolean).join(", "), { ...(here ? signedIn(x) : { is: GONE, button: gets(x.site) }), items: [...others, ...config(x), ...bin(() => (e ? removeExtension(e, back) : remove(x.program, x.id, () => ask.dropProvider(x.id))))] });
+        // (some have their settings elsewhere, and so do those that were given another folder for them)
+        const goes = !x.own ? "" : works(x.id) ? "The program stays, for models that run on it." : `The program is deleted${x.config && !at ? `, and its settings go to the ${BIN}` : ""}.`;
+        // (one that isn't set up is only there as long as it comes, or until they've seen why it doesn't)
+        const items: Items = x.used ? [...others, ...config(x), ...bin(() => (e ? removeExtension(e, back) : remove(x.program, x.id, () => ask.dropProvider(x.id), goes)))] : x.getting?.is === "wrong" ? [{ label: "Remove", icon: "trash", danger: true, act: () => ask.stopsGetting(x.id) }] : [];
+        return row(x.id, x.id, x.program, [x.version, x.own && "Agorable's own", at && inShort(at, 34)].filter(Boolean).join(", "), {
+            ...(x.getting ? getting(x) : here ? signedIn(x) : { is: GONE, button: e ? gets(x.site) : h("button.btn.small", { onclick: () => void add(x.id) }, icon("load", 13), "Download") }), items,
+        });
     }
     /** There's a terminal under each of those where the user signs in just now, until that's over. */
     function terminals(): void {
@@ -105,38 +130,44 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
     /** One that an extension brings, and that nothing can run on now. */
     const off = (x: ExtensionInfo): HTMLElement => row(x.id, x.id, x.name, "", { is: ails(x) ? (x.wrong ? "Stopped working" : "Wants more") : "Off", button: x.on ? null : h("button.btn.small", { onclick: () => turnOn(x, back) }, "Turn on"), items: itsMenu(x, () => removeExtension(x, back)) });
     function source(s: SourceInfo): HTMLElement {
-        const can = s.models.filter((m) => m.tools).length, many = `${can || "No"} model${can === 1 ? "" : "s"}`, start = !s.on && s.starts, key = s.on && !s.speaks.length;
+        const can = s.models.filter((m) => m.tools).length, many = `${can || "No"} model${can === 1 ? "" : "s"}`, start = !s.on && s.starts, key = s.on && !s.speaks.length, alone = s.on && !key && !s.by.length;
+        const could = harnesses.filter((x) => WORKS.includes(x.id)), get = (e: MouseEvent): void => menu(could.map((x) => ({ label: x.program, icon: "load", act: () => void add(x.id, ask.getProgram) })), near(e, { right: true }));
         return row(`@${s.id}`, s, s.name, s.on ? many : start ? "" : "Not running", {
-            is: key ? "No key" : s.on && !s.by.length ? `Needs ${WORKERS}` : "", button: start ? starter(s) : key ? h("button.btn.small", { onclick: () => sourceSheet(s, back) }, "Add a key…") : null,
+            is: key ? "No key" : alone ? `Needs ${WORKERS}` : "", button: start ? starter(s) : key ? h("button.btn.small", { onclick: () => sourceSheet(s, back) }, "Add a key…") : alone && !could.some((x) => x.getting || waits.has(x.id)) ? h("button.btn.small", { onclick: get }, "Get one") : null,
             items: s.added ? [{ label: "Edit…", icon: "gear", act: () => sourceSheet(s, back) }, ...bin(() => remove(s.name, `@${s.id}`, () => ask.dropSource(s.id)))] : bin(() => remove(s.name, `@${s.id}`, () => ask.dropProvider(s.id))),
         });
     }
 
     // ---------- what there could be ----------
 
-    const card = (id: string, face: Element, name: string, about: string, pic: Icon, act: (e: MouseEvent) => void): HTMLElement => h("button.prov-new", { type: "button", data: { id }, disabled: !!busy, onclick: act }, face, h("span", h("b", name), h("small", busy === id ? "One moment…" : about)), icon(pic, 14));
-    /** One that Agorable knows. It takes a click when it's here, and otherwise it's somewhere to be had. */
-    const one = (id: string, name: string, about: string, here: boolean, site: string): HTMLElement => { const there = here || !looked; return card(id, emblem(isLocal(id) ? { is: id } as SourceInfo : id, 20), name, there ? about : GONE, there ? "plus" : "out", () => { if (there) void add(id); else window.open(site, "_blank"); }); };
+    const card = (id: string, face: Element, name: string, about: string, pic: Icon, act: (e: MouseEvent) => void, title = ""): HTMLElement => h("button.prov-new", { type: "button", data: { id }, title, disabled: waits.has(id), onclick: act }, face, h("span", h("b", name), h("small", waits.has(id) ? "One moment…" : about)), icon(pic, 14));
+    /** One that Agorable knows. If it isn't here, it can be had all the same. */
+    const one = ({ id, program, plan, version }: HarnessInfo): HTMLElement => { const there = version !== null || !looked; return card(id, emblem(id, 20), program, plan, there ? "plus" : "load", () => void add(id), there ? "" : "Downloads it, for Agorable only"); };
+    /** What runs models on this computer is only theirs to get. */
+    const local = (id: Local): HTMLElement => { const there = !looked || known.some((s) => s.id === id), { name, site } = LOCAL[id]; return card(id, emblem({ is: id } as SourceInfo, 20), name, there ? "Models on this computer" : GONE, there ? "plus" : "out", () => { if (there) void add(id); else window.open(site, "_blank"); }); };
 
     function draw(): void {
         const own = harnesses.filter((x) => !extensions.some((y) => y.id === x.id)), added = harnesses.filter((x) => !own.includes(x)), rest = extensions.filter((x) => x.runsOn && !harnesses.some((y) => y.id === x.id));
-        const local = LOCALS.filter((id) => settings.providers.includes(id)).map((id) => { const s = sources.find((x) => x.id === id); return s ? source(s) : row(`@${id}`, { is: id } as SourceInfo, LOCAL[id].name, "", { is: GONE, button: gets(LOCAL[id].site), items: bin(() => remove(LOCAL[id].name, `@${id}`, () => ask.dropProvider(id))) }); });
+        const locals = LOCALS.filter((id) => settings.providers.includes(id)).map((id) => { const s = sources.find((x) => x.id === id); return s ? source(s) : row(`@${id}`, { is: id } as SourceInfo, LOCAL[id].name, "", { is: GONE, button: gets(LOCAL[id].site), items: bin(() => remove(LOCAL[id].name, `@${id}`, () => ask.dropProvider(id))) }); });
         redraws(el, () => {
-            settle(rows, [...own.filter((x) => x.used).map(program), ...added.map(program), ...rest.map(off), ...local, ...sources.filter((s) => s.added).map(source)]);
+            settle(rows, [...own.filter((x) => x.used || x.getting).map(program), ...added.map(program), ...rest.map(off), ...locals, ...sources.filter((s) => s.added).map(source)]);
             title.hidden = !rows.firstChild;
-            fill(cards, own.filter((x) => !x.used).map((x) => one(x.id, x.program, x.plan, x.version !== null, x.site)),
-                LOCALS.filter((id) => !settings.providers.includes(id)).map((id) => one(id, LOCAL[id].name, "Models on this computer", known.some((s) => s.id === id), LOCAL[id].site)),
+            fill(cards, own.filter((x) => !x.used && !x.getting).map(one), LOCALS.filter((id) => !settings.providers.includes(id)).map(local),
                 card("listed", sign("list", 20), "Another program…", more ? `${more} more, over ACP` : "Over ACP", "right", () => listedSheet((id) => { first(id); back(); }, back)),
                 card("service", sign("key", 20), "A service…", "OpenRouter, or any with a key", "right", () => sourceSheet(null, back)));
         });
         terminals();
     }
     // (they went to get it, and here they are again)
-    const again = (): void => void look().then(() => { if (el.isConnected) draw(); }).catch(() => {});
+    const again = (): void => void look().then(() => { if (el.isConnected) draw(); }).catch(() => {}), deaf = on("coming", comes);
     window.addEventListener("focus", again);
     draw();
     again();
-    return { el, draw, busy: () => !!busy || harnesses.some((x) => x.signing && x.signing.is !== "wrong"), dispose: () => { window.removeEventListener("focus", again); for (const t of terms.values()) t.dispose(); terms.clear(); } };
+    const isComing = (x: HarnessInfo): boolean => x.getting?.is === "comes";
+    return {
+        el, draw, busy: () => [...waits].some((id) => !harnesses.some((x) => x.id === id && isComing(x))) || harnesses.some((x) => x.signing && x.signing.is !== "wrong"), comes: () => harnesses.some(isComing),
+        dispose: () => { deaf(); window.removeEventListener("focus", again); for (const t of terms.values()) t.dispose(); terms.clear(); },
+    };
 }
 
 /** from: where it was asked for, when that's a sheet too. */

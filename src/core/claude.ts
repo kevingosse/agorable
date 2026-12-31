@@ -231,9 +231,9 @@ export const claude: Harness = {
         return fs.existsSync(dir) ? { dir, about } : null;
     },
 
-    async find() {
-        program = locate("claude", "AGORABLE_CLAUDE", [path.join(os.homedir(), ".claude", "local")]);
-        return version = program && await versionOf(program);
+    async find(own) {
+        program = locate("claude", "AGORABLE_CLAUDE", [path.join(os.homedir(), ".claude", "local")], own);
+        return version = program && await versionOf(program, own?.env);
     },
     async has(at) { const [is, signed] = await Promise.all([has(at), isSigned(at)]); return { ...is, signed }; },
     settles: settingsOf,

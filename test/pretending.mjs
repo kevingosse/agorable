@@ -268,7 +268,7 @@ export async function pretend(its) {
     if (its.asks) return { got, stop() { if (turn) turn.stop = true; } };
     await its.begin?.({ page, choose, journal });
     title(its.title(""));
-    journal({ args, cwd: process.cwd(), started: true, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|COPILOT_|GROK_|CODEX_|AGORABLE_)/.test(k))) });
+    journal({ args, cwd: process.cwd(), started: true, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|COPILOT_|GROK_|CODEX_|AGORABLE_|AGY_|PRETEND_IS$)/.test(k))) });
     draw();
     await its.hook("start");
 }

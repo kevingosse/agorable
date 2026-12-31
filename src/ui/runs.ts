@@ -8,7 +8,7 @@
 import { h, icon, list } from "./dom.ts";
 import type { Icon } from "./dom.ts";
 import { ask, extensions, failed, harnesses, marks, people, settings, sources } from "./state.ts";
-import { usualOf } from "../shared/runs.ts";
+import { usualOf, worksFor } from "../shared/runs.ts";
 import type { Runs } from "../shared/runs.ts";
 import { lentOf } from "../shared/types.ts";
 import type { HarnessInfo, LentModel, Model, SourceInfo } from "../shared/types.ts";
@@ -78,4 +78,6 @@ export function starter(s: SourceInfo, cls = ".btn.small"): HTMLElement {
     return el;
 }
 /** The programs that can do the work for one of those. */
-export const WORKERS = "Claude Code, Codex or Copilot";
+export const WORKERS = "Claude Code, Codex or Copilot", WORKS = ["claude", "codex", "copilot"];
+/** Whether they need that one for it. */
+export const works = (id: string): boolean => worksFor(id, [...people.values(), { harness: settings.chatsOn, model: settings.chatsModel }], sources);

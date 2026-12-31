@@ -70,6 +70,8 @@ export const WINDOW: Record<string, Way> = {
     look: { by: "look_up", tells: true },
     lookAround: { by: "look_up", tells: true },
     addProvider: { by: "change", tells: true },
+    getProgram: { by: "change", tells: true },
+    stopsGetting: { only: "It's about a download that the user is waiting for." },
     dropProvider: { by: "remove" },
     sourceAt: { only: "It's asked with the user's key, and that's for nobody else.", tells: true },
     keepSource: { by: "change", tells: true },

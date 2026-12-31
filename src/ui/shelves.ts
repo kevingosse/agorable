@@ -69,7 +69,7 @@ function gone({ d }: Now): Shelf | null {
     if (from) { const name = isLocal(from) ? LOCAL[from].name : from; return sources.some((s) => s.id === from) ? null : { id: `@${from}`, name, face: d.harness, choices: [], wants: { brief: "", why: `${name} isn't set up.`, ...providers() } }; }
     if (canRun(d)) return null;
     const name = programOf(d.harness, d.harness), turnsOn = off && !x && there.turnsOn;
-    return { id: d.harness, name, face: d.harness, choices: [], wants: { brief: "", why: `${name} ${lacks(d.harness)}.`, ...(turnsOn ? { does: `Turn on ${name}`, icon: "puzzle", leaves: true, act: () => turnsOn(off) } : x && !x.used ? { does: `Set up ${name}`, icon: "plus", act: () => ask.addProvider(x.id).catch(failed) } : providers()) } };
+    return { id: d.harness, name, face: d.harness, choices: [], wants: { brief: "", why: `${name} ${lacks(d.harness)}.`, ...(turnsOn ? { does: `Turn on ${name}`, icon: "puzzle", leaves: true, act: () => turnsOn(off) } : x && !x.used && x.version !== null ? { does: `Set up ${name}`, icon: "plus", act: () => ask.addProvider(x.id).catch(failed) } : providers()) } };
 }
 export function shelves(now: Now): Shelf[] { const lost = gone(now); return [...(lost ? [lost] : []), ...installed().filter((x) => x.id !== lost?.id).map((x) => ofProgram(x, now)), ...sources.map((s) => ofSource(s, now))]; }
 

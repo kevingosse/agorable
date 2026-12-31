@@ -9,16 +9,14 @@
 // When it's on this computer already, that one is used. Otherwise it's downloaded, and only if the list says what its file has to
 // look like (sha256): that's checked before anything in there is run. For the others there's a link.
 
-import * as cp from "node:child_process";
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import type { Listed, Permissions, Started } from "../shared/types.ts";
+import { asked, download, packedIn, SAFE, unpack, within } from "./downloads.ts";
 import { readJson, writeJson } from "./files.ts";
-import { inWindows, locate, short, str, WINDOWS } from "./running.ts";
+import type { Found } from "./installed.ts";
+import { locate, short, str, WINDOWS } from "./running.ts";
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? v as Json : {}), texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
@@ -26,8 +24,6 @@ const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(
 const AT = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 /** How long the list is good for, and how long it's waited for. */
 const FRESH = 60 * 60_000, SOON = 12_000;
-/** The biggest file that's downloaded. */
-const MOST = 1024 ** 3;
 
 /** What the list doesn't say: how each of them is made to ask as much as the user wants. Only what its makers have written down, or
  *  what's in its code. One that isn't here asks the way it's set up there. own: what it's called
@@ -56,9 +52,6 @@ const INSIDE = ".program";
 /** What gets one of them each time that it starts. */
 const GETS = { npx: { args: ["-y"], needs: { name: "Node.js", site: "https://nodejs.org" } }, uvx: { args: [], needs: { name: "uv", site: "https://docs.astral.sh/uv/" } } };
 
-/** Nobody on the way can change what comes from there. */
-const SAFE = /^(https:\/\/|http:\/\/127\.0\.0\.1:)[^\s"'<>]+$/;
-
 /** What's in the list, as far as it can be used. */
 export function entries(x: unknown): Entry[] {
     const all = obj(x).agents, web = (v: unknown): string => (SAFE.test(str(v)) ? str(v) : "");
@@ -84,32 +77,6 @@ export function wayTo({ id, distribution }: Pick<Entry, "id" | "distribution">, 
 }
 export const levelsOf = (id: string): Started["levels"] => Object.fromEntries(Object.entries(KNOWN[id]?.levels ?? {}).map(([p, l]) => [p, { args: [], env: l.env ?? {}, set: l.set ?? {} }]));
 
-/** What the user sees of a download. */
-type Tells = (share: number | null) => void;
-async function download(at: string, to: string, sha256: string, tells: Tells, signal: AbortSignal): Promise<void> {
-    const r = await fetch(at, { signal });
-    if (!r.ok || !r.body) throw new Error(`${new URL(at).host} says ${r.status}.`);
-    const all = Number(r.headers.get("content-length")) || 0, hash = createHash("sha256");
-    let come = 0, told = 0;
-    await pipeline(Readable.fromWeb(r.body as Parameters<typeof Readable.fromWeb>[0]), async function* (from) {
-        for await (const part of from as AsyncIterable<Buffer>) {
-            if ((come += part.length) > MOST) throw new Error("It's too big.");
-            hash.update(part);
-            // (that it's all there is said once it's the right file)
-            if (come !== all && Date.now() - told > 200) { told = Date.now(); tells(all ? Math.min(1, come / all) : null); }
-            yield part;
-        }
-    }, fs.createWriteStream(to), { signal });
-    if (hash.digest("hex") !== sha256) throw new Error("That isn't the file that the list says it is, so nothing of it was used.");
-}
-/** (Windows and macOS have one that also opens .zip) */
-function unpack(file: string, to: string): Promise<void> {
-    const zip = /\.zip$/i.test(file) && !WINDOWS && process.platform !== "darwin", run = zip ? ["unzip", "-q", file, "-d", to] : [WINDOWS ? inWindows("tar.exe") : "tar", "-xf", file, "-C", to];
-    return new Promise((done, fail) => { cp.execFile(run[0]!, run.slice(1), { windowsHide: true, maxBuffer: 1024 ** 2 }, (err, _, said) => (err ? fail(new Error(`It can't be unpacked: ${short(said.trim() || err.message, 200)}`)) : done())); });
-}
-/** Whether that's in there, wherever its links lead. */
-const within = (file: string, dir: string): boolean => { const rest = path.relative(fs.realpathSync(dir), fs.realpathSync(file)); return !!rest && !rest.startsWith("..") && !path.isAbsolute(rest); };
-
 /** What it takes of the rest: which extensions there are, and to have one more. */
 interface Around { file: string; has(id: string): boolean; work(id: string): string; add(id: string, dir: string): Promise<void>; tells(id: string, share: number | null): void; /** There are other pictures than before. */ drawn(): void }
 
@@ -129,9 +96,7 @@ export class List {
         const kept = this.all.length ? null : this.kept();
         if (kept) this.all = entries(kept.list);
         try {
-            const r = await fetch(process.env.AGORABLE_LIST_AT ?? AT, { signal: AbortSignal.timeout(SOON) });
-            if (!r.ok) throw new Error(String(r.status));
-            const list: unknown = await r.json(), all = entries(list);
+            const list: unknown = await (await asked(process.env.AGORABLE_LIST_AT ?? AT, null, SOON)).json(), all = entries(list);
             if (!all.length) throw new Error("nothing in it");
             this.all = all;
             this.at = Date.now();
@@ -148,6 +113,13 @@ export class List {
     private async known(): Promise<Entry[]> {
         if (!this.all.length || Date.now() - this.at > FRESH) await (this.asking ??= this.load().finally(() => { this.asking = null; }));
         return this.all;
+    }
+    /** One that Agorable has a way of its own for, and that's only to be had there. */
+    async one(id: string): Promise<Found> {
+        await this.known();
+        const all = obj(this.kept()?.list).agents, x = (Array.isArray(all) ? all.map(obj) : []).find((a) => a.id === id), file = x && wayTo({ id, distribution: obj(x.distribution) }, HERE, () => null).file, version = str(x?.version);
+        if (!file || !/^\d[\w.+-]*$/.test(version)) throw new Error("There's none for this kind of computer.");
+        return { version, at: file.at, sum: { by: "sha256", as: "hex", is: file.sha256 }, file: file.cmd };
     }
     async list(): Promise<Listed[]> {
         return (await this.known()).map((e): Listed => {
@@ -170,11 +142,11 @@ export class List {
             const program = path.join(dir, INSIDE);
             fs.mkdirSync(file ? program : dir, { recursive: true });
             if (file) {
-                const last = decodeURIComponent(path.posix.basename(new URL(file.at).pathname)), packed = /\.(zip|tar|tgz|tbz2|tar\.\w+)$/i.test(last), got = packed ? `${dir}.${/\.zip$/i.test(last) ? "zip" : "tar"}` : path.join(program, file.cmd), its = path.join(program, file.cmd);
+                const packed = packedIn(file.at), its = path.join(program, file.cmd), got = packed ? `${dir}.${packed}` : its;
                 this.o.tells(id, 0);
                 try {
                     fs.mkdirSync(path.dirname(got), { recursive: true });
-                    await download(file.at, got, file.sha256, (share) => this.o.tells(id, share), one.signal);
+                    await download(file.at, got, { by: "sha256", as: "hex", is: file.sha256 }, (share) => this.o.tells(id, share), one.signal);
                     this.o.tells(id, 1);
                     if (packed) await unpack(got, program);
                 } finally { if (packed) fs.rmSync(got, { force: true }); }

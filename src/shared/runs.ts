@@ -47,6 +47,10 @@ export function usualOf(on: Pick<HarnessInfo, "id" | "used" | "version">[], from
     return null;
 }
 
+/** Whether models from somewhere else need that program for the work: somebody runs on it with one of those, or nothing else here could.
+ *  who: everybody, and what new chats run on. */
+export const worksFor = (id: string, who: Pick<Runs, "harness" | "model">[], from: Pick<SourceInfo, "by" | "used">[]): boolean => who.some((x) => x.harness === id && !!lentOf(x.model)) || from.some((s) => s.used && s.by.length === 1 && s.by[0] === id);
+
 /** What a choice comes down to. model: null when nobody can say. effort: null when that can't be chosen, or when nobody can say. */
 export interface Used { model: { id: string; name: string } | null; effort: string | null; efforts: string[] }
 export function comesTo(on: Pick<HarnessInfo, "models" | "usual"> | undefined, { model, effort }: Pick<Runs, "model" | "effort">): Used {

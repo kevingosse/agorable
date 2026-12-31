@@ -86,9 +86,9 @@ const asked = (model: string, effort: string | null = null): string[] => [...(mo
 export const antigravity: Harness = {
     info: { id: "antigravity", name: "Google AI", program: NAME, plan: "Your Google AI plan", site: "https://antigravity.google/docs/install?tab=cli", config: null, models: [], usual: null },
 
-    async find() {
-        program = locate("agy", "AGORABLE_ANTIGRAVITY", process.platform === "win32" ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "agy", "bin")] : []);
-        return program && versionOf(program);
+    async find(own) {
+        program = locate("agy", "AGORABLE_ANTIGRAVITY", process.platform === "win32" ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "agy", "bin")] : [], own);
+        return program && versionOf(program, own?.env);
     },
     // (how hard one thinks is a part of its name there: "Neon (High)" is neon-high)
     async has({ env }) {

@@ -470,7 +470,7 @@ function sure(what: "Quit" | "Restart", names: string[]): boolean {
     if (!names.length || down) return true;
     if (ASIDE) return (globalThis as unknown as { mayLeave?: (names: string[]) => boolean }).mayLeave?.(names) ?? true;
     const who = names.length < 2 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`, o = {
-        type: "question" as const, title: `${what} Agorable?`, message: `${who} ${names.length > 1 ? "are" : "is"} still working.`,
+        type: "question" as const, title: `${what} Agorable?`, message: `${who.charAt(0).toUpperCase()}${who.slice(1)} ${names.length > 1 ? "are" : "is"} still working.`,
         buttons: [what, "Cancel"], defaultId: 1, cancelId: 1, noLink: true,
     };
     return (win ? dialog.showMessageBoxSync(win, o) : dialog.showMessageBoxSync(o)) === 0;

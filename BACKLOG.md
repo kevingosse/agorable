@@ -124,7 +124,9 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] The menu of models only has what's set up, with the models of one of those next to it, however many there are. Many are put together by who makes them, what's typed is looked for in all of them, and what was used last comes first
 - [x] Whether somebody's signed in is seen on that screen, as each program says it itself, and it's where one signs in: in that program's own terminal, right under its name, or in the browser. Adding one that nobody's signed in to begins with that, and whoever was waiting for it goes on by themselves
   - What the five programs say about it was tried with the real ones. Signing in to them wasn't, as that takes somebody's account
-- [ ] A program that isn't on the computer is downloaded by Agorable and for itself only. It keeps it up to date, and deletes it once it's removed. Nothing else on the computer changes
+- [x] A program that isn't on the computer is downloaded by Agorable, from its maker and for itself only, and checked. A newer one comes by itself, and whoever is awake goes on with the one that they have. It's deleted once it's removed, and its settings go to the recycle bin. One that's there already is used as it is, and left alone
+  - Tried on Windows with the five real ones, for a user who had nothing: up to where they say whether somebody's signed in, and three of them with a pretend model of this computer. Not tried: macOS and Linux, and signing in to one of those
+  - All that they keep is in Agorable's folder then, with two exceptions. Antigravity has its settings where it always does. And GitHub Copilot puts its sign-in where the system keeps passwords, so it's the same for every Copilot on the computer
 
 ### 11. Rooms as places
 

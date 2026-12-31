@@ -20,8 +20,8 @@ import type { News } from "../src/shared/types.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 /** Nothing on this computer runs models: no test asks what whoever runs this has, or starts it. Nor does any look at the public list of
- *  programs. */
-export const nobody = { AGORABLE_LIST_AT: "http://127.0.0.1:9/registry.json", AGORABLE_OLLAMA_AT: "http://127.0.0.1:9", AGORABLE_LMSTUDIO_AT: "http://127.0.0.1:9", AGORABLE_OLLAMA: path.join(ROOT, "no-such-program"), AGORABLE_LMS: path.join(ROOT, "no-such-program") };
+ *  programs, or download one of them. */
+export const nobody = { AGORABLE_LIST_AT: "http://127.0.0.1:9/registry.json", AGORABLE_NPM_AT: "http://127.0.0.1:9", AGORABLE_OLLAMA_AT: "http://127.0.0.1:9", AGORABLE_LMSTUDIO_AT: "http://127.0.0.1:9", AGORABLE_OLLAMA: path.join(ROOT, "no-such-program"), AGORABLE_LMS: path.join(ROOT, "no-such-program") };
 Object.assign(process.env, nobody);
 // (as when it's started from the desktop: whatever terminal the tests run in doesn't count)
 for (const k of Object.keys(process.env)) if (/^(TERM|COLORTERM|TERM_PROGRAM|WT_SESSION|WAVETERM|VSCODE_|CLAUDE_CONFIG_DIR|ANTHROPIC_)/i.test(k)) delete process.env[k];

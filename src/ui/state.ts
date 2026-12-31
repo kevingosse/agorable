@@ -132,6 +132,7 @@ export const ask = {
     lookAround: async (all = false) => { knows(await bridge.call("lookAround", all) as SourceInfo[]); emit("cast", ""); },
     /** Over once it can be picked. */
     addProvider: (id: string) => bridge.call("addProvider", id) as Promise<void>,
+    getProgram: (id: string) => bridge.call("getProgram", id) as Promise<void>,
     dropProvider: call("dropProvider") as (id: string) => void,
     startSource: (id: string) => bridge.call("startSource", id) as Promise<void>,
     /** What's at an address, with that key, or the one that the one in the settings has. */
@@ -158,6 +159,7 @@ export const ask = {
     signIn: call("signIn") as (id: string) => void,
     signsIn: call("signsIn") as (program: string, way?: number) => void,
     stopsSigning: call("stopsSigning") as (program: string) => void,
+    stopsGetting: call("stopsGetting") as (program: string) => void,
     movesIn: (folder: string) => bridge.call("movesIn", folder) as Promise<Brought>,
     /** The same as change, for those who want to know why it wasn't. */
     changing: (id: string, patch: Partial<Assistant>) => bridge.call("change", id, patch) as Promise<void>,

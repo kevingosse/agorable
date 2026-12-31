@@ -31,7 +31,7 @@
 //   !title <text>           what it calls this, in the title of its terminal
 //
 // Somebody's signed in, unless PRETEND_SIGNED says "out"; or "fresh", and then it wants to be set up first. PRETEND_VERSION is which one
-// it is: an old one doesn't know "auth", and takes that for something to do.
+// it is: an old one doesn't know "auth", and takes that for something to do. (PRETEND_IS is that too, and makes no difference to it)
 // It has four models, and is set up for the one that settings.json in CLAUDE_CONFIG_DIR says, if there's such a folder. Whoever
 // speaks with it without a word for its model is told that, unless PRETEND_OLD is set.
 // What it's asked just once, with --print, takes PRETEND_THINKS ms. The answer can be given to it: !draft <json>, or !draft-from
@@ -50,13 +50,14 @@ import { randomUUID } from "node:crypto";
 import { isSigned, model, signedIn, signsIn } from "./pretending.mjs";
 
 const args = process.argv.slice(2), option = (n) => args[args.indexOf(n) + 1];
-if (args.includes("--version")) { console.log(`${process.env.PRETEND_VERSION ?? "9.9.9"} (Claude Code)`); process.exit(0); }
+if (args.includes("--version")) { console.log(`${process.env.PRETEND_VERSION ?? process.env.PRETEND_IS ?? "9.9.9"} (Claude Code)`); process.exit(0); }
 
 // (as the real one: that depends on what the terminal says about itself)
 const SIGN = process.platform === "win32" && !process.env.TERM ? ">" : "❯";
 const config = process.env.CLAUDE_CONFIG_DIR ?? null;
 const ask = (words, signal) => model({ signal, at: `${process.env.ANTHROPIC_BASE_URL}/v1`, key: process.env.ANTHROPIC_AUTH_TOKEN, way: "messages", name: option("--model"), words });
-let signed = isSigned();
+// (nobody has to be, for a model from somewhere else)
+let signed = isSigned() || !!process.env.ANTHROPIC_AUTH_TOKEN;
 
 const LEVELS = ["low", "medium", "high", "xhigh", "max"], MODELS = {
     "claude-opus-7": { supportedEffortLevels: LEVELS, supportsAutoMode: true, effort: "high" }, "claude-sonnet-7": { supportedEffortLevels: LEVELS.slice(0, 4), supportsAutoMode: true, effort: "medium" },
@@ -329,4 +330,4 @@ net.createServer((s) => {
             if (m.type === "auth") { ok = m.token === token; if (!ok) s.destroy(); } else if (ok && m.type === "user") got(m.message.content);
         }
     });
-}).listen(inbox, () => { if (process.env.PRETEND_SLOW) slow = Date.now() + Number(process.env.PRETEND_SLOW); print(`Claude Code, pretending${signed ? "" : "\nNot logged in · run /login"}`); process.stdout.write("\x1b]0;✳ Claude Code\x07"); journal({ args, pid: process.pid, alwaysLoad: !!server.alwaysLoad, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(TRY_|ANTHROPIC_|API_|CLAUDE_CODE_)/.test(k))), instructions: fs.readFileSync(option(args.includes("--system-prompt-file") ? "--system-prompt-file" : "--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });
+}).listen(inbox, () => { if (process.env.PRETEND_SLOW) slow = Date.now() + Number(process.env.PRETEND_SLOW); print(`Claude Code, pretending${signed ? "" : "\nNot logged in · run /login"}`); process.stdout.write("\x1b]0;✳ Claude Code\x07"); journal({ args, pid: process.pid, alwaysLoad: !!server.alwaysLoad, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(TRY_|ANTHROPIC_|API_|CLAUDE_CODE_|DISABLE_|PRETEND_IS$)/.test(k))), instructions: fs.readFileSync(option(args.includes("--system-prompt-file") ? "--system-prompt-file" : "--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });

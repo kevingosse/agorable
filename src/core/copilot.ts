@@ -159,11 +159,11 @@ const alone = (l: Lent): Record<string, string> => (l.here ? { COPILOT_OFFLINE: 
 export const copilot: Harness = {
     info: { id: "copilot", name: "GitHub Copilot", program: NAME, plan: "Your Copilot plan", site: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli", config: "COPILOT_HOME", models: [{ id: "auto", name: "Auto" }], usual: null },
 
-    async find() {
-        program = locate("copilot", "AGORABLE_COPILOT");
+    async find(own) {
+        program = locate("copilot", "AGORABLE_COPILOT", [], own);
         if (!program) return null;
         // (Amazon has a "copilot" too)
-        const { ok, out } = await printed(program, ["--version"]);
+        const { ok, out } = await printed(program, ["--version"], own ?? {});
         return ok && /github copilot/i.test(out) ? /\d[\d.]*\d/.exec(out)?.[0] ?? "" : null;
     },
     async has(at) {

@@ -37,8 +37,9 @@ export function welcome(nest: HTMLElement, next: () => void): Page {
     const goes = (): void => { asking = false; answered = true; next(); }, on = h("div.welcome-on", { hidden: "" }, h("button.btn.main", { onclick: goes }, "Done")), all = providers(close, () => refresh());
     const refresh = (): void => {
         if (usual()) asking = true;
-        // (nothing goes on behind a sheet, where they may be in the middle of adding something)
-        if (!asksFirst() && !all.busy() && !isOpen()) return goes();
+        // (nothing goes on behind a sheet, where they may be in the middle of adding something. And whatever is still being downloaded
+        // comes without them too: so there's a way on then, but it's for them to say)
+        if (!asksFirst() && !all.busy() && !all.comes() && !isOpen()) return goes();
         all.draw();
         on.hidden = !usual() || all.busy();
     }, off = whenClear(() => refresh());

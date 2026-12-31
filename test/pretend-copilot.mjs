@@ -19,7 +19,7 @@ import { randomUUID } from "node:crypto";
 import { args, call, input, isSigned as signed, journal, model, option, options, pretend, SHOWN, signedIn, signsIn } from "./pretending.mjs";
 
 const print = (type, data) => console.log(JSON.stringify({ type, data }));
-if (args.includes("--version")) { console.log("GitHub Copilot CLI 1.0.129.\nRun 'copilot update' to check for updates."); process.exit(0); }
+if (args.includes("--version")) { console.log(`GitHub Copilot CLI ${process.env.PRETEND_IS ?? "1.0.129"}.\nRun 'copilot update' to check for updates.`); process.exit(0); }
 if (args[0] === "login") await signsIn("GitHub");
 if (args.includes("--headless")) {
     let got = Buffer.alloc(0);
@@ -123,7 +123,8 @@ await pretend({
             void (async () => { while (!signed()) if (await page(`What account do you want to log into?\n\n❯ 1. GitHub.com\n  2. GitHub Enterprise Cloud with data residency (*.ghe.com)\n  3. Your organization (Microsoft Entra)\n\n${foot()}`) === "1234") fs.writeFileSync(signedIn, ""); draw(); })();
             return true;
         }
-        if (!signed()) { journal({ dropped: text }); return say("✗ You must be logged in to send messages. Please run /login"); }
+        // (nobody has to be, for a model from somewhere else)
+        if (!signed() && !process.env.COPILOT_PROVIDERS_CONFIG) { journal({ dropped: text }); return say("✗ You must be logged in to send messages. Please run /login"); }
         // (for a shell: no hook tells of it)
         if (text.startsWith("!sh ")) { journal({ shell: text.slice(4) }); write("tool.user_requested", { toolCallId: "1", toolName: "local_shell", arguments: { command: text.slice(4) } }); return say(`● Shell ${text.slice(4)}`); }
         if (text.startsWith("!early ")) { void tell("sessionStart", { source: "new", initialPrompt: text }).then(() => { write("session.error", { errorType: "query", message: text.slice(7) }); }); begun = true; return say(`✗ ${text.slice(7)}`); }

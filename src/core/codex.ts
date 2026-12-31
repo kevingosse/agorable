@@ -435,9 +435,9 @@ const TAKES = new Set(["-c", "--config", "--enable", "--disable"]);
 export const codex: Harness = {
     info: { id: "codex", name: "ChatGPT", program: NAME, plan: "Your ChatGPT plan", site: "https://learn.chatgpt.com/docs/codex/cli", config: "CODEX_HOME", models: [], usual: null },
 
-    async find() {
-        program = locate("codex", "AGORABLE_CODEX", WINDOWS ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "Programs", "OpenAI", "Codex", "bin")] : []);
-        const [version, features] = program ? await Promise.all([versionOf(program), printed(program, ["features", "list"])]) : [null];
+    async find(own) {
+        program = locate("codex", "AGORABLE_CODEX", WINDOWS ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "Programs", "OpenAI", "Codex", "bin")] : [], own);
+        const [version, features] = program ? await Promise.all([versionOf(program, own?.env), printed(program, ["features", "list"], own ?? {})]) : [null];
         parts = new Set((features?.out ?? "").split("\n").flatMap((l) => /^([a-z][\w.]*)\s/.exec(l)?.[1] ?? []));
         boxed = WINDOWS && parts.has("prefer_mxc");
         return version;

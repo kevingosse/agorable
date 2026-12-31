@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { antigravity } from "../../src/core/antigravity.ts";
+import { LOCAL } from "../../src/shared/runs.ts";
 import { folder, until } from "../help.ts";
 import { chips, choices, comesBack, labels, nowhere, pretend, shelves, start } from "./help.ts";
 
@@ -52,8 +52,9 @@ test("out of the box nothing is set up: it asks what you use, and goes on with t
     try {
         await page.waitForSelector("h2:text-is('What do you use?')");
         assert.deepEqual(await page.locator(".welcome .prov-new b").allInnerTexts(), ["Claude Code", "Codex", "Antigravity CLI", "GitHub Copilot CLI", "Grok Build", "Ollama", "LM Studio", "Another program…", "A service…"]);
-        await card("antigravity").locator(`small:text-is("${isnt}")`).waitFor();
-        assert.deepEqual(await page.locator(".welcome .prov-new small").allInnerTexts(), ["Your Claude plan", "Your ChatGPT plan", isnt, isnt, isnt, isnt, isnt, "Over ACP", "OpenRouter, or any with a key"]);
+        await card("lmstudio").locator(`small:text-is("${isnt}")`).waitFor();
+        assert.deepEqual(await page.locator(".welcome .prov-new small").allInnerTexts(), ["Your Claude plan", "Your ChatGPT plan", "Your Google AI plan", "Your Copilot plan", "Your Grok plan", isnt, isnt, "Over ACP", "OpenRouter, or any with a key"]);
+        assert.deepEqual(await page.locator(".welcome .prov-new").evaluateAll((all) => all.map((x) => (x as HTMLElement).title)), ["", "", ...[1, 2, 3].map(() => "Downloads it, for Agorable only"), "", "", "", ""]);
         // Somebody can be there already, and says why it can't start, after what it was told.
         const id = await t.call<string>("hatch", { name: "Boo" });
         await page.click('.row[data-id="boo"]');
@@ -61,14 +62,15 @@ test("out of the box nothing is set up: it asks what you use, and goes on with t
         await t.write("Hello?");
         await page.waitForSelector(".msg.note:has-text(\"Claude Code isn't set up\")");
         assert.deepEqual((await t.call("snapshot")).lines[id].map((l: { from: string }) => l.from), ["you", "app"]);
-        // One that isn't here is to be had on its site. They get it, and come back.
+        // What runs models on this computer is to be had on its site. A program too, for whoever would rather do that: they get it, and
+        // come back.
         await page.click('[aria-label^="New chat"]');
         await t.app.evaluate(({ shell }) => { shell.openExternal = async (u: string) => { (globalThis as any).opened = u; }; });
-        await card("antigravity").click();
-        assert.equal(await until(() => t.app.evaluate(() => (globalThis as any).opened)), antigravity.info.site);
+        await card("lmstudio").click();
+        assert.equal(await until(() => t.app.evaluate(() => (globalThis as any).opened)), LOCAL.lmstudio.site);
         pretend(nowhere(home), "antigravity");
         await comesBack(page);
-        await card("antigravity").locator(`small:text-is("${isnt}")`).waitFor({ state: "detached" });
+        await page.waitForSelector('.welcome .prov-new[data-id="antigravity"][title=""]');
         await card("antigravity").click();
         // (what it runs on is there by its name, and nothing else has to be said about it)
         await chips(page, "Gemini Neon", "High", "Auto");

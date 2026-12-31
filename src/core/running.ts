@@ -25,10 +25,12 @@ export const inWindows = (...name: string[]): string => path.join(process.env.Sy
 
 // ---------- finding it, and starting it ----------
 
-/** Where it is: in the PATH, or where installers put such things. said: a variable that says otherwise, and then that's all there is. */
-export function locate(name: string, said: string, more: string[] = []): string | null {
+/** Where it is: in the PATH, or where installers put such things. said: a variable that says otherwise, and then it's looked for nowhere
+ *  else on this computer. own: the one that Agorable has for itself. */
+export function locate(name: string, said: string, more: string[] = [], own: Own | null = null): string | null {
     const told = process.env[said];
-    if (told) return fs.existsSync(told) ? told : null;
+    if (told && fs.existsSync(told)) return told;
+    if (told || own) return own?.file ?? null;
     const names = WINDOWS ? [`${name}.exe`, `${name}.cmd`] : [name], home = os.homedir();
     const dirs = [...(process.env.PATH ?? "").split(path.delimiter), path.join(home, ".local", "bin"), ...more, ...(WINDOWS ? [path.join(process.env.APPDATA ?? home, "npm"), path.join(process.env.LOCALAPPDATA ?? home, "Microsoft", "WinGet", "Links")] : ["/opt/homebrew/bin", "/usr/local/bin"])];
     return dirs.filter(Boolean).flatMap((d) => names.map((n) => path.join(d, n))).find((f) => fs.existsSync(f)) ?? null;
@@ -79,9 +81,11 @@ export function printed(file: string, args: string[], { env = {}, ms = 15_000 }:
 }
 /** Whether that version is one that already has what came with the other one. */
 export const since = (is: string | null, from: string): boolean => { const a = (is ?? "").split(".").map(Number), b = from.split(".").map(Number), i = b.findIndex((n, i) => (a[i] || 0) !== n); return i < 0 || (a[i] || 0) > b[i]!; };
+/** A program that Agorable has for itself (see installed.ts), and what it's started with. */
+export interface Own { file: string; env: Record<string, string> }
 /** Its version, empty when it doesn't say, or null when it doesn't even start. */
-export async function versionOf(file: string): Promise<string | null> {
-    const { ok, out } = await printed(file, ["--version"]);
+export async function versionOf(file: string, env: Record<string, string> = {}): Promise<string | null> {
+    const { ok, out } = await printed(file, ["--version"], { env });
     return ok ? /\d[\d.]*/.exec(out)?.[0] ?? "" : null;
 }
 

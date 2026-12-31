@@ -269,6 +269,10 @@ export interface HarnessInfo {
     signed: boolean | null;
     /** The user signs in there now, or has tried to. */
     signing: Signing | null;
+    /** Agorable downloads it for itself, or has tried to. (How much of it has come is told by "coming") */
+    getting: Getting | null;
+    /** The one that's started is Agorable's own (see core/installed.ts). */
+    own: boolean;
     /** What one can sign in to there next to what most people have, by name. */
     accounts?: string[];
     /** Where to get it. */
@@ -281,6 +285,8 @@ export interface HarnessInfo {
     judges?: false;
 }
 
+/** wrong: nothing came of it. */
+export type Getting = { is: "comes" } | { is: "wrong"; why: string };
 /** Signing in to a program when nobody runs on it yet. begins: it's being started for that. which: there's more than one way, and the
  *  user says which. terminal: it's done in there. browser: it has opened that by itself, and it's waited for. wrong: nothing came of it. */
 export type Signing = { is: "begins" | "terminal" | "browser" } | { is: "which"; ways: { name: string; about: string }[] } | { is: "wrong"; why: string };

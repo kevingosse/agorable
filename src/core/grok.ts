@@ -135,11 +135,11 @@ const [FROM, TO] = ["<agorable>", "</agorable>"];
 export const grok: Harness = {
     info: { id: "grok", name: "Grok", program: NAME, plan: "Your Grok plan", site: "https://docs.x.ai/build/overview", config: "GROK_HOME", models: [], usual: null },
 
-    async find() {
-        program = locate("grok", "AGORABLE_GROK", [path.join(os.homedir(), ".grok", "bin")]);
+    async find(own) {
+        program = locate("grok", "AGORABLE_GROK", [path.join(os.homedir(), ".grok", "bin")], own);
         if (!program) return null;
         // (there are others with that name)
-        const { ok, out } = await printed(program, ["--version"]);
+        const { ok, out } = await printed(program, ["--version"], own ?? {});
         return ok ? /^grok (\d[\w.-]*) \(/m.exec(out)?.[1] ?? null : null;
     },
     async has({ env }) {

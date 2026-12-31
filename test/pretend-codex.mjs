@@ -13,7 +13,7 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { args, input, isSigned as signed, journal, model, option, options, pretend, signedIn, signsIn, wait } from "./pretending.mjs";
 
-if (args.includes("--version")) { console.log("codex-cli 0.178.0"); process.exit(0); }
+if (args.includes("--version")) { console.log(`codex-cli ${process.env.PRETEND_IS ?? "0.178.0"}`); process.exit(0); }
 if (args[0] === "features") { console.log("hooks                                    stable             true\nprefer_mxc                               under development  false\ngoals                                    stable             true\nplugins                                  stable             true\napps                                     stable             true"); process.exit(0); }
 /** Where it asks its model, when it was told that: as options for its settings. */
 const set = Object.fromEntries(options("-c").map((c) => [c.slice(0, c.indexOf("=")), c.slice(c.indexOf("=") + 1)])), its_ = `model_providers.${set.model_provider}`;
@@ -174,7 +174,7 @@ async function answer(who, { id, method, params: p, result }) {
         runsOn = p.model;
         named = !!known(thread)?.name;
         first = method === "thread/start";
-        journal({ started: true, args: [method, ...(p.threadId ? [p.threadId] : [])], options: args, params: p, cwd: process.cwd(), env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|CODEX_|AGORABLE_DOOR)/.test(k))) });
+        journal({ started: true, args: [method, ...(p.threadId ? [p.threadId] : [])], options: args, params: p, cwd: process.cwd(), env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|CODEX_|AGORABLE_DOOR|PRETEND_IS$)/.test(k))) });
         its = await make();
         return say({ thread: { id: thread, name: null }, sandbox: { type: "workspaceWrite" }, model: p.model ?? "gpt-7-sol", reasoningEffort: p.config?.model_reasoning_effort ?? "medium" });
     }
@@ -190,7 +190,8 @@ async function answer(who, { id, method, params: p, result }) {
     if (method === "thread/inject_items") { keep(); return say({}); }
     if (method === "thread/compact/start") { journal({ compact: true }); return say({}); }
     if (method === "turn/start") {
-        if (!signed()) { say({ turn: { id: "none" } }); tell("turn/started", { turn: { id: "none" } }); return void setTimeout(() => tell("turn/completed", { turn: { id: "none", status: "failed", error: { message: "unexpected status 401 Unauthorized", codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } } } }), 50); }
+        // (nobody has to be, for a model from somewhere else)
+        if (!signed() && !args.some((a) => a.startsWith("model_provider="))) { say({ turn: { id: "none" } }); tell("turn/started", { turn: { id: "none" } }); return void setTimeout(() => tell("turn/completed", { turn: { id: "none", status: "failed", error: { message: "unexpected status 401 Unauthorized", codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } } } }), 50); }
         keep();
         const text = p.toolOutput?.output ?? p.input[0].text;
         if (p.toolOutput && turn) others.push(text); else got(text, !!p.toolOutput);
