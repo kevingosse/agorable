@@ -397,6 +397,26 @@ test("however quickly it's thrown out, and picked up again while it leaves, it's
     } finally { await t.close(); }
 });
 
+test("somebody who only came to say something goes back in, also when others come out while it's on its way", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" }), pip = await t.call("hatch", { name: "Pip" });
+        await t.page.click(".starters .box");
+        await t.page.keyboard.press("Escape");
+        await t.call("set", { visits: true });
+        await t.call("write", boo, "!say The basil needs water.");
+        // (it's in the air for half a second)
+        await d.eventually(() => t.app.evaluate((_, who) => (globalThis as any).desktop.own.get(who)?.flight, boo).then(Boolean), "it comes");
+        await t.call("takeOut", pip);
+        await (await d.stands(boo)).waitForSelector(".bubble >> text=The basil needs water.");
+        await d.lands(boo);
+        await t.call("read", boo);
+        await d.gone(boo);
+        assert.deepEqual(Object.keys(await d.out()), [pip]);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("the small conversation is closed like any window, and then it speaks for itself again", async () => {
     const t = await start(), d = desk(t);
     try {

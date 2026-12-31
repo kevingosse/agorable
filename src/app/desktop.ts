@@ -139,6 +139,8 @@ class Own extends Soft {
     bubble: Area | null = null;
     since = 0;
     flight: NodeJS.Timeout | null = null;
+    /** Whoever waits for it to be there. */
+    lands: (() => void)[] = [];
     leaves = false;
     /** It only came to say something: that. (Null: a question, and its page knows about those) */
     visit = false;
@@ -318,7 +320,7 @@ export class Desktop {
     }
     private appears(who: string): Own {
         const was = this.own.get(who);
-        if (was && !was.gone) { if (was.flight) clearInterval(was.flight); was.win.destroy(); }
+        if (was && !was.gone) { was.win.destroy(); this.lands(was); }
         const s = new Own(who, this.make(`out.html?who=${encodeURIComponent(who)}`, OWN, { focusable: false }), this.a.settings.size);
         this.own.set(who, s);
         s.win.on("closed", () => {
@@ -364,19 +366,22 @@ export class Desktop {
         if (!s.gone) s.win.setBounds({ x: Math.round(at.x - FEET.x), y: Math.round(at.y - FEET.y), ...OWN });
     }
     private fly(s: Own, to: Point, ms: number, up = 0): Promise<void> {
+        // (sent somewhere else on its way, it's there once it has landed there)
         if (s.flight) clearInterval(s.flight);
         const from = s.at, t0 = performance.now();
-        return new Promise((done) => {
-            s.flight = setInterval(() => {
-                const k = Math.min(1, (performance.now() - t0) / ms), e = ease(k);
-                if (!s.gone) this.put(s, { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e - up * 4 * k * (1 - k) });
-                if (k < 1 && !s.gone) return;
-                clearInterval(s.flight!);
-                s.flight = null;
-                if (!s.gone) { this.put(s, to); this.places(); }
-                done();
-            }, 8);
-        });
+        s.flight = setInterval(() => {
+            const k = Math.min(1, (performance.now() - t0) / ms), e = ease(k);
+            if (!s.gone) this.put(s, { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e - up * 4 * k * (1 - k) });
+            if (k < 1 && !s.gone) return;
+            if (!s.gone) { this.put(s, to); this.places(); }
+            this.lands(s);
+        }, 8);
+        return new Promise((done) => { s.lands.push(done); });
+    }
+    private lands(s: Own): void {
+        if (s.flight) clearInterval(s.flight);
+        s.flight = null;
+        for (const go of s.lands.splice(0)) go();
     }
     /** Each of them is told where it is on its screen, and who's around: what it says goes where nobody is hidden by it. (Whoever
      *  spoke first stays where they are, and the others find room.) */
@@ -415,7 +420,7 @@ export class Desktop {
     private ready(who: string): Own { const s = this.own.get(who); return s && !s.leaves && !s.gone ? s : this.appears(who); }
     private lift(who: string, from: "window" | "desktop", at: Point): void {
         const s = this.ready(who);
-        if (s.flight) { clearInterval(s.flight); s.flight = null; }
+        this.lands(s);
         this.hand = { who, at, t: performance.now(), over: false, grip: from === "desktop" ? { x: at.x - s.at.x, y: at.y - s.at.y } : { x: 0, y: -Math.round(s.tall * 0.55) } };
         s.tell("hand", { up: true, pops: from === "window" });
         this.put(s, { x: at.x - this.hand.grip.x, y: at.y - this.hand.grip.y });
