@@ -894,7 +894,7 @@ export class Session {
         this.turn = [];
         if (r.is === "done") {
             const open = [...this.tools].flatMap(([id, what]) => (what ? [{ id, what: what.replace(/^Running (?=`)/, "") }] : []));
-            this.behind = r.behind !== "open" ? r.behind ?? [] : open.length ? open : [{ id: "", what: "something" }];
+            this.behind = r.behind !== "open" ? r.behind ?? [] : open.length ? open : [{ id: "", what: "" }];
             if (!this.behind.length) this.warned = false;
         }
         this.tools.clear();

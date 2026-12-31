@@ -203,7 +203,8 @@ export interface Live {
     waiting: string[];
     /** They should have by now. */
     stuck: boolean;
-    /** What it has left going in the background when its last turn was over, each in a few words. All of that ends with its program. */
+    /** What it has left going in the background when its last turn was over, each in a few words. Empty: nobody knows what that is.
+     *  All of that ends with its program. */
     behind: string[];
     /** The program it runs on needs the user. terminal: there's something to do in its own terminal now, to set it up or to sign
      *  in. sign-in: nobody's signed in, and that has to be begun. browser: they're signing in where it has opened that, and it

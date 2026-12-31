@@ -442,8 +442,8 @@ export class Talk {
         if (status === "thinking" || status === "starting") return h("div.now-line", h("i.dots3"), this.now ? "Writing" : this.chat && status === "starting" ? "Starting" : doing, h("span.grow"), status === "thinking" ? this.stop(p) : null);
         if (status === "working") return h("div.now-line", h("b", { html: inline(doing) }), h("span.grow"), this.stop(p));
         // (it may be waiting for that itself, and nothing else would show it)
-        const enough = status === "idle" && p.rests, behind = status === "idle" ? p.live.behind : [], more = behind.length - 2;
-        return h("div.now-line", behind.length ? [icon("clock", 14), h("span.now-behind", { html: inline(`In the background: ${[...behind.slice(0, 2), ...(more > 0 ? [`${more} more`] : [])].join(" · ")}`), title: behind.join("\n") })] : null, enough ? [h("span.grow"), h("button.chip.enough", { onclick: () => ask.rest(p.id) }, icon("moon", 13), "Put to sleep")] : null);
+        const enough = status === "idle" && p.rests, behind = status === "idle" ? p.live.behind : [], named = behind.filter(Boolean), more = behind.length - Math.min(2, named.length);
+        return h("div.now-line", behind.length ? [icon("clock", 14), h("span.now-behind", { html: inline(named.length ? `In the background: ${[...named.slice(0, 2), ...(more > 0 ? [`${more} more`] : [])].join(" · ")}` : "Working in the background"), title: named.join("\n") })] : null, enough ? [h("span.grow"), h("button.chip.enough", { onclick: () => ask.rest(p.id) }, icon("moon", 13), "Put to sleep")] : null);
     }
     private stop(p: Other): HTMLElement { return h("button.btn.small", { onclick: () => ask.interrupt(p.id) }, icon("stop", 12), "Stop"); }
     private inRoom(r: RoomInfo): (HTMLElement | null)[] {

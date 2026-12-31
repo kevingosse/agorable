@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { antigravity as agy } from "../src/core/antigravity.ts";
 import type { Start } from "../src/core/harness.ts";
 import { setupIn } from "../src/core/running.ts";
+import { cutShort } from "../src/core/words.ts";
 import { folder, until } from "./help.ts";
 import { begin, linesOf, screenOf, standIn, works } from "./others.ts";
 
@@ -38,6 +39,11 @@ test("what its hooks tell", () => {
     assert.deepEqual([agy.report("Stop", its).is, agy.report("PreInvocation", { ...its, invocationNum: 0 }).is, agy.session(its), agy.log!.at(its, {})], ["nothing", "nothing", null, null]);
     assert.deepEqual([true, false].map((fullyIdle) => agy.report("Stop", { terminationReason: "NO_TOOL_CALL", fullyIdle })), [{ is: "done", last: null }, { is: "done", last: null, behind: "open" }]);
     assert.deepEqual(agy.report("Stop", { terminationReason: "ERROR", error: "You're not signed in" }), { is: "failed", why: "You're not signed in", out: true });
+});
+
+test("what goes on in the background, when nobody knows what that is", () => {
+    assert.equal(cutShort("Agorable was closed", { busy: false, behind: [""] }), "Agorable was closed. What you had left going in the background has ended with it. Go on with it if it still makes sense.");
+    assert.match(cutShort("Agorable was closed", { busy: false, behind: ["", "Baking"] })!, /has ended with it: Baking\. Go on/);
 });
 
 test("all that a yes is about is shown", () => {

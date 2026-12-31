@@ -190,7 +190,7 @@ export const refused = (what: string): string => `The user said no to this:\n\n$
 
 /** What somebody is told whose program ended too early. Null, when nothing was cut short. */
 export function cutShort(how: string, { busy, behind = [] }: Pick<Up, "busy" | "behind">): string | null {
-    return busy || behind.length ? `${how}${busy ? " while you were in the middle of something" : ""}. ${behind.length ? `What you had left going in the background has ended with it: ${behind.join(", ")}. ` : ""}Go on with it if it still makes sense.` : null;
+    return busy || behind.length ? `${how}${busy ? " while you were in the middle of something" : ""}. ${behind.length ? `What you had left going in the background has ended with it${behind.some(Boolean) ? `: ${behind.filter(Boolean).join(", ")}` : ""}. ` : ""}Go on with it if it still makes sense.` : null;
 }
 
 /** What's asked of it when the user says that's all for now. */

@@ -112,6 +112,11 @@ test("a file shows what would change, and what's blocked can be allowed in the u
         assert.equal(await page.locator(".msg.blocked .wake").count(), 0);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
+        // (some programs only say that something goes on)
+        await t.write("!later 600\n!say Something goes on.");
+        await page.waitForSelector(".now-behind >> text=/^Working in the background$/");
+        await page.waitForSelector(".now-behind", { state: "detached" });
+        await t.idle("boo");
 });
 
 test("a folder it doesn't know: the question is the user's, whatever is typed in the meantime", async () => {

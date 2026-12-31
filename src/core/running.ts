@@ -151,7 +151,7 @@ export function behind(tasks: unknown, timers: unknown): Behind[] {
     return [
         ...all(tasks).filter((t) => !/^(completed|failed|killed|stopped)$/.test(str(t.status))).map((t) => {
             const about = str(t.description), command = str(t.command) || (t.type === "monitor" ? about : "");
-            return { id: str(t.id), what: about && about !== command ? short(about) : command ? `\`${short(command, 60)}\`` : "something" };
+            return { id: str(t.id), what: about && about !== command ? short(about) : command ? `\`${short(command, 60)}\`` : "" };
         }),
         ...all(timers).map((t) => ({ id: str(t.id), what: `something ${when(t)}`, keeps: true })),
     ];

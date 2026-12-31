@@ -1265,7 +1265,7 @@ export class Agora {
                 if (args.who === undefined || args.who === "" || args.who === "you" || this.find(args.who)?.id === me) {
                     // (somebody may be waiting for that)
                     const left = s.warned ? [] : s.live.behind;
-                    if (left.length) { s.warned = true; return no(`Not yet: what you've left going in the background ends when you go to sleep (${left.join(", ")}). If that's all right, call sleep again.`); }
+                    if (left.length) { s.warned = true; return no(`Not yet: what you've left going in the background ends when you go to sleep${left.some(Boolean) ? ` (${left.filter(Boolean).join(", ")})` : ""}. If that's all right, call sleep again.`); }
                     s.sleepy = true;
                     return { text: "You'll be asleep as soon as this turn is over. Good night." };
                 }

@@ -246,7 +246,7 @@ async function run() {
             if (order === "freeze") setTimeout(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, +a), 300);
             if (order === "last") last = rest;
             if (order === "later") {
-                const task = { id: randomUUID().slice(0, 8), type: "shell", status: "running", description: [b, ...more].join(" "), command: "count" };
+                const task = { id: randomUUID().slice(0, 8), type: "shell", status: "running", description: [b, ...more].join(" "), command: b ? "count" : "" };
                 left.push(task);
                 if (+a) setTimeout(() => { left.splice(left.indexOf(task), 1); queue.push(`<task-notification>${task.description}: it's done</task-notification>`); if (!turn) void run(); }, +a);
             }
