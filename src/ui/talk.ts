@@ -19,6 +19,7 @@ import { programOf, runChips, starter } from "./runs.ts";
 import { ask, awake, chatAt, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { query } from "../shared/find.ts";
+import { lasted } from "../shared/times.ts";
 import { inOrder, isNews } from "../shared/types.ts";
 import type { Ask, Hit, Line, Live, Part, RoomInfo, Saying } from "../shared/types.ts";
 
@@ -29,6 +30,9 @@ interface Other { id: string; name: string; live: Live; harness: string; rests: 
 
 /** (each part of it begins on the side where it's read from) */
 const words = (text: string): HTMLElement => h("div.msg-text", { dir: "auto", html: md(text) });
+/** For how long it's been at its turn. */
+const since = (p: Pick<Other, "live">): HTMLElement | null => (p.live.since ? h("span.since", { data: { since: String(p.live.since) } }, lasted(Date.now() - p.live.since)) : null);
+setInterval(() => { for (const el of document.querySelectorAll<HTMLElement>(".since")) el.textContent = lasted(Date.now() - Number(el.dataset.since)); }, 1000);
 
 /** Only what's different is put in the place of what was there: the rest stays, with what's selected in it. */
 function more(el: HTMLElement, html: string): void {
@@ -439,8 +443,8 @@ export class Talk {
         // It should have got something by now, or have started. The reason is on its screen.
         if (stuck) return h("div.now-line.warn", icon("warn", 14), h("b", status === "starting" ? `${capital(p.name)} ${p.live.terminal ? "doesn't start" : "takes long to start"}` : `${capital(p.name)} hasn't got ${waiting.length > 1 ? "your messages" : "your message"}`), h("span.grow"),
             status === "starting" ? null : h("button.btn.small", { onclick: () => ask.again(p.id) }, "Send again"), p.live.terminal ? h("button.btn.small", { onclick: () => home.terminal(p.id) }, "Terminal") : null);
-        if (status === "thinking" || status === "starting") return h("div.now-line", h("i.dots3"), this.now ? "Writing" : this.chat && status === "starting" ? "Starting" : doing, h("span.grow"), status === "thinking" ? this.stop(p) : null);
-        if (status === "working") return h("div.now-line", h("b", { html: inline(doing) }), h("span.grow"), this.stop(p));
+        if (status === "thinking" || status === "starting") return h("div.now-line", h("i.dots3"), this.now ? "Writing" : this.chat && status === "starting" ? "Starting" : doing, since(p), h("span.grow"), status === "thinking" ? this.stop(p) : null);
+        if (status === "working") return h("div.now-line", h("i.dots3"), h("b", { html: inline(doing) }), since(p), h("span.grow"), this.stop(p));
         // (it may be waiting for that itself, and nothing else would show it)
         const enough = status === "idle" && p.rests, behind = status === "idle" ? p.live.behind : [], named = behind.filter(Boolean), more = behind.length - Math.min(2, named.length);
         return h("div.now-line", behind.length ? [icon("clock", 14), h("span.now-behind", { html: inline(named.length ? `In the background: ${[...named.slice(0, 2), ...(more > 0 ? [`${more} more`] : [])].join(" · ")}` : "Working in the background"), title: named.join("\n") })] : null, enough ? [h("span.grow"), h("button.chip.enough", { onclick: () => ask.rest(p.id) }, icon("moon", 13), "Put to sleep")] : null);
@@ -459,7 +463,7 @@ export class Talk {
                 // (what goes with that one has to be read first)
                 may.length ? may : h("button.btn.small", { onclick: () => home.show(p.id) }, "See")); }),
             late.length ? h("div.now-line.warn", icon("warn", 14), h("b", `${list(late.map((p) => p.name))} ${late.length > 1 ? "haven't" : "hasn't"} read this yet`), h("span.grow"), h("button.btn.small", { onclick: () => late.forEach((p) => ask.again(p.id)) }, "Send again"))
-                : this.place ? null : h("div.now-line", busy.length ? [h("i.dots3"), h("span", { html: inline(busy.length > 1 ? `${list(busy.map((p) => p.name))} are busy` : `${busy[0]!.name}: ${busy[0]!.live.line.toLowerCase()}`) })] : null),
+                : this.place ? null : h("div.now-line", busy.length ? [h("i.dots3"), h("span", { html: inline(busy.length > 1 ? `${list(busy.map((p) => p.name))} are busy` : `${busy[0]!.name}: ${busy[0]!.live.line.toLowerCase()}`) }), busy.length > 1 ? null : since(busy[0]!)] : null),
         ];
     }
 

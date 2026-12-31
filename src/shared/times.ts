@@ -34,3 +34,9 @@ export function which({ days }: Pick<Time, "days">): string {
     return `on ${names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}`;
 }
 export const isTime = (t: Time): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(t.at) && !!t.id && !!t.what?.trim() && Array.isArray(t.days) && t.days.every((d) => Number.isInteger(d) && d >= 0 && d < 7);
+
+/** How long something has taken so far, or did: 8s, 4m 5s, 1h 20m. */
+export function lasted(ms: number): string {
+    const s = Math.max(0, Math.floor(ms / 1000)), m = Math.floor(s / 60), h = Math.floor(m / 60);
+    return h ? `${h}h ${m % 60}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+}

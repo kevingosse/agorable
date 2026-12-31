@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { suite, test } from "node:test";
-import { isTime, lastDue, nextDue, which } from "../src/shared/times.ts";
+import { isTime, lasted, lastDue, nextDue, which } from "../src/shared/times.ts";
 import type { Time } from "../src/shared/types.ts";
 import { agora, until } from "./help.ts";
 
@@ -19,6 +19,10 @@ const since = (t: T, who: string, x: Time, days: number): void => t.a["isDone"](
 const got = (t: T, who: string, what: string) => t.entries(who).filter((e) => e.got?.includes(what));
 
 suite("times", { concurrency: 4 }, () => {
+
+test("how long something has taken", () => {
+    assert.deepEqual([-5, 0, 8999, 60_000, 245_000, 3_599_999, 3_600_000, 4_800_000, 90_000_000].map(lasted), ["0s", "0s", "8s", "1m 0s", "4m 5s", "59m 59s", "1h 0m", "1h 20m", "25h 0m"]);
+});
 
 test("when it was due last, and when it will be", () => {
     const at = (d: number, h: number, m = 0): number => new Date(2026, 11, d, h, m).getTime(), t = (days: number[], time = "08:00"): Time => ({ id: "t", at: time, days, what: "Look." });

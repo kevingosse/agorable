@@ -79,11 +79,44 @@ test("questions: answered in the conversation or in the room, and what was answe
     } finally { await t.close(); }
 });
 
+test("for as long as it's at its turn, that can be seen, and how long that has been", async () => {
+    const t = await start(), { page } = t, line = page.locator(".now-line"), took = async (): Promise<number> => Number(/^(\d+)s$/.exec(await line.locator(".since").innerText())?.[1] ?? NaN);
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await page.click('.row[data-id="boo"]');
+        await t.write("!busy 3500\n!busy 1500\n!say There.");
+        await page.waitForSelector(".now-line:has(b:text-is('Wait a little')) .dots3");
+        const first = await took();
+        assert.ok(first <= 2, String(first));
+        await page.waitForFunction((n) => parseInt(document.querySelector(".now-line .since")?.textContent ?? "") >= n, first + 2);
+        // (it's still the same turn when the window is opened again)
+        const { since } = (await t.call("snapshot")).assistants[0].live;
+        await page.reload();
+        await page.waitForSelector(".now-line .dots3");
+        assert.ok(await took() >= first + 2);
+        await page.waitForSelector(".msg.it >> text=There.");
+        await t.idle("boo");
+        await page.waitForSelector(".now-line .since", { state: "detached" });
+        assert.ok(since > Date.now() - 60_000);
+        assert.equal((await t.call("snapshot")).assistants[0].live.since, null);
+        // The mouse says that what's written there can be selected, and that a button is one. (An arrow is called "pointer" here)
+        await t.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.webContents.on("cursor-changed", (_, type) => { (globalThis as any).cursor = type; }); });
+        const over = async (what: string): Promise<string> => { const b = (await page.locator(what).last().boundingBox())!; await page.mouse.move(b.x + 6, b.y + b.height / 2, { steps: 3 }); await page.waitForTimeout(150); return t.app.evaluate(() => (globalThis as any).cursor); };
+        assert.deepEqual([await over(".msg.it p"), await over(".row.agent, .row[data-id]"), await over(".msg.you p"), await over(".composer .add-file")], ["text", "pointer", "text", "hand"]);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("what it has left going in the background is shown under what it said, until that's over", async () => {
     const t = await start(), { page } = t;
     try {
         await t.call("hatch", { name: "Boo" });
         await page.click('.row[data-id="boo"]');
+        // (some programs only say that something goes on)
+        await t.write("!later 600\n!say Something goes on.");
+        await page.waitForSelector(".now-behind >> text=/^Working in the background$/");
+        await page.waitForSelector(".now-behind", { state: "detached" });
+        await t.idle("boo");
         await t.write("!later 2500 Counting the cakes\n!later 0 Baking\n!later 0 Cooling\n!say I'll tell you.");
         await page.waitForSelector(".now-behind >> text=In the background: Counting the cakes · Baking · 1 more");
         assert.equal(await page.locator(".now-behind").getAttribute("title"), "Counting the cakes\nBaking\nCooling");
@@ -112,11 +145,6 @@ test("a file shows what would change, and what's blocked can be allowed in the u
         assert.equal(await page.locator(".msg.blocked .wake").count(), 0);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
-        // (some programs only say that something goes on)
-        await t.write("!later 600\n!say Something goes on.");
-        await page.waitForSelector(".now-behind >> text=/^Working in the background$/");
-        await page.waitForSelector(".now-behind", { state: "detached" });
-        await t.idle("boo");
 });
 
 test("a folder it doesn't know: the question is the user's, whatever is typed in the meantime", async () => {

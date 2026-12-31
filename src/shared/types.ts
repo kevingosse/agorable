@@ -206,6 +206,8 @@ export interface Live {
     /** What it has left going in the background when its last turn was over, each in a few words. Empty: nobody knows what that is.
      *  All of that ends with its program. */
     behind: string[];
+    /** Since when it's been at its turn. Null: it isn't, or nobody knows. */
+    since: number | null;
     /** The program it runs on needs the user. terminal: there's something to do in its own terminal now, to set it up or to sign
      *  in. sign-in: nobody's signed in, and that has to be begun. browser: they're signing in where it has opened that, and it
      *  waits until they have. look: nothing moves in its terminal any more, so it may be asking something there that isn't known. */

@@ -88,7 +88,7 @@ export interface Again { tool: string; args: Record<string, unknown> }
 /** What's known of one that runs. is: those below, by their names. joined: for one that has a server (see Link.keeps). */
 export interface Kept { key: string; is: Record<string, unknown>; tools: [string, string | null][]; may: [string, Seen][]; theirs: string[]; wants: Again[]; joined: Joined | null }
 /** (Whoever adds something to a session says whether that's part of it. There's a test for that) */
-export const KEPT = ["did", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
+export const KEPT = ["did", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
 /** How long that may wait, in milliseconds. (What one of its hooks tells doesn't: it's kept before that's answered) */
 const SOON = 100;
 
@@ -187,6 +187,8 @@ export class Session {
      *  began, with how much it had done before. */
     private tools = new Map<string, string | null>();
     private ran = 0;
+    /** When its turn began. */
+    private since = 0;
     /** What it has left going when its last turn was over. */
     private behind: Behind[] = [];
     private batch: { at: number; did: number } | null = null;
@@ -323,7 +325,7 @@ export class Session {
         const ask = this.asks[0]?.ask ?? null;
         const status = ask || this.setting || this.elsewhere || this.frozen ? "asking" : !this.ready ? "starting" : this.busy ? (this.doing ? "working" : "thinking") : this.why ? "failed" : "idle";
         const line = { asking: ask ? "Needs your OK" : this.setting ? "Needs an answer" : this.frozen ? "May need an answer" : "Signing in", starting: "Waking up", working: this.doing, thinking: "Thinking", failed: this.why, idle: "Ready", asleep: "" }[status];
-        return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, behind: this.behind.map((b) => b.what), needs: this.setting ? "terminal" : this.elsewhere ? "browser" : this.out ? "sign-in" : this.frozen ? "look" : null, terminal: this.screen || this.setting };
+        return { status, line, ask, waiting: [...this.sent, ...this.letters].map((l) => l.id), stuck: this.stuck, behind: this.behind.map((b) => b.what), since: (this.busy && this.since) || null, needs: this.setting ? "terminal" : this.elsewhere ? "browser" : this.out ? "sign-in" : this.frozen ? "look" : null, terminal: this.screen || this.setting };
     }
     /** Something should have arrived by now, or it should have started. */
     private get stuck(): boolean {
@@ -770,7 +772,7 @@ export class Session {
                 // (nobody is to read the same thing twice, and answer it twice)
                 const is = squash(r.text), again = this.twice.find((l) => squash(l.text) === is && Date.now() - l.sent < LATE_TWICE);
                 if (again && r.refuse && !this.sent.some((l) => squash(l.text) === is)) { this.twice = this.twice.filter((l) => l !== again); return r.refuse; }
-                if (!this.busy) { this.did = []; this.turn = []; }
+                if (!this.busy) { this.did = []; this.turn = []; this.since = Date.now(); }
                 this.busy = true;
                 this.out = this.fresh = false;
                 this.halted = null;
@@ -786,7 +788,7 @@ export class Session {
                 this.halted = null;
                 this.wrong = null;
                 this.words = null;
-                if (!this.busy) { this.busy = true; void this.watches(); }
+                if (!this.busy) { this.busy = true; this.since = Date.now(); void this.watches(); }
                 break;
             case "tool":
                 while (this.typing) await this.typing;
