@@ -12,7 +12,7 @@ import { ask, awake, out, people, settings } from "./state.ts";
 import { there } from "./there.ts";
 import type { Line } from "../shared/types.ts";
 
-const SCALE = 2, LEFT = 30, GAP = 8, LINE = 32;
+const SCALE = 2, LEFT = 30, GAP = 8, SIDE = 20, LINE = 32;
 
 export class Perch {
     /** What it stands on is right under this. */
@@ -54,7 +54,7 @@ export class Perch {
         body.grab.setAttribute("aria-label", peeks ? "Show mascot" : `Pet ${p.name}`);
         const at = Math.max(LEFT, body.half);
         body.stand(this.el, at, peeks ? body.high - body.brow : 1, SCALE);
-        this.beside.style.paddingLeft = `${Math.ceil(at + body.half + GAP)}px`;
+        this.beside.style.paddingLeft = `${Math.ceil(at + body.half + SIDE)}px`;
         return Math.ceil(peeks ? body.brow : body.high) - LINE + GAP;
     }
     private comes(): Body {
