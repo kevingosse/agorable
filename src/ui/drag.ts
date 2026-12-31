@@ -15,6 +15,8 @@ import { bridge, settings } from "./state.ts";
 export interface Spot { el: Element | null; says: string; act(): void }
 /** what: which conversation is carried. at: what's under the pointer, or null outside of the window. */
 type Takes = (what: string, at: Element | null, e: { clientX: number; clientY: number }) => Spot | null;
+/** What dropping it means to whoever is picked up there, where it means nothing else. held: whether it's in the hand, over this window. */
+export interface Own { spot: Takes; held(is: boolean): void }
 const all: Takes[] = [];
 export const takes = (fn: Takes): void => { all.push(fn); };
 
@@ -27,15 +29,16 @@ function aim(to: Spot | null): void {
     if (to?.el !== spot?.el) { spot?.el?.classList.remove("takes"); to?.el?.classList.add("takes"); }
     spot = to;
 }
+const under = (x: number, y: number): Element | null => (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null);
 /** What it would mean to drop it there. */
 function over(what: string, x: number, y: number): Spot | null {
-    const at = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null;
+    const at = under(x, y);
     for (const fn of all) { const to = fn(what, at, { clientX: x, clientY: y }); if (to) return to; }
     return null;
 }
 
 /** who: what it looks like. shown: its body, when that's what is picked up. It isn't there while it's in the hand. */
-export function lifts(el: HTMLElement, what: string, who: () => Who, shown?: () => Body): void {
+export function lifts(el: HTMLElement, what: string, who: () => Who, shown?: () => Body, own?: Own): void {
     el.addEventListener("pointerdown", (down) => {
         const b = (down.target as Element).closest("button");
         if (down.button !== 0 || (b && b !== el)) return;
@@ -53,6 +56,7 @@ export function lifts(el: HTMLElement, what: string, who: () => Who, shown?: () 
                 body.stand(hand, 0, 0, settings.size);
                 body.acting.dragStart(t);
                 if (its) its.style.visibility = "hidden";
+                own?.held(true);
                 bridge.desk("lift", { who: what });
             }
             const b = body!, feet = { x, y: y + b.tall * 0.55 }, x0 = b.half + 6, x1 = innerWidth - x0, y0 = b.tall + 6, y1 = innerHeight - 4;
@@ -60,6 +64,7 @@ export function lifts(el: HTMLElement, what: string, who: () => Who, shown?: () 
             if (past > LETS_GO) {
                 out = true;
                 aim(null);
+                own?.held(false);
                 b.leave();
                 hand.remove();
                 document.body.animate([{ transform: `translate(${-sx * 4}px, ${-sy * 4}px)` }, { transform: `translate(${sx * 2}px, ${sy * 2}px)` }, { transform: "none" }], { duration: 240, easing: "ease-out" });
@@ -72,7 +77,7 @@ export function lifts(el: HTMLElement, what: string, who: () => Who, shown?: () 
             last = { x, y, t };
             hand.style.translate = `${cx}px ${cy}px`;
             // (where it's already, there's nothing to say)
-            const here = pulls ? null : over(what, x, y), to = pulls ? { el: null, says: "Out on the desktop", act: () => {} } : here?.el || !its ? here : null;
+            const here = pulls ? null : over(what, x, y), to = pulls ? { el: null, says: "Out on the desktop", act: () => {} } : (here?.el || !its ? here : null) ?? own?.spot(what, under(x, y), e) ?? null;
             if (to?.says !== spot?.says) fill(says, to?.says ?? "");
             aim(to);
             // (over its head, that's higher while it strains, or under its feet when that would be out of the window; never past its sides)
@@ -99,6 +104,7 @@ export function lifts(el: HTMLElement, what: string, who: () => Who, shown?: () 
             hand.remove();
             bridge.desk("cancel", { who: what });
             if (drop) to?.act();
+            own?.held(false);
         };
         const up = (e: PointerEvent): void => { move(e); end(true, e); }, cancel = (): void => end(false), key = (e: KeyboardEvent): void => { if (e.key === "Escape" && hand) { e.preventDefault(); e.stopPropagation(); end(false); } };
         window.addEventListener("pointermove", move);

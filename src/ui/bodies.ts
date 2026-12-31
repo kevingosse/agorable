@@ -257,11 +257,11 @@ export class Body {
     }
     private settles(t: number): void { if (this.doing) this.acting.setExpression(MOODS[this.doing], Math.max(t, this.felt), { hold: this.doing === "thinking" }); }
     /** It said something, and feels like that about it. After a while its face is that of what it's up to again. */
-    feels(mood: string): void {
+    feels(mood: string, seconds = 10): void {
         const t = now();
         if (this.doing === "asleep") return;
         this.acting.setExpression(mood, t);
-        this.felt = t + 10;
+        this.felt = t + seconds;
         this.settles(t);
         this.changed();
     }
@@ -271,6 +271,8 @@ export class Body {
     play(gesture: Gesture | null): void { if (gesture && this.here) this.acting.play(gesture, now()); }
     talk(seconds: number): void { this.acting.talk(now(), seconds); }
     boop(): void { this.acting.boop(now()); }
+    /** The user pets it. Whoever sleeps or needs somebody keeps the face it has. */
+    pet(): void { this.boop(); if (this.doing && !SIGN[this.doing]) this.feels("love", 2.5); }
     /** Its eyes on a point of the page, however far that is, and on nothing else in the meantime. */
     look(x: number, y: number, seconds = 1.6): void { this.watches = { x, y, until: now() + seconds }; }
     private eyes(t: number): void {

@@ -7,6 +7,7 @@
 
 import type { Body, Who } from "./bodies.ts";
 import type { Box } from "./composer.ts";
+import type { Own } from "./drag.ts";
 import type { Items, Where } from "./dom.ts";
 import type { Person } from "./state.ts";
 import type { ExtensionInfo, Line, RoomInfo, SourceInfo } from "../shared/types.ts";
@@ -21,7 +22,7 @@ export interface There {
     card?(): void;
     personMenu?(p: Person): Items;
     /** Its picture can be picked up there: see drag.ts. */
-    lifts?(el: HTMLElement, what: string, who: () => Who, shown?: () => Body): void;
+    lifts?(el: HTMLElement, what: string, who: () => Who, shown?: () => Body, own?: Own): void;
     /** What a room is, and who's in it. */
     room?(r: RoomInfo): void;
     /** Somewhere else that models can come from: to be added, or changed. */

@@ -381,6 +381,10 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
 /* (whoever stands on the box is higher than this line: see --clear) */
 .perch { position: relative; z-index: 1; height: 0; clip-path: inset(-300px -100vw -20px); transition: clip-path 0s .18s; } .perch .body-grab { pointer-events: auto; cursor: pointer; }
 .perch > .body { transition: top .18s cubic-bezier(.2, .8, .4, 1); } .perch.peeks { clip-path: inset(-300px -100vw 0); transition: none; }
+.perch.held > .body { transition: none; } .perch > .ghost { opacity: .45; } .perch > .ghost .body-grab { pointer-events: none; }
+.may-hide { position: relative; } .composer.may-hide { box-shadow: inset 0 0 0 1.5px var(--a-line); } .may-hide > :not(.hide-here) { opacity: .12; }
+.composer.takes { border-radius: 13px; box-shadow: inset 0 0 0 2px var(--a-line); }
+.hide-here { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--a-text); font-size: 13.5px; font-weight: 500; pointer-events: none; }
 .now-line b { font-weight: 500; color: var(--t1); }
 .now-line .dots3 { flex: none; color: var(--a-text); } .since { flex: none; color: var(--t3); font-variant-numeric: tabular-nums; }
 .now-behind { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

@@ -108,7 +108,7 @@ test("for as long as it's at its turn, that can be seen, and how long that has b
     } finally { await t.close(); }
 });
 
-test("whoever's written to stands on the box, or peeks from behind it after a click; and has the face that goes with its words", async () => {
+test("whoever's written to stands on the box, or peeks from behind it once it's dropped there; and has the face that goes with its words", async () => {
     const t = await start(), { page } = t;
     try {
         const boo = await t.call("hatch", { name: "Boo", species: "obol", coat: "taupe" }), say = (text: string, mood?: string): string => `!tool say ${JSON.stringify({ text, mood })}`;
@@ -128,17 +128,51 @@ test("whoever's written to stands on the box, or peeks from behind it after a cl
         assert.ok(Math.abs(it.y + it.height - box.y) < 8, `${it.y + it.height} on ${box.y}`);
         assert.ok(it.x + it.width <= line.x + 3 && it.x + it.width < last.x + 20 && last.y + last.height < it.y, JSON.stringify({ it, line, last }));
 
-        // A click, and it only looks over the edge: what's under that isn't in front of the box. It doesn't move there.
-        const top = { position: { x: it.width / 2, y: 9 } }, up = (): Promise<boolean> => page.locator(".perch").evaluate((el) => !el.classList.contains("peeks"));
-        await page.click(".perch .body-grab", top);
-        await t.has((all) => all.settings.perch === "peeks");
-        await until(async () => { const { y } = await at(".perch .body-grab"); return y < box.y - 12 && y > it.y + 20; });
+        // A click pets it, and it's still there.
+        const drawn = (): Promise<string> => page.locator(".perch canvas").evaluate((c) => (c as HTMLCanvasElement).toDataURL()), mine = { x: it.x + it.width / 2, y: it.y + it.height / 2 };
+        const reds = (): Promise<number> => page.locator(".perch canvas").evaluate((c) => { const d = (c as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, 80, 76).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i]! > 190 && d[i + 1]! < 80 && d[i + 2]! < 120) n++; return n; });
+        assert.equal(await reds(), 0);
+        await page.mouse.click(mine.x, mine.y);
+        await until(async () => await reds() > 10);
         assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA", "what's typed next goes where it did");
-        assert.ok(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)!.closest(".composer"), { x: it.x + it.width / 2, y: box.y + 6 }));
-        const drawn = (): Promise<string> => page.locator(".perch canvas").evaluate((c) => (c as HTMLCanvasElement).toDataURL()), first = await drawn();
+        await until(async () => await reds() === 0);
+        assert.equal((await t.call("snapshot")).settings.perch, "up");
+
+        // In the hand, the box says that it can hide there. Dropped anywhere else, it's back where it stood.
+        const carry = async (x: number, y: number, from = mine): Promise<void> => { await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(x, y, { steps: 5 }); await page.waitForSelector(".hand .body canvas"); };
+        await carry(mine.x + 200, mine.y - 60);
+        await page.waitForSelector(".composer.may-hide:not(.takes) >> text=Hide here");
+        assert.equal(await page.locator(".perch.peeks .ghost canvas").count(), 1);
+        await page.mouse.up();
+        await page.waitForSelector(".hide-here", { state: "detached" });
+        assert.ok(Math.abs((await at(".perch .body-grab")).y - it.y) < 2 && await page.locator(".perch.peeks, .ghost, .may-hide").count() === 0);
+
+        // Dropped there, it only looks over the edge: what's under that isn't in front of the box. It doesn't move there.
+        const peeking = async (): Promise<void> => { await t.has((all) => all.settings.perch === "peeks"); await until(async () => { const { y } = await at(".perch.peeks .body-grab"); return y < box.y - 12 && y > it.y + 20; }); };
+        const stands = async (): Promise<void> => { await t.has((all) => all.settings.perch === "up"); await until(async () => await page.locator(".perch.peeks").count() === 0 && Math.abs((await at(".perch .body-grab")).y - it.y) < 2); };
+        await carry(mine.x + 200, box.y + box.height / 2);
+        await page.waitForSelector(".composer.takes");
+        await page.mouse.up();
+        await peeking();
+        assert.equal(await page.locator(".takes, .may-hide, .ghost, .hand").count(), 0);
+        assert.ok(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)!.closest(".composer"), { x: mine.x, y: box.y + 6 }));
+        const first = await drawn();
         for (let i = 0; i < 12; i++) { await page.waitForTimeout(100); assert.equal(await drawn(), first); }
-        await page.click(".perch .body-grab", top);
-        await until(async () => await up() && Math.abs((await at(".perch .body-grab")).y - it.y) < 2);
+
+        // A click brings it back, and so does pulling it out. Dropped on the box again, it stays behind it.
+        const head = { x: mine.x, y: box.y - 9 };
+        await page.mouse.click(head.x, head.y);
+        await stands();
+        await t.call("set", { perch: "peeks" });
+        await peeking();
+        await carry(mine.x + 200, box.y + box.height / 2, head);
+        assert.equal(await page.locator(".may-hide, .takes").count(), 0);
+        await page.mouse.up();
+        await page.waitForSelector(".hand", { state: "detached" });
+        await peeking();
+        await carry(mine.x + 200, mine.y - 60, head);
+        await page.mouse.up();
+        await stands();
 
         // The same from its menu. In the settings, it can also be gone, and then the menu brings it back.
         await page.click(".perch .body-grab", { button: "right" });
