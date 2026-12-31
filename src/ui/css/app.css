@@ -379,7 +379,8 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
 .ask-bar + .now-line:empty { display: none; }
 .now-line { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 2px 6px; color: var(--t2); font-size: 13px; }
 /* (whoever stands on the box is higher than this line: see --clear) */
-.perch { position: relative; z-index: 1; height: 0; } .perch .body-grab { pointer-events: auto; cursor: pointer; }
+.perch { position: relative; z-index: 1; height: 0; clip-path: inset(-300px -100vw -20px); transition: clip-path 0s .18s; } .perch .body-grab { pointer-events: auto; cursor: pointer; }
+.perch > .body { transition: top .18s cubic-bezier(.2, .8, .4, 1); } .perch.peeks { clip-path: inset(-300px -100vw 0); transition: none; }
 .now-line b { font-weight: 500; color: var(--t1); }
 .now-line .dots3 { flex: none; color: var(--a-text); } .since { flex: none; color: var(--t3); font-variant-numeric: tabular-nums; }
 .now-behind { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

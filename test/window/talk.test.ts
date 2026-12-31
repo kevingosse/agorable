@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
+import { until } from "../help.ts";
 import { start } from "./help.ts";
 
 suite("talk", { concurrency: 3 }, () => {
@@ -107,7 +108,7 @@ test("for as long as it's at its turn, that can be seen, and how long that has b
     } finally { await t.close(); }
 });
 
-test("whoever's written to stands on the box, till the user hides it; and has the face that goes with its words", async () => {
+test("whoever's written to stands on the box, or peeks from behind it after a click; and has the face that goes with its words", async () => {
     const t = await start(), { page } = t;
     try {
         const boo = await t.call("hatch", { name: "Boo", species: "obol", coat: "taupe" }), say = (text: string, mood?: string): string => `!tool say ${JSON.stringify({ text, mood })}`;
@@ -127,18 +128,28 @@ test("whoever's written to stands on the box, till the user hides it; and has th
         assert.ok(Math.abs(it.y + it.height - box.y) < 8, `${it.y + it.height} on ${box.y}`);
         assert.ok(it.x + it.width <= line.x + 3 && it.x + it.width < last.x + 20 && last.y + last.height < it.y, JSON.stringify({ it, line, last }));
 
-        await page.click(".perch .body-grab");
-        await page.waitForSelector(".card");
-        await page.click(".perch .body-grab");
-        await page.waitForSelector(".card", { state: "detached" });
+        // A click, and it only looks over the edge: what's under that isn't in front of the box. It doesn't move there.
+        const top = { position: { x: it.width / 2, y: 9 } }, up = (): Promise<boolean> => page.locator(".perch").evaluate((el) => !el.classList.contains("peeks"));
+        await page.click(".perch .body-grab", top);
+        await t.has((all) => all.settings.perch === "peeks");
+        await until(async () => { const { y } = await at(".perch .body-grab"); return y < box.y - 12 && y > it.y + 20; });
+        assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA", "what's typed next goes where it did");
+        assert.ok(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)!.closest(".composer"), { x: it.x + it.width / 2, y: box.y + 6 }));
+        const drawn = (): Promise<string> => page.locator(".perch canvas").evaluate((c) => (c as HTMLCanvasElement).toDataURL()), first = await drawn();
+        for (let i = 0; i < 12; i++) { await page.waitForTimeout(100); assert.equal(await drawn(), first); }
+        await page.click(".perch .body-grab", top);
+        await until(async () => await up() && Math.abs((await at(".perch .body-grab")).y - it.y) < 2);
+
+        // The same from its menu. In the settings, it can also be gone, and then the menu brings it back.
         await page.click(".perch .body-grab", { button: "right" });
         await page.click(".menu-item:has-text('Hide mascot')");
+        await t.has((all) => all.settings.perch === "peeks");
+        await t.call("set", { perch: "off" });
         await page.waitForSelector(".perch .body", { state: "detached" });
-        await t.has((all) => all.settings.perch === false);
         assert.equal((await at(".now-line")).x, box.x, "nothing makes room for it any more");
         await page.click('.head [aria-label="More"]');
         await page.click(".menu-item:has-text('Show mascot')");
-        await page.waitForSelector(".perch .body canvas");
+        await page.waitForSelector(".perch:not(.peeks) .body canvas");
         // (a chat has no portraits, and nobody stands there)
         assert.equal(await page.locator(".perch").count(), 1);
         assert.deepEqual(t.errors, []);

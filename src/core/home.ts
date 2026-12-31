@@ -119,7 +119,11 @@ export class Home {
     trusts(folder: string): boolean { return (readJson<string[]>(path.join(this.root, "trusted.json")) ?? []).includes(path.resolve(folder)); }
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
-    settings(): Settings { return { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", configs: {}, tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, perch: true, askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) }; }
+    settings(): Settings {
+        const s: Settings = { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", configs: {}, tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) };
+        // (0.3.3 only knew whether it's there)
+        return typeof s.perch === "boolean" ? { ...s, perch: s.perch ? "up" : "peeks" } : s;
+    }
     saveSettings(s: Settings): void { writeJson(path.join(this.root, "agorable.json"), s); }
 
     up(): Record<string, Up> { return readJson<Record<string, Up>>(path.join(this.root, "awake.json")) ?? {}; }

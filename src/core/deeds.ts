@@ -199,6 +199,7 @@ const PLACE: Record<"out", Field<{ out: boolean }>> = {
 };
 
 const ofChats = (a: Agora, s: Settings): On => ({ harness: s.chatsOn || a.usual, model: s.chatsModel, effort: s.chatsEffort });
+const PERCH: Record<Settings["perch"], string> = { up: "Standing", peeks: "Peeking", off: "Hidden" };
 const SIZES: Record<string, string> = { 2: "Small", 3: "Medium", 4: "Big" };
 const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     look: { about: "light or dark", free: true, choices: () => ({ system: "As the system", light: "Light", dark: "Dark" }), as: (v) => one(["system", "light", "dark"], v) },
@@ -206,7 +207,7 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     order: { about: 'the parts of that list, from the top, as in "Assistants, Rooms, Chats". What isn\'t said comes after', free: true, as: (v, { a }) => inOrder(a, v), show: (v: string[], a) => { const is = parts(a); return list(arranged(v, Object.keys(is)).map((x) => is[x]!)); } },
     title: { about: "what this Agorable is called, when there are several on this computer", free: true, as: line(24) },
     owl: { about: "the colour of the owl on its icon", free: true, choices: () => Object.keys(OWLS), as: (v) => one(Object.keys(OWLS), v) },
-    perch: { about: "whether an assistant's mascot stands on the box where the user writes to it", free: true, as: yes, show: truth("yes", "no") },
+    perch: { about: "an assistant's mascot, on the box where the user writes to it: whole, only looking over its edge from behind, or not there", free: true, choices: () => PERCH, as: (v) => one(PERCH, v) },
     sound: { about: "whether there's a sound when the user is told something", free: true, as: yes, show: truth("yes", "no") },
     visits: { about: "how the user is told: whoever has something for them comes out on their desktop, says it and goes back in, or it's a notification of the system", free: true, as: yes, show: truth("the mascots", "the system") },
     tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's for them", all: "Everything", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v), show: (v: Settings["tell"]) => ({ mine: "for me", all: "all", nothing: "none" })[v] },

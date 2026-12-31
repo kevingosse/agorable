@@ -65,12 +65,15 @@ export interface Acting extends Director {
     moving: boolean;
     /** Of its walk: 1 is once with each leg. */
     step: number;
+    /** It doesn't move at all: only its face says what it's up to. */
+    calm: boolean;
 }
 class Actor extends C.Director implements Acting {
     private turn = { from: 0, to: 0, t0: -9 };
     moving = false;
     step = 0;
     private rests = "neutral";
+    calm = false;
 
     override setExpression(name: string, t: number, o?: { fresh?: boolean; hold?: boolean }): void {
         if (o?.hold || (C.EXPR[name] as { rest?: boolean } | undefined)?.rest) this.rests = name;
@@ -83,7 +86,7 @@ class Actor extends C.Director implements Acting {
     }
     override pose(t: number): Pose {
         // (one picture for each thing that lasts, as it is once it has settled)
-        if (less.matches) { const p = C.feel(this.rests, 0); return { ...p, emoteK: p.emote ? 1 : 0, emoteAge: 1.3, blink: false }; }
+        if (less.matches || this.calm) { const p = C.feel(this.rests, 0); return { ...p, emoteK: p.emote && !this.calm ? 1 : 0, emoteAge: 1.3, blink: false }; }
         const p = super.pose(t), at = this.heading(t);
         if (p.hidden || Math.abs(at) <= 0.03 || this.dragAt(t)) return p;
         Object.assign(p, C.spinView(at));
@@ -226,6 +229,8 @@ export class Body {
     get tall(): number { return -this.mascot.top * this.k; }
     /** The same from the ground, for one that floats. */
     get high(): number { return ((this.mascot.float ?? 0) - this.mascot.top) * this.k; }
+    /** From its top to right under its eyes. */
+    get brow(): number { return (this.mascot.eyeY + 3 - this.mascot.top) * this.k; }
     get half(): number { return this.mascot.halfWidth * this.k; }
     /** Whether that point of the page is on it, or next to it by one of its pixels. */
     holds(x: number, y: number): boolean {
@@ -281,7 +286,7 @@ export class Body {
     draw(t = now()): void {
         // (another screen, or a zoom)
         if (this.sized !== ratio()) return this.scaleTo(this.scale);
-        const still = less.matches;
+        const still = less.matches || this.acting.calm;
         if (!still) this.eyes(t);
         C.useMascot(this.mascot);
         frame.clear();

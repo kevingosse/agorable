@@ -257,7 +257,7 @@ export function personMenu(p: Person): Items {
         p.live.terminal && !(here && kind === "terminal") ? { label: "Terminal", icon: "prompt", act: () => terminal(p.id) } : null,
         here && kind === "terminal" ? { label: "Conversation", icon: "chat", act: () => terminal(p.id, false) } : null,
         outItem(p.id),
-        here && kind === "talk" && !(p.id in out) ? { label: settings.perch ? "Hide mascot" : "Show mascot", icon: "mascot", act: () => ask.set({ perch: !settings.perch }) } : null,
+        here && kind === "talk" && !(p.id in out) ? { label: settings.perch === "up" ? "Hide mascot" : "Show mascot", icon: "mascot", act: () => ask.set({ perch: settings.perch === "up" ? "peeks" : "up" }) } : null,
         "-",
         up ? { label: "Put to sleep", icon: "moon", act: () => ask.rest(p.id) } : { label: "Wake up", icon: "sun", act: () => ask.wake(p.id) },
         up ? { label: "Stop now", icon: "stop", act: () => ask.stop(p.id) } : null,

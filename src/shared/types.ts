@@ -349,8 +349,8 @@ export interface Settings {
     offers: boolean;
     /** How big they are on the desktop: of the screen, for each of their own pixels. */
     size: number;
-    /** An assistant stands on the box where the user writes to it. */
-    perch: boolean;
+    /** An assistant stands on the box where the user writes to it, or only looks over its edge from behind, or isn't there. */
+    perch: "up" | "peeks" | "off";
     /** The keys that ask something from any program: "Ctrl+Space" (see keys.ts). Empty: none. */
     askKeys: string;
 }
