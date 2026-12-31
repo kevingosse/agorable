@@ -309,7 +309,7 @@ function dressTray(a: Agora): void {
     trayWas = now;
     tray.setImage(owl(32, unread, a.settings.owl));
     tray.setToolTip(`${a.settings.title || "Agorable"}: ${s.length ? `${s.length} awake` : "everybody's asleep"}`);
-    tray.setContextMenu(Menu.buildFromTemplate([
+    const menu = Menu.buildFromTemplate([
         { label: `Open ${a.settings.title || "Agorable"}`, click: () => front() }, { type: "separator" },
         // (one that makes the window unreadable has to be turned off from somewhere else)
         ...looks.map((x) => ({ label: `Turn off ${x.name}`, click: () => a.turnExtension(x.id, false) })), ...(looks.length ? [{ type: "separator" as const }] : []),
@@ -317,7 +317,9 @@ function dressTray(a: Agora): void {
         ...s.slice(0, 20).map((p) => ({ label: `${p.name}: ${afterwards(p.live.line)}`.slice(0, 70), click: () => front(p.id) })), ...(s.length ? [{ type: "separator" as const }] : []),
         ...away, ...(away.length ? [{ type: "separator" as const }] : []),
         { label: "Restart", click: () => { if (sure("Restart", a.cut())) void makesWay(); } }, { label: "Quit", click: () => app.quit() },
-    ]));
+    ]);
+    // (it may have been told to quit while that was made)
+    tray?.setContextMenu(menu);
 }
 /** The first time, it isn't obvious that closing the window left everybody at work. */
 function stillThere(a: Agora): void {
