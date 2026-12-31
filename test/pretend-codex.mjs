@@ -87,7 +87,18 @@ if (args.includes("--remote")) {
 // (each thread in a file of its own: several of these run at once, and one that's half written can't be read)
 const people = new Set(), fileOf = (id) => path.join(sessions, `${id}.json`), known = (id) => (fs.existsSync(fileOf(id)) ? JSON.parse(fs.readFileSync(fileOf(id), "utf8")) : null), open = new Map(), theirs = new Set(), others = [];
 let thread = null, turn = null, asked = 0, its = null;
-const tell = (method, params) => { for (const p of people) if (p.in && !p.deaf.includes(method)) p.send({ method, params: { threadId: thread, ...params } }); };
+/** What it has done, as it can be read there: all that's over, in that order, and the turns. And what it's at. */
+const done = [], turns = [], at = new Map();
+const tell = (method, params) => {
+    const { turnId, item: i, turn: t } = params;
+    if (method === "item/started") at.set(i.id, { turnId, item: { ...i } });
+    if (method === "item/agentMessage/delta") at.get(params.itemId).item.text += params.delta;
+    if (method === "item/completed") { at.delete(i.id); done.push({ turnId, item: i }); }
+    if (method === "turn/started") turns.push({ id: t.id, status: "inProgress", items: [] });
+    if (method === "turn/completed") Object.assign(turns.find((x) => x.id === t.id) ?? {}, { ...t, items: [] });
+    tells(method, params);
+};
+const tells = (method, params) => { for (const p of people) if (p.in && !p.deaf.includes(method)) p.send({ method, params: { threadId: thread, ...params } }); };
 /** Asks everybody, and the first answer counts. */
 function ask(method, params) {
     const id = asked++;
@@ -97,6 +108,7 @@ function ask(method, params) {
     });
 }
 const item = (over, what) => tell(over ? "item/completed" : "item/started", { turnId: turn, item: what });
+const both = (what) => { item(false, what); item(true, what); };
 const tool = (x, status) => (x.ours ? { type: "mcpToolCall", id: x.id, server: "agorable", tool: x.name, arguments: x.input, status } : x.run !== undefined ? { type: "commandExecution", id: x.id, command: `/bin/zsh -lc '${x.run}'`, cwd: process.cwd(), commandActions: [{ type: "unknown", command: x.run }], status } : { type: "fileChange", id: x.id, status, changes: [{ path: path.resolve(x.write), kind: { type: "add" }, diff: `${x.text}\n` }] });
 const over = (status, error = null) => { const id = turn; turn = null; tell("turn/completed", { turn: { id, status, error, items: [] } }); };
 let mcp = null, named = false, first = true, runsOn = null, naming;
@@ -107,7 +119,7 @@ const make = () => pretend({
     model: () => from(runsOn),
     joins: true, together: true, open: true, deafened: true,
     async hook(what, x = {}) {
-        if (what === "step") { const all = others.splice(0); for (const t of all) item(false, { type: "functionCallOutput", id: randomUUID(), name: "agorable_message", namespace: null, output: t }); return all; }
+        if (what === "step") { const all = others.splice(0); for (const t of all) both({ type: "functionCallOutput", id: randomUUID(), name: "agorable_message", namespace: null, output: t }); return all; }
         if (what === "tool") item(false, tool(x, "inProgress"));
         if (what === "tool-over") item(true, tool(x, "completed"));
         if (what === "tool-refused") item(true, tool(x, "declined"));
@@ -121,7 +133,7 @@ const make = () => pretend({
         if (user !== undefined) {
             if (!named && first) naming = setTimeout(() => tell("thread/name/updated", { threadName: user.split("\n")[0] }), 50);
             first = false;
-            item(false, theirs.delete(user) ? { type: "functionCallOutput", id: randomUUID(), name: "agorable_message", namespace: null, output: user } : { type: "userMessage", id: randomUUID(), content: [{ type: "text", text: user, text_elements: [] }] });
+            both(theirs.delete(user) ? { type: "functionCallOutput", id: randomUUID(), name: "agorable_message", namespace: null, output: user } : { type: "userMessage", id: randomUUID(), content: [{ type: "text", text: user, text_elements: [] }] });
         }
         if (title !== undefined) { clearTimeout(naming); tell("thread/name/updated", { threadName: title }); }
         const said = text ?? half;
@@ -164,8 +176,13 @@ async function answer(who, { id, method, params: p, result }) {
         its = await make();
         return say({ thread: { id: thread, name: null }, sandbox: { type: "workspaceWrite" }, model: p.model ?? "gpt-7-sol", reasoningEffort: p.config?.model_reasoning_effort ?? "medium" });
     }
-    if (method === "thread/resume") { say({ thread: { id: thread } }); for (const { ask } of open.values()) who.send(ask); return; }
+    // (whoever comes is told what it's at now, and asked again what it has asked. But told how to go on, it begins anew)
+    if (method === "thread/resume") { if (p.config) journal({ anew: true }); say({ thread: { id: thread } }); for (const x of at.values()) if (x.turnId === turn) who.send({ method: "item/started", params: { threadId: thread, ...x } }); for (const { ask } of open.values()) who.send(ask); return; }
+    if (method === "thread/loaded/list") return say({ data: thread ? [thread] : [], nextCursor: null });
     if (p.threadId !== thread) return no("thread not found");
+    // (a page is never longer than that)
+    if (method === "thread/items/list") { const all = done.toReversed(), from = Number(p.cursor ?? 0), to = from + Math.min(p.limit, 3); return say({ data: all.slice(from, to), nextCursor: to < all.length ? String(to) : null }); }
+    if (method === "thread/turns/list") return say({ data: turns.toReversed().slice(0, p.limit), nextCursor: null });
     const keep = (name) => { fs.mkdirSync(sessions, { recursive: true }); fs.writeFileSync(fileOf(thread), JSON.stringify({ ...known(thread), ...(name ? { name } : {}) })); };
     if (method === "thread/name/set") { named = true; keep(p.name); return say({}); }
     if (method === "thread/inject_items") { keep(); return say({}); }

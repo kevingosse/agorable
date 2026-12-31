@@ -19,7 +19,7 @@ its own, and a face.
 - Pictures and files, given to them or shown by them.
 - What you can do in the window, you can ask an assistant for: "tell me every weekday at half past seven which plants need water", "I'd like somebody for the taxes". What matters is shown to you first, and you say yes or no.
 - Something to do at a set time, every morning or on Fridays: an assistant wakes up for it. If the computer was off by then, it's done once it's on again.
-- Agorable stays next to the clock when its window is closed, and those who were awake go on where they were after a restart.
+- Agorable stays next to the clock when its window is closed. Whoever is awake goes on while it's updated or restarted, and for a few minutes when it has crashed. Only quitting it stops them, and the next time they go on where they were.
 - The `agorable` command, for your own scripts.
 - Extensions: a page of your own in a tab, in its own window or beside what's said in a room, something to see at a glance, in the window or next to the clock, a panel beside a conversation, another way to see a room, a line above the box, rows in the list, more that the search finds, another look, new mascots and places for rooms, new things that assistants can do, answers that are drawn instead of told. You ask an assistant for it, it makes it, and nothing is on before you've seen what it wants and said yes.
 - One that you had before, in a folder with instructions (a `CLAUDE.md`, an `AGENTS.md`) and a memory of its own, moves in as it is. A new one that begins to work in a folder starts with what Claude Code or Grok has learned about it.
@@ -40,6 +40,10 @@ npm start
 
 `npm run package` makes an installer for Windows, or a package for macOS or Linux, in `release`. Each one is made on the system
 that it's for. They aren't signed, so the system warns about them the first time.
+
+On Windows, nobody has to stop working for a newer version: run its installer, and they go on meanwhile.
+`Agorable-<version>-windows-x64.exe /S --force-run` does that without a word and opens Agorable again, so an assistant can do
+it too (in Git Bash it's `//S`). If it was started with `npm start`, it's `npm run build` and then `agorable restart`.
 
 It was only tried on Windows so far. It's meant to work on macOS and Linux too, but nobody has checked.
 
@@ -77,7 +81,7 @@ says how a mascot is drawn: a fox, from its ears to its tail.
 | | |
 |---|---|
 | `src/core` | Who's there, who's awake, what's said. It knows nothing about Electron, or about windows |
-| `src/host` | The process that holds the terminals |
+| `src/host` | The process that holds the terminals. It's still there while Agorable is replaced |
 | `src/app` | The Electron app: its window, and what that window may ask for |
 | `src/ui` | What's in the window |
 | `resources` | What comes with the app: the `agorable` command, and what extensions are made with |

@@ -26,6 +26,7 @@
 //   extensions.json                  which ones are on, and what the user agreed to
 //   trusted.json                     the folders where the user has agreed that programs work, for those that don't remember it
 //   door.json                        how the "agorable" command gets in, while Agorable runs
+//   keeper.json                      how Agorable gets back in to those who go on without it, when it's started again
 //   run/                             what the programs behind the assistants need while they run
 //   programs/<id>/                   what one of those programs keeps, when it isn't to use the user's own settings
 //   problems.txt                     what went wrong in Agorable itself, if anything did
@@ -94,13 +95,13 @@ export class Home {
 
     /** What no assistant may read: what others are started with, the way in for programs, and the folder with what each one's program
      *  needs, where the key that it speaks with may be (not all of them take that from their environment). */
-    get hidden(): string[] { return [...["allowed.json", "door.json", "keys.json"].map((f) => path.join(this.root, f)), this.run]; }
+    get hidden(): string[] { return [...["allowed.json", "door.json", "keeper.json", "keys.json"].map((f) => path.join(this.root, f)), this.run]; }
     saveDoor(door: { url: string; key: string } | null): void {
         const file = path.join(this.root, "door.json");
         if (door) fs.writeFileSync(file, JSON.stringify(door), { mode: 0o600 }); else fs.rmSync(file, { force: true });
     }
     /** The files that no assistant may write in, wherever it works. */
-    get guarded(): string[] { return ["agorable.json", "keys.json", "allowed.json", "seen.json", "looked.json", "models.json", "awake.json", "waiting.json", "door.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
+    get guarded(): string[] { return ["agorable.json", "keys.json", "allowed.json", "seen.json", "looked.json", "models.json", "awake.json", "waiting.json", "door.json", "keeper.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
     /** What an assistant can't write in its own folder either: who it is, and what was said to it. */
     recordsOf(id: string): string[] { return ["assistant.json", "talk.jsonl", "mail.json"].map((f) => path.join(this.folderOf(id), f)); }
     private allowed(): Record<string, Allowed & Partial<Runs>> { return readJson<Record<string, Allowed & Partial<Runs>>>(path.join(this.root, "allowed.json")) ?? {}; }

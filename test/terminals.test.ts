@@ -26,7 +26,7 @@ test("one that's ended is told, so it has the time to end what it has started", 
 });
 
 test("one that ends by itself leaves nothing behind, and one that can't be started says so", { skip: process.platform !== "win32" }, async () => {
-    const p = port(), t = new Terminals(() => p), below = (): number => Number(execFileSync("powershell", ["-NoProfile", "-Command", `@(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${p.pid}').Count`], { encoding: "utf8" }));
+    const p = port(), t = new Terminals(() => p), below = (): number => Number(execFileSync("powershell", ["-NoProfile", "-Command", `@(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${p.pid()}').Count`], { encoding: "utf8" }));
     try {
         const stays = run(t, "stays", "console.log('here'); setInterval(() => {}, 1000)");
         await stays.shows("here");
@@ -50,7 +50,7 @@ test("whatever was still starting when it all closes doesn't go on by itself", a
             await new Promise<void>((r) => p.listen(() => r()));   // (it's there)
             p.post({ t: "open", id: "one", launch: { file: process.execPath, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(dir)} + "/" + process.pid, ""); setInterval(() => {}, 1000)`], cwd: dir, env: process.env as Record<string, string> }, cols: 80, rows: 30 });
             await new Promise((r) => setTimeout(r, ms));
-            const over = new Promise<void>((r) => p.lost(r));
+            const over = new Promise<void>((r) => p.lost(() => r()));
             p.post({ t: "close" });
             await over;
         }));

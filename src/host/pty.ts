@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The terminals, in a process of their own: what goes on in there never slows the window down, and if this one fails the
-// window is still there to say so.
+// The terminals themselves, in the keeper (see keeper.ts), which is a process of its own: what goes on in there never slows the
+// window down, and if that one fails the window is still there to say so.
 //
 // Each terminal is also drawn here, unseen. That's how a question on its screen can be read, and how the window can show
 // one that has been running for hours: it's given the screen as it is, then what follows.
@@ -12,6 +12,9 @@ import addon from "@xterm/addon-serialize";
 import headless from "@xterm/headless";
 import * as pty from "node-pty";
 import type { FromHost, ToHost } from "../core/terminals.ts";
+
+/** What's about one of them. */
+type About = Extract<ToHost, { t: "open" | "write" | "size" | "look" | "watch" | "kill" }>;
 
 const HISTORY = 5000;   // lines
 const NEW = 3000;       // ms
@@ -45,7 +48,8 @@ async function gone(p: pty.IPty, code: number): Promise<number> {
     return agent.exitCode;
 }
 
-export function host(send: (m: FromHost) => void): (m: ToHost) => void {
+/** open: those that are there. */
+export function host(send: (m: FromHost) => void): { tell(m: About): void; open(): string[] } {
     const all = new Map<string, One>();
     // (one that was still starting, or that doesn't listen, would go on after this process, and nobody would know)
     process.on("exit", () => {
@@ -85,9 +89,8 @@ export function host(send: (m: FromHost) => void): (m: ToHost) => void {
         return lines.join("\n").trimEnd();
     }
 
-    return (m) => {
+    const tell = (m: About): void => {
         if (m.t === "open") return open(m);
-        if (m.t === "close") process.exit();
         const one = all.get(m.id);
         if (!one) { if (m.t === "look") send({ t: "seen", id: m.id, q: m.q, text: "" }); return; }
         switch (m.t) {
@@ -101,13 +104,5 @@ export function host(send: (m: FromHost) => void): (m: ToHost) => void {
             case "kill": end(one); break;
         }
     };
+    return { tell, open: () => [...all.keys()] };
 }
-
-// (what goes wrong with one terminal is no reason to lose them all: some of what's asked of one is only done later, and by then
-// it may be gone)
-process.on("uncaughtException", (err) => console.error("Something went wrong with a terminal:", err));
-
-// Started by Electron, or by Node in the tests.
-const parent = (process as unknown as { parentPort?: { on(e: "message", fn: (e: { data: ToHost }) => void): void; postMessage(m: FromHost): void } }).parentPort;
-if (parent) { const on = host((m) => parent.postMessage(m)); parent.on("message", (e) => on(e.data)); }
-else if (process.send) { const on = host((m) => process.send!(m)); process.on("message", (m) => on(m as ToHost)); process.on("disconnect", () => process.exit()); }

@@ -17,13 +17,16 @@
 //
 // And with some, nothing of that is needed: they have a server that Agorable joins, or they're spoken to on their input and output,
 // and all of it goes through there (see joins).
+//
+// When Agorable goes away without having been quit, most of these programs go on (see host/keeper.ts). So whatever is known about one
+// is kept where the next Agorable finds it, each time that it changes, and that one goes on with it as if nothing had happened.
 
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Runs } from "../shared/runs.ts";
 import type { Answer, Ask, Live, Permissions, Saying } from "../shared/types.ts";
-import type { Behind, Gate, Harness, Launch, Link, On, Report, Seen, Served, Way } from "./harness.ts";
+import type { Behind, Gate, Harness, Inbox, Joined, Launch, Link, On, Report, Seen, Served, Way } from "./harness.ts";
 import type { Up } from "./home.ts";
 import { paste, plain, short, typing } from "./running.ts";
 import type { Ears, Terminal, Terminals } from "./terminals.ts";
@@ -75,7 +78,19 @@ export interface Doors {
     /** Nothing runs any more. why: when nobody asked for that. left: what never reached it. again: that's for its next start,
      *  because it was only going to sleep. back: it's to start at once, and to go on where it was. */
     over(why: string | null, left: Letter[], again: boolean, back: boolean): void;
+    /** What whoever goes on with it has to know, each time that it may have changed. Null: nobody can. */
+    keeps?(what: Kept | null): void;
 }
+const NOBODY: Doors = { changed: () => {}, done: () => {}, failed: () => {}, data: () => {}, got: () => {}, missed: () => {}, blocked: () => {}, over: () => {} };
+
+/** Something that it has asked for in Agorable, as it did: so it can be asked for again (see Agora.call). */
+export interface Again { tool: string; args: Record<string, unknown> }
+/** What's known of one that runs. is: those below, by their names. joined: for one that has a server (see Link.keeps). */
+export interface Kept { key: string; is: Record<string, unknown>; tools: [string, string | null][]; may: [string, Seen][]; theirs: string[]; wants: Again[]; joined: Joined | null }
+/** (Whoever adds something to a session says whether that's part of it. There's a test for that) */
+export const KEPT = ["did", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
+/** How long that may wait, in milliseconds. (What one of its hooks tells doesn't: it's kept before that's answered) */
+const SOON = 100;
 
 /** How long it takes to worry, in milliseconds. (Shorter in some tests.) */
 export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000, watch: 400 };
@@ -103,7 +118,7 @@ const squash = (s: string): string => s.replace(/[\s\p{C}]+/gu, "");
 const same = (now: Gate, asked: Gate): boolean => now.what === asked.what && now.options.length === asked.options.length && (squash(now.detail) === squash(asked.detail) || (!!now.long?.moved && now.options.every((o, i) => o === asked.options[i])));
 
 export class Session {
-    readonly key = randomUUID();
+    readonly key: string;
     /** Whose it is, and the folder it works in when that's one of the user's. */
     readonly who: { id: string; folder: string | null };
     /** What it did in this turn. */
@@ -153,9 +168,11 @@ export class Session {
     private unheard: Letter[] = [];
     private turn: Letter[] = [];
     private doing = "";
-    private push: ((text: string) => Promise<void>) | null = null;
+    private inbox: Inbox | null = null;
     /** The way to it, for one that has a server or that's spoken to. */
     private link: Link | null = null;
+    /** Whether it's one of those, also before it's joined. */
+    private served: boolean;
     /** Whether it has a terminal of its own. */
     private screen: boolean;
     /** Starts its terminal again, if it's shown. */
@@ -173,7 +190,9 @@ export class Session {
     /** What it has left going when its last turn was over. */
     private behind: Behind[] = [];
     private batch: { at: number; did: number } | null = null;
-    private asks: { ask: Ask; answer: (a: Answer | number) => void }[] = [];
+    private asks: { ask: Ask; answer: (a: Answer | number) => void; again?: Again | undefined }[] = [];
+    /** How many of its hooks wait for the user now. */
+    holds = 0;
     /** What it's writing now, and the last thing it wrote before that. */
     private writing: Saying | null = null;
     private wrote: Saying | null = null;
@@ -200,9 +219,9 @@ export class Session {
     /** Something went wrong, for one that only writes that down. */
     private wrong: Extract<Report, { is: "failed" }> | null = null;
     private ending: Promise<void> | null = null;
-    private env: Record<string, string>;
+    private env: Record<string, string> = {};
     /** Where it was started. */
-    private cwd: string;
+    private cwd = "";
     /** What the user has begun to type in its terminal, and hasn't sent. */
     private half = "";
     private typing: Promise<void> | null = null;
@@ -211,10 +230,13 @@ export class Session {
     /** How long it took to be there: on a computer that has a lot to do, everything else takes longer too. */
     private took = 0;
     private clock: NodeJS.Timeout;
+    /** Agorable is about to go, and this one stays. */
+    private leaving = false;
+    private keeping: NodeJS.Timeout | null = null;
 
     /** trusted: whether its folder is Agorable's own, or one that the user has agreed to before, so that nobody has to be asked about
-     *  it. trust: they do now. */
-    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch & { served?: Served }, { chosen, trusted, trust, talk = null }: { chosen: Runs & { permissions: Permissions }; trusted: boolean; trust: () => void; talk?: string | null }, doors: Doors) {
+     *  it. trust: they do now. was: it runs already, and that's what was known of it. */
+    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch & { served?: Served }, { chosen, trusted, trust, talk = null, was = null }: { chosen: Runs & { permissions: Permissions }; trusted: boolean; trust: () => void; talk?: string | null; was?: Kept | null }, doors: Doors) {
         this.who = who;
         this.harness = harness;
         this.chosen = chosen;
@@ -222,8 +244,10 @@ export class Session {
         this.trusted = trusted;
         this.trust = trust;
         this.given = talk;
-        this.doors = doors;
-        const { served, ...how } = launch(this.key), ears: Ears = {
+        this.doors = { ...doors, changed: () => { this.keepSoon(); doors.changed(); } };
+        this.key = was?.key ?? randomUUID();
+        if (was) Object.assign(this, was.is, { tools: new Map(was.tools), may: new Map(was.may), theirs: new Set(was.theirs) });
+        const { served, ...how } = was ? { file: "", args: [], cwd: this.cwd, env: this.env, ...(was.joined ? { served: harness.again!(was.joined, { cwd: this.cwd, env: this.env }) } : {}) } : launch(this.key), ears: Ears = {
             data: (d, whole) => doors.data(d, whole),
             title: (t) => { const about = harness.title(t); if (about) doors.titled?.(about); },
             // (one that has never got as far as listening usually says why)
@@ -232,11 +256,55 @@ export class Session {
         this.env = how.env;
         this.cwd = how.cwd;
         this.screen = !served || !!served.at;
-        this.terminal = served ? this.joins(terminals, how, served, ears) : terminals.start(this.key, how, ears);
+        this.served = !!served;
+        this.terminal = served ? this.joins(terminals, how, served, ears, !!was) : was ? terminals.take(this.key, ears, `${harness.info.program} isn't there any more.`) : terminals.start(this.key, how, ears);
         this.clock = setInterval(() => { doors.changed(); void this.lost(); void this.moves(); if (this.ready && !this.busy) void this.dialog(); }, pace.look);
-        if (!served) void this.begin();
+        if (was) this.wasAlone(); else if (!served) void this.begin();
+    }
+    /** It has gone on by itself for a while. */
+    private wasAlone(): void {
+        const now = Date.now();
+        this.sent = this.sent.map((l) => ({ ...l, sent: now }));
+        // (one that has to be joined again is there once it is)
+        if (this.served) { this.began = now; this.took = 0; return; }
+        this.ready = true;
+        for (const l of this.sent) if (l.how === "type" || !this.push) void this.entered(l);
+        // (what's asked on its screen is still there)
+        if (this.busy) void this.watches(); else void this.dialog();
+        void this.pump();
+    }
+    private get kept(): Kept | null {
+        const joined = this.link?.keeps?.() ?? null, me = this as unknown as Record<string, unknown>;
+        if (!this.ready || this.stopping || this.ended || this.served && !joined) return null;
+        return { key: this.key, is: Object.fromEntries(KEPT.map((k) => [k, me[k]])), tools: [...this.tools], may: [...this.may], theirs: [...this.theirs], wants: this.asks.flatMap((a) => a.again ?? []), joined };
+    }
+    private keepSoon(): void { this.keeping ??= setTimeout(() => this.keepNow(), SOON).unref(); }
+    private keepNow(): void {
+        if (this.keeping) clearTimeout(this.keeping);
+        this.keeping = null;
+        this.doors.keeps?.(this.kept);
+    }
+    /** Agorable goes, and this one goes on without it. False: it can't. */
+    async leave(): Promise<boolean> {
+        this.leaving = true;
+        // (what's typed is typed to its end, and what it wrote last may be just about to be read)
+        for (let left = 40; left && !this.ended && (this.typing || this.pumping || this.ending); left--) await wait(50);
+        if (!this.kept) { this.leaving = false; return false; }
+        this.keepNow();
+        this.ended = true;
+        this.doors = NOBODY;
+        clearInterval(this.clock);
+        return true;
     }
 
+    /** Writes to it without its terminal, if it can take that. */
+    private get push(): ((text: string) => Promise<void>) | null { const { inbox, harness } = this; return inbox && harness.push ? (text) => harness.push!(inbox, text) : null; }
+    /** Whether that's on its way to it, or read in this turn. */
+    knows(id: string): boolean { return [this.letters, this.sent, this.turn, this.missed, this.unheard].some((all) => all.some((l) => l.id === id)); }
+    /** Whether it would go on without Agorable. */
+    get stays(): boolean { return !!this.kept; }
+    /** What it's writing now. */
+    get saying(): Saying | null { return this.writing; }
     /** Whether it ever got as far as listening. */
     get listened(): boolean { return this.ready; }
     get working(): boolean { return this.busy; }
@@ -478,9 +546,10 @@ export class Session {
     /** Starts that server, and joins it. What it gives is its terminal, which isn't started before somebody wants to see it: it
      *  weighs as much as all the rest, and nothing depends on it. One without a server is started by whoever joins it, and only
      *  has something to show while the user signs in. */
-    private joins(terminals: Terminals, how: Launch, served: Served, ears: Ears): Terminal {
+    private joins(terminals: Terminals, how: Launch, served: Served, ears: Ears, still: boolean): Terminal {
         let view: Terminal | null = null, shown = false, size: [number, number] = [110, 34], said = "", coming = false, gone: string | undefined;
-        const server = served.at ? terminals.start(`${this.key}:server`, how, { data: () => {}, title: () => {}, exit: (code, why) => ears.exit(code, why ?? (this.link ? undefined : said.split("\n").find((l) => /error/i.test(l))?.trim())) }) : null;
+        const its: Ears = { data: () => {}, title: () => {}, exit: (code, why) => ears.exit(code, why ?? (this.link ? undefined : said.split("\n").find((l) => /error/i.test(l))?.trim())) }, id = `${this.key}:server`;
+        const server = !served.at ? null : still ? terminals.take(id, its, `${this.harness.info.program} isn't there any more.`) : terminals.start(id, how, its);
         const opens = (it: Launch, over: (code: number) => void): Terminal => {
             const t: Terminal = terminals.start(this.key, it, { ...ears, exit: (code) => { if (view !== t) return; view = null; over(code); } }, ...size);
             view = t;
@@ -576,6 +645,8 @@ export class Session {
 
     // (what it would change in Agorable, or whom it would wake up, is Agorable's question: it isn't on that screen)
     private get asked(): boolean { return this.asks.some((a) => a.ask.kind !== "wake" && a.ask.kind !== "change"); }
+    /** How many times it has asked for something that can be asked for again (see Again). */
+    get open(): number { return this.asks.filter((a) => a.again).length; }
     /** Whether it has asked for something in Agorable, and the user hasn't said anything yet. */
     get wondering(): boolean { return this.asks.some((a) => a.ask.kind === "wake" || a.ask.kind === "change"); }
     private get mayType(): boolean { return !this.asked && !this.setting && !this.frozen && !this.choosing && !this.tools.size && !this.halfTyped; }
@@ -593,7 +664,7 @@ export class Session {
         this.pumping = true;
         try {
             // (once it's told to go, nothing more is given to it: it couldn't do anything about it, and the next one can)
-            for (let l = this.next; l && this.ready && !this.ended && !this.stopping; l = this.next) {
+            for (let l = this.next; l && this.ready && !this.ended && !this.stopping && !this.leaving; l = this.next) {
                 if (this.link) {
                     if (this.out || (this.busy && this.link.oneByOne)) break;
                     // (what came while it couldn't take anything is all one message for it. But a command of its own has to be alone)
@@ -668,7 +739,10 @@ export class Session {
         this.permissions = this.harness.permissions(body) ?? this.permissions;
         this.called = this.harness.session(body) ?? this.called;
         this.isOn(this.harness.runs?.(body));
-        return this.hears(r, gone);
+        const said = await this.hears(r, gone);
+        // (whatever it's answered, the next Agorable has to know that this was heard)
+        this.keepNow();
+        return said;
     }
     /** What it says that it runs on. (Another model has another strength, until that's told too) */
     private isOn(on: On | null | undefined): void {
@@ -687,7 +761,7 @@ export class Session {
         if (r.is !== "nothing") this.goesOn();
         switch (r.is) {
             case "ready":
-                this.push = r.push;
+                this.inbox = r.inbox ?? null;
                 this.starts();
                 break;
             case "read": {
@@ -756,12 +830,14 @@ export class Session {
             case "asks": {
                 // (some questions answer themselves after two minutes, and the user may be longer than that)
                 const calm = setInterval(() => { if (this.ended) { clearInterval(calm); return; } void this.terminal.look().then((s) => { if (this.asked && this.harness.hurries(s)) this.terminal.write(this.harness.keys.down + this.harness.keys.up); }); }, pace.calm);
+                if (!this.link) this.holds++;
                 const said = await new Promise<Answer | number | null>((done) => {
                     const one = this.ask({ kind: "tool", what: r.what, detail: r.detail, always: r.always, ...(r.says ? { says: r.says } : {}), ...(r.change ? { change: r.change } : {}) }, done);
                     // (answered in the terminal: nobody waits for an answer from here any more)
                     gone.addEventListener("abort", () => { this.drop(one); done(null); }, { once: true });
                 });
                 clearInterval(calm);
+                if (!this.link) this.holds--;
                 if (said === "no") this.tools.clear();
                 return said === null ? null : r.reply(typeof said === "number" ? "yes" : said);
             }
@@ -959,9 +1035,10 @@ export class Session {
 
     // ---------- questions ----------
 
-    ask(what: Omit<Ask, "id">, answer: (a: Answer | number) => void): Ask {
+    /** again: for something that it has asked for in Agorable. */
+    ask(what: Omit<Ask, "id">, answer: (a: Answer | number) => void, again?: Again): Ask {
         const ask = { id: randomUUID(), ...what };
-        this.asks.push({ ask, answer });
+        this.asks.push({ ask, answer, again });
         this.doors.changed();
         return ask;
     }
@@ -1020,6 +1097,7 @@ export class Session {
         this.terminal.kill();
         this.asks = [];
         this.settle(false);
+        this.keepNow();
         this.doors.over(this.stopping ? null : why, [...this.missed, ...this.unheard, ...this.sent.filter((l) => !forShell(l)).map(({ sent: _, ...l }) => l), ...this.letters], this.resumes, this.back);
     }
 }

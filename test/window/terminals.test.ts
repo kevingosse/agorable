@@ -9,4 +9,4 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { manyEnds, port } from "../help.ts";
 
-test("however one of them ends, the others go on, in the app too", () => manyEnds(() => port(createRequire(import.meta.url)("electron") as unknown as string)));
+test("however one of them ends, the others go on, in the app too", () => manyEnds(() => port({ electron: createRequire(import.meta.url)("electron") as unknown as string })));

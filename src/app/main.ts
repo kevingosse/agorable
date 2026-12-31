@@ -10,19 +10,23 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, session, shell, Tray, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, session, shell, Tray } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { Agora } from "../core/agora.ts";
 import { alone } from "../core/alone.ts";
-import type { Picture } from "../core/agora.ts";
+import type { Picture, Restart } from "../core/agora.ts";
 import { readJson, writeJson } from "../core/files.ts";
 import { harnesses } from "../core/harnesses.ts";
+import { closeKeeper, keeper, started } from "../core/keeper.ts";
+import { NODE } from "../core/running.ts";
 import { Terminals } from "../core/terminals.ts";
-import type { FromHost, Port } from "../core/terminals.ts";
+import type { Port } from "../core/terminals.ts";
 import { SPOTS } from "../shared/types.ts";
 import type { ExtensionInfo, Line, Spot } from "../shared/types.ts";
 import { Apart } from "./apart.ts";
 import { badge, SIZE } from "./badge.ts";
+import { beside, inThere, runs } from "./beside.ts";
+import type { Beside } from "./beside.ts";
 import { Clocks } from "./clock.ts";
 import { Desktop } from "./desktop.ts";
 import { owl } from "./icon.ts";
@@ -30,8 +34,8 @@ import { notices } from "./notices.ts";
 import type { Notice } from "./notices.ts";
 import { another, FIRST, idOf, isFirst, noShortcuts, openOther, others, shortcut } from "./others.ts";
 import { within, writeCommand } from "./reach.ts";
-import { bare, MAC, now, sized, steady, there, tint } from "./windows.ts";
-import type { Was } from "./windows.ts";
+import { appears, bare, MAC, now, quiet, sized, steady, there, tint } from "./windows.ts";
+import type { Quiet, Was } from "./windows.ts";
 import { written } from "../shared/keys.ts";
 import { afterwards } from "../shared/md.ts";
 import { WINDOW } from "../shared/window.ts";
@@ -45,11 +49,13 @@ const home = path.resolve(asked ? named : FIRST);
 // (what's started without a folder of its own starts in the user's, as in a terminal: not in that of Windows, where this one is when
 // it has started with the computer, nor in Agorable's own, that couldn't be replaced by a newer one while something is in it)
 try { process.chdir(os.homedir()); } catch { /* then it stays where it is */ }
+// (an assistant may have started this one from its terminal, or the installer that did. That doesn't make it theirs)
+for (const k of ["AGORABLE_URL", "AGORABLE_KEY", "AGORABLE_NODE"]) delete process.env[k];
 if (asked) app.setPath("userData", path.join(home, ".window"));
 if (process.platform === "win32" && app.isPackaged) app.setAppUserModelId(idOf(asked ? home : null));
 
 /** What comes with the app. (Programs that aren't Agorable read those files too, so they aren't in its archive.) */
-const RESOURCES = path.join(app.getAppPath().replace(/app\.asar$/, "app.asar.unpacked"), "resources");
+const UNPACKED = app.getAppPath().replace(/app\.asar$/, "app.asar.unpacked"), RESOURCES = path.join(UNPACKED, "resources");
 
 // For tests: the window is there, but out of sight, and it never takes the keyboard from whoever is working.
 const ASIDE = process.env.AGORABLE_ASIDE === "1";
@@ -57,6 +63,14 @@ const ASIDE = process.env.AGORABLE_ASIDE === "1";
 const NEAR = ASIDE ? home : os.homedir();
 /** Started with the computer: it stays next to the clock until it's asked for. */
 const HIDDEN = process.argv.includes("--hidden");
+/** What the windows of the last one were like, when this one takes over from it: those of extensions by their ids, and Agorable's own under
+ *  "", unless it was closed. That's for the first time that they're shown. */
+let like: Record<string, Quiet | null> | null = null;
+/** For how long everybody goes on without Agorable, until the next one is there, in milliseconds. (Shorter in some tests. An AppImage
+ *  is only there for as long as Agorable runs: nobody can go on in there) */
+const STAYS = process.env.APPIMAGE ? 0 : Number(process.env.AGORABLE_STAYS) || 5 * 60_000;
+/** Where what goes on without Agorable has files of its own, if it can't use these (see beside.ts). */
+const BESIDE = process.platform === "win32" && app.isPackaged ? path.join(ASIDE ? home : process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"), "agorable-keeper") : null;
 
 // ---------- what nobody expected ----------
 
@@ -82,12 +96,12 @@ let win: BrowserWindow | null = null, agora: Agora | null = null, desktop: Deskt
 /** What every page of Agorable is opened with. */
 const preferences = () => ({ preload: path.join(import.meta.dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: [`--region=${app.getSystemLocale()}`] });
 
-function port(): Port {
-    const child = utilityProcess.fork(path.join(import.meta.dirname, "../host/pty.cjs"), [], { serviceName: "Agorable terminals" });
-    let done = false;
-    child.on("exit", (code) => { if (!done) writeDown(`The process that holds the terminals ended by itself, with ${code}.`); });
-    return { post: (m) => { done ||= m.t === "close"; child.postMessage(m); }, listen: (fn) => { child.on("message", (m: FromHost) => fn(m)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
+function goesOn(): Beside {
+    const from = { keeper: path.join(import.meta.dirname, "../host/keeper.cjs"), bin: path.join(RESOURCES, "bin"), pty: path.join(UNPACKED, "node_modules", "node-pty") };
+    try { return beside(from, BESIDE); } catch (err) { writeDown(`Whoever is awake won't go on when Agorable is updated: ${err instanceof Error ? err.message : String(err)}`); return beside(from, null); }
 }
+/** The way to the process that holds the terminals, whether it was there before or not. */
+const port = ({ node, keeper: script, made, needed }: Beside): Port => keeper({ file: path.join(home, "keeper.json"), made, start: (file) => started(node, [script, file, String(STAYS)], os.homedir()), here: (pid) => needed(pid, path.join(home, "keeper.json")), trouble: writeDown });
 
 /** An app that isn't started from a terminal has a short PATH on a Mac, without the user's own programs. Their shell knows. */
 function findPath(): Promise<void> {
@@ -245,7 +259,10 @@ function show(): void {
     const w = win = new BrowserWindow({
         ...bare(), ...sized(was, 1180, 800), ...(ASIDE ? { x: -9000, y: 0, skipTaskbar: true, focusable: false } : there(was)), minWidth: 700, minHeight: 460, show: false, title: called(), icon: owl(64, false, agora?.settings.owl), webPreferences: preferences(),
     });
-    if (was?.max) w.maximize();
+    const were = like ?? {};
+    like = null;
+    appears(w, was, were[""] ?? null, ASIDE);
+    w.once("ready-to-show", () => apart?.begin(were));
     w.on("page-title-updated", (e) => e.preventDefault());
     w.on("focus", () => { w.flashFrame(false); for (const n of shown.values()) n.close(); });
     counted = -1;
@@ -253,7 +270,6 @@ function show(): void {
     // (nothing else says so on Windows, and there are only a few seconds)
     if (process.platform === "win32") w.on("session-end", () => { down = true; void agora?.close(); });
     steady(w);
-    w.once("ready-to-show", () => { if (ASIDE) w.showInactive(); else w.show(); apart?.begin(); });
     w.on("close", (e) => {
         try { writeJson(file, now(w)); } catch { /* it opens where it wants next time */ }
         // (that's leaving, if the user wants it to be. If somebody's at work and they'd rather stay after all, it's still there)
@@ -300,7 +316,7 @@ function dressTray(a: Agora): void {
         { label: "New chat", click: () => front("new") }, ...(desktop?.keys === "ours" ? [{ label: `Quick question (${written(a.settings.askKeys, MAC)})`, click: () => desktop?.ask() }] : []), ...asks.map((c) => ({ label: `“${c.title}” needs your OK`, click: () => front(`chat:${c.id}`) })), { type: "separator" },
         ...s.slice(0, 20).map((p) => ({ label: `${p.name}: ${afterwards(p.live.line)}`.slice(0, 70), click: () => front(p.id) })), ...(s.length ? [{ type: "separator" as const }] : []),
         ...away, ...(away.length ? [{ type: "separator" as const }] : []),
-        { label: "Quit", click: () => app.quit() },
+        { label: "Restart", click: () => { if (sure("Restart", a.cut())) void makesWay(); } }, { label: "Quit", click: () => app.quit() },
     ]));
 }
 /** The first time, it isn't obvious that closing the window left everybody at work. */
@@ -331,6 +347,35 @@ async function takenAway(): Promise<void> {
     for (const dir of all) app.setLoginItemSettings({ openAtLogin: false, ...startup(dir) });
     noShortcuts();
     await within(all.map((dir) => path.join(dir, "bin")).join(";"), false);
+    if (!BESIDE) return;
+    // (the installer has ended Agorable, and whoever was awake would still go on for a while)
+    await Promise.all(inThere(BESIDE).map((file) => closeKeeper(file)));
+    fs.rmSync(BESIDE, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+
+/** A newer version is about to replace these files (installer.nsh): each Agorable that's open makes way for the next one, and whoever is
+ *  awake in there goes on. Nobody else would open the others again after that. seen: the user looks on, and it isn't an assistant or a
+ *  script that does it meanwhile. */
+async function makeWay(seen: boolean): Promise<void> {
+    if (!BESIDE) return;
+    const homes = [...new Set([FIRST, ...others(os.homedir(), FIRST).map((o) => o.home), ...inThere(BESIDE).map((file) => path.dirname(file))])], went: string[] = [];
+    await Promise.all(homes.map(async (dir) => {
+        const door = readJson<{ url: string; key: string }>(path.join(dir, "door.json"));
+        if (!door) return;
+        try {
+            const r = await fetch(`${door.url}/do/restart`, { method: "POST", headers: { Authorization: `Bearer ${door.key}`, "Content-Type": "application/json" }, body: JSON.stringify({ away: true, seen }), signal: AbortSignal.timeout(5000) }), { data } = await r.json() as { data: { pid: number } };
+            went.push(dir);
+            for (const end = Date.now() + 20_000; runs(data.pid) && Date.now() < end;) await new Promise((r) => setTimeout(r, 100));
+        } catch { /* it isn't open */ }
+    }));
+    const file = path.join(BESIDE, "again.json");
+    writeJson(file, [...new Set([...readJson<string[]>(file) ?? [], ...went])]);
+}
+function openAgain(): void {
+    if (!BESIDE) return;
+    const file = path.join(BESIDE, "again.json"), all = readJson<string[]>(file) ?? [];
+    fs.rmSync(file, { force: true });
+    for (const dir of all) if (path.relative(dir, home) !== "") openOther(dir);
 }
 
 // ---------- what the user is told ----------
@@ -419,21 +464,38 @@ function listen(a: Agora): void {
 
 // ---------- from beginning to end ----------
 
-/** Quitting stops everybody. Those who are in the middle of something are named first. */
-function mayLeave(a: Agora): boolean {
-    const names = a.busy();
+/** That stops those, and they're named first. */
+function sure(what: "Quit" | "Restart", names: string[]): boolean {
     if (!names.length || down) return true;
     if (ASIDE) return (globalThis as unknown as { mayLeave?: (names: string[]) => boolean }).mayLeave?.(names) ?? true;
     const who = names.length < 2 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`, o = {
-        type: "question" as const, title: "Quit Agorable?", message: `${who} ${names.length > 1 ? "are" : "is"} still working.`,
-        buttons: ["Quit", "Cancel"], defaultId: 1, cancelId: 1, noLink: true,
+        type: "question" as const, title: `${what} Agorable?`, message: `${who} ${names.length > 1 ? "are" : "is"} still working.`,
+        buttons: [what, "Cancel"], defaultId: 1, cancelId: 1, noLink: true,
     };
     return (win ? dialog.showMessageBoxSync(win, o) : dialog.showMessageBoxSync(o)) === 0;
+}
+/** From here on there's nothing to see any more, and it ends. (Those who are awake get a moment for that, and they're still heard of) */
+function ends(over: Promise<void>, then = (): void => {}): void {
+    leaving = true;
+    win?.hide();
+    tray?.destroy();
+    tray = null;
+    desktop?.close();
+    apart?.close();
+    clocks?.close();
+    void over.catch((err: unknown) => writeDown(`Something went wrong while Agorable ended: ${err instanceof Error ? err.stack ?? err.message : String(err)}`)).finally(() => { then(); closed = true; app.quit(); });
+}
+/** The next one takes over, and whoever is awake goes on meanwhile. It looks the same as this one does, and it's started from here. */
+async function makesWay({ by = null, away = false, seen = false }: Restart = {}): Promise<void> {
+    const was = { ...await quiet({ ...(win ? { "": win } : {}), ...apart?.windows }), ...(seen ? { "": null } : {}) };
+    if (!agora || leaving) return;
+    ends(STAYS ? agora.handOver(by, was) : agora.close(), () => { if (!away) app.relaunch({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), args: [...(app.isPackaged ? [] : [app.getAppPath()]), ...(asked ? [`--home=${home}`] : []), ...("" in was ? [] : ["--hidden"])] }); });
 }
 /** The computer is shutting down: no time for questions. */
 let down = false;
 
 if (process.argv.includes("--taken-away")) void app.whenReady().then(takenAway).catch(() => {}).finally(() => app.exit());
+else if (process.argv.includes("--make-way")) void makeWay(!process.argv.includes("--quietly")).catch(() => {}).finally(() => app.exit());
 else if (!app.requestSingleInstanceLock()) app.quit();
 else {
     app.on("second-instance", () => { front(); });
@@ -443,17 +505,8 @@ else {
     app.on("before-quit", (e) => {
         if (closed || !agora) return;
         e.preventDefault();
-        if (leaving || !mayLeave(agora)) return;
-        leaving = true;
-        // (those who are awake get a moment to end, and there's nothing to see in the meantime)
-        win?.hide();
-        // (they're still heard of while they end)
-        tray?.destroy();
-        tray = null;
-        desktop?.close();
-        apart?.close();
-        clocks?.close();
-        void agora.close().finally(() => { closed = true; app.quit(); });
+        // (that stops everybody)
+        if (!leaving && sure("Quit", agora.busy())) ends(agora.close());
     });
     void app.whenReady().then(async () => {
         // (another one may be in the same folder, started some other way: then that one is what the user wants to see)
@@ -463,7 +516,9 @@ else {
         serve();
         serveExtensions();
         await findPath();
-        const a: Agora = new Agora({ home, harnesses, terminals: new Terminals(port), resources: RESOURCES, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, keys: locked(path.join(home, "keys.json")), discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
+        const its = goesOn();
+        NODE.file = its.node;
+        const a: Agora = new Agora({ home, harnesses, terminals: new Terminals(() => port(its)), resources: RESOURCES, bin: its.bin, restart: makesWay, system: { starts, command: (on) => (ASIDE ? false : within(path.join(home, "bin"), on)) }, keys: locked(path.join(home, "keys.json")), discard: (dir) => shell.trashItem(dir), picture: (o) => picture(a, o) });
         listen(a);
         desktop = new Desktop(a, { window: () => win, front, tell: (what, data) => { const w = win, go = (): void => w?.webContents.send("desk", what, data); if (w?.webContents.isLoading()) w.webContents.once("did-finish-load", go); else go(); }, icon: () => tray?.getBounds() ?? null, pages: { origin: ORIGIN, preferences: preferences() }, aside: ASIDE });
         apart = new Apart({ pages: { origin: ORIGIN, preferences }, file: path.join(app.getPath("userData"), "apart.json"), window: () => win, icon: () => owl(64, false, a.settings.owl), back: (id) => { if (!down) a.apartExtension(id, false); }, aside: ASIDE });
@@ -476,8 +531,10 @@ else {
         try { writeCommand(a.home.root, process.execPath, path.join(RESOURCES, "bin")); } catch (err) { console.error(err); }
         besideClock(a);
         powerMonitor.on("shutdown", () => { down = true; });
-        if (!HIDDEN) show();
+        like = a.like as typeof like;
+        if (!HIDDEN && (!like || "" in like)) show(); else if (like && Object.keys(like).length) apart.begin(like);
         desktop.begin();
         dressTray(a);
+        openAgain();
     }).catch((err: unknown) => { dialog.showErrorBox("Agorable couldn't start", err instanceof Error ? err.message : String(err)); app.exit(1); });
 }

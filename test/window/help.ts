@@ -33,7 +33,7 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl"), errors: string[] = [];
     // (a stand-in that writes down what it's told does that in a home of its own, not in that of whoever runs this. That one's a
     // folder of the tests already: see ../help.ts)
-    const env = { ...process.env, AGORABLE_HOME: home, COPILOT_HOME: path.join(home, "copilot"), GROK_HOME: path.join(home, "grok"), ...Object.fromEntries(harnesses.map(({ info: { id } }) => [saysWhere(id), (o.on ?? ["claude"]).includes(id) ? pretend(home, id) : file(nowhere(home), id)])), PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", AGORABLE_ASIDE: "1", ...o.env } as Record<string, string>;
+    const env = { ...process.env, AGORABLE_HOME: home, COPILOT_HOME: path.join(home, "copilot"), GROK_HOME: path.join(home, "grok"), ...Object.fromEntries(harnesses.map(({ info: { id } }) => [saysWhere(id), (o.on ?? ["claude"]).includes(id) ? pretend(home, id) : file(nowhere(home), id)])), PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", AGORABLE_ASIDE: "1", AGORABLE_STAYS: "30000", ...o.env } as Record<string, string>;
     delete env.ELECTRON_RUN_AS_NODE;
     // (as when it's started from the desktop, and not from the terminal that the tests run in)
     for (const k of Object.keys(env)) if (/^(TERM|COLORTERM|TERM_PROGRAM|WT_SESSION|WAVETERM|VSCODE_)/i.test(k)) delete env[k];
@@ -67,10 +67,12 @@ export async function start(o: { home?: string; on?: string[]; trust?: "known" |
         app, page, home, errors, is,
         entries: (who?: string): Entry[] => (fs.existsSync(journal) ? fs.readFileSync(journal, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Entry).filter((e) => !who || e.who === who) : []),
         until,
+        /** It's about to end, and that's meant. */
+        ends(): void { over = true; },
         /** wrong: something went wrong on purpose. */
         async close(keep = false, wrong = false) {
             over = true;
-            if (is.exitCode === null) await app.close();
+            if (is.exitCode === null && !is.signalCode) await app.close();
             if (!keep) await remove(home);
             // (that's when it's most likely to happen, and nobody would see it)
             const lost = /The process that holds the terminals ended by itself.*/.exec(cries) ?? (wrong ? null : /Something went wrong in Agorable.*(\r?\n +at .*)*/.exec(cries));

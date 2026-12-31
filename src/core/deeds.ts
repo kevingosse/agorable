@@ -270,9 +270,15 @@ export class Deeds {
             case "make_room": return this.makeRoom(me, args);
             case "remove": return this.remove(me, args);
             case "sleep": return this.sleep(me, args);
+            case "restart": return this.restart(me);
             case "search": { const words = String(args.words).trim(); return { what: `Search all conversations for “${words}”`, detail: "", free: false, act: () => this.a.findFor(me, words) }; }
             default: return null;
         }
+    }
+
+    private restart(me: string): Deed {
+        const cut = this.a.cut().filter((name) => name !== this.a.name(me));
+        return { what: "Restart Agorable", detail: cut.length ? `This interrupts ${cut.join(", ")}.` : "", free: false, act: () => { this.a.restart({ by: me }); return "It's restarting. Go on with your work: you'll be told once it's back."; } };
     }
 
     // ---------- what's meant ----------

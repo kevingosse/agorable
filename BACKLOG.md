@@ -28,6 +28,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] It can start with the computer, without showing its window
 - [x] Quitting says who's in the middle of something
 - [x] After a restart, those who were awake go on with the same session, or start from their memory: that's up to each
+- [x] Nobody stops working when Agorable is updated or restarted, and an assistant can do either by itself. When it crashes, they go on for 5 minutes, and whatever they ask in the meantime waits. Quitting still stops everybody
 - [x] One that starts by itself can have something to do right away
 
 ### 3. What an assistant runs with

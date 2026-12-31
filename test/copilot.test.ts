@@ -110,14 +110,15 @@ test("what's on its screen", () => {
 test("how it's started: nothing is written where it works, nor in its settings, and no key is on the disk", async () => {
     const dir = folder(), run = path.join(dir, "run"), work = path.join(dir, "work"), all = path.sep + "**";
     fs.mkdirSync(work);
-    const start: Start = { name: "Boo", model: "default", effort: null, chat: false, own: path.join(dir, "own (1) [a]"), cwd: work, permissions: "auto", options: [], env: { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: "D:\\theirs" }, reads: [path.join(dir, "files")], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "door.json")], run, trusted: true, keeps: dir, bin: dir, resume: null, instructions: "You're Boo.", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [] };
+    const start: Start = { name: "Boo", model: "default", effort: null, chat: false, own: path.join(dir, "own (1) [a]"), cwd: work, permissions: "auto", options: [], env: { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: "D:\\theirs" }, reads: [path.join(dir, "files")], ownMemory: false, guarded: [path.join(dir, "allowed.json")], hidden: [path.join(dir, "door.json"), path.join(dir, "run")], run, trusted: true, keeps: dir, bin: dir, resume: null, instructions: "You're Boo.", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [] };
     await copilot.find();
     const args = (o: Partial<Start> = {}): string[] => copilot.launch({ ...start, ...o }).args, { env } = copilot.launch(start), a = args();
     const own = path.join(dir, "own ?1? ?a?");
     // (what it may write without asking is told to the hook that has it ask)
     const free = (): string | null => { const { hooks } = JSON.parse(fs.readFileSync(path.join(run, "plugin", "hooks.json"), "utf8")) as { hooks: Record<string, { url: string }[]> }; return new URL(hooks.preToolUse![0]!.url).searchParams.get("free"); };
     assert.deepEqual((["auto", "edits", "ask", "never"] as const).map((permissions) => { args({ permissions }); return JSON.parse(free() ?? "null") as unknown; }), [[start.own, work], [start.own, work], [start.own], null]);
-    for (const has of ["--allow-tool=agorable", `--allow-tool=write(${own}${all})`, `--deny-tool=write(${start.guarded[0]})`, `--deny-tool=read(${start.hidden[0]})`, `--deny-tool=read(${start.hidden[0]}${all})`, "--excluded-tools=store_memory,vote_memory", "--no-ask-user"]) assert.ok(a.includes(has), has);
+    for (const has of ["--allow-tool=agorable", `--allow-tool=write(${own}${all})`, `--deny-tool=write(${start.guarded[0]})`, `--deny-tool=read(${start.hidden[0]})`, `--deny-tool=read(${start.hidden[1]})`, `--deny-tool=read(${start.hidden[1]}${all})`, "--excluded-tools=store_memory,vote_memory", "--no-ask-user"]) assert.ok(a.includes(has), has);
+    assert.equal(a.filter((x) => /^--deny-tool/.test(x)).length, 4, "there's nothing in a file that needs a rule of its own");
     assert.deepEqual(a.flatMap((x, i) => (x === "--add-dir" ? [a[i + 1]] : [])), [start.own, start.reads[0]]);
     assert.ok(fs.existsSync(start.reads[0]!), "it doesn't start with a folder that isn't there");
     assert.deepEqual(a.slice(a.indexOf("--name")), ["--name", "Boo"]);

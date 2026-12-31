@@ -11,12 +11,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { modelIn } from "../shared/runs.ts";
 import type { Model, Permissions } from "../shared/types.ts";
-import type { Harness, Has, Place, Report } from "./harness.ts";
+import type { Harness, Has, Inbox, Place, Report } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_DAY, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, paste, piped, repository, settingsIn, setupIn, short, since, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, A_WHILE, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, paste, piped, repository, settingsIn, setupIn, short, since, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
@@ -31,8 +31,8 @@ export const rule = (dir: string): string => `${place(dir)}/**`;
 
 /** Writes to a session's inbox. Nothing ever comes back from there, except that the door closes on a wrong key. So the
  *  receipt is the hook that fires when the model gets the message. */
-const push = (address: string, token: string) => (text: string): Promise<void> => new Promise((done, fail) => {
-    const s = net.connect(address, () => {
+const push = ({ at, token }: Inbox, text: string): Promise<void> => new Promise((done, fail) => {
+    const s = net.connect(at, () => {
         s.write(`${JSON.stringify({ type: "auth", token })}\n${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`, () => setTimeout(() => { s.end(); done(); }, 200));
     });
     s.on("error", fail);
@@ -199,7 +199,7 @@ export const claude: Harness = {
         const file = there(program, "Claude Code"), small = !!lent && isSmall(lent);
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
-        const web = (event: string) => [{ hooks: [{ type: "http", url: `${url}/hook/${event}`, headers, allowedEnvVars, ...(event === "PermissionRequest" ? { timeout: A_DAY } : {}) }] }];
+        const web = (event: string) => [{ hooks: [{ type: "http", url: `${url}/hook/${event}`, headers, allowedEnvVars, timeout: event === "PermissionRequest" ? A_DAY : A_WHILE }] }];
         const hello = WINDOWS ? { command: inWindows("cmd.exe"), args: ["/d", "/c", "agorable", "hello"] } : { command: "/bin/sh", args: [path.join(bin, "agorable"), "hello"] };
         const settings = path.join(run, "settings.json"), mcp = path.join(run, "mcp.json"), told = path.join(run, "instructions.md");
         writeJson(settings, {
@@ -211,7 +211,7 @@ export const claude: Harness = {
             permissions: { ...(permissions === "never" ? {} : { ask: setupIn(own, cwd).filter((f) => !PROTECTS.test(f)).flatMap((f) => [`Edit(${place(f)})`, `Edit(${rule(f)})`]) }), allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: [...guarded.flatMap((f) => [`Edit(${place(f)})`, `Edit(${rule(f)})`]), ...hidden.flatMap((f) => [`Read(${place(f)})`, `Read(${rule(f)})`])] },
         });
         // (a chat seldom needs those tools: it looks for them when it does)
-        writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, ...(chat ? {} : { alwaysLoad: true }) } } });
+        writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, timeout: A_WHILE * 1000, ...(chat ? {} : { alwaysLoad: true }) } } });
         write(told, small ? `${instructions}\n\n${HANDS}` : instructions);
         const args = [
             ...(name ? ["--name", name] : []), "--permission-mode", MODES[permissions] ?? MODES.auto, "--settings", settings, "--mcp-config", mcp, ...(small ? ["--system-prompt-file", told, "--tools", FEW] : ["--append-system-prompt-file", told]),
@@ -262,10 +262,11 @@ export const claude: Harness = {
         };
     },
 
+    push,
     report(event, body): Report {
         const tool = str(body.tool_name), input = (body.tool_input ?? {}) as Record<string, unknown>;
         switch (event) {
-            case "SessionStart": return { is: "ready", push: body.inbox && body.token ? push(str(body.inbox), str(body.token)) : null };
+            case "SessionStart": return { is: "ready", inbox: body.inbox && body.token ? { at: str(body.inbox), token: str(body.token) } : null };
             // (without the marks around what was pasted, and with those that somebody has typed as they were)
             case "UserPromptSubmit": return { is: "read", text: str(body.prompt).replace(/<\/?pasted_content\b[^>\n]*>/g, "").replace(/<\\(?=\/?pasted_content\b)/g, "<"), refuse: { continue: false, stopReason: "That only came a second time, by itself. It has been read, and there's nothing to do about it." } };
             // (what a helper of its own does isn't its own doing)

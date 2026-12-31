@@ -9,8 +9,8 @@ import { BrowserWindow, screen } from "electron";
 import type { BrowserWindowConstructorOptions, NativeImage } from "electron";
 import { readJson, writeJson } from "../core/files.ts";
 import type { ExtensionInfo, News } from "../shared/types.ts";
-import { bare, now, sized, steady, there } from "./windows.ts";
-import type { Was } from "./windows.ts";
+import { appears, bare, now, sized, steady, there } from "./windows.ts";
+import type { Quiet, Was } from "./windows.ts";
 
 interface Around {
     /** Where the pages of the windows are, and what each window has to have. */
@@ -29,6 +29,8 @@ interface Around {
 export class Apart {
     private o: Around;
     private all = new Map<string, BrowserWindow>();
+    /** What they were like before Agorable was restarted. */
+    private were: Record<string, Quiet | null> = {};
     /** Those that are closed from here: nobody has to be told. */
     private closing = new WeakSet<BrowserWindow>();
     private over = false;
@@ -37,7 +39,9 @@ export class Apart {
     constructor(o: Around) { this.o = o; }
 
     /** Agorable's own window opens for the first time. (Started with the computer, nothing of it is on the screen before that.) */
-    begin(): void { this.begun = true; this.follow(this.last); }
+    begin(were: Record<string, Quiet | null> = {}): void { this.begun = true; this.were = { ...were }; this.follow(this.last); }
+    /** Those that are there, by the ids of their extensions. */
+    get windows(): Record<string, BrowserWindow> { return Object.fromEntries(this.all); }
     has(w: BrowserWindow): boolean { return [...this.all.values()].includes(w); }
     hears(n: News): void {
         if (n.type === "extensions") this.follow(n.extensions);
@@ -68,10 +72,10 @@ export class Apart {
         const at = there(was) ?? { x: within(from.x + 70, area.x, area.width - width), y: within(from.y + 54, area.y, area.height - height) };
         const w = new BrowserWindow({ ...bare(), width, height, ...(this.o.aside ? { x: -9000, y: 0, skipTaskbar: true, focusable: false } : at), minWidth: 420, minHeight: 300, show: false, title, icon: this.o.icon(), webPreferences: this.o.pages.preferences() });
         this.all.set(id, w);
-        if (was?.max) w.maximize();
+        appears(w, was, this.were[id] ?? null, this.o.aside);
+        delete this.were[id];
         w.on("page-title-updated", (e) => e.preventDefault());
         steady(w);
-        w.once("ready-to-show", () => (this.o.aside ? w.showInactive() : w.show()));
         w.on("close", () => { try { writeJson(this.o.file, { ...readJson<Record<string, Was>>(this.o.file), [id]: now(w) }); } catch { /* it opens somewhere else next time */ } });
         w.on("closed", () => { this.all.delete(id); if (!this.over && !this.closing.has(w)) this.o.back(id); });
         void w.loadURL(`${this.o.pages.origin}/apart.html?id=${id}`);

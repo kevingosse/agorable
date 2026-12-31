@@ -7,11 +7,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-/** Written next to it, then put in its place. */
-export function write(file: string, text: string): void {
+/** Written next to it, then put in its place. mode: who may read it, when that isn't everybody. */
+export function write(file: string, text: string, mode?: number): void {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const beside = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(beside, text);
+    fs.writeFileSync(beside, text, mode === undefined ? {} : { mode });
     for (let left = 5; ; left--) {
         try { fs.renameSync(beside, file); return; } catch (err) {
             // (on Windows, an antivirus or an editor may hold the file for a moment)

@@ -21,7 +21,7 @@ import { inOrder } from "../shared/runs.ts";
 import type { Model, Permissions } from "../shared/types.ts";
 import type { Gate, Harness, Mute, Report } from "./harness.ts";
 import { read, write } from "./files.ts";
-import { A_DAY, around, asking, behind, besides, cleanEnv, doing, folderIn, freeIn, freeOf, isFree, locate, MANAGED, mayIt, printed, really, repository, settingsIn, setupIn, short, str, strays, there, withEnv } from "./running.ts";
+import { A_DAY, around, asking, behind, besides, cleanEnv, doing, folderIn, freeIn, freeOf, isFree, locate, MANAGED, mayHold, mayIt, printed, really, repository, settingsIn, setupIn, short, str, strays, there, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const NAME = "Grok Build";
@@ -58,7 +58,7 @@ const rule = (kind: "Read" | "Edit", file: string, all = false): string => `${ki
  *  rule has. (What's denied is, by any name) */
 const names = (dirs: string[]): string[] => [...new Set(dirs.flatMap((d) => [d, really(d) || d]))];
 const mayWrite = (dirs: string[]): string[] => names(dirs).flatMap((d) => ["--allow", rule("Edit", d, true)]);
-const mayNot = (files: string[]): string[] => files.flatMap((f) => ["--deny", rule("Edit", f), "--deny", rule("Edit", f, true)]);
+const mayNot = (kind: "Read" | "Edit", files: string[]): string[] => files.flatMap((f) => ["--deny", rule(kind, f), ...(mayHold(f) ? ["--deny", rule(kind, f, true)] : [])]);
 
 // ---------- what it does ----------
 
@@ -203,7 +203,7 @@ ${words}
             // (it asks its questions in its own words, where the user is. And its plans would be another kind of question)
             "--no-plan", "--disallowed-tools", "ask_user_question,enter_plan_mode,exit_plan_mode",
             "--allow", "MCPTool(agorable__*)", ...mayWrite(free),
-            ...mayNot(guarded), ...hidden.flatMap((f) => ["--deny", rule("Read", f), "--deny", rule("Read", f, true)]),
+            ...mayNot("Edit", guarded), ...mayNot("Read", hidden),
             ...(ownMemory ? [] : ["--no-memory"]), ...options,
         ];
         const theirs = settingsOf(all.GROK_CONFIG ?? process.env.GROK_CONFIG);
@@ -240,7 +240,7 @@ ${words}
         // (nobody can be asked then: whatever it would have to ask about is a no, whoever would decide otherwise)
         const no = (...tools: string[]): string[] => tools.flatMap((t) => ["--deny", t]);
         const may = plain ? ["--no-memory", "--tools", "todo_write", "--disallowed-tools", "search_tool,use_tool"]
-            : ["--permission-mode", MODES[permissions], ...(permissions === "edits" ? [...mayWrite([cwd]), ...mayNot(setupIn(cwd)), ...no("Bash", "WebFetch", "MCPTool")] : permissions === "ask" ? no("Edit", "Bash", "WebFetch", "MCPTool") : [])];
+            : ["--permission-mode", MODES[permissions], ...(permissions === "edits" ? [...mayWrite([cwd]), ...mayNot("Edit", setupIn(cwd)), ...no("Bash", "WebFetch", "MCPTool")] : permissions === "ask" ? no("Edit", "Bash", "WebFetch", "MCPTool") : [])];
         return {
             file: there(program, NAME), args: ["--output-format", "json", ...may, ...(model === "default" ? [] : ["--model", model]), ...(effort ? ["--reasoning-effort", effort] : []), ...options, "--single", "-"], cwd, env: withEnv(cleanEnv(), { ...env, GROK_SHARED_DAEMON: "0" }),
             read(out) {
@@ -255,7 +255,7 @@ ${words}
         // (those that help it have a beginning and an end of their own)
         if (helper && !/ToolUse|Denied/.test(event)) return { is: "nothing" };
         switch (event) {
-            case "SessionStart": return { is: "ready", push: null };
+            case "SessionStart": return { is: "ready" };
             case "UserPromptSubmit": return { is: "read", text: str(body.prompt) };
             case "PreToolUse": {
                 const a = act(tool, (body.toolInput ?? {}) as Json), first = !!body.free && asksFirst(a, { free: freeOf(body), cwd: str(body.cwd), judged: body.judge === "no" && body.permissionMode !== "default" });

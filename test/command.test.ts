@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { within, writeCommand } from "../src/app/reach.ts";
+import { crashing } from "./crashing.ts";
 import { agora, folder, until } from "./help.ts";
 
 const BIN = path.join(import.meta.dirname, "../resources/bin"), SCRIPT = path.join(BIN, "agorable.cjs");
@@ -137,6 +138,29 @@ test("when Agorable doesn't run, it says so; and it can wait for it", async () =
     assert.equal((await cmd(["post"])).code, 2);
     assert.match((await cmd([])).out, /^agorable: talk with the assistants/);
     void t;
+});
+
+test("while Agorable is replaced, what a script asks waits for the next one, and one that follows goes on", async () => {
+    const t = await agora(), cmd = run(t.home);
+    t.a.open({ name: "Garden" });
+    const f = follow(t.home, ["--rooms", "garden", "--as", "Eye", "--wait"]);
+    try {
+        await until(() => f.events.some((e) => e.type === "ready"));
+        let said: ReturnType<typeof cmd> | null = null;
+        await using u = await t.next(async () => { said = cmd(["post", "garden", "meanwhile", "--as", "Build"]); await new Promise((r) => setTimeout(r, 1500)); });
+        assert.deepEqual(await said!, { code: 0, out: "Posted. It's message 1.", err: "" });
+        await until(() => f.events.some((e) => e.text === "meanwhile"));
+        void u;
+    } finally { f.end(); }
+});
+
+test("when it has crashed, a script isn't kept waiting for the next one", async () => {
+    const t = await crashing({ stays: 12_000 }), cmd = run(t.home), isnt = { code: 3, out: "", err: `Agorable isn't running in ${t.home}.` };
+    await t.crash();
+    const from = Date.now(), all = [["ready"], ["ready", "--wait", "2"]].map(async (args) => ({ ...await cmd(args), after: Date.now() - from }));
+    const [plain, waits] = await Promise.all(all) as [Awaited<(typeof all)[0]>, Awaited<(typeof all)[0]>];
+    assert.deepEqual([plain, waits].map(({ after: _, ...said }) => said), [isnt, isnt]);
+    assert.ok(waits.after < 8000 && plain.after < 20_000, `${waits.after} and ${plain.after} ms`);
 });
 
 test("within reach of any terminal", async (c) => {

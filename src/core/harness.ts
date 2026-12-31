@@ -83,11 +83,14 @@ export type Seen = Pick<Ask, "what" | "detail" | "change">;
  *  All of that ends with the program. keeps: it comes back with the session, by itself. */
 export interface Behind { id: string; what: string; keeps?: boolean }
 
+/** Where a program can be written to while it runs, and what it takes to be let in there. */
+export interface Inbox { at: string; token: string }
 /** What a program tells, in Agorable's words. answer: what this hook is answered, whatever happens. give: its answer can carry
  *  what others wrote in the meantime, and this makes one with that in it. */
 export type Report = Told & { answer?: unknown; give?(texts: string[]): unknown };
 type Told =
-    | { is: "ready"; push: ((text: string) => Promise<void>) | null }
+    /** inbox: where others can write to it while it runs (see Harness.push). */
+    | { is: "ready"; inbox?: Inbox | null }
     /** It got something: the text as the model has it. refuse: what this hook is answered for its model not to get that. */
     | { is: "read"; text: string; refuse?: unknown }
     /** It asks its model for something more, in the same turn: whatever it looked like, that isn't over. */
@@ -154,6 +157,8 @@ export interface Served {
     /** Ends what was started to be joined, however far that got. */
     leave?(): Promise<void>;
 }
+/** What's known of one that was joined, for whoever joins it the next time. It's written down as JSON meanwhile. */
+export type Joined = Record<string, unknown>;
 /** One way to sign in to a program that has no terminal of its own: with something that's run in one (it ends with 0 once that's done),
  *  or by itself, wherever it opens that. */
 export interface Way { name: string; about: string; run?: Launch; go?(): Promise<void> }
@@ -173,6 +178,8 @@ export interface Link {
     /** Stops what it's doing. */
     stop(): void;
     close(): void;
+    /** What it takes to join it again, when it goes on without Agorable for a while (see Harness.again). Left out: it can't. */
+    keeps?(): Joined;
 }
 
 /** One task, and nothing else. lent: as in Start, with the key for it. */
@@ -199,6 +206,11 @@ export interface Harness {
     /** Its version, or null when it isn't there. */
     find(): Promise<string | null>;
     launch(start: Start): Launch & { served?: Served };
+    /** To join one again that has gone on by itself: with what was kept of it, and how it was started. What happened in the meantime
+     *  is told as if it happened then. */
+    again?(was: Joined, how: Pick<Launch, "cwd" | "env">): Served;
+    /** Writes to one that's running, where it has said that others can. */
+    push?(to: Inbox, text: string): Promise<void>;
     /** Whether its screen is for the user: it's being set up for the first time, or somebody signs in. That's between the two of
      *  them, and Agorable only shows it. */
     setup(screen: string): boolean;

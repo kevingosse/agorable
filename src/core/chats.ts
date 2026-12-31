@@ -13,7 +13,7 @@ import { freshShell, SHELLS } from "../shared/looks.ts";
 import { AHEAD, chatKey, isRecent, lentOf } from "../shared/types.ts";
 import type { Runs } from "../shared/runs.ts";
 import type { Chat, Draft, Line, Live, Offered, Saying } from "../shared/types.ts";
-import type { Agora } from "./agora.ts";
+import type { Agora, Stayed } from "./agora.ts";
 import { slug } from "./files.ts";
 import { reading, transcript, understood } from "./hatching.ts";
 import type { On as Told } from "./harness.ts";
@@ -59,7 +59,8 @@ export class Chats {
             const where = chatKey(c.id), up = before[where];
             if (c.left) { const { left, ...rest } = c; this.a.waits.add(where, left.map((l) => ({ ...l, proof: l.text, at: c.at, direct: true }))); this.keep(rest); }
             const waits = this.a.waits.of(where).length;
-            if (!waits && !up?.busy && !up?.behind) continue;
+            // (one that has gone on by itself has noticed nothing)
+            if (this.a.awake.has(where) || !waits && !up?.busy && !up?.behind) continue;
             const cut = !waits && up && cutShort("Agorable was restarted", up);
             if (this.rise(c.id) && cut) this.a.note(where, cut);
         }
@@ -224,10 +225,20 @@ export class Chats {
         this.changed(id);
         return s;
     }
-    private run(whose: Whose, { harness, model, effort, permissions, talk }: Runs & Pick<KeptChat, "talk">, before: Line[], tries = 0): Session {
-        const { a } = this, { home } = a, run = path.join(home.run, `chat.${whose.id || randomUUID().slice(0, 8)}`), where = (): string => chatKey(whose.id);
+    /** Its program has gone on while there was no Agorable. */
+    stays(id: string, still: Stayed): Session | null {
+        const where = chatKey(id);
+        try {
+            const s = this.run({ id }, { ...this.get(id), harness: still.harness, talk: still.up.talk }, [], 0, still);
+            if (s.saying) this.saying.set(where, { ...s.saying });
+            this.a.hands(where, s);
+            return s;
+        } catch (err) { this.a.add(where, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) }); return null; } finally { this.changed(id); }
+    }
+    private run(whose: Whose, { harness, model, effort, permissions, talk }: Runs & Pick<KeptChat, "talk">, before: Line[], tries = 0, still: Stayed | null = null): Session {
+        const { a } = this, { home } = a, run = still?.run ?? path.join(home.run, `chat.${whose.id || randomUUID().slice(0, 8)}`), where = (): string => chatKey(whose.id);
         fs.mkdirSync(home.scratch, { recursive: true });
-        const s: Session = a.begin(where(), {
+        const s: Session = a.begin(where(), still, {
             called: "This chat", folder: null, config: null, harness, permissions: permissions ?? a.settings.permissions,
             start: { name: null, model, effort, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before, path.join(a.extensions.dir, "GUIDE.md"), this.mayOffer(whose.id)) },
         }, {

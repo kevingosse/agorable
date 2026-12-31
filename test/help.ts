@@ -4,7 +4,6 @@
 
 // What the tests share: Agorable without its window, in a folder of its own, with a stand-in for Claude Code.
 
-import { fork } from "node:child_process";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -12,8 +11,9 @@ import * as path from "node:path";
 import { Agora } from "../src/core/agora.ts";
 import { claude } from "../src/core/claude.ts";
 import { guide } from "../src/core/drawing.ts";
+import { doorIn, keeper, started } from "../src/core/keeper.ts";
 import { Terminals } from "../src/core/terminals.ts";
-import type { FromHost, Port } from "../src/core/terminals.ts";
+import type { Port } from "../src/core/terminals.ts";
 import type { Harness } from "../src/core/harness.ts";
 import type { Keys } from "../src/core/sources.ts";
 import type { News } from "../src/shared/types.ts";
@@ -25,11 +25,12 @@ Object.assign(process.env, nobody);
 // (as when it's started from the desktop: whatever terminal the tests run in doesn't count)
 for (const k of Object.keys(process.env)) if (/^(TERM|COLORTERM|TERM_PROGRAM|WT_SESSION|WAVETERM|VSCODE_|CLAUDE_CONFIG_DIR|ANTHROPIC_)/i.test(k)) delete process.env[k];
 
-/** electron: that process as it is in the app, run by Electron. Its memory isn't managed in the same way as Node's, so what breaks there isn't the same. */
-export function port(electron?: string): Port & { pid: number } {
-    const child = electron ? fork(path.join(ROOT, "dist/host/pty.cjs"), { stdio: ["ignore", "ignore", "ignore", "ipc"], execPath: electron, execArgv: [], env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }) : fork(path.join(ROOT, "src/host/pty.ts"), { stdio: ["ignore", "ignore", "inherit", "ipc"] });
-    // (in the app it's Electron that carries these over, and it refuses what can't be copied)
-    return { pid: child.pid!, post: (m) => { if (child.connected) child.send(structuredClone(m), () => { /* it may have ended just before */ }); }, listen: (fn) => { child.on("message", (m) => fn(m as FromHost)); }, lost: (fn) => { child.on("exit", fn); }, close: () => { child.kill(); } };
+/** The process that holds the terminals. home: which Agorable it's for; without it, it's for one that has no folder. stays: how long it
+ *  does when nobody's there, in ms. electron: that process as it is in the app, run by Electron. Its memory isn't managed in the same
+ *  way as Node's, so what breaks there isn't the same. script: where that one is, if it's another. here: what's told which process it is. */
+export function port({ home = folder(), stays = 30_000, electron, script = path.join(ROOT, electron ? "dist/host/keeper.cjs" : "src/host/keeper.ts"), made = "test", here }: { home?: string; stays?: number; electron?: string; script?: string; made?: string; here?: (pid: number) => void } = {}): Port & { pid(): number } {
+    const file = path.join(home, "keeper.json");
+    return { ...keeper({ file, made, here, start: (f) => started(electron ?? process.execPath, [script, f, String(stays)], ROOT), trouble: (what) => console.error(what) }), pid: () => doorIn(file)?.pid ?? 0 };
 }
 
 const LONG = 25_000;
@@ -100,6 +101,9 @@ export function extension(home: string, id: string, files: Record<string, unknow
     for (const [name, what] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), typeof what === "string" ? what : JSON.stringify(what));
 }
 
+/** Whether that process is still there. */
+export const runs = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
 type Truthy<T> = Exclude<T, false | null | undefined | 0 | "">;
 /** (when a lot goes on at once, Windows holds up whole programs for up to ten seconds) */
 export async function until<T>(what: () => T, ms = LONG): Promise<Truthy<Awaited<T>>> {
@@ -107,12 +111,12 @@ export async function until<T>(what: () => T, ms = LONG): Promise<Truthy<Awaited
     throw new Error(`That never happened: ${what.toString()}`);
 }
 
-export interface Entry { who: string; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; wide?: number; odd?: string; refused?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; alwaysLoad?: boolean; cwd?: string; instructions?: string; config?: string | null; signed?: boolean; env?: Record<string, string> }
+export interface Entry { who: string; pid?: number; got?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; wide?: number; odd?: string; refused?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; alwaysLoad?: boolean; cwd?: string; instructions?: string; config?: string | null; signed?: boolean; env?: Record<string, string> }
 
-export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string>; on?: Harness[]; keys?: Keys } = {}) {
+export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string>; on?: Harness[]; keys?: Keys; stays?: number; keeper?: Parameters<typeof port>[0] } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl");
     process.env.AGORABLE_CLAUDE = path.join(ROOT, "test/pretend-claude.mjs");
-    const a = new Agora({ home, keys: o.keys, harnesses: o.on ?? [claude], terminals: new Terminals(() => port()), resources: path.join(ROOT, "resources"), env: { PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", ...o.env } }), news: News[] = [];
+    const a = new Agora({ home, keys: o.keys, harnesses: o.on ?? [claude], terminals: new Terminals(() => port({ home, stays: o.stays, ...o.keeper })), resources: path.join(ROOT, "resources"), env: { PRETEND_JOURNAL: journal, PRETEND_TRUST: o.trust ?? "known", ...o.env } }), news: News[] = [];
     a.on((n) => news.push(n));
     await a.start();
     const entries = (who?: string): Entry[] => (fs.existsSync(journal) ? fs.readFileSync(journal, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Entry).filter((e) => !who || e.who === who) : []);
@@ -124,6 +128,10 @@ export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: 
         idle: (id: string) => until(() => a.live(id).status === "idle" && !a.live(id).waiting.length),
         /** Closed as when the app quits, and opened again in the same folder. */
         async again(more: { env?: Record<string, string> } = {}) { await a.close(); return agora({ ...o, ...more, home }); },
+        /** As when there's a newer version of it: whoever's awake goes on by themselves. between: until the next one is there. */
+        async next(between: () => unknown = () => {}, by: string | null = null) { await a.handOver(by); await between(); return agora({ ...o, home }); },
+        /** The process that they all run in. */
+        keeper: () => doorIn(path.join(home, "keeper.json"))?.pid ?? 0,
         async [Symbol.asyncDispose]() { await a.close(); await remove(home); },
     };
 }

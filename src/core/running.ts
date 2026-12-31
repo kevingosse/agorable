@@ -14,6 +14,11 @@ import type { Behind, Gate, Launch, Seen } from "./harness.ts";
 export const WINDOWS = process.platform === "win32";
 /** In seconds: a question can wait for the user that long. */
 export const A_DAY = 86_400;
+/** And anything else for Agorable: what's asked while it's being replaced, or after it has crashed, is answered by the next one. */
+export const A_WHILE = 900;
+/** Agorable's own program, used as Node. (On Windows it's under another name, where it stays when Agorable is replaced: the app says
+ *  where. See app/beside.ts) */
+export const NODE = { file: process.execPath };
 /** What comes with Windows, by its full path. A name alone is looked for in the folder that's worked in first, and whoever made that
  *  folder may have put something of theirs there under that name. */
 export const inWindows = (...name: string[]): string => path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", ...name);
@@ -45,7 +50,7 @@ const byCmd = (file: string, args: string[]): Run => ({ file: inWindows("cmd.exe
 /** What runs that: a script needs Node, and a .cmd needs cmd.exe. But what npm writes in one only says which script Node is to run,
  *  and nothing has to be in between for that. */
 export function runWith(file: string, args: string[]): Run {
-    if (/\.[cm]?js$/.test(file)) return { file: process.execPath, args: [file, ...args] };
+    if (/\.[cm]?js$/.test(file)) return { file: NODE.file, args: [file, ...args] };
     if (!/\.(cmd|bat)$/i.test(file)) return { file, args };
     let text = "";
     try { text = fs.readFileSync(file, "utf8"); } catch { /* whoever starts it is told */ }
@@ -57,7 +62,7 @@ export function runWith(file: string, args: string[]): Run {
  *  (What's typed there is another matter: see resources/extension/node.cjs.) */
 export function inTerminal(file: string, args: string[]): Run {
     const run = runWith(file, args);
-    return WINDOWS && process.versions.electron && run.file === process.execPath && typeof run.args !== "string" ? byCmd(run.file, run.args) : run;
+    return WINDOWS && process.versions.electron && run.file === NODE.file && typeof run.args !== "string" ? byCmd(run.file, run.args) : run;
 }
 const asIs = ({ args }: Run): { windowsHide: true; windowsVerbatimArguments: boolean } => ({ windowsHide: true, windowsVerbatimArguments: typeof args === "string" });
 
@@ -100,7 +105,7 @@ export function cleanEnv(from: NodeJS.ProcessEnv = process.env): Record<string, 
 export function around(more: Record<string, string>, { bin, url, key }: { bin: string; url: string; key: string }): Record<string, string> {
     const env = withEnv({ ...cleanEnv(), ...OURS_IS }, more), PATH = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
     env[PATH] = `${bin}${path.delimiter}${env[PATH] ?? ""}`;
-    return { ...env, AGORABLE_URL: url, AGORABLE_KEY: key, AGORABLE_NODE: process.execPath };
+    return { ...env, AGORABLE_URL: url, AGORABLE_KEY: key, AGORABLE_NODE: NODE.file };
 }
 /** For the programs whose hooks are commands: one that brings what a hook says here, and prints the answer. */
 export const hookCommand = (bin: string, event: string): string => (WINDOWS ? `agorable hook ${event}` : `/bin/sh '${path.join(bin, "agorable").replaceAll("'", "'\\''")}' hook ${event}`);
@@ -324,6 +329,9 @@ export const isOrIn = (file: string, folder: string): boolean => { const at = re
 // these. Where Agorable is asked each time, it's anything that's hidden there: there are always more of them.
 const SETUP = [".git", ".mcp.json", ".claude", ".codex", ".agents", ".gemini", ".grok", ".copilot", ".cursor", ".vscode", ".idea", ".husky", ".envrc", ".github/hooks", ".github/mcp.json", ".github/copilot"];
 export const setupIn = (...dirs: string[]): string[] => [...new Set(dirs)].flatMap((d) => SETUP.map((f) => path.join(d, f)));
+/** Whether that's a folder, or could be one: then what's in there needs a rule of its own. (Each of them makes a command line longer,
+ *  and cmd.exe takes no more than 8191 letters) */
+export const mayHold = (file: string): boolean => !/\.(jsonl?|md|toml)$/i.test(file);
 const HARMLESS = /^\.(git(ignore|keep|attributes)|(docker|npm|eslint|prettier)ignore|editorconfig|keep|nojekyll)$/i;
 function setsUp(file: string, folder: string): boolean {
     const parts = path.relative(itself(folder), really(file) || path.resolve(file)).split(path.sep);

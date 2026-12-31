@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { bare, codex, fresh, means } from "../src/core/codex.ts";
 import type { Message } from "../src/core/codex.ts";
 import type { Report } from "../src/core/harness.ts";
+import { chatKey } from "../src/shared/types.ts";
 import { until } from "./help.ts";
 import { begin, linesOf, shown, standIn, works } from "./others.ts";
 
@@ -81,7 +82,7 @@ test("a command without the shell that runs it", () => {
 });
 
 type Told = { args: string[]; options: string[]; params: { developerInstructions: string; approvalPolicy: string; approvalsReviewer: string; sandbox?: string; model?: string; config: Record<string, any> }; env: Record<string, string> };
-const starts = (t: Awaited<ReturnType<typeof begin>>): Told[] => t.all().filter((e) => e.started) as unknown as Told[];
+const starts = (t: Pick<Awaited<ReturnType<typeof begin>>, "entries">): Told[] => t.entries().filter((e) => "started" in e) as unknown as Told[];
 
 test("what it's started with, for each of the ways to ask", async () => {
     await using t = await begin(codex, { env: { PRETEND_TOLD: "Always count in dozens." } });
@@ -167,6 +168,30 @@ test("it ends by itself: that's said, and the next message starts it again", asy
     t.a.write(chat, "!text Two.");
     await until(() => t.lines(chat).some((l) => l.text === "Two."));
     assert.deepEqual(starts(t).map((s) => s.args[0]), ["thread/start", "thread/resume"]);
+});
+
+test("when Agorable is replaced, it goes on, and what it did meanwhile is told then", async () => {
+    const t = await begin(codex), said = (x: Pick<typeof t, "lines">, id: string): string[] => x.lines(chatKey(id)).filter((l) => l.from === "it").map((l) => l.text), [asks, quick, left, half] = ["!run make cake\n!text Baked.", "!busy 900\n!text One.\n!busy 10\n!text Two.", "!later 1500 the oven\n!text Soon.", "!half Once upon"].map((text) => t.a.chats.begin(text, [], { harness: "codex" })) as [string, string, string, string];
+    await until(() => t.a.live(chatKey(asks)).ask && t.a.live(chatKey(quick)).status === "working" && t.a.live(chatKey(left)).status === "idle" && t.a.live(chatKey(left)).behind.length && t.a.chats.saying.get(chatKey(half))?.text.trim() === "Once upon");
+    const boo = t.a.hatch({ name: "Boo", harness: "codex" });
+    t.a.write(boo, "!say Here.");
+    await t.idle(boo);
+    await using u = await t.next(() => new Promise((r) => setTimeout(r, 2000)));
+    const ask = await until(() => u.a.live(chatKey(asks)).ask);
+    assert.equal(ask.detail, "make cake");
+    u.a.answer(chatKey(asks), ask.id, "yes");
+    await until(() => said(u, asks).length === 1 && said(u, quick).length === 2);
+    assert.deepEqual([said(u, asks), said(u, quick), said(u, left)[0]], [["Baked."], ["One.", "Two."], "Soon."]);
+    // what it had left going has come to its end meanwhile
+    assert.deepEqual(u.a.live(chatKey(left)).behind, []);
+    assert.equal(u.a.chats.saying.get(chatKey(half))?.text.trim(), "Once upon");
+    u.a.interrupt(chatKey(half));
+    await until(() => u.lines(chatKey(half)).at(-1)!.text === "Stopped");
+    assert.deepEqual(said(u, half), ["Once upon"]);
+    // the others still reach it, and so does the user
+    u.a.write(boo, "!say Still here.");
+    await until(() => u.lines(boo).at(-1)!.text === "Still here.");
+    assert.deepEqual([starts(u).length, u.entries().filter((e) => "anew" in e).length], [5, 0]);
 });
 
 test("a command of its own: one that can be done from here, one that can't, and what only looks like one", async () => {

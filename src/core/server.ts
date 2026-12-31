@@ -33,6 +33,8 @@ const MOST = 20 * 1024 * 1024;
 
 export class Server {
     url = "";
+    /** How many are being answered now, besides those that go on for as long as somebody listens. */
+    busy = 0;
     private http: http.Server;
     private who: (key: string) => Caller | null;
 
@@ -68,6 +70,18 @@ export class Server {
         try { body = JSON.parse(Buffer.concat(pieces).toString("utf8") || "{}") as Record<string, unknown>; } catch { return end(400); }
 
         if (way && caller.asks) return caller.asks(way, body, req.headers, res);
+        if (url === "/follow" && caller.follow) {
+            const gone = new AbortController(), hear = (event: unknown): void => { if (!gone.signal.aborted) res.write(`${JSON.stringify(event)}\n`); }, still = setInterval(() => res.write("\n"), 20_000);
+            res.on("close", () => { clearInterval(still); gone.abort(); });
+            res.setHeader("Content-Type", "application/x-ndjson");
+            try { caller.follow(body, hear, gone.signal); } catch (err) { hear({ type: "error", text: err instanceof Error ? err.message : String(err) }); res.end(); }
+            return;
+        }
+        this.busy++;
+        try { await this.says(caller, url, body, more, res, end); } finally { this.busy--; }
+    }
+    /** more: what its address had to say. */
+    private async says(caller: Caller, url: string, body: Record<string, unknown>, more: Record<string, string>, res: http.ServerResponse, end: (status: number, body?: unknown) => void): Promise<void> {
         const event = /^\/hook\/(\w+)$/.exec(url)?.[1];
         if (event) {
             const gone = new AbortController();
@@ -80,13 +94,6 @@ export class Server {
             let r: Result;
             try { r = await caller.do(command, body); } catch (err) { r = { text: err instanceof Error ? err.message : String(err), failed: true }; }
             return end(200, r);
-        }
-        if (url === "/follow" && caller.follow) {
-            const gone = new AbortController(), hear = (event: unknown): void => { if (!gone.signal.aborted) res.write(`${JSON.stringify(event)}\n`); }, still = setInterval(() => res.write("\n"), 20_000);
-            res.on("close", () => { clearInterval(still); gone.abort(); });
-            res.setHeader("Content-Type", "application/x-ndjson");
-            try { caller.follow(body, hear, gone.signal); } catch (err) { hear({ type: "error", text: err instanceof Error ? err.message : String(err) }); res.end(); }
-            return;
         }
         if (url !== "/mcp") return end(404);
         if (body.id === undefined) return end(202);   // (a notification: nothing to say to it)

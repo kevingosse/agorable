@@ -33,9 +33,10 @@ const HELP = `agorable: talk with the assistants in Agorable, from a script or a
   log <extension>                what went wrong with it lately
   offer <extension>              only in an assistant's terminal: shows it to the user, who decides
   ready                          says whether Agorable runs
+  restart                        starts it again. Whoever's awake goes on meanwhile
   say <text>                     only in an assistant's terminal: to the user, in their conversation
 
-In an assistant's terminal, the user is asked before a room changes, or somebody else is put to sleep.
+In an assistant's terminal, the user is asked before a room changes, somebody else is put to sleep, or it's restarted.
 
   --as <name>        who's speaking, outside of an assistant's terminal (or AGORABLE_AS)
   --file <path>      goes with what's said. More than once for several
@@ -80,8 +81,8 @@ function door(home) {
     if (assistant) return { url: AGORABLE_URL, key: AGORABLE_KEY };
     try { return JSON.parse(fs.readFileSync(path.join(home, "door.json"), "utf8")); } catch { return null; }
 }
-/** hear: gets each line as it comes. */
-function ask(at, where, body, hear) {
+/** hear: gets each line as it comes. ms: how long it may take to say something. */
+function ask(at, where, body, { hear, ms = 0 } = {}) {
     return new Promise((done, fail) => {
         const req = http.request(at.url + where, { method: "POST", headers: { Authorization: `Bearer ${at.key}`, "Content-Type": "application/json" } }, (res) => {
             let text = "";
@@ -89,6 +90,7 @@ function ask(at, where, body, hear) {
             res.on("data", (d) => { text += d; if (hear) for (let i; (i = text.indexOf("\n")) >= 0; text = text.slice(i + 1)) if (i) hear(JSON.parse(text.slice(0, i))); });
             res.on("end", () => done({ status: res.statusCode, text })).on("error", fail);
         });
+        if (ms) req.setTimeout(ms, () => req.destroy(new Error("it takes too long")));
         req.on("error", fail);
         req.end(JSON.stringify(body));
     });
@@ -148,12 +150,13 @@ async function main() {
     if (command === "search") { if (!args.text) end(2, "agorable search needs to know which words."); if (o.in !== undefined) args.room = o.in; if (o.all) args.all = true; }
     for (const k of ["from", "last", "seen", "width", "height"]) if (args[k] !== undefined && !/^\d+$/.test(args[k])) end(2, `--${k} takes a number.`);
 
-    // whether it runs, or until it does
+    // whether it runs, or until it does. (When it's being replaced, or has crashed, there's still somebody who takes what's asked,
+    // for the next one to answer. That may take a while, and only an assistant is sure to be waited for)
     const until = o.wait === undefined ? 0 : o.wait === "" ? Infinity : Date.now() + Number(o.wait) * 1000;
     const reach = async () => {
         for (;;) {
             const at = door(home);
-            if (at) try { const r = await ask(at, "/do/ready", {}); if (r.status === 200) return at; if (assistant) end(3, "This session is over."); } catch { /* it isn't there any more */ }
+            if (at) try { const r = await ask(at, "/do/ready", {}, { ms: assistant || until === Infinity ? 0 : until ? Math.max(1000, until - Date.now()) : 10_000 }); if (r.status === 200) return at; if (assistant) end(3, "This session is over."); } catch { /* it isn't there any more */ }
             if (Date.now() >= until) end(3, `Agorable isn't running${o.home || process.env.AGORABLE_HOME ? ` in ${home}` : ""}.`);
             await wait(400);
         }
@@ -164,13 +167,13 @@ async function main() {
         const after = Object.fromEntries(o.after.map((x) => { const [, room, n] = /^(.+)=(\d+)$/.exec(x) ?? []; if (!room) end(2, "--after takes a room and a number: garden=120"); return [room, Number(n)]; }));
         for (;;) {
             let wrong = null;
-            await ask(at, "/follow", { as: args.as, rooms: o.rooms === "all" ? "all" : (o.rooms ?? "").split(",").filter(Boolean), after, people: !!o.people }, (event) => {
+            await ask(at, "/follow", { as: args.as, rooms: o.rooms === "all" ? "all" : (o.rooms ?? "").split(",").filter(Boolean), after, people: !!o.people }, { hear: (event) => {
                 if (event.type === "error") { wrong = event.text; return; }
                 // (what was read, to go on from there after a restart)
                 if (event.type === "message") after[event.room] = event.n;
                 if (event.type === "ready") for (const [room, n] of Object.entries(event.last)) after[room] ??= n;
                 say(JSON.stringify(event));
-            }).then((r) => { if (r.status === 404) wrong = "An assistant hears what's said already."; }, () => {});
+            } }).then((r) => { if (r.status === 404) wrong = "An assistant hears what's said already."; }, () => {});
             if (wrong) end(1, wrong);
             if (o.wait === undefined) end(3, "Agorable was closed.");
             at = await reach();

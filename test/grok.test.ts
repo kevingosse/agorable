@@ -128,7 +128,7 @@ test("how it's started: nothing is written where it works, nor in its settings",
     const go = (o: Partial<Start> = {}): ReturnType<typeof grok.launch> => grok.launch({ ...start, ...o }), args = (o: Partial<Start> = {}): string[] => go(o).args, all = (a: string[], n: string): string[] => a.flatMap((x, i) => (x === n ? [a[i + 1]!] : []));
     const at = (f: string): string => f.replaceAll("\\", "/"), own = `Edit(${at(dir)}/own ?1? ?a?/**)`, a = args(), file = (): string => fs.readFileSync(path.join(run, "agorable.md"), "utf8");
     assert.deepEqual([all(a, "--agent"), all(a, "--permission-mode"), all(a, "--allow")], [[path.join(run, "agorable.md")], ["auto"], ["MCPTool(agorable__*)", own]]);
-    assert.deepEqual(all(a, "--deny"), [`Edit(${at(start.guarded[0]!)})`, `Edit(${at(start.guarded[0]!)}/**)`, `Read(${at(start.hidden[0]!)})`, `Read(${at(start.hidden[0]!)}/**)`]);
+    assert.deepEqual(all(a, "--deny"), [`Edit(${at(start.guarded[0]!)})`, `Read(${at(start.hidden[0]!)})`, `Read(${at(start.hidden[0]!)}/**)`]);
     assert.ok(a.includes("--no-memory") && !args({ ownMemory: true }).includes("--no-memory"));
     // its instructions are as they are, whatever is in them, and the hooks don't have the key in them
     assert.ok(file().includes(`\n<agorable>\n${start.instructions}\n`));

@@ -24,7 +24,7 @@ import type { Harness, Has, Launch, Link, Place, Report, Seen, Served, Start } f
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { around, asking, base, besides, changing, cleanEnv, doing, isFree, isOrIn, locate, piped, printed, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import { A_WHILE, around, asking, base, besides, changing, cleanEnv, doing, isFree, isOrIn, locate, piped, printed, setupIn, short, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
 const NAME = "Codex";
@@ -53,6 +53,9 @@ export interface Known {
     talk: string;
     cwd: string;
     turn: string | null;
+    /** The last turn that has ended, and the last thing that was done: what came after that wasn't told to anybody (see missed). */
+    ended: string;
+    at: string;
     /** What it has begun. */
     items: Map<string, Item>;
     /** What it's writing, as far as that was told. */
@@ -61,7 +64,7 @@ export interface Known {
     /** Whether somebody has to be signed in. (Not with a model of the user's own) */
     account: boolean;
 }
-export const fresh = (talk: string, cwd: string, account = true): Known => ({ talk, cwd, turn: null, items: new Map(), said: new Map(), last: "", account });
+export const fresh = (talk: string, cwd: string, account = true): Known => ({ talk, cwd, turn: null, ended: "", at: "", items: new Map(), said: new Map(), last: "", account });
 
 /** A command as its model wrote it: it's told together with the shell that runs it, and quoted for that. */
 export function bare(command: string): string {
@@ -143,6 +146,7 @@ export function means({ method, params: p }: Message, k: Known): Report[] {
         case "turn/completed":
             if (!mine) return [];
             k.turn = null;
+            k.ended = turn!.id;
             return [turn!.status === "interrupted" ? { is: "stopped" } : turn!.status === "failed" ? failed(turn!.error, k.account) : { is: "done", last: k.last, ...([...k.items.values()].some((i) => i.type === "commandExecution") ? { behind: "open" as const } : {}) }];
         case "item/agentMessage/delta": {
             if (!mine) return [];
@@ -155,12 +159,12 @@ export function means({ method, params: p }: Message, k: Known): Report[] {
             const over = method === "item/completed", known = k.items.has(item.id);
             if (over) k.items.delete(item.id); else k.items.set(item.id, item);
             if (!mine) return [];
+            if (over) k.at = item.id;
             if (item.type === "userMessage" || item.type === "functionCallOutput") return over && known ? [] : [{ is: "read", text: textOf(item.type === "userMessage" ? item.content : item.output) }];
             if (item.type === "agentMessage") {
-                if (!over) return [];
-                // (all of it, in case a piece of it never came)
+                // (all of it, in case a piece of it never came. And whoever joins in the middle of it is told what's there already)
                 const whole = written(item), told = k.said.get(item.id) ?? "", rest = whole.startsWith(told) ? whole.slice(told.length) : told ? "" : whole;
-                k.last = whole;
+                if (over) k.last = whole; else if (rest) k.said.set(item.id, told + rest);
                 return rest ? [{ is: "writes", id: item.id, text: rest }] : [];
             }
             if (!act(item)) return [];
@@ -237,11 +241,17 @@ function connect(at: string, door: string, hear: (m: Message) => void, lost: () 
  *  it would leave empty files behind for what isn't there itself) */
 const looksOnly = (...dirs: string[]): string[] => setupIn(...dirs).map((f) => (fs.existsSync(path.dirname(f)) ? f : path.dirname(f))).filter((f) => process.platform !== "linux" || fs.existsSync(f));
 
-async function join(at: string, door: string, s: Start, view: () => Launch, ears: Parameters<Served["join"]>[1]): Promise<Link> {
-    const { own, cwd, chat, name, model, effort, lent, permissions, guarded, hidden, resume } = s, k = fresh("", cwd), open = new Map<string, AbortController>(), level = LEVELS[permissions];
+/** What has to be known about it for as long as it runs, besides how it's spoken to: where its server is, and what opens that. from: what
+ *  its terminal is started with. written: whether anything is in there yet. */
+interface Its extends Pick<Start, "own" | "cwd" | "permissions" | "guarded" | "hidden"> { at: string; door: string; from: string[]; written: boolean }
+type Ears = Parameters<Served["join"]>[1];
+
+/** Goes in there. What it tells waits until somebody listens. */
+async function enter({ at, door, own, cwd, permissions, guarded, hidden }: Its, k: Known, ears: Ears): Promise<{ wire: Wire; listens(before?: Message[], had?: (m: Message) => boolean): void }> {
+    const open = new Map<string, AbortController>();
     // (where its own sandbox isn't there, it asks about each file: Agorable knows what the user has said about those)
     const may = (all: Change[]): boolean => all.length > 0 && all.flatMap((c) => [c.path, ...(c.kind.move_path ? [c.kind.move_path] : [])]).every((f) => isFree(f, permissions === "edits" ? [own, cwd] : [own]) && ![...guarded, ...hidden].some((g) => isOrIn(f, g)));
-    const wire = await connect(at, door, (m) => {
+    const hears = (m: Message): void => {
         const { id, method, params: p } = m;
         if (method === "serverRequest/resolved") { open.get(String(p.requestId))?.abort(); open.delete(String(p.requestId)); return; }
         if (id !== undefined && method === "item/fileChange/requestApproval" && may(files(k.items.get(str(p.itemId))))) return wire.answer(id, decides("yes"));
@@ -251,9 +261,17 @@ async function join(at: string, door: string, s: Start, view: () => Launch, ears
         const gone = new AbortController();
         open.set(String(id), gone);
         void ears.tell(told[0], gone.signal).then((answer) => { if (open.delete(String(id)) && answer) wire.answer(id, answer); });
-    }, ears.lost);
+    };
+    let early: Message[] | null = [];
+    const wire = await connect(at, door, (m) => { if (early) early.push(m); else hears(m); }, ears.lost);
+    try { await wire.ask("initialize", { ...WE, capabilities: { experimentalApi: false, requestAttestation: false, optOutNotificationMethods: QUIET } }); } catch (err) { wire.close(); throw err; }
+    return { wire, listens(before = [], had = () => false) { const all = [...before, ...(early ?? []).filter((m) => !had(m))]; early = null; for (const m of all) hears(m); } };
+}
+
+async function join(s: Start, its: Its, view: () => Launch, ears: Ears): Promise<Link> {
+    const { own, cwd, chat, name, model, effort, lent, permissions, guarded, hidden, resume } = s, k = fresh("", cwd), level = LEVELS[permissions], { wire, listens } = await enter(its, k, ears);
+    listens();
     try {
-        await wire.ask("initialize", { ...WE, capabilities: { experimentalApi: false, requestAttestation: false, optOutNotificationMethods: QUIET } });
         const [theirs, who] = await Promise.all([wire.ask("config/read", { cwd }).then((r) => (r.config ?? {}) as Json, () => ({}) as Json), wire.ask("account/read", {})]);
         k.account = !lent && who.requiresOpenaiAuth === true;
         const always = {
@@ -263,7 +281,7 @@ async function join(at: string, door: string, s: Start, view: () => Launch, ears
                 ...(permissions === "never" ? [] : [`The "agorable" command isn't for you, only the tools of its server: from the sandbox that your commands run in, it can't reach Agorable.`])].filter(Boolean).join("\n\n"),
         };
         const config = {
-            mcp_servers: { agorable: { url: `${s.url}/mcp`, bearer_token_env_var: "AGORABLE_KEY", default_tools_approval_mode: "approve" } },
+            mcp_servers: { agorable: { url: `${s.url}/mcp`, bearer_token_env_var: "AGORABLE_KEY", default_tools_approval_mode: "approve", tool_timeout_sec: A_WHILE } },
             // (the user has said so, or it's a folder of Agorable's. Codex would write it in their settings otherwise)
             projects: { [cwd]: { trust_level: "trusted" } },
             ...(s.ownMemory ? {} : { memories: { use_memories: false, generate_memories: false } }), ...(effort && !lent ? { model_reasoning_effort: effort } : {}),
@@ -282,28 +300,71 @@ async function join(at: string, door: string, s: Start, view: () => Launch, ears
         if (name && !resume) await wire.ask("thread/name/set", { threadId: k.talk, name });
         if (k.account && !who.account) void ears.tell({ is: "account", out: true });
     } catch (err) { wire.close(); throw err; }
+    its.written = !!name || !!resume;
+    return linked(wire, k, its, view);
+}
+
+/** What it has done since somebody was there the last time, as it would have told it. It's all written down there, by the same names. */
+async function missed(wire: Wire, k: Known): Promise<Message[]> {
+    const all: Message[] = [], done: { turnId: string; item: Item }[] = [], tells = (method: string, params: Json): void => { all.push({ method, params: { threadId: k.talk, ...params } }); };
+    for (let cursor: unknown = null, left = 20; left; left--) {
+        const r = await wire.ask("thread/items/list", { threadId: k.talk, sortDirection: "desc", limit: 100, ...(cursor ? { cursor } : {}) }), page = r.data as typeof done, known = page.findIndex((x) => x.item.id === k.at);
+        done.push(...(known < 0 ? page : page.slice(0, known)));
+        cursor = r.nextCursor;
+        if (known >= 0 || !cursor) break;
+    }
+    const turns = (await wire.ask("thread/turns/list", { threadId: k.talk, sortDirection: "desc", limit: 50, itemsView: "notLoaded" })).data as { id: string; status: string }[], known = turns.findIndex((t) => t.id === (k.turn ?? k.ended)), since = (known < 0 ? turns : turns.slice(0, known)).reverse();
+    let now = known < 0 ? undefined : turns.find((t) => t.id === k.turn);
+    const ends = (): void => { if (now && now.status !== "inProgress") tells("turn/completed", { turn: now }); now = undefined; }, next = (): void => { ends(); now = since.shift(); tells("turn/started", { turn: now }); };
+    for (const { turnId, item } of done.reverse()) {
+        // (something that was left in the background may end in the middle of a later one)
+        while (since.some((t) => t.id === turnId)) next();
+        tells("item/completed", { turnId, item });
+    }
+    while (since.length) next();
+    ends();
+    return all;
+}
+/** Joins one that has gone on by itself. It keeps all that it was told, as long as it isn't told anything again: then it would begin anew, and
+ *  end what it has left in the background. */
+async function again(k: Known, its: Its, view: () => Launch, ears: Ears): Promise<Link> {
+    const { wire, listens } = await enter(its, k, ears);
+    try {
+        // (it would do the same with one that it has put away since)
+        if (!((await wire.ask("thread/loaded/list", {})).data as string[]).includes(k.talk)) throw new Error("It has put that conversation away.");
+        await wire.ask("thread/resume", { threadId: k.talk, excludeTurns: true });
+        // (what it's at now, it tells to whoever comes: and some of that is known, or among what was missed)
+        const all = await missed(wire, k), at = new Set(k.items.keys()), idOf = ({ params: p }: Message): string => str(p.itemId) || str((p.item as Item | undefined)?.id) || str((p.turn as Json | undefined)?.id), were = new Set([...all.map((m) => `${m.method} ${idOf(m)}`), `turn/started ${k.turn ?? ""}`]);
+        const had = (m: Message): boolean => { const id = idOf(m); return !!id && (were.has(`${m.method} ${id}`) || /^item\/(started|agentMessage\/delta)$/.test(m.method) && were.has(`item/completed ${id}`) || m.method === "item/started" && at.has(id) && (m.params.item as Item).type !== "agentMessage"); };
+        // (once it's joined)
+        setImmediate(() => listens(all, had));
+        return linked(wire, k, its, view);
+    } catch (err) { wire.close(); throw err; }
+}
+
+function linked(wire: Wire, k: Known, its: Its, view: () => Launch): Link {
     const say = async (o: Json): Promise<void> => { k.turn = str(((await wire.ask("turn/start", { threadId: k.talk, ...o })).turn as Json | undefined)?.id) || k.turn; };
-    let kept = !!name || !!resume;
     return {
         talk: k.talk,
         async view() {
             // (its terminal doesn't find a conversation that nothing was written in yet)
-            if (!kept) await wire.ask("thread/inject_items", { threadId: k.talk, items: [{ type: "message", role: "developer", content: [{ type: "input_text", text: "The user can also look at this conversation in a terminal." }] }] });
-            kept = true;
+            if (!its.written) await wire.ask("thread/inject_items", { threadId: k.talk, items: [{ type: "message", role: "developer", content: [{ type: "input_text", text: "The user can also look at this conversation in a terminal." }] }] });
+            its.written = true;
             const how = view();
-            return { ...how, args: [...how.args, "resume", k.talk, "--remote", at, "--remote-auth-token-env", "AGORABLE_DOOR"] };
+            return { ...how, args: [...how.args, "resume", k.talk, "--remote", its.at, "--remote-auth-token-env", "AGORABLE_DOOR"] };
         },
         async say(text) {
             const command = /^\/[a-z-]+$/.exec(text.trim())?.[0];
             if (command === "/compact") { await wire.ask("thread/compact/start", { threadId: k.talk }); return false; }
             if (command) throw new Error(`${command} only works in Codex's own terminal. That's in the “...” menu.`);
             await say({ input: [{ type: "text", text, text_elements: [] }] });
-            return kept = true;
+            return its.written = true;
         },
         // (it isn't the user's, and it's told so in the way that it tells its tools and the user apart)
         push: (text) => say({ input: [], toolOutput: { name: "agorable_message", namespace: null, output: text, retain: true } }),
         stop() { if (k.turn) void wire.ask("turn/interrupt", { threadId: k.talk, turnId: k.turn }).catch(() => {}); },
         close: () => wire.close(),
+        keeps: () => ({ its, known: { ...k, items: [...k.items], said: [...k.said] } }),
     };
 }
 
@@ -359,6 +420,9 @@ function elsewhere(lent: Lent | null | undefined): string[] {
     ];
 }
 
+/** What its terminal is started with. */
+const views = ({ door, from }: Pick<Its, "door" | "from">, { cwd, env }: Pick<Launch, "cwd" | "env">) => (): Launch => ({ file: there(program, NAME), args: from, cwd, env: { ...env, AGORABLE_DOOR: door } });
+
 /** The options that its server takes. All the others are about its terminal, or on a card already. */
 const TAKES = new Set(["-c", "--config", "--enable", "--disable"]);
 
@@ -379,12 +443,15 @@ export const codex: Harness = {
     launch(start) {
         // (what opens that door isn't in the environment of its server: its commands are started with that, and one of them could say
         // yes to its own questions)
-        const file = there(program, NAME), door = randomBytes(32).toString("hex"), env = around(start.env, start);
-        const from = elsewhere(start.lent), view = (): Launch => ({ file, args: from, cwd: start.cwd, env: { ...env, AGORABLE_DOOR: door } });
+        const file = there(program, NAME), door = randomBytes(32).toString("hex"), env = around(start.env, start), from = elsewhere(start.lent), { own, cwd, permissions, guarded, hidden } = start;
         return {
             file, args: ["app-server", "--listen", "ws://127.0.0.1:0", "--ws-auth", "capability-token", "--ws-token-sha256", createHash("sha256").update(door).digest("hex"), ...from, ...start.options], cwd: start.cwd, env,
-            served: { at: (screen) => /ws:\/\/127\.0\.0\.1:\d+/.exec(screen)?.[0] ?? null, join: (at, ears) => join(at, door, start, view, ears) },
+            served: { at: (screen) => /ws:\/\/127\.0\.0\.1:\d+/.exec(screen)?.[0] ?? null, join: (at, ears) => join(start, { at, door, from, own, cwd, permissions, guarded, hidden, written: false }, views({ door, from }, { cwd, env }), ears) },
         };
+    },
+    again(was, how) {
+        const { its, known } = was as unknown as { its: Its; known: Omit<Known, "items" | "said"> & { items: [string, Item][]; said: [string, string][] } };
+        return { at: () => its.at, join: (_, ears) => again({ ...known, items: new Map(known.items), said: new Map(known.said) }, its, views(its, how), ears) };
     },
 
     refuses(options) {

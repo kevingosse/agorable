@@ -23,7 +23,7 @@ import type { Harness, On, Place, Report, Seen } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
-import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, freeIn, freeOf, locate, mayIt, menu, piped, printed, settingsIn, setupIn, short, str, strays, there, WINDOWS, withEnv } from "./running.ts";
+import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, freeIn, freeOf, locate, mayHold, mayIt, menu, piped, printed, settingsIn, setupIn, short, str, strays, there, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change } from "./running.ts";
 
 const NAME = "GitHub Copilot CLI";
@@ -40,7 +40,7 @@ const EVENTS = ["sessionStart", "userPromptSubmitted", "preToolUse", "postToolUs
 /** A rule about a file, or about all that's in a folder (**). Some letters mean something else there, and it doesn't even start
  *  with a ")" in one: a "?" is any one letter. */
 const rule = (kind: "read" | "write", file: string, all = false): string => `${kind}(${file.replace(/[()[\]{}!*?]/g, "?")}${all ? `${path.sep}**` : ""})`;
-const mayNot = (files: string[]): string[] => files.flatMap((f) => [`--deny-tool=${rule("write", f)}`, `--deny-tool=${rule("write", f, true)}`]);
+const mayNot = (kind: "read" | "write", files: string[]): string[] => files.flatMap((f) => [rule(kind, f), ...(mayHold(f) ? [rule(kind, f, true)] : [])]).map((r) => `--deny-tool=${r}`);
 /** What it's told when it starts, by level. The rest is said in its terminal: see prepare. */
 const level = (permissions: Permissions, cwd: string): string[] => (permissions === "edits" ? [`--allow-tool=${rule("write", cwd, true)}`] : permissions === "never" ? ["--allow-all"] : []);
 
@@ -205,7 +205,7 @@ export const copilot: Harness = {
             "--no-ask-user",
             ...(cwd === own ? [] : ["--add-dir", own]), ...reads.flatMap((d) => ["--add-dir", d]),
             "--allow-tool=agorable", `--allow-tool=${rule("write", own, true)}`, ...level(permissions, cwd),
-            ...mayNot(guarded), ...hidden.flatMap((f) => [`--deny-tool=${rule("read", f)}`, `--deny-tool=${rule("read", f, true)}`]),
+            ...mayNot("write", guarded), ...mayNot("read", hidden),
             ...(without.length ? [`--excluded-tools=${without.join(",")}`] : []), ...(lent && isSmall(lent) ? ["--disable-builtin-mcps"] : []),
             ...(resume ? [`--resume=${resume}`] : name ? ["--name", name] : []),
             ...(lent ? ["--model", `agorable/${called(lent)}`] : model === "default" ? [] : ["--model", model]), ...(effort && !lent ? ["--reasoning-effort", effort] : []), ...options,
@@ -241,7 +241,7 @@ export const copilot: Harness = {
     reads: ["AGENTS.md", ".github/copilot-instructions.md", "CLAUDE.md", ".claude/CLAUDE.md", "GEMINI.md"],
     once({ cwd, model, effort, lent, permissions, options, env, plain }) {
         // (Agorable isn't asked during a task: what it would have been asked about there is simply not allowed)
-        const may = plain ? ["--available-tools=none", "--no-custom-instructions", "--disable-builtin-mcps"] : permissions === "auto" ? ["--assisted-approval"] : [...level(permissions, cwd), ...(permissions === "edits" ? mayNot(setupIn(cwd)) : [])];
+        const may = plain ? ["--available-tools=none", "--no-custom-instructions", "--disable-builtin-mcps"] : permissions === "auto" ? ["--assisted-approval"] : [...level(permissions, cwd), ...(permissions === "edits" ? mayNot("write", setupIn(cwd)) : [])];
         return {
             file: there(program, NAME), args: ["--output-format", "json", "--no-ask-user", ...may, ...(lent || model === "default" ? [] : ["--model", model]), ...(effort && !lent ? ["--reasoning-effort", effort] : []), ...options], cwd,
             env: { ...withEnv(cleanEnv(), env), ...(lent ? { COPILOT_PROVIDER_BASE_URL: `${lent.url}/v1`, COPILOT_PROVIDER_TYPE: "openai", COPILOT_PROVIDER_WIRE_API: lent.asks === "responses" ? "responses" : "completions", COPILOT_PROVIDER_API_KEY: lent.key, COPILOT_MODEL: called(lent), ...alone(lent) } : {}) },
@@ -265,7 +265,7 @@ export const copilot: Harness = {
         if (helper && !/ToolUse/.test(event)) return { is: "nothing" };
         switch (event) {
             // (that only comes with the first message)
-            case "sessionStart": return { is: "ready", push: null };
+            case "sessionStart": return { is: "ready" };
             case "userPromptSubmitted": return { is: "read", text: str(body.prompt) };
             case "preToolUse": {
                 const { what, asks, writes } = tells(str(body.toolName), body.toolArgs, str(body.cwd)), first = writes.some((f) => strays(f, freeOf(body)));

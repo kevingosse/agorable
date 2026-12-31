@@ -130,6 +130,27 @@ test("two questions that look the same are two questions, and two at once each s
     assert.deepEqual(seen, ["echo same", "echo same", "ls first", "ls second"]);
 });
 
+test("when Agorable is replaced, it goes on, and what it did or asked meanwhile is known then", { skip: !screen && "Agorable is the only one that it talks to, and it ends with that" }, async () => {
+    const t = await start(on), boo = t.hatch({ permissions: "ask" }), pip = t.hatch({ name: "Pip" }), chat = t.chat("!busy 900\n!text One.");
+    t.a.write(boo, "!say Here.\n!busy 900\n!run echo one\n!say Baked.");
+    t.a.write(pip, "!say Here.");
+    await until(() => [boo, chat].every((id) => t.a.live(id).status === "working") && t.lines(boo).at(-1)!.text === "Here.");
+    await t.idle(pip);
+    await using u = await t.next(() => pause(1800));
+    const ask = await until(() => u.a.live(boo).ask);
+    assert.deepEqual([ask.what, ask.detail], ["Run a command", "echo one"]);
+    u.a.answer(boo, ask.id, "yes");
+    await until(() => u.lines(boo).at(-1)!.text === "Baked.");
+    for (const id of [boo, pip]) { await u.idle(id); u.a.write(id, "!say Still here."); }
+    await until(() => [boo, pip].every((id) => u.lines(id).at(-1)!.text === "Still here."));
+    await u.idle(chat);
+    u.a.write(chat, "!text Two.");
+    await until(() => u.lines(chat).at(-1)!.text === "Two.");
+    assert.deepEqual(u.lines(chat).filter((l) => l.from === "it").map((l) => l.text), ["One.", "Two."]);
+    assert.deepEqual([boo, pip].map((id) => u.lines(id).filter((l) => l.from === id).map((l) => l.text)), [["Here.", "Baked.", "Still here."], ["Here.", "Still here."]]);
+    assert.equal((u.entries() as unknown as Entry[]).filter((e) => e.started).length, 3, "each was only started once");
+});
+
 test("what the user writes while it asks is read as soon as that's answered, also when its turn is over at once", async () => {
     await using t = await start(on);
     const boo = t.hatch({ permissions: "ask" });

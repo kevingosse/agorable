@@ -162,6 +162,8 @@ export class Programs {
                 const all = a.extensions.list();
                 return { text: all.map((x) => `${x.name} (${x.id}): ${x.wrong ? `broken. ${x.wrong}` : x.on ? `on${x.rows ? `, with ${x.rows.all.length} rows in the list` : ""}` : x.more.length ? "off, until the user agrees to what it wants now" : "off"}`).join("\n") || "None yet.", data: all };
             }
+            // (away: somebody else starts the next one, as the installer does. pid: it's gone once that has ended)
+            case "restart": a.restart({ away: args.away === true, seen: args.seen === true }); return { text: "Agorable is restarting.", data: { pid: process.pid } };
             case "log": return { text: a.extensions.logged(await this.extension(args.id)) || "Nothing went wrong." };
             case "look": {
                 const id = await this.extension(args.id), draws = args.draws === undefined ? undefined : String(args.draws), x = a.extensions.list().find((e) => e.id === id)!;

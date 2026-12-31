@@ -2,34 +2,57 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The terminals, seen from the rest of Agorable. They're held by another process (host/pty.ts).
+// The terminals, seen from the rest of Agorable. They're held by another process, the keeper (host/keeper.ts), that stays for a
+// while when this one goes away. Whoever comes next finds in there who has gone on, and what was known about them.
 
 import type { Launch } from "./harness.ts";
 import { inTerminal } from "./running.ts";
 import type { Run } from "./running.ts";
 
+/** Which way the two of them speak. The keeper may be of an older Agorable, or of a newer one: when it's another number, neither can
+ *  be sure of what the other means, and it's told to close. ("hello" and "close" are the same in all of them, always. What one of
+ *  them has never heard of, it leaves alone) */
+export const SPEAKS = 1;
+
 export type ToHost =
+    | { t: "hello"; secret: string; speaks: number }
     | { t: "open"; id: string; launch: Omit<Launch, "args"> & Run; cols: number; rows: number }
     | { t: "write"; id: string; data: string }
     | { t: "size"; id: string; cols: number; rows: number }
     | { t: "look"; id: string; q: number }
     | { t: "watch"; id: string; on: boolean }
     | { t: "kill"; id: string }
+    /** Something for the next Agorable, if this one goes away. The keeper doesn't know what that is. Null: it isn't needed any more. */
+    | { t: "note"; id: string; note: string | null }
+    /** It's answered once all that was said before that has arrived. */
+    | { t: "sync"; q: number }
+    /** Where what programs ask is answered. Null: nowhere for now, and it waits. */
+    | { t: "serve"; at: string | null }
     /** All of it ends, and that process too. */
     | { t: "close" };
+/** What has ended: the code it ended with, why if that's known, and what was on its screen then. */
+export interface Over { code: number; why?: string; last?: string }
+/** One that was there before whoever says hello: what its terminal is called, and how it has ended, if it did in the meantime. */
+export interface There { id: string; title?: string; over?: Over }
+/** What's there. made: which keeper that is. url: the address that programs know, for as long as it's there. */
+export interface Hello { speaks: number; made: string; pid: number; url: string; open: There[]; notes: Record<string, string> }
 export type FromHost =
+    | { t: "hello" } & Hello
     | { t: "data"; id: string; data: string; whole?: boolean }
     | { t: "title"; id: string; title: string }
     | { t: "seen"; id: string; q: number; text: string }
-    /** last: what was on its screen then. */
-    | { t: "exit"; id: string; code: number; why?: string; last?: string };
+    | { t: "exit"; id: string } & Over
+    | { t: "synced"; q: number }
+    /** Something went wrong in there, and nobody expected that. */
+    | { t: "trouble"; text: string };
 
-/** The way to that process, whoever started it. */
+/** The way to that process, whoever started it. What it says first is hello. */
 export interface Port {
     post(m: ToHost): void;
     listen(fn: (m: FromHost) => void): void;
-    /** It ended, which it never should by itself. */
-    lost(fn: () => void): void;
+    /** It ended, which it never should by itself. why: when it couldn't even begin. */
+    lost(fn: (why?: string) => void): void;
+    /** Nobody listens here any more. It goes on. */
     close(): void;
 }
 
@@ -43,42 +66,80 @@ export interface Terminal {
 }
 export interface Ears { data(data: string, whole: boolean): void; /** It gave its terminal another title. */ title(title: string): void; exit(code: number, why?: string, last?: string): void }
 
+const LOST = "The process that holds the terminals ended.";
+const wait = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms).unref(); });
+
 export class Terminals {
     private make: () => Port;
     private port: Port | null;
     private open = new Map<string, Ears>();
     private asked = new Map<number, (text: string) => void>();
     private q = 0;
+    /** Those that were there before, and that nobody has taken yet. */
+    private left = new Map<string, There>();
+    private serves: string | null = null;
+    /** It was left, or closed: nothing begins here any more. */
+    private done = false;
+    /** The address that programs are given: what they ask there comes here, or waits for whoever comes next. */
+    url = "";
+    /** The keeper was lost, and there's another one now, that knows nothing. moved: it couldn't have the same address. */
+    anew: (moved: boolean) => void = () => {};
+    /** What was there when Agorable came. */
+    readonly there: Promise<Hello>;
 
-    /** make: starts that process. It's asked for another one if the first is lost. */
+    /** make: the way to that process. It's asked for another one if the first is lost. */
     constructor(make: () => Port) {
         this.make = make;
-        this.port = this.begin();
+        let met = (_: Hello): void => {}, not = (_: Error): void => {};
+        this.there = new Promise((done, fail) => { met = done; not = fail; });
+        // (whoever waits for it is told, and nobody has to)
+        this.there.catch(() => {});
+        this.port = this.begin((h) => { for (const x of h.open) this.left.set(x.id, x); met(h); }, (why) => not(new Error(why ?? LOST)));
     }
-    private begin(): Port {
+    private begin(met: (h: Hello) => void = () => {}, not: (why?: string) => void = () => {}): Port {
         const port = this.make();
+        let there = false;
         port.listen((m) => {
-            if (m.t === "seen") { this.asked.get(m.q)?.(m.text); this.asked.delete(m.q); return; }
+            if (m.t === "hello") { const was = this.url; this.url = m.url; there = true; met(m); if (was) this.anew(was !== m.url); return; }
+            if (m.t === "seen" || m.t === "synced") { this.asked.get(m.q)?.(m.t === "seen" ? m.text : ""); this.asked.delete(m.q); return; }
+            if (m.t === "trouble") return;
             const ears = this.open.get(m.id);
             if (m.t === "data") ears?.data(m.data, m.whole ?? false);
             else if (m.t === "title") ears?.title(m.title);
             else { this.open.delete(m.id); ears?.exit(m.code, m.why, m.last); }
         });
-        port.lost(() => {
+        port.lost((why) => {
+            if (this.port !== port) return;
             this.port = null;
             const all = [...this.open.values()];
             this.open.clear();
             this.forget();
-            for (const ears of all) ears.exit(-1, "The process that holds the terminals ended.");
+            not(why);
+            for (const ears of all) ears.exit(-1, why ?? LOST);
+            // (programs find Agorable there, also those that have no terminal. But one that can't even begin isn't started over and over)
+            if (there && !this.done) this.port ??= this.begin();
         });
+        if (this.serves) port.post({ t: "serve", at: this.serves });
         return port;
     }
     private post(m: ToHost): void { this.port?.post(m); }
 
     start(id: string, launch: Launch, ears: Ears, cols = 110, rows = 34): Terminal {
         this.open.set(id, ears);
-        this.port ??= this.begin();
+        if (!this.done) this.port ??= this.begin();
         this.post({ t: "open", id, launch: { ...launch, ...inTerminal(launch.file, launch.args) }, cols, rows });
+        return this.of(id);
+    }
+    /** One that has gone on by itself. gone: why it isn't there, when nobody can say. (It's told later on, and not at once: whoever takes
+     *  it isn't ready for that yet) */
+    take(id: string, ears: Ears, gone: string): Terminal {
+        const is = this.left.get(id), over = is ? is.over : { code: 0, why: gone };
+        this.left.delete(id);
+        if (!over) this.open.set(id, ears);
+        setImmediate(() => { if (is?.title) ears.title(is.title); if (over) ears.exit(over.code, over.why, over.last); });
+        return this.of(id);
+    }
+    private of(id: string): Terminal {
         return {
             write: (data) => this.post({ t: "write", id, data }),
             size: (c, r) => this.post({ t: "size", id, cols: c, rows: r }),
@@ -87,14 +148,34 @@ export class Terminals {
             kill: () => this.post({ t: "kill", id }),
         };
     }
+    /** Ends those that nobody will take, and gives them a moment for it: somebody else may go on where one of them was. */
+    async drop(but: (id: string) => boolean): Promise<void> {
+        const all = [...this.left.values()].filter((x) => !but(x.id));
+        for (const { id } of all) this.left.delete(id);
+        await Promise.race([Promise.all(all.filter((x) => !x.over).map(({ id }) => new Promise<void>((done) => { this.open.set(id, { data: () => {}, title: () => {}, exit: () => done() }); this.post({ t: "kill", id }); }))), wait(5000)]);
+    }
 
-    /** Ends them all, and gives them a moment for it. */
-    async close(): Promise<void> {
-        for (const id of this.open.keys()) this.post({ t: "kill", id });
-        for (let left = 40; left && this.open.size; left--) await new Promise((r) => setTimeout(r, 50));
+    /** Keeps something for the next Agorable, or nothing any more. */
+    note(id: string, note: string | null): void { this.post({ t: "note", id, note }); }
+    /** Once all that was said until now has arrived there. */
+    synced(): Promise<void> { return new Promise((done) => { if (!this.port) return done(); const q = ++this.q; this.asked.set(q, () => done()); this.post({ t: "sync", q }); }); }
+    /** at: where what programs ask is answered from now on. Null: it waits. */
+    serve(at: string | null): void { this.serves = at; this.post({ t: "serve", at }); }
+
+    /** They all go on without this one. */
+    async leave(): Promise<void> {
+        await Promise.race([this.synced(), wait(5000)]);
         const { port } = this;
-        // (what hasn't listened by then is ended by that process: it knows which ones they are)
-        if (port) await new Promise<void>((done) => { port.lost(done); port.post({ t: "close" }); setTimeout(done, 1000); });
+        this.done = true;
+        this.port = null;
+        port?.close();
+        this.forget();
+    }
+    /** Ends them all. (That process gives them a moment for it, and ends those that don't listen) */
+    async close(): Promise<void> {
+        const { port } = this;
+        this.done = true;
+        if (port) await new Promise<void>((done) => { port.lost(() => done()); port.post({ t: "close" }); setTimeout(done, 3000); });
         port?.close();
         this.forget();
     }

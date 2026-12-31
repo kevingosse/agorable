@@ -159,6 +159,22 @@ test("what's in the way is said in plain words, and nothing's started by itself"
     process.env.AGORABLE_OLLAMA = nobody.AGORABLE_OLLAMA;
 });
 
+test("when Agorable is replaced, it's still that model, and what it's asked meanwhile is answered then", async () => {
+    await using o = await models("ollama", CAKES());
+    are({ ollama: o.at });
+    const t = await agora(), boo = t.a.hatch({ name: "Boo", model: "cake:8b@ollama" });
+    t.a.write(boo, "!ask One?\n!busy 600\n!ask Two?\n!say Two.");
+    await until(() => t.a.live(boo).status === "working" && o.asked.length === 1);
+    await using u = await t.next(() => new Promise((r) => setTimeout(r, 1500)));
+    await until(() => said(u, boo).includes("Two."));
+    await u.idle(boo);
+    assert.deepEqual([o.asked.map((a) => [a.model, a.words]), u.entries("Boo").filter((e) => e.args).length], [["One?", "Two?"].map((q) => ["agorable/cake:8b-32k", q]), 1]);
+    // (and it's still known whose fault it is)
+    o.off = true;
+    u.a.write(boo, "!ask Three?");
+    await until(() => /Ollama isn't running on this computer\./.test(said(u, boo)));
+});
+
 test("whoever stops isn't waited for", async () => {
     await using o = await models("ollama", CAKES());
     are({ ollama: o.at });
