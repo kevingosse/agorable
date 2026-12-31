@@ -99,6 +99,7 @@ test("with another config folder, or a folder with settings of its own, it may r
     await until(() => asked(t).includes(work));
     // (what was said about the one before counts for nobody any more, but for whoever has their own)
     t.a.set({ configs: { claude: setUp({ model: "haiku" }) } });
+    assert.equal(shown(t, boo)[0], "Sonnet 7", "not even for a moment");
     await until(() => shown(t, pip)[0] === "Haiku 6");
     assert.deepEqual([shown(t, boo)[0], t.a.harnesses[0]!.usual?.model], ["Sonnet 7", "claude-haiku-6"]);
     t.a.set({ configs: {} });

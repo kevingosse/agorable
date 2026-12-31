@@ -34,7 +34,7 @@ export class Models {
     private all: Record<string, Has>;
     private stamps = new Map<string, string>();
     /** For those who have other settings. Null: it's being asked, or it doesn't say. */
-    private theirs = new Map<string, { id: string; at: Place; files: string[]; stamp: string; has: Has | null }>();
+    private theirs = new Map<string, { id: string; own: boolean; at: Place; files: string[]; stamp: string; has: Has | null }>();
     private one: Promise<void> = Promise.resolve();
     private over = false;
 
@@ -55,9 +55,9 @@ export class Models {
         const is = await h.has(at).catch(() => null);
         if (is && (is.models.length || is.usual) && JSON.stringify(this.usually(h)) === JSON.stringify(at)) this.knows(id, is);
     }
-    /** Its settings are somewhere else from now on. */
+    /** Its settings are somewhere else from now on, but for whoever has their own. */
     moved(id: string): void {
-        for (const [key, x] of this.theirs) if (x.id === id) this.theirs.delete(key);
+        for (const [key, x] of this.theirs) if (x.id === id && !x.own) this.theirs.delete(key);
         if (this.all[id]?.usual) this.knows(id, { ...this.all[id], usual: null });
         void this.ask(id);
     }
@@ -86,7 +86,7 @@ export class Models {
         if (!said && files.every((f) => known.includes(f) || !own && !fs.existsSync(f))) return usual;
         const key = JSON.stringify([who.harness, who.cwd, said || own ? who.env : null]), before = this.theirs.get(key);
         if (before) return before.has ?? usual;
-        const x = { id: who.harness, at, files, stamp: "", has: null };
+        const x = { id: who.harness, own, at, files, stamp: "", has: null };
         this.theirs.set(key, x);
         this.asks(x);
         return usual;
