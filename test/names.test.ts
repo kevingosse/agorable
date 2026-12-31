@@ -30,8 +30,9 @@ test("nobody gets the name of somebody else, nor one that means the user or Agor
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" }), of = (id: string): string => t.a.get(id).name;
     for (const name of ["You", "the user", "agorable", "App", "Everyone"]) {
-        assert.throws(() => t.a.hatch({ name }), /that's somebody else here/, name);
-        assert.throws(() => t.a.change(pip, { name }), /that's somebody else here/, name);
+        const why = name === "agorable" ? /^Error: “agorable” is the app's own name\. Pick another one\.$/ : /already means something here\. Pick another name\.$/;
+        assert.throws(() => t.a.hatch({ name }), why, name);
+        assert.throws(() => t.a.change(pip, { name }), why, name);
     }
     for (const name of ["Boo", "boo", "B oo", "Boo.", "B\u200boo"]) {
         assert.throws(() => t.a.hatch({ name }), /There's Boo already/, name);

@@ -762,7 +762,7 @@ export class Agora {
     /** Why nobody new can be called that. */
     private isTaken(name: string): string | null {
         const same = (o: { name: string }): boolean => bare(o.name) === bare(name);
-        if (isMeant(name)) return `Nobody can be called “${name}”: that's somebody else here.`;
+        if (isMeant(name)) return bare(name) === "agorable" ? `“${name}” is the app's own name. Pick another one.` : `“${name}” already means something here. Pick another name.`;
         const other = [...this.all.values()].find(same);
         if (other) return `There's ${other.name} already. Two with the same name would be taken for each other.`;
         return this.extensions.list().some(same) ? `There's an extension called “${name}” already.` : this.programs.guests.some(same) ? `There's a program called “${name}” already.` : null;
