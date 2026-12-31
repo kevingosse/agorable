@@ -170,7 +170,7 @@ export interface Line {
     quiet?: boolean;
     /** In a chat: it went on after that, so it isn't its answer yet. */
     onTheWay?: boolean;
-    /** In a chat: when it began to write that, if something else came before it was done. See inOrder. */
+    /** In a chat: when it began to write that, if something else came before it was done, or began then. See inOrder. */
     began?: number;
     /** It woke up, or went to sleep. */
     turn?: "up" | "down";

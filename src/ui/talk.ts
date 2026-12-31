@@ -331,7 +331,7 @@ export class Talk {
         // (said once is enough, whatever else you go on to say to nobody)
         if (l.wake) this.nobody?.remove();
         if (l.wake || l.from !== "you") this.nobody = l.wake ? el : null;
-        el.dataset.at = String(l.at);
+        el.dataset.at = String(l.began ?? l.at);
         if (fresh && !written) el.classList.add("new");
         if (written) written.replaceWith(el); else this.tail.before(el);
         if (fresh && (near || l.from === "you")) this.bottom();

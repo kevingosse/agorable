@@ -73,6 +73,13 @@ test("what a tool shows comes after the words that go before it, though their en
     assert.ok(t.lines(where).find((l) => l.text === "Two of them.")!.began, "it was only all there once the setting had been changed");
 });
 
+test("what it writes stays in the order in which it was written, though each is only over once the next one has begun", async () => {
+    await using t = await agora();
+    const id = t.a.begins("!text One.\n!busy 10\n!text Two.\n!busy 10\n!text Three."), where = chatKey(id);
+    await until(() => t.lines(where).some((l) => l.text === "Three."));
+    assert.deepEqual(inOrder(t.lines(where)).slice(1).map((l) => l.text), ["One.", "Two.", "Three."]);
+});
+
 test("stopped halfway, what it had written stays", async () => {
     await using t = await agora();
     const id = t.a.begins("!half It begins like this"), where = chatKey(id);
