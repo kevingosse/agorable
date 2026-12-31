@@ -9,6 +9,7 @@ import { Tray } from "./files.ts";
 import { pasted, remember } from "./pasted.ts";
 import { bridge } from "./state.ts";
 import { there } from "./there.ts";
+import { later, pictures } from "../shared/pictures.ts";
 
 export interface Box {
     el: HTMLElement; text: HTMLTextAreaElement; tray: Tray;
@@ -44,7 +45,7 @@ export function tidy(isThere: (id: string) => boolean): void {
 /** Puts something in a box, after what was begun there, for the user to send or not. by: who does that, when it isn't the user. */
 export function draft(id: string, text: string, files: string[], by: string | null = null): void {
     const was = begun(id);
-    keep(id, { ...was, text: [was?.text, text].filter(Boolean).join("\n"), files: [...new Set([...(was?.files ?? []), ...files])], by: by ?? was?.by ?? null });
+    keep(id, { ...was, text: [was?.text, later(text, pictures(was?.files ?? []).length, files)].filter(Boolean).join("\n"), files: [...new Set([...(was?.files ?? []), ...files])], by: by ?? was?.by ?? null });
 }
 /** The boxes there are in this window: the same one may be typed in in the other one. */
 const boxes = new Set<{ id: string; el: HTMLElement; shows(b: Begun | null): void }>();
@@ -66,7 +67,7 @@ export function composer({ id, placeholder, chips = [], send }: { id: string; pl
         return !nothing;
     };
     const changed = (): void => { if (!still) keep(id, dress() ? { text: text.value, files: [...tray.files], to, by } : null); };
-    const tray = new Tray(changed);
+    const tray = new Tray(changed, text);
     const submit = (): void => { const words = text.value.trim(); if (soon || (!words && !tray.files.length)) return; text.value = ""; const files = tray.take(); grow(); changed(); send(words, files); };
     // (it's theirs as soon as they've changed it)
     text.addEventListener("input", () => { grow(); if (seen) by = null; changed(); });
@@ -76,7 +77,6 @@ export function composer({ id, placeholder, chips = [], send }: { id: string; pl
         e.preventDefault();
         if (seen) submit(); else from.animate([{ transform: "translateX(0)" }, { transform: "translateX(5px)" }, { transform: "translateX(-4px)" }, { transform: "none" }], 220);
     });
-    text.addEventListener("paste", (e) => { if (e.clipboardData?.files.length && !e.clipboardData.getData("text/plain")) { e.preventDefault(); void tray.from(e.clipboardData); } });
     const pick = (): void => void bridge.pickFiles().then((f) => { tray.add(f); text.focus(); });
     const adds = button("Add files", "clip", (e) => { const more = there.brings?.(adds, box) ?? []; if (more.length) menu([{ label: "Files…", icon: "clip", act: pick }, ...more], near(e, { up: true })); else pick(); }, "add-file");
     const el = h("form.composer", { onsubmit: (e: Event) => { e.preventDefault(); submit(); } }, from, tray.el, text, h("div.composer-row", adds, chips, h("span.grow"), go));

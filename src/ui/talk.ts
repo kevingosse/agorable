@@ -19,6 +19,7 @@ import { programOf, runChips, starter } from "./runs.ts";
 import { ask, awake, chatAt, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { query } from "../shared/find.ts";
+import { MARK, pictures } from "../shared/pictures.ts";
 import { lasted } from "../shared/times.ts";
 import { inOrder, isNews } from "../shared/types.ts";
 import type { Ask, Hit, Line, Live, Part, RoomInfo, Saying } from "../shared/types.ts";
@@ -30,6 +31,19 @@ interface Other { id: string; name: string; live: Live; harness: string; rests: 
 
 /** (each part of it begins on the side where it's read from) */
 const words = (text: string): HTMLElement => h("div.msg-text", { dir: "auto", html: md(text) });
+/** The same, with where its pictures were pasted: a click there opens that one, like on the picture itself. */
+function wordsOf({ text, files = [] }: Line): HTMLElement {
+    const el = words(text), all = pictures(files), those: Text[] = [];
+    if (!all.length) return el;
+    for (const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); walk.nextNode();) if (!walk.currentNode.parentElement!.closest("a, code, button")) those.push(walk.currentNode as Text);
+    for (const t of those) {
+        const parts = t.data.split(MARK);
+        // (every other one is a number)
+        if (parts.length > 1) t.replaceWith(...parts.map((s, i) => { const f = i % 2 ? all[+s - 1] : null; return i % 2 ? (f ? h("a.path.mark", { role: "button", tabindex: "0", title: "Open it", data: { path: f } }, `Image ${s}`) : `[Image ${s}]`) : s; }));
+    }
+    return el;
+}
+
 /** For how long it's been at its turn. */
 const since = (p: Pick<Other, "live">): HTMLElement | null => (p.live.since ? h("span.since", { data: { since: String(p.live.since) } }, lasted(Date.now() - p.live.since)) : null);
 setInterval(() => { for (const el of document.querySelectorAll<HTMLElement>(".since")) el.textContent = lasted(Date.now() - Number(el.dataset.since)); }, 1000);
@@ -351,13 +365,13 @@ export class Talk {
         if (!goes) this.odd = !this.odd;
         const el = h("div.msg.tiny", { class: `${you ? "from-you" : ""}${goes ? " more" : ""}${this.odd ? " odd" : ""}` },
             h("span.tiny-who", goes ? null : [who ? face(who, 20) : h("i.nobody", l.from.startsWith("program:") ? icon("prompt", 14) : null), h("b.msg-name", { title: you ? "" : nameOf(l.from, l) }, you ? "You" : nameOf(l.from, l))]),
-            h("div.tiny-said", l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, l.text ? words(l.text) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null),
+            h("div.tiny-said", l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, l.text ? wordsOf(l) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }, l.text) : null),
             h("time", { title: when(l.at) === time(l.at) ? "" : when(l.at, false) }, time(l.at)));
         paint(el, who ? accentOf(who.species, who.coat) : "#8A8296", this.night);
         return el;
     }
     private said(l: Line): HTMLElement {
-        const goes = this.goesOn(l), text = [l.shown ? this.draws(l) : l.text ? words(l.text) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }) : null];
+        const goes = this.goesOn(l), text = [l.shown ? this.draws(l) : l.text ? wordsOf(l) : null, l.files?.length ? attached(l.files, () => { if (this.near || this.follow) this.bottom(); }, l.text) : null];
         if (l.from === "you") return h("div.msg.you", { title: when(l.at) === time(l.at) ? time(l.at) : `${when(l.at)}, ${time(l.at)}`, data: { line: l.id ?? (l.n ? `${this.id.slice(5)}:${l.n}` : "") } }, l.to ? h("small.msg-to", icon("reply", 12), `to ${nameOf(l.to)}`) : null, text);
         const did = l.did?.length ? h("details.did", h("summary", icon("right", 12), l.did.length === 1 ? h("span", { html: inline(l.did[0]!) }) : `Did ${l.did.length} things`), l.did.length > 1 ? h("ul", l.did.map((d) => h("li", { html: inline(d) }))) : null) : null;
         if (l.from === "it") return h("div.msg.it", { class: l.onTheWay ? "on-the-way" : "", title: time(l.at), data: { line: l.id ?? "" } }, did, text, l.onTheWay ? null : h("div.msg-acts", button("Copy", "copy", (e) => { void navigator.clipboard.writeText(l.text); const b = e.currentTarget as HTMLElement; fill(b, icon("check")); setTimeout(() => fill(b, icon("copy")), 1400); })));

@@ -8,6 +8,7 @@
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { counted, mark, pictures } from "../shared/pictures.ts";
 import { which } from "../shared/times.ts";
 import { inOrder } from "../shared/types.ts";
 import type { Assistant, Line, RoomInfo, Time } from "../shared/types.ts";
@@ -35,8 +36,11 @@ export function written(at: number): string {
 /** Something that had to wait for it to be there: it says so when that was long. (A command of the program's own is only that) */
 export const waited = (text: string, at: number): string => (written(at) && !/^[!/]/.test(text) ? `${text}\n\n(That was${written(at).slice(1)}, and only reaches you now.)` : text);
 
-/** What was written, with where to find the files that go with it. */
-export const withFiles = (text: string, files: string[] = []): string => (files.length ? `${text}${text ? "\n\n" : ""}${files.length > 1 ? "Files that go with it" : "A file that goes with it"}:\n${files.map((f) => `- ${f}`).join("\n")}` : text);
+/** What was written, with where to find the files that go with it, and which picture is which when the text says where they were pasted. */
+export function withFiles(text: string, files: string[] = []): string {
+    const all = counted(text, files) ? pictures(files) : [], nth = (f: string): string => (all.includes(f) ? `${mark(all.indexOf(f) + 1)} ` : "");
+    return files.length ? `${text}${text ? "\n\n" : ""}${files.length > 1 ? "Files that go with it" : "A file that goes with it"}:\n${files.map((f) => `- ${nth(f)}${f}`).join("\n")}` : text;
+}
 
 /** What somebody is who isn't the user. */
 export const what = (id: string): string => (id.startsWith("program:") ? "a program on this computer" : id.startsWith("chat:") ? "an AI that the user has a chat with, and that can't be written to" : "another assistant");

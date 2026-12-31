@@ -42,7 +42,7 @@ function line(): void {
     const shell = freshShell([...chats.values()]), egg = new Body({ species: "egg", coat: shell }), perch = h("div.ask-perch"), list = h("div.ask-list"), why = h("div.ask-why", { hidden: true, role: "status" });
     const text = h("textarea", { rows: "1", "aria-label": "Ask anything", spellcheck: "false" }) as HTMLTextAreaElement, go = h("button.send", { type: "submit", title: "Send", "aria-label": "Send" }, icon("up")) as HTMLButtonElement;
     const whom = h("button.chip.whom", { type: "button", title: "Remove", onclick: () => { aim(null); text.focus(); } }), hint = h("span.ask-hint", people.size ? [h("kbd", "@"), "somebody"] : null, rooms.size ? [h("kbd", "#"), "a room"] : null);
-    const tray = new Tray(() => { typed(); }), run = usual() ?? undefined, runs = h("span.runs-on");
+    const tray = new Tray(() => { typed(); }, text), run = usual() ?? undefined, runs = h("span.runs-on");
     const chip = (): void => { if (run) fill(runs, ...runChips(run, (x) => { Object.assign(run, x); if (!("permissions" in x)) keepUsual(run); chip(); text.focus(); }, { brief: true })); };
     const el = h("div.ask", { role: "dialog", "aria-label": "Ask anything" }, perch, h("form.ask-line", { onsubmit: (e: Event) => { e.preventDefault(); void send(); } }, whom, text, hint, runs, go), tray.el, list, why);
 
@@ -114,7 +114,6 @@ function line(): void {
         else return;
         e.preventDefault();
     });
-    text.addEventListener("paste", (e) => { if (e.clipboardData?.files.length && !e.clipboardData.getData("text/plain")) { e.preventDefault(); void tray.from(e.clipboardData); } });
     el.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; } });
     el.addEventListener("drop", (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); e.stopPropagation(); void tray.from(e.dataTransfer); } });
 

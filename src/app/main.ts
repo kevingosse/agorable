@@ -21,6 +21,7 @@ import { closeKeeper, keeper, started } from "../core/keeper.ts";
 import { NODE } from "../core/running.ts";
 import { Terminals } from "../core/terminals.ts";
 import type { Port } from "../core/terminals.ts";
+import { PICTURE } from "../shared/pictures.ts";
 import { SPOTS } from "../shared/types.ts";
 import type { ExtensionInfo, Line, Spot } from "../shared/types.ts";
 import { Apart } from "./apart.ts";
@@ -240,7 +241,6 @@ function renewed(list: ExtensionInfo[]): void {
 
 /** A full path on this computer: only looking at one that's on another would tell that one who's here. */
 const here = (file: unknown): file is string => typeof file === "string" && path.isAbsolute(file) && !/^[\\/]{2}/.test(file);
-const PICTURE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
 // Opening a file can run it, and an assistant may have written it, or only its name. So only what's read is opened.
 const READS = /\.(png|jpe?g|gif|webp|bmp|avif|svg|pdf|txt|md|log|csv|tsv|json|jsonl|ya?ml|toml|xml|docx|xlsx|pptx|odt|ods|odp|mp3|wav|ogg|flac|mp4|mov|mkv|webm)$/i;
 function openPath(file: string): void {

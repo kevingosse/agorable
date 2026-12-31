@@ -9,11 +9,11 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { PICTURE } from "../shared/pictures.ts";
 import type { Leaf, LeafText } from "../shared/types.ts";
 import { readJson, writeJson } from "./files.ts";
 
 const MANY = 1000, LONG = 400_000, DEEP = 12, AT_ONCE = 4_000_000;
-const PICTURE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
 
 /** What was seen of a file: when it was written, and its lines. Null: too long for that. */
 interface Seen { at: number; lines: string | null }

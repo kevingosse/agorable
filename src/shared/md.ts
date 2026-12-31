@@ -10,13 +10,14 @@
 // It's all read in one go, whatever is in there: a pattern that goes through the rest of a long line again and again would let one
 // message stop the whole window.
 
+import { PICTURE } from "./pictures.ts";
+
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 // Where a file is, written in full. (Not one of another computer: only looking for it would tell that computer who's here.)
 const PATH = String.raw`(?:[A-Za-z]:[\\/]|/(?:Users|home|tmp|var|opt|etc|mnt|media|srv|Volumes|private)/)`;
 export const isPath = (s: string): boolean => new RegExp(`^${PATH}[^\n<>"|?*]*$`).test(s);
 const LOOSE = new RegExp(`(^|[\\s(])(${PATH}[^\\s<>"|?*]*[^\\s<>"|?*.,;:!)])`, "g");
-const PICTURE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
 /** (with a line number, as in x.ts:12, that's still the file) */
 const file = (s: string, shown: string, cls = "path"): string => `<a class="${cls}" role="button" tabindex="0" data-path="${esc(s.replace(/:\d+(?:[:-]\d+)?$/, ""))}" title="Open it">${shown}</a>`;
 const site = (url: string, shown: string): string => `<a href="${esc(url)}" target="_blank">${shown}</a>`;
