@@ -197,8 +197,9 @@ test("while it's at its turn, all that it has done so far can be seen, and all o
         await t.call("hatch", { name: "Boo" });
         await page.click('.row[data-id="boo"]');
         await t.write(`!sh echo one\n!busy 1500\n!sh ${long}\n!busy 2500\n!say The first part.\n!sh echo three\n!busy 2500\n!say There.`);
-        // One thing is said as it is: there's nothing to open.
+        // One thing is said as it is: there's nothing to open. The same goes for what it's doing, when all of that is there.
         await page.waitForSelector(".now-what >> text=Wait a little");
+        assert.ok(await page.locator(".now-what").isDisabled());
         assert.deepEqual(await texts(".going .did"), ["Running echo one"]);
         assert.equal(await page.locator(".did summary, .did .icon").count(), 0);
         // With more of them it's a list, that stays open while it gets longer, and once it's part of what's said.
@@ -216,11 +217,13 @@ test("while it's at its turn, all that it has done so far can be seen, and all o
         const what = page.locator(".now-what"), cut = (): Promise<boolean> => what.evaluate((el) => el.scrollWidth > el.clientWidth);
         await t.write(`!sh node -e "setTimeout(() => {}, 4000)" ${long}`);
         await what.waitFor();
-        assert.ok(await cut());
+        assert.ok(await cut() && await what.isEnabled());
         const { height } = (await what.boundingBox())!;
         await what.click();
         assert.ok(!await cut() && (await what.boundingBox())!.height > 1.8 * height);
         assert.match((await what.getAttribute("title"))!, /and more$/);
+        await what.click();
+        assert.ok(await cut(), "and back");
         await t.idle("boo");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }

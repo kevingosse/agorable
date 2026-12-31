@@ -122,6 +122,7 @@ export class Talk {
             on("cast", () => { if (this.shape()) this.redraw(); else if (this.room || this.person || this.chat) this.update(); }),
             on("look", () => { this.asks = null; this.inPlace(); }),
             on("day", () => this.days()),
+            (() => { const sized = new ResizeObserver(() => this.cuts()); sized.observe(this.words); return () => sized.disconnect(); })(),
             on("extensions", () => { const { near } = this; if (this.shape()) this.redraw(); this.shown?.refresh(); this.above?.refresh(); for (const o of [...this.offers, ...this.drawn]) o.refresh(); if (near) this.bottom(); }),
         ];
         // (when somebody goes back up to what was said long ago)
@@ -426,6 +427,7 @@ export class Talk {
             if (this.runs) fill(this.runs, ...(c ? runChips(c, (x) => ask.changeChat(c.id, x), { live: c.live }) : who ? runChips(who, (x) => ask.change(who.id, x), { live: who.live, follows: true }) : []));
             fill(this.words, room ? this.inRoom(room) : p ? this.alone(p) : null);
         });
+        this.cuts();
         this.goes();
         this.ring?.shows(p?.live.context ?? null);
         if (this.perch) this.log.style.setProperty("--clear", `${this.perch.refresh()}px`);
@@ -439,6 +441,11 @@ export class Talk {
         const whom = this.person ?? (this.to ? people.get(this.to) : null);
         if (whom) this.reads(whom.name);
         if (near) this.bottom();
+    }
+    /** What it's doing now can only be clicked when there's more of it than what fits on its line. */
+    private cuts(): void {
+        const el = this.words.querySelector<HTMLButtonElement>(".now-what");
+        if (el) el.disabled = !(this.whole ? el.offsetHeight > 1.5 * parseFloat(getComputedStyle(el).lineHeight) : el.scrollWidth > el.clientWidth);
     }
     /** What it has done so far, at the end of what's said, the way it's there afterwards. then: what it says now, which has all of
      *  that from here on. */
