@@ -169,7 +169,7 @@ export class Agora {
             shows: (where, data, whole) => this.shows(where, data, whole), news: (id) => this.hasNow(id),
             done: async (id) => { await this.models.ask(id); if (this.found.find((f) => f.id === id)?.signed !== false) this.goOn(id); },
         });
-        this.list = new List({ file: path.join(this.home.root, "listed.json"), has: (id) => this.extensions.has(id), work: (id) => path.join(this.extensions.dataOf(id), "coming"), add: (id, dir) => this.extensions.add(id, dir), tells: (id, share) => this.tell({ type: "coming", id, share }), drawn: () => this.tell({ type: "marks", marks: this.marks }) });
+        this.list = new List({ file: path.join(this.home.root, "listed.json"), has: (id) => this.extensions.has(id), work: (id) => path.join(this.extensions.dataOf(id), "coming"), add: (id, dir) => this.extensions.add(id, dir), renew: (id, dir, signal) => this.extensions.renew(id, dir, signal), all: () => this.extensions.runs(), busy: (id, now) => this.tasks.size > 0 || [...this.awake.values()].some((s) => s.on === id && !(fs.existsSync(s.file) && within(s.file, now))), tells: (id, share) => this.tell({ type: "coming", id, share }), drawn: () => this.tell({ type: "marks", marks: this.marks }) });
     }
 
     /** Where programs find Agorable. (Its own server is another one each time that Agorable starts) */
@@ -445,6 +445,7 @@ export class Agora {
         for (const h of this.o.harnesses) if (this.installed.ids.includes(h.info.id) && !this.matters(h)) this.installed.remove(h.info.id);
         this.installed.renew(now);
         void this.installed.tidy(now);
+        void this.list.tidy();
         const due: { a: Assistant; t: Time; at: number }[] = [];
         for (const a of this.all.values()) for (const t of a.times) {
             const was = this.done[a.id]?.[t.id], at = lastDue(t, now);
@@ -530,9 +531,9 @@ export class Agora {
     async picture(o: Picture): Promise<string> { if (!this.o.picture) throw new Error("There's no window to take a picture of."); return this.o.picture(o); }
     /** The programs that could be added to run on. */
     listed(): Promise<Listed[]> { return this.list.list(); }
-    /** Over once it can be picked. */
+    /** Over once it can be picked. Another version of one that's there already takes its place. */
     async addListed(id: string, shown: Listed["runs"]): Promise<void> { await this.first(async () => { await this.list.add(String(id), shown); await this.look(this.extensions.harnesses); await this.hasSaid(String(id)); }); }
-    stopListed(id: string): void { this.list.stop(String(id)); }
+    stopListed(id: string): Promise<void> { return this.list.stop(String(id)); }
     turnExtension(id: string, on: boolean, shown: string[] = []): void { this.extensions.turn(id, on, Array.isArray(shown) ? shown.map(String) : []); }
     againExtension(id: string): void { this.extensions.again(id); }
     apartExtension(id: string, apart: boolean): void { this.extensions.apart(id, apart); }
@@ -543,7 +544,7 @@ export class Agora {
         this.extensions.inRoom(id, room, false);
         if (view === as) this.changeRoom(room, { view: "chat" });
     }
-    removeExtension(id: string): Promise<void> { return this.extensions.remove(id, (d) => this.discard(d)); }
+    async removeExtension(id: string): Promise<void> { await this.list.stop(id); await this.extensions.remove(id, (d) => this.discard(d)); }
     /** For its pages. (Options of a program can run commands, and so can what's in its config folder. A page can't: only a program
      *  of its own may give some.) */
     extensionDoes(id: string, method: string, { options, config, ...args }: Record<string, unknown> = {}): Promise<unknown> {

@@ -360,7 +360,7 @@ export class Deeds {
         const [own, listed] = await Promise.all([this.known(), this.a.listed().catch((err: Error) => err.message)]), get = (site: string): string => ` The user has to get it first: ${site}`, HERE = " It's on this computer.", has = (id: string): string => ` It's added already.${signedOut(this.a, id) ? ` ${SIGNS}` : ""}`;
         return ['Programs that can be added to run on. With change: {"what": "settings", "to": {"program": "Goose"}}',
             ...own.map((x) => `- ${x.name} (${x.id}).${x.used ? has(x.id) : x.there ? HERE : this.a.canGet(x.id) ? " It isn't on this computer: Agorable downloads it then, only for itself." : get(x.site)}`),
-            ...(typeof listed === "string" ? [`There are more in a public list. ${listed}`] : ["From a public list:", ...listed.map((x) => `- ${x.name} (${x.id}), by ${x.by}: ${x.what}${x.added ? has(x.id) : x.how === "here" ? HERE : x.needs ? ` It needs ${x.needs.name}: ${x.needs.site}` : x.how === "site" ? get(x.site) : ""}`)])].join("\n");
+            ...(typeof listed === "string" ? [`There are more in a public list. ${listed}`] : ["From a public list:", ...listed.map((x) => `- ${x.name} (${x.id}), by ${x.by}: ${x.what}${x.added ? `${has(x.id)}${x.newer ? " There's a newer version: adding it once more updates it." : ""}` : x.how === "here" ? HERE : x.needs ? ` It needs ${x.needs.name}: ${x.needs.site}` : x.how === "site" ? get(x.site) : ""}`)])].join("\n");
     }
     /** What Agorable knows by itself, and whether that's on this computer. */
     private async known(): Promise<{ id: string; name: string; used: boolean; there: boolean; site: string }[]> {
@@ -493,13 +493,13 @@ export class Deeds {
         }
         const x = (await this.a.listed()).find((p) => p.id === low || p.name.toLowerCase() === low);
         if (!x) throw new Error(`There's no program called "${String(named ?? "")}" in the list. look_up with "programs" has them.`);
-        if (x.added) return `${x.name} is there already. If it's off, change it by its id, ${x.id}: {"on": true}.`;
+        if (x.added && !x.newer) return `${x.name} is there already. If it's off, change it by its id, ${x.id}: {"on": true}.`;
         if (x.needs) return `${x.name} needs ${x.needs.name}, which isn't on this computer. The user gets it at ${x.needs.site}`;
         if (x.how === "site") return `${x.name} isn't on this computer. The user gets it at ${x.site}, and it can be added then.`;
         const run = x.runs.command.join(" ");
         return {
-            what: `Add ${x.name} to run on`, detail: [x.how === "download" ? `It's downloaded from ${x.from}` : "", `Run ${run}`, "It can do anything you can, and asks only when it wants to"].filter(Boolean).join("\n"), free: false,
-            act: async () => { await this.a.addListed(x.id, x.runs); return `${x.name} is there. Assistants and chats can run on it: its id is ${x.id}. ${signedOut(this.a, x.id) ? SIGNS : "Whoever isn't signed in there is asked to the first time."}`; },
+            what: x.newer ? `Update ${x.name}` : `Add ${x.name} to run on`, detail: [x.how === "download" ? `It's downloaded from ${x.from}` : "", `Run ${run}`, "It can do anything you can, and asks only when it wants to"].filter(Boolean).join("\n"), free: false,
+            act: async () => { await this.a.addListed(x.id, x.runs); if (x.newer) return `${x.name} is another version now. Whoever is awake on it goes on with the one before, and has this one from the next time.`; return `${x.name} is there. Assistants and chats can run on it: its id is ${x.id}. ${signedOut(this.a, x.id) ? SIGNS : "Whoever isn't signed in there is asked to the first time."}`; },
         };
     }
 

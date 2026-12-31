@@ -61,3 +61,13 @@ export const packedIn = (at: string): "zip" | "tar" | null => { const [, end] = 
 
 /** Whether that's in there, wherever its links lead. */
 export const within = (file: string, dir: string): boolean => { const rest = path.relative(fs.realpathSync(dir), fs.realpathSync(file)); return !!rest && !rest.startsWith("..") && !path.isAbsolute(rest); };
+/** Deletes that. False: something in there still runs. (Windows doesn't let go of a program that does. It may need what's next to it, so
+ *  that one goes first) */
+export async function drop(what: string): Promise<boolean> {
+    try {
+        const all = WINDOWS && fs.statSync(what).isDirectory() ? fs.readdirSync(what, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.exe$/i.test(e.name)).map((e) => path.join(e.parentPath, e.name)) : [], size = (f: string): number => fs.statSync(f).size;
+        for (const f of all.sort((a, b) => size(b) - size(a))) await fs.promises.unlink(f);
+        await fs.promises.rm(what, { recursive: true, force: true, maxRetries: 3 });
+        return true;
+    } catch { return false; }
+}

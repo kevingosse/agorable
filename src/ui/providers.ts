@@ -18,12 +18,13 @@ import { Shell } from "./term.ts";
 import { LOCAL, LOCALS } from "../shared/runs.ts";
 import type { Local } from "../shared/runs.ts";
 import { signInKey } from "../shared/types.ts";
-import type { ExtensionInfo, HarnessInfo, SourceInfo } from "../shared/types.ts";
+import type { ExtensionInfo, HarnessInfo, Listed, SourceInfo } from "../shared/types.ts";
 
-/** Whether the rest was looked for already: until then, nobody knows that one isn't here. more: how many the public list has. */
-let looked = false, more = 0;
+/** Whether the rest was looked for already: until then, nobody knows that one isn't here. more: how many the public list has. newer: those
+ *  from there that have another version in it by now. */
+let looked = false, more = 0, newer: Listed[] = [];
 async function look(): Promise<void> {
-    await Promise.all([ask.look(), ask.lookAround(true), ask.listed().then((all) => { more = all.filter((x) => !x.added).length; }).catch(() => {})]);
+    await Promise.all([ask.look(), ask.lookAround(true), ask.listed().then((all) => { more = all.filter((x) => !x.added).length; newer = all.filter((x) => x.newer); }).catch(() => {})]);
     looked = true;
 }
 
@@ -102,15 +103,21 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
         fills(at, is === 1 ? null : is);
         el!.querySelector(".prov-is")!.textContent = soFar(is);
     };
+    /** Another version of one from the public list, if there is one. */
+    function updates(id: string): (() => void) | null { const to = newer.find((n) => n.id === id); return to ? () => listedSheet(() => { newer = newer.filter((n) => n !== to); back(); }, back, to) : null; }
     function program(x: HarnessInfo): HTMLElement {
         const e = extensions.find((y) => y.id === x.id), at = settings.configs[x.id], here = x.version !== null;
         const others: Items = here && x.signed === false ? (x.accounts ?? []).map((name, i) => ({ label: `Sign in with ${name}`, icon: "key", act: () => ask.signsIn(x.id, i + 1) })) : [];
         // (some have their settings elsewhere, and so do those that were given another folder for them)
         const goes = !x.own ? "" : works(x.id) ? "The program stays, for models that run on it." : `The program is deleted${x.config && !at ? `, and its settings go to the ${BIN}` : ""}.`;
         // (one that isn't set up is only there as long as it comes, or until they've seen why it doesn't)
+        const is = x.getting ? getting(x) : here ? signedIn(x) : { is: GONE, button: e ? gets(x.site) : h("button.btn.small", { onclick: () => void add(x.id) }, icon("load", 13), "Download") };
+        // (there's one button at most: what has to be done comes first)
+        const update = here && e ? updates(x.id) : null;
+        if (update && !is.button) is.button = h("button.btn.small", { onclick: update }, "Update"); else if (update) others.unshift({ label: "Update…", icon: "load", act: update });
         const items: Items = x.used ? [...others, ...config(x), ...bin(() => (e ? removeExtension(e, back) : remove(x.program, x.id, () => ask.dropProvider(x.id), goes)))] : x.getting?.is === "wrong" ? [{ label: "Remove", icon: "trash", danger: true, act: () => ask.stopsGetting(x.id) }] : [];
         return row(x.id, x.id, x.program, [x.version, x.own && "Agorable's own", at && inShort(at, 34)].filter(Boolean).join(", "), {
-            ...(x.getting ? getting(x) : here ? signedIn(x) : { is: GONE, button: e ? gets(x.site) : h("button.btn.small", { onclick: () => void add(x.id) }, icon("load", 13), "Download") }), items,
+            ...is, items,
         });
     }
     /** There's a terminal under each of those where the user signs in just now, until that's over. */
@@ -127,8 +134,11 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
             at.scrollIntoView({ block: "nearest" });
         }
     }
-    /** One that an extension brings, and that nothing can run on now. */
-    const off = (x: ExtensionInfo): HTMLElement => row(x.id, x.id, x.name, "", { is: ails(x) ? (x.wrong ? "Stopped working" : "Wants more") : "Off", button: x.on ? null : h("button.btn.small", { onclick: () => turnOn(x, back) }, "Turn on"), items: itsMenu(x, () => removeExtension(x, back)) });
+    /** One that an extension brings, and that nothing can run on now. (Another version may be all that it takes) */
+    function off(x: ExtensionInfo): HTMLElement {
+        const update = x.on ? updates(x.id) : null;
+        return row(x.id, x.id, x.name, "", { is: ails(x) ? (x.wrong ? "Stopped working" : "Wants more") : "Off", button: update ? h("button.btn.small", { onclick: update }, "Update") : x.on ? null : h("button.btn.small", { onclick: () => turnOn(x, back) }, "Turn on"), items: itsMenu(x, () => removeExtension(x, back)) });
+    }
     function source(s: SourceInfo): HTMLElement {
         const can = s.models.filter((m) => m.tools).length, many = `${can || "No"} model${can === 1 ? "" : "s"}`, start = !s.on && s.starts, key = s.on && !s.speaks.length, alone = s.on && !key && !s.by.length;
         const could = harnesses.filter((x) => WORKS.includes(x.id)), get = (e: MouseEvent): void => menu(could.map((x) => ({ label: x.program, icon: "load", act: () => void add(x.id, ask.getProgram) })), near(e, { right: true }));

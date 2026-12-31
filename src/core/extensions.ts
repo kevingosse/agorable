@@ -95,6 +95,10 @@ export function manifest(dir: string): Manifest {
     const adds = [...SPOTS, "style"], mascots = files("mascots"), places = files("places"), it = { name, icon: String(x.icon ?? "puzzle"), what: String(x.what ?? ""), ...Object.assign({}, ...adds.map(file)) as Partial<Record<Spot | "style", string>>, ...(rows ? { rows } : {}), ...(finds ? { finds } : {}), ...(program.length ? { program } : {}), ...(runsOn ? { runsOn } : {}), tools, needs, sites, mascots, places };
     return [...adds, "program", "runsOn"].some((k) => k in it) || mascots.length || places.length ? it : say(`it adds nothing. It has one of these: ${[...adds, "program", "mascots", "places", "runsOn"].join(", ")}.`);
 }
+/** (Windows has a look at what was just downloaded, and nobody can move it meanwhile) */
+async function moved(from: string, to: string): Promise<void> {
+    for (const end = Date.now() + 10_000; ;) try { return fs.renameSync(from, to); } catch (err) { if (Date.now() > end || !/^(EPERM|EACCES|EBUSY)$/.test((err as NodeJS.ErrnoException).code ?? "")) throw err; await new Promise((r) => { setTimeout(r, 200); }); }
+}
 /** When the files that are read as soon as they're saved were saved. The others are only read when they're needed. */
 function saved(dir: string): string {
     let its: unknown[] = [];
@@ -184,8 +188,9 @@ export class Extensions {
         this.watcher = fs.watch(this.dir, { recursive: true }, (_, name) => {
             const [id, ...rest] = (name ?? "").split(/[\\/]/);
             if (!id || id.startsWith(".") || /^(GUIDE|MASCOTS|PLACES)\.md/.test(id) || rest.some((r) => r === "node_modules" || r.startsWith(".")) || /(~|\.tmp|\.swp|\.log)$/.test(rest.at(-1) ?? "")) return;
-            // (the folder itself says that something in it has changed, and what that was says so too. One that was just added is loaded)
-            if (!rest.length && this.all.get(id)?.saved === saved(path.join(this.dir, id))) return;
+            // (the folder itself says that something in it has changed, and what that was says so too. One that was just added is loaded, and
+            // so is one that was written from here)
+            if (["", "extension.json"].includes(rest.join("/")) && this.all.get(id)?.saved === saved(path.join(this.dir, id))) return;
             // (several files are often saved one after the other)
             clearTimeout(this.soon.get(id));
             this.soon.set(id, setTimeout(() => { this.soon.delete(id); if (!this.closing) this.load(id); }, 350));
@@ -355,8 +360,7 @@ export class Extensions {
      *  is ready. */
     async add(id: string, dir: string): Promise<void> {
         const to = path.join(this.dir, id);
-        // (Windows has a look at what was just downloaded, and nobody can move it meanwhile)
-        for (const end = Date.now() + 10_000; ;) try { fs.renameSync(dir, to); break; } catch (err) { if (Date.now() > end || !/^(EPERM|EACCES|EBUSY)$/.test((err as NodeJS.ErrnoException).code ?? "")) throw err; await new Promise((r) => { setTimeout(r, 200); }); }
+        await moved(dir, to);
         this.keep(id, { on: true, no: false, by: null, agreed: wants(manifest(to)) });
         this.load(id);
         const { wrong = null } = this.all.get(id) ?? {};
@@ -364,6 +368,33 @@ export class Extensions {
         fs.rmSync(to, { recursive: true, force: true });
         this.load(id);
         throw new Error(wrong.replace(/^extension\.json: /, ""));
+    }
+    /** What those start that bring something to run on, and the folder that it's in. */
+    runs(): Record<string, { command: string[]; dir: string }> { return Object.fromEntries([...this.all.values()].flatMap((x) => (x.is?.runsOn ? [[x.id, { command: x.is.runsOn.command, dir: path.join(this.dir, x.id) }]] : []))); }
+    /** Another version of such a program takes the place of the one that's there. The user has seen what it runs, and said yes to that.
+     *  Whatever else somebody has made of that extension stays. If it doesn't work, that one is back. dir: where all of it is ready. */
+    async renew(id: string, dir: string, signal: AbortSignal): Promise<void> {
+        const to = path.join(this.dir, id), file = path.join(to, "extension.json"), was = fs.readFileSync(file, "utf8"), agreed = this.kept[id]?.agreed ?? [];
+        const x = JSON.parse(was) as { runsOn: Partial<RunsOn> }, { levels, env, ...runs } = readJson<{ runsOn: RunsOn }>(path.join(dir, "extension.json"))!.runsOn;
+        for (const name of fs.readdirSync(dir)) if (name !== "extension.json") { fs.rmSync(path.join(to, name), { recursive: true, force: true }); await moved(path.join(dir, name), path.join(to, name)); }
+        try {
+            writeJson(file, { ...x, runsOn: { ...x.runsOn, ...runs, env: { ...x.runsOn.env, ...env }, ...(Object.keys(levels).length ? { levels } : {}) } });
+            this.keep(id, { agreed: wants(manifest(to)) });
+            this.load(id);
+            const at = { cwd: this.a.home.scratch, env: this.a.startedWith({ id, config: runs.config }) };
+            // (it's loaded again when somebody changes it meanwhile, and then that one is asked)
+            for (let now = this.all.get(id), asked: typeof now; now !== asked || now?.wrong; now = this.all.get(id)) {
+                signal.throwIfAborted();
+                if (now?.wrong) throw new Error(now.wrong);
+                asked = now;
+                await Promise.race([now?.brings?.has?.(at), new Promise((_, no) => { signal.addEventListener("abort", no, { once: true }); })]);
+            }
+        } catch (err) {
+            fs.writeFileSync(file, was);
+            this.keep(id, { agreed });
+            this.load(id);
+            throw new Error(`The new one doesn't work here, and the one before is back: ${(err instanceof Error ? err.message : String(err)).replace(/^extension\.json: /, "")}`);
+        }
     }
     /** Loads it again: after it failed. */
     again(id: string): void { const x = this.all.get(id); if (x) { x.fell = 0; x.loads = []; this.load(id); } }

@@ -264,7 +264,7 @@ test("an assistant can be asked for one that isn't here, or to remove it: the us
         await using o = await models("ollama", { "cake:8b": {} });
         process.env.AGORABLE_OLLAMA_AT = o.at;
         await t.a.addProvider("grok");
-        const boo = t.a.hatch({ name: "Boo" }), asked = () => until(() => t.a.live(boo).ask), hears = (what: string) => until(() => t.entries().some((e) => e.got?.includes(what) || e.text?.includes(what)), 9000).catch(() => { throw new Error(`Nobody heard "${what}", but ${JSON.stringify(t.entries().slice(-2)).slice(0, 900)}`); });
+        const boo = t.a.hatch({ name: "Boo" }), asked = () => until(() => t.a.live(boo).ask), hears = (what: string) => until(() => t.entries().some((e) => [e.got, e.given, e.text].some((s) => s?.includes(what))), 9000).catch(() => { throw new Error(`Nobody heard "${what}", but ${JSON.stringify(t.entries().slice(-2)).slice(0, 900)}`); });
         const does = async (tool: string, args: object, what: string, detail: RegExp): Promise<void> => {
             t.a.write(boo, `!tool ${tool} ${JSON.stringify(args)}`);
             const q = await asked();

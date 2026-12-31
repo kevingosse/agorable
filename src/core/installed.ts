@@ -19,7 +19,7 @@ import * as path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createBrotliDecompress } from "node:zlib";
 import type { Getting } from "../shared/types.ts";
-import { asked, download, packedIn, SAFE, unpack, within } from "./downloads.ts";
+import { asked, download, drop, packedIn, SAFE, unpack, within } from "./downloads.ts";
 import type { Sum, Tells } from "./downloads.ts";
 import { readJson, writeJson } from "./files.ts";
 import { harnesses, saysWhere } from "./harnesses.ts";
@@ -101,16 +101,6 @@ async function programIn(dir: string, name: string): Promise<string> {
     if (is !== file) { await pipeline(fs.createReadStream(file), createBrotliDecompress(), fs.createWriteStream(is)); fs.rmSync(file); }
     if (!WINDOWS) fs.chmodSync(is, 0o755);
     return is;
-}
-/** Deletes that. False: something in there still runs. (Windows doesn't let go of a program that does. It may need what's next to it, so
- *  that one goes first) */
-async function drop(what: string): Promise<boolean> {
-    try {
-        const all = WINDOWS && fs.statSync(what).isDirectory() ? fs.readdirSync(what, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.exe$/i.test(e.name)).map((e) => path.join(e.parentPath, e.name)) : [], size = (f: string): number => fs.statSync(f).size;
-        for (const f of all.sort((a, b) => size(b) - size(a))) await fs.promises.unlink(f);
-        await fs.promises.rm(what, { recursive: true, force: true, maxRetries: 3 });
-        return true;
-    } catch { return false; }
 }
 
 export class Installed {

@@ -302,6 +302,8 @@ export interface Started { command: string[]; env: Record<string, string>; level
 export interface Listed {
     id: string;
     name: string;
+    /** The one that's in the list now. */
+    version: string;
     what: string;
     /** Who makes it, and under which licence. */
     by: string;
@@ -318,6 +320,8 @@ export interface Listed {
     /** What it's started with: that's what the user agrees to. */
     runs: Started;
     added: boolean;
+    /** It is, and it's another version than the one in the list. */
+    newer: boolean;
 }
 
 /** A model that doesn't come with the plan of a program. */
