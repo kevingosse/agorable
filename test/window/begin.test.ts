@@ -87,6 +87,8 @@ test("with more than one, it asks which one, once; and any of them can be picked
         assert.deepEqual(await labels(page), ["Low", "High"]);
         await page.click(".menu-item:has-text('Low')");
         await chips(page, "Google AI Gemini Neon", "Low", "Auto");
+        // (which ones it has is only known once it has been asked)
+        await t.has((all) => all.harnesses.find((h: { id: string }) => h.id === "claude").models.some((m: { name: string }) => m.name === "Opus 7"));
         await page.click(".chip.runs-with");
         await page.click(".menu-item:has-text('Claude')");
         assert.deepEqual(await labels(page), ["Opus 7", "Sonnet 7", "Haiku 6", "More"]);
