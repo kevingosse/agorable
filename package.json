@@ -1,7 +1,7 @@
 {
   "name": "agorable",
   "productName": "Agorable",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "A desktop app where your AI assistants live, talk to you, and talk to each other.",
   "license": "MPL-2.0",
   "homepage": "https://github.com/kevingosse/agorable",
