@@ -145,6 +145,17 @@ test("what was on each card until 0.3 is for all now, and somebody who had anoth
     assert.deepEqual(is(v), [{}, ...now.slice(1)]);
 });
 
+test("asked for while it's just being turned down for that, signing in isn't forgotten", async () => {
+    await using t = await agora({ env: { PRETEND_SIGNED: "out" } });
+    const boo = t.a.hatch({ name: "Boo" }), busy = (): boolean => ["thinking", "working"].includes(t.a.live(boo).status);
+    t.a.write(boo, "!say Hi.");
+    // (that's only for a moment)
+    for (const end = Date.now() + 20_000; !busy() && Date.now() < end;) await new Promise(setImmediate);
+    assert.ok(busy());
+    t.a.signIn(boo);
+    await until(() => t.a.live(boo).needs === "terminal");
+});
+
 test("a program that was never set up is shown to the user, until it has started", async () => {
     await using t = await agora({ env: { PRETEND_SIGNED: "fresh" } });
     const boo = t.a.hatch({ name: "Boo" });

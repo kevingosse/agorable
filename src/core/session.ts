@@ -431,7 +431,10 @@ export class Session {
     async signIn(): Promise<void> {
         // (it may say that nobody's signed in before it listens to anything)
         while (!this.ready && !this.setting && !this.ended) await wait(200);
-        if (this.busy || this.setting || this.ended) return;
+        // (what it was given last may be coming to nothing just now, because nobody's signed in: that's over in a moment)
+        const { busy } = this;
+        while (this.busy && !this.ended) await wait(100);
+        if (busy && !this.out || this.setting || this.ended) return;
         if (this.link?.ways) { void this.goes(this.link.ways()); return; }
         // (its terminal asks for that when it starts, and what comes of it is told)
         if (this.link) { this.setting = true; this.anew(); this.doors.changed(); return; }
