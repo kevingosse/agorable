@@ -216,4 +216,38 @@ test("choices with the arrow keys, and what was typed in a form isn't thrown awa
     } finally { await t.close(); }
 });
 
+test("a name that nobody can have is said where it's typed, and another one will do", async () => {
+    const t = await start(), { page } = t;
+    try {
+        const makes = '.sheet .btn.main:has-text("Create")', wrong = (what: string) => page.waitForSelector(`.sheet .wrong:has-text("${what}")`);
+        await t.call("hatch", { name: "Boo" });
+        await t.call("open", { name: "Garden", members: [] });
+        await page.click('[aria-label="New assistant"]');
+        await page.click(".sheet >> text=Something else");
+        await page.fill('.sheet [aria-label="Its role"]', "Works on Agorable");
+        for (const [name, why] of [["Agorable", "Nobody can be called “Agorable”"], ["boo", "There's Boo already"]] as const) {
+            await page.fill('.sheet [aria-label="Name"]', name);
+            await page.waitForSelector(".sheet .wrong", { state: "hidden" });
+            await page.click(makes);
+            await wrong(why);
+            if (process.env.AG_SHOT) await page.screenshot({ path: `${process.env.AG_SHOT}/${name}.png` });
+        }
+        await page.fill('.sheet [aria-label="Name"]', "Clover");
+        await page.click(makes);
+        await page.waitForSelector(".sheet", { state: "detached" });
+        await page.waitForSelector('.row[data-id="clover"]');
+
+        await page.click('[data-sec="channels"] [aria-label="New room"]');
+        await page.fill('.sheet [aria-label="Name"]', "garden");
+        await page.click(makes);
+        await wrong("There's a room called “garden” already");
+        if (process.env.AG_SHOT) await page.screenshot({ path: `${process.env.AG_SHOT}/room.png` });
+        await page.fill('.sheet [aria-label="Name"]', "Kitchen");
+        await page.click(makes);
+        await page.waitForSelector(".sheet", { state: "detached" });
+        await page.waitForSelector('.row[data-id="room:kitchen"]');
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 });

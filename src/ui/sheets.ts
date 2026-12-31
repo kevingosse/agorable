@@ -59,6 +59,12 @@ export function close(): void {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } });
 
 const field = (label: string, ...inside: (HTMLElement | null)[]): HTMLElement => h("div.field", h("span.field-label", label), inside);
+/** Where it says why something can't be made like that. It goes away with the next change. */
+class Why {
+    readonly el = h("p.wrong", { role: "alert" });
+    is(err: unknown): void { this.el.textContent = err instanceof Error ? err.message : String(err); this.el.scrollIntoView({ block: "nearest" }); }
+    gone(): void { this.el.textContent = ""; }
+}
 const cancel = (): HTMLElement => h("button.btn.cancels", { onclick: close }, "Cancel");
 /** One of a few. */
 function choice<T>(options: [T, string][], value: T, change: (v: T) => void): HTMLElement {
@@ -140,10 +146,10 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
     const runs = usual() ?? { harness: harnesses[0]!.id, model: "default", effort: null, permissions: null }, program = brought?.harness ?? runs.harness;
     const taken = idea && [...people.values()].some((p) => p.species === idea.body[0] && p.coat === idea.body[1]), look = who ?? (idea && !taken ? { species: idea.body[0], coat: idea.body[1] } : anyBody(program));
     const d = { species: look.species, coat: look.coat, name: who?.name ?? (brought?.name || freshName()), harness: who?.harness ?? program, model: who?.model ?? (!brought?.harness && lentOf(runs.model) ? runs.model : "default"), effort: who?.effort ?? null, permissions: who?.permissions ?? null, job: idea && !idea.project ? idea.job : "", personality: idea ? TONES[idea.tone].text : "", always: !!idea?.always, folder: brought?.folder ?? null as string | null, ownMemory: !!brought };
-    const into = new Set<string>();
+    const into = new Set<string>(), why = new Why();
 
     const go = h("button.btn.main", { onclick: () => (who ? save() : void create()) }) as HTMLButtonElement;
-    const label = (): void => { go.textContent = who ? "Save" : "Create"; go.disabled = !d.name || (!who && !brought && !d.job); go.title = go.disabled ? "It needs a role" : ""; };
+    const label = (): void => { why.gone(); go.textContent = who ? "Save" : "Create"; go.disabled = !d.name || (!who && !brought && !d.job); go.title = go.disabled ? "It needs a role" : ""; };
     const text = (key: "name" | "job" | "personality", props: Record<string, unknown>): HTMLInputElement => h("input", { type: "text", spellcheck: "false", value: d[key], oninput: (e: Event) => { d[key] = (e.target as HTMLInputElement).value.trim(); label(); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing) go.click(); }, ...props }) as HTMLInputElement;
 
     // its body
@@ -170,7 +176,7 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
     let known = brought?.known ?? null;
     const drawAlong = (): void => { along.hidden = !known || !d.folder || d.ownMemory; if (known) along.textContent = `Copies ${known.many ? `${known.many} ${known.many === 1 ? "memory" : "memories"}` : "the memory"} of ${known.from}`; };
     const drawFolder = (): void => { fill(folder, folderChip(d.folder, (f) => { d.folder = f; known = null; if (f) void ask.movesIn(f).then((b) => { if (d.folder === f) { known = b.known; drawAlong(); } }); if (f && !d.job) { d.job = job.value = f.split(/[\\/]/).filter(Boolean).pop() ?? ""; label(); } drawFolder(); })); drawAlong(); };
-    const drawModel = (): void => fill(model, ...runChips(d, (x) => { Object.assign(d, x); dress(); drawModel(); }, { follows: true }));
+    const drawModel = (): void => fill(model, ...runChips(d, (x) => { Object.assign(d, x); dress(); drawModel(); label(); }, { follows: true }));
     const drawRooms = (): void => fill(where, [...rooms.values()].map((r) => h("button.chip", { type: "button", class: into.has(r.id) ? "on" : "", "aria-pressed": String(into.has(r.id)), onclick: () => { if (!into.delete(r.id)) into.add(r.id); drawRooms(); } }, r.name)));
     dress(); drawFolder(); drawModel(); drawRooms(); label();
 
@@ -180,13 +186,14 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
             brought ? field("Folder", h("p.its-folder", d.folder), h("p.dim", brought.says.length ? `Reads ${list(brought.says)}` : "No instructions found", brought.there.length ? ` · ${list(brought.there)} ${brought.there.length > 1 ? "work" : "works"} there already` : "")) : null,
             idea?.project ? works : null, field("Role", job), brought ? field("Memory", choice<boolean>([[true, "Its own"], [false, "Agorable's"]], d.ownMemory, (v) => { d.ownMemory = v; drawAlong(); }), along) : field("Personality", ...tones),
             field("Awake", choice<boolean>([[false, "When needed"], [true, "Always"]], d.always, (v) => { d.always = v; })),
-            idea?.project || brought ? null : works, rooms.size ? field("Rooms", where) : null, field("Model", model)]));
+            idea?.project || brought ? null : works, rooms.size ? field("Rooms", where) : null, field("Model", model), why.el]));
     open(who ? who.name : "New assistant", form, [who || !people.size ? null : h("button.btn.to-ideas", { onclick: ideas }, icon("reply", 14), "Ideas"), h("span.grow"), cancel(), go], { width: 660, cls: "wide" });
 
     function save(): void { ask.change(who!.id, { name: d.name, species: d.species, coat: d.coat }); close(); }
     async function create(): Promise<void> {
         go.disabled = true;
-        const id = await ask.hatch({ ...d, role: idea?.brief ?? "" });
+        let id: string;
+        try { id = await ask.hatch({ ...d, role: idea?.brief ?? "" }); } catch (err) { label(); return why.is(err); }
         for (const r of into) ask.join(r, id);
         if (d.always) ask.wake(id);
         close();
@@ -201,11 +208,11 @@ export function letGo(p: Assistant): void {
 // ---------- a room, new or not ----------
 
 export function room(r: RoomInfo | null = null): void {
-    const d = { name: r?.name ?? "", about: r?.about ?? "", scene: r?.scene ?? any(Object.keys(scenes)), color: r?.color ?? freshColor([...rooms.values()]) }, inside = new Set(r?.members), room = r?.id ?? "";
+    const d = { name: r?.name ?? "", about: r?.about ?? "", scene: r?.scene ?? any(Object.keys(scenes)), color: r?.color ?? freshColor([...rooms.values()]) }, inside = new Set(r?.members), room = r?.id ?? "", why = new Why();
     // (those it has, and those that were drawn since and that it may get)
     const drawn = (): Drawing[] => (rooms.get(room) ?? r)?.drawn ?? [], pictures = (): Drawing[] => [...new Map([...places(), ...drawn(), ...easel.tried(room, d.scene)].map((x) => [x.id, x])).values()];
     const go = h("button.btn.main", { onclick: () => void done() }, r ? "Save" : "Create") as HTMLButtonElement;
-    const text = (key: "name" | "about", props: Record<string, unknown>): HTMLElement => h("input", { type: "text", spellcheck: "false", value: d[key], oninput: (e: Event) => { d[key] = (e.target as HTMLInputElement).value.trim(); go.disabled = !d.name; }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && d.name) void done(); }, ...props });
+    const text = (key: "name" | "about", props: Record<string, unknown>): HTMLElement => h("input", { type: "text", spellcheck: "false", value: d[key], oninput: (e: Event) => { d[key] = (e.target as HTMLInputElement).value.trim(); why.gone(); go.disabled = !d.name; }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && d.name) void done(); }, ...props });
     const row = h("div.pick-row"), views = h("div.views");
     const drawPeople = (): void => fill(row, [...people.values()].sort((a, b) => Number(r?.members.includes(b.id)) - Number(r?.members.includes(a.id)) || a.name.localeCompare(b.name)).map((p) => h("button.pick", { type: "button", title: `${p.job}${awake(p) ? "" : " (asleep)"}`, class: inside.has(p.id) ? "on" : "", "aria-pressed": String(inside.has(p.id)), onclick: () => { if (!inside.delete(p.id)) inside.add(p.id); drawPeople(); } }, tile(p, 38, awake(p) ? "idle" : "asleep"), p.name)));
     const mark = (): void => { for (const b of views.querySelectorAll<HTMLElement>("[data-id]")) { const on = b.dataset.id === d.scene; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } };
@@ -216,7 +223,7 @@ export function room(r: RoomInfo | null = null): void {
     drawViews();
     go.disabled = !d.name;
     const title = r ? r.name : "New room", form = h("div.room", h("div.room-top", field("Name", text("name", { maxlength: "30", "aria-label": "Name" })), field("Topic", text("about", { maxlength: "120", "aria-label": "Topic" }))),
-        people.size ? field("Members", row) : null, field("Background", views));
+        people.size ? field("Members", row) : null, field("Background", views), why.el);
     const pages = h("div", form), foot = [r ? h("button.btn.quiet-danger", { onclick: () => remove(r) }, icon("trash", 14), "Delete") : null, h("span.grow"), cancel(), go], el = open(title, pages, foot, { width: 660 }), off = easel.follow(room, () => { if (!paper) drawViews(); });
     sheet!.off = () => { off(); paper?.dispose(); };
     paint(el, d.color);
@@ -237,7 +244,9 @@ export function room(r: RoomInfo | null = null): void {
 
     async function done(): Promise<void> {
         go.disabled = true;
-        const now = { ...d, drawn: [...drawn(), ...easel.tried(room, d.scene).filter((x) => x.id === d.scene)] }, id = r?.id ?? await ask.open({ ...now, members: [...inside] });
+        const now = { ...d, drawn: [...drawn(), ...easel.tried(room, d.scene).filter((x) => x.id === d.scene)] };
+        let id: string;
+        try { id = r?.id ?? await ask.open({ ...now, members: [...inside] }); } catch (err) { go.disabled = !d.name; return why.is(err); }
         if (!r) easel.made(id);
         if (r) {
             ask.changeRoom(id, now);
