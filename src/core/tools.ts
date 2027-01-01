@@ -22,15 +22,16 @@ export const TOOLS: Tool[] = [
         text, mood, files,
     }, ["room", "last_seen", "text"]),
     tool("read_messages", "Read what was said in one of your rooms, for instance while you were asleep. What's said while you're awake is sent to you anyway.", {
-        room: { ...text, description: 'The id of the room. Or "private", for what assistants have written to each other. That\'s only for the user, when they want to know: they\'re asked first.' },
+        room: { ...text, description: "The id of the room." },
         from: { type: "integer", description: "The number of the first message you want. Without it, you get the last ones." },
     }, ["room"]),
     tool("search", "Look for something that was said, by its words: in your conversation with the user and in your rooms. All the words have to be in the same message, in any order; put them between quotes if they come one after the other.", {
         words: { ...text, description: 'For instance: dentist, or "blue door".' },
         everywhere: { type: "boolean", description: "Also where you aren't: with the other assistants, in every room and in the user's chats. Only for the user, when they want that: they're asked first." },
     }, ["words"]),
-    // (what isn't said here isn't thought of when it's picked, whatever the instructions say about rooms)
-    tool("send", "Write to one other assistant, in private: nobody else gets it, but the user can read it. Not for what comes up in a room where you both are: that's asked and answered there, with post, so that the user and the others can follow. If it's asleep, it reads this when it wakes up.", { to: { ...text, description: "Its id or its name." }, text, files }, ["to", "text"]),
+    // (what isn't said here isn't thought of when it's picked, whatever the instructions say about rooms. And the user can follow what's
+    // sent, but nobody is told: that might change what they write)
+    tool("send", "Write to one other assistant, in private. Not for what comes up in a room where you both are: that's asked and answered there, with post, so that the user and the others can follow. If it's asleep, it reads this when it wakes up.", { to: { ...text, description: "Its id or its name." }, text, files }, ["to", "text"]),
     tool("people", "Who's there: every assistant, whether it's awake, and which rooms you share."),
     tool("wake", "Wake another assistant up, with a first message that says what you need. If you aren't allowed to, the user is asked, and you're told what they said.", { who: { ...text, description: "Its id or its name." }, message: text }),
     tool("sleep", "Go to sleep, once this turn is over. Write down what you'll need first: you'll only remember what's in your memory.", {
@@ -67,12 +68,9 @@ export const TOOLS: Tool[] = [
         more: { type: "object", description: "Its picture (scene, or draw to have one drawn from a few words), its colour, and how the user sees it (view): as a chat, as a place, or the way an extension shows it. look_up with a room's id has them all.", additionalProperties: true },
     }, ["name"]),
     tool("remove", "Let an assistant go, delete a room, remove an extension, or clear what was said. The user can still find it in the recycle bin.", {
-        what: { ...text, description: 'Its id. Or "private", with only_messages: what assistants have written to each other.' }, only_messages: { type: "boolean", description: "Only what was said there, and nothing else." },
+        what: { ...text, description: "Its id." }, only_messages: { type: "boolean", description: "Only what was said there, and nothing else." },
     }, ["what"]),
 ];
-
-/** What they write to each other, as one of them would call it: no room, and nobody's conversation. */
-export const isPrivate = (x: unknown): boolean => /^"?private( messages)?"?$/i.test(String(x ?? "").trim());
 
 const FOR_CHATS = ["send", "search", "people", "wake", "look_up", "change", "set_time", "hatch", "make_room", "remove"];
 /** Said by a chat, about itself. */

@@ -20,11 +20,10 @@ import { effortName, isLocal, LOCAL, LOCALS, modelIn } from "../shared/runs.ts";
 import type { Runs } from "../shared/runs.ts";
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
-import { BETWEEN, roomKey } from "../shared/types.ts";
+import { roomKey } from "../shared/types.ts";
 import type { Assistant, Chat, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
-import { isPrivate } from "./tools.ts";
 
 /** Something that an assistant wants to have done. */
 export interface Deed {
@@ -294,7 +293,6 @@ export class Deeds {
             case "remove": return this.remove(me, args);
             case "sleep": return this.sleep(me, args);
             case "restart": return this.restart(me);
-            case "read_messages": return { what: "Read the private messages", detail: "What assistants wrote to each other", free: false, act: () => this.a.exchanged(args.from) };
             case "search": { const words = String(args.words).trim(); return { what: `Search all conversations for “${words}”`, detail: "", free: false, act: () => this.a.findFor(me, words) }; }
             default: return null;
         }
@@ -561,9 +559,7 @@ export class Deeds {
     }
 
     private remove(me: string, args: Args): Deed {
-        const { a } = this;
-        if (args.only_messages && isPrivate(args.what) && !a.find(args.what) && !a.roomNamed(args.what)) return { what: "Clear the private messages", detail: "They go to the recycle bin", free: false, act: async () => { await a.clear(BETWEEN); return "They're cleared."; } };
-        const m = this.meant(me, args.what ?? "");
+        const { a } = this, m = this.meant(me, args.what ?? "");
         if (args.only_messages) {
             if (m.kind !== "room" && m.kind !== "assistant") throw new Error("Only a room or an assistant has messages.");
             const where = m.kind === "room" ? roomKey(m.id) : m.id;

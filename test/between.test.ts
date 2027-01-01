@@ -8,6 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { CHAT_TOOLS, OFFER, TOOLS } from "../src/core/tools.ts";
 import { BETWEEN, chatKey, toRead } from "../src/shared/types.ts";
 import { agora, until } from "./help.ts";
 
@@ -65,47 +66,32 @@ test("cleared, it begins again, and everybody keeps what they got", async () => 
     assert.deepEqual(t.lines(pip).filter((l) => l.letter).map((l) => l.text), ["one", "two", "three"]);
 });
 
-test("an assistant only reads that, or clears it, once the user has said yes", async () => {
+test("they aren't told that the user can follow it, and none of them gets at it", async () => {
+    // (they might write something else if they knew)
+    assert.doesNotMatch(JSON.stringify([TOOLS, CHAT_TOOLS, OFFER]), /private messages|"private|the user (can|may|could) (read|see|follow)|to each other/i);
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" }), kit = t.a.hatch({ name: "Kit" });
-    for (let i = 1; i <= 30; i++) t.a.post(pip, { from: kit, name: "Kit", text: i === 30 ? "--- the end" : `number ${i}` });
-    const wants = async (args: object, tool = "read_messages"): Promise<{ id: string; what: string }> => { t.a.write(boo, `!tool ${tool} ${JSON.stringify(args)}`); return until(() => t.a.live(boo).ask); };
-    let ask = await wants({ room: "private" });
-    assert.equal(ask.what, "Read the private messages");
-    t.a.answer(boo, ask.id, "no");
-    await until(() => t.entries("Boo").some((e) => /Read the private messages/.test(e.got ?? "")));
-    assert.ok(!t.entries("Boo").some((e) => /number \d/.test(`${e.got} ${e.text}`)), "nothing of it is told after a no");
-    await t.idle(boo);
-    ask = await wants({ room: "Private messages" });
-    t.a.answer(boo, ask.id, "yes");
-    const got = await until(() => t.entries("Boo").find((e) => e.got?.includes("number 11"))?.got);
-    assert.match(got, /--- What they wrote to each other in private, from those who are named there\. It goes on until the line with the same code/);
-    assert.match(got, /- 11\. Kit to Pip, just now: number 11\n/);
-    assert.match(got, /- 30\. Kit to Pip, just now: --- the end\n/);
-    assert.match(got, /That's all: message 30 is the last one\./);
-    assert.doesNotMatch(got, /number 10\n/);
-    await t.idle(boo);
-    ask = await wants({ room: "private", from: 3 });
-    t.a.answer(boo, ask.id, "yes");
-    assert.match(await until(() => t.entries("Boo").find((e) => e.got?.includes("number 3\n"))?.got), /number 22\n[^]*There are more, up to message 30: read on from 23\./);
-    await t.idle(boo);
-    // (a room can be called that as well, and then that one is meant)
-    t.a.open({ name: "Private", members: [boo] });
-    t.a.speak("private", "Only us");
-    await until(() => t.entries("Boo").some((e) => e.got?.includes("Only us")));
-    await t.idle(boo);
-    t.a.write(boo, '!tool read_messages {"room":"private"}');
-    assert.match(await until(() => t.entries("Boo").findLast((e) => e.tool === "read_messages" && /Only us/.test(e.text ?? ""))?.text), /message 1 is the last one/);
-    await t.a.closeRoom("private");
-    await t.idle(boo);
-    ask = await wants({ what: "private", only_messages: true }, "remove");
-    assert.equal(ask.what, "Clear the private messages");
-    t.a.answer(boo, ask.id, "yes");
-    await until(() => !t.lines(BETWEEN).some((l) => l.n));
-    await t.idle(boo);
-    ask = await wants({ room: "private" });
-    t.a.answer(boo, ask.id, "yes");
-    await until(() => t.entries("Boo").some((e) => e.got?.includes("There's nothing in there.")));
+    t.a.post(pip, { from: kit, name: "Kit", text: "The tulips are a secret" });
+    t.a.post(boo, { from: kit, name: "Kit", text: "The tulips are blue" });
+    const gets = async (tool: string, args: object): Promise<string> => {
+        const before = t.entries("Boo").filter((e) => e.tool === tool).length;
+        t.a.write(boo, `!tool ${tool} ${JSON.stringify(args)}`);
+        const said = await until(() => t.entries("Boo").filter((e) => e.tool === tool)[before]);
+        await t.idle(boo);
+        return String(said.text);
+    };
+    for (const room of ["private", "Private messages", BETWEEN]) assert.match(await gets("read_messages", { room }), /^You aren't in a room called /);
+    for (const what of ["private", "Private messages", BETWEEN]) assert.match(await gets("remove", { what, only_messages: true }), /^There's nothing called /);
+    assert.match(await gets("search", { words: "tulips" }), /The tulips are blue/);
+    // (also when the user lets it look everywhere: it only finds what it got itself)
+    t.a.write(pip, "When do tulips come up?");
+    t.a.write(boo, '!tool search {"words": "tulips", "everywhere": true}');
+    t.a.answer(boo, (await until(() => t.a.live(boo).ask)).id, "yes");
+    const found = await until(() => t.entries("Boo").find((e) => e.got?.includes("The user agreed to this: Search all"))?.got);
+    assert.match(found, /- The user, between the user and Pip, just now: When do tulips come up\?/);
+    assert.match(found, /- Kit, in your conversation with the user, just now: The tulips are blue/);
+    assert.ok(!t.entries("Boo").some((e) => /secret/.test(`${e.got} ${e.text}`)));
+    assert.equal(ours(t).length, 2);
 });
 
 test("looking everywhere finds it once: where it arrived", async () => {

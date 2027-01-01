@@ -48,7 +48,7 @@ import { SigningIn } from "./signing.ts";
 import { forNow, Shut, Sources } from "./sources.ts";
 import type { Keys } from "./sources.ts";
 import type { Hello, Terminals } from "./terminals.ts";
-import { CHAT_TOOLS, isPrivate, OFFER, TOOLS } from "./tools.ts";
+import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
 import { Waiting } from "./waiting.ts";
 import type { Waits } from "./waiting.ts";
 import { cutShort, frame, frameRoom, instructions, notice, onTime, refused, REST, split, toDo, waited, what, withFiles, written } from "./words.ts";
@@ -1058,8 +1058,8 @@ export class Agora {
         const who = (h: Hit): string => (h.from === "you" ? "The user" : h.from === me ? "You" : h.from === "it" ? "The AI" : h.name ?? this.name(h.from));
         return `${frame(`What was said with “${words}” in it, the last first`, "those who said it", hits.map((h) => `- ${who(h)}, ${where(h)}${written(h.at) || ", just now"}: ${h.text}`).join("\n")).text}${hits.length === many ? "\nThere's more, said before that: another word would narrow it down." : ""}`;
     }
-    /** For an assistant that looks everywhere, once the user has said yes. */
-    async findFor(me: string, words: string, only: string[] | null = null): Promise<string> { return this.tells(me, words, await find(this.places(only), words, { many: 20 }), 20); }
+    /** For an assistant that looks everywhere, once the user has said yes. (What others have written to each other isn't for it) */
+    async findFor(me: string, words: string, only: string[] | null = null): Promise<string> { return this.tells(me, words, await find(this.places(only), words, { many: 20, reader: me }), 20); }
 
     /** The user has read what's there. */
     read(where: string): void {
@@ -1119,15 +1119,9 @@ export class Agora {
         if (s) this.bring(s, mail);
         return mail.id;
     }
-    /** What one of them has written to another one: the user can follow all of that in one place. */
+    /** What one of them has written to another one: the user can follow all of that in one place. (They aren't told, and can't get at it) */
     private passed({ at, from, name, text, files }: Omit<Mail, "id">, to: string, whom: string): void {
         this.add(BETWEEN, { at, n: this.log(BETWEEN).last + 1, from, name, to, whom, text, ...(files?.length ? { files } : {}) });
-    }
-    /** The same for one of them, when the user lets it read that. from: as for a room. */
-    exchanged(from?: unknown): string {
-        const log = this.log(BETWEEN), last = log.last, first = typeof from === "number" ? Math.max(1, Math.floor(from)) : Math.max(1, last - PAGE + 1), lines = log.from(first).slice(0, PAGE), to = lines.at(-1)?.n ?? last;
-        if (!lines.length) return log.lines.some((l) => l.n) ? `Nothing new: the last message is number ${last}.` : "There's nothing in there.";
-        return `${frame("What they wrote to each other in private", "those who are named there", lines.map((l) => `- ${l.n}. ${l.name} to ${l.whom}${written(l.at) || ", just now"}: ${withFiles(l.text, l.files)}`).join("\n")).text}\n\n${to < last ? `There are more, up to message ${last}: read on from ${to + 1}.` : `That's all: message ${last} is the last one.`}`;
     }
     private arrivals = new Map<string, () => void>();
     /** Whether that private message is read before long. */
@@ -1390,8 +1384,6 @@ export class Agora {
             }
             case "read_messages": {
                 const r = room();
-                // (what they write to each other is for the user, who's asked whether it may read that)
-                if (!r && isPrivate(args.room)) return this.deed(s, tool, args);
                 if (!r) return noRoom();
                 const log = this.log(roomKey(r.id)), last = log.last, from = typeof args.from === "number" ? Math.max(1, Math.floor(args.from)) : Math.max(1, last - PAGE + 1);
                 if (!last) return { text: "Nothing was ever said in that room. Its last_seen is 0." };

@@ -18,12 +18,14 @@ export interface Looking {
     before?: number;
     /** Nobody wants to know any more. */
     over?: () => boolean;
+    /** Which assistant it's for: of what they write to each other it finds what it got itself. Without it, it's for the user. */
+    reader?: string;
 }
 
 /** (what Agorable notes on the side isn't something that was said, but for what others wrote) */
-const said = (l: Line): boolean => !!l.text && (l.from !== "app" || !!l.letter);
+const said = (l: Line, letters: boolean): boolean => !!l.text && (l.from !== "app" || letters && !!l.letter);
 
-async function inside({ where, file }: Place, q: Query, { many, before = Infinity, over = () => false }: Looking): Promise<Hit[]> {
+async function inside({ where, file }: Place, q: Query, { many, before = Infinity, over = () => false, reader = where }: Looking): Promise<Hit[]> {
     const fd = await fs.open(file).catch(() => null), hits: Hit[] = [];
     if (!fd) return hits;
     try {
@@ -43,7 +45,7 @@ async function inside({ where, file }: Place, q: Query, { many, before = Infinit
                 if (!q.quick.test(line)) continue;
                 let l: Line;
                 try { l = JSON.parse(line) as Line; } catch { continue; }
-                if (l.at >= before || !said(l) || !has(q, l.text)) continue;
+                if (l.at >= before || !said(l, reader === where) || !has(q, l.text)) continue;
                 hits.push({ where, pos: from + at, at: l.at, from: l.from, ...(l.n ? { n: l.n } : {}), ...(l.letter ? { name: l.letter } : l.name ? { name: l.name } : {}), text: around(q, l.text) });
             }
         }
