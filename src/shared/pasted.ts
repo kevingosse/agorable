@@ -109,7 +109,7 @@ function ahead(line: string): { env: Record<string, string>; rest: string } {
 /** Whether there's more in it than one thing to start, or something that only a terminal knows. */
 const MORE = /[&|<>^;`]|\$\(|%\w+%|\$\w/, OWN = /^(cd|chdir|pushd|call|start|set|echo|type|if|for|dir|copy|del|rem|source|\.)$/i;
 /** On Windows, a command is often there only to start another one. That's as good without it, when there's nothing else to do. */
-function unshelled(words: string[]): { env: Record<string, string>; words: string[] } | null {
+export function unshelled(words: string[]): { env: Record<string, string>; words: string[] } | null {
     const shell = /(?:^|[\\/])(cmd|pwsh|powershell)(?:\.exe)?$/i.exec(words[0] ?? "")?.[1], i = words.findIndex((w) => /^(\/c|-c(ommand)?)$/i.test(w));
     if (!shell || i < 1 || i === words.length - 1) return null;
     const all = words.slice(i + 1), line = all.length === 1 && /\s/.test(all[0]!) && !isPath(all[0]!) ? ahead(all[0]!) : null;

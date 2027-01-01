@@ -186,7 +186,8 @@ test("a key that's in its address, or in its command, is put there when it's nee
 
 test("what starts one is looked for where nobody has put anything", async () => {
     const l = library(), bin = folder(), work = folder(), PATH = process.env.PATH, starts = (id: string): any => l.s.starts(id, { cwd: work, env: {} });
-    for (const name of ["npx", "npm", "python", "node-too"]) fs.writeFileSync(path.join(bin, process.platform === "win32" ? `${name}.exe` : name), "");
+    const ALL = ["npx", "npm", "python", "node-too", "uvx", "uv", "pnpm", "bunx", "pipx", "bash", "op", "some-mcp"];
+    for (const name of ALL) fs.writeFileSync(path.join(bin, process.platform === "win32" ? `${name}.exe` : name), "");
     try {
         process.env.PATH = [bin, PATH].join(path.delimiter);
         for (const [id, runs] of Object.entries({ npx: "npx -y some-mcp", npm: "npm exec -- some-mcp", run: "npm run mine", python: "python -m some_mcp", script: "python C:/some/mcp.py", other: "node-too npx" })) l.has(id, { runs });
@@ -194,9 +195,23 @@ test("what starts one is looked for where nobody has put anything", async () => 
         assert.deepEqual([args, cwd, fs.readdirSync(nowhere)], [["--prefix", nowhere, "-y", "some-mcp"], work, []]);
         assert.deepEqual([starts("npm").args, starts("run").args, starts("other").args], [["--prefix", nowhere, "exec", "--", "some-mcp"], ["run", "mine"], ["npx"]]);
         assert.deepEqual([starts("python"), starts("script")].map((s) => s.env.PYTHONSAFEPATH), ["1", undefined], "Python looks there for a module, too");
-        // (somebody has found it)
+        // (those that read there how they have to work aren't started there at all, and neither is what may start one of them)
+        for (const [runs, there] of [["uvx some-mcp", true], ["uv tool run some-mcp", true], ["python -m some_mcp", true], ["some-mcp", true], ["some-mcp --with npm --fast", true], ["some-mcp for npm", true], ["node-too C:/some/mcp.js", true], ["npx -y some-mcp", true],
+            ["uv run C:/some/mcp.py", false], ["pnpm dlx some-mcp", false], ["bunx some-mcp", false], ["pipx run some-mcp", false], ["npm start", false], ['bash -c "cd / && npx -y some-mcp"', false], ["op run -- npx -y some-mcp", false], ['npx -y some-gate --stdio "npx -y some-mcp"', false]] as const) {
+            l.has("one", { runs });
+            assert.equal(starts("one").cwd, there ? work : nowhere, runs);
+        }
+        // (what's only there to start another one isn't needed for that)
+        l.has("shell", { runs: 'cmd /c "set LOG=1 && npx -y some-mcp"' });
+        assert.deepEqual([path.basename(starts("shell").file, ".exe"), starts("shell").args, starts("shell").cwd, starts("shell").env.LOG], ["npx", ["--prefix", nowhere, "-y", "some-mcp"], work, "1"]);
+        l.has("shell", { runs: "cmd /c some-mcp" });
+        assert.equal(path.basename(starts("shell").file, ".exe"), "some-mcp");
+        // (Windows looks there first for anything that's called by its name, such as Node for a script)
+        if (process.platform === "win32") assert.deepEqual(["npx", "other", "python"].map((id) => starts(id).env.NoDefaultCurrentDirectoryInExePath), ["1", "1", "1"]);
+        // (somebody has found it. It's theirs then, and the next one is another one)
         fs.mkdirSync(path.join(nowhere, "node_modules"));
-        assert.deepEqual([starts("npx").args[1], fs.readdirSync(nowhere)], [nowhere, []]);
+        const next = starts("npx").args[1];
+        assert.deepEqual([next === nowhere, fs.readdirSync(next), fs.readdirSync(nowhere), starts("npx").args[1]], [false, [], ["node_modules"], next]);
     } finally { process.env.PATH = PATH; }
     // (it's tried in a folder of its own, and that's gone then)
     l.has("here", { runs: joined([process.execPath, script(`import fs from "node:fs"; fs.writeFileSync("mine.txt", ""); console.error("Error: " + process.cwd()); process.exit(1);`)]) });
@@ -205,8 +220,11 @@ test("what starts one is looked for where nobody has put anything", async () => 
     await until(() => !fs.existsSync(at));
     // (and what's left of one that Agorable didn't see the end of)
     fs.mkdirSync(path.join(l.run, "mcp.try-old"));
+    fs.mkdirSync(path.join(l.run, "mcp.nowhere-old"));
+    fs.utimesSync(path.join(l.run, "mcp.nowhere-old"), 1e9, 1e9);
+    const there = fs.readdirSync(l.run).filter((f) => /^mcp\.nowhere-(?!old)/.test(f));
     new Servers({ all: () => [], keys: l.keys, run: l.run, news: () => {}, opens: () => {}, learns: () => {} });
-    assert.deepEqual(fs.readdirSync(l.run).filter((f) => f.startsWith("mcp.try")), []);
+    assert.deepEqual([there.length, fs.readdirSync(l.run).filter((f) => f.startsWith("mcp."))], [2, there], "somebody may still be in those");
 });
 
 test("one that's a script by itself", async () => {

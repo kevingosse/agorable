@@ -15,7 +15,7 @@ import * as http from "node:http";
 import * as https from "node:https";
 import * as path from "node:path";
 import { BY, filled, gaps, inAddress, isAddress, split } from "../shared/mcp.ts";
-import { asSaid } from "../shared/pasted.ts";
+import { asSaid, unshelled } from "../shared/pasted.ts";
 import type { McpInfo, McpServer, McpThere } from "../shared/types.ts";
 import { saysNothing } from "./acp.ts";
 import { slug } from "./files.ts";
@@ -165,20 +165,32 @@ async function toolsAt(said: string, headers: Record<string, string>, gone: Abor
 /** (what comes from the Microsoft Store can be started, and not be looked at) */
 const isThere = (f: string): boolean => { if (fs.existsSync(f)) return true; try { return WINDOWS && fs.lstatSync(f).isSymbolicLink(); } catch { return false; } };
 const fromStore = (name: string): string | null => (WINDOWS ? (process.env.PATH ?? "").split(path.delimiter).filter(Boolean).map((d) => path.join(d, `${name}.exe`)).find(isThere) ?? null : null);
-/** What a command comes down to on this computer. What's in the way is thrown. nowhere: a folder with nothing in it. npx looks for what it starts in
- *  the folder that it's in, and whoever can write there could have put something else there under that name. So it looks in that one. (What it
- *  starts still works where npx was started) */
-function startsAs([first = "", ...args]: string[], nowhere: string | null): { file: string; args: string[]; as: boolean; env: Record<string, string> } {
+/** Those that read in the folder that they're in how they have to work, or even what they start, and those that only start another one. */
+const PACKS = "npm|pnpm|pnpx|yarn|bun|bunx|deno|uv|pipx", LINES = "cmd|powershell|pwsh|sh|bash|zsh|dash|fish";
+const LOOKS = new RegExp(`^(${PACKS}|${LINES}|env|poetry|pdm|hatch|rye|pixi|mise|dotnet|dnx|go|cargo|make|just)$`), WITHIN = new RegExp(`^(.*[\\\\/])?(npx|${PACKS}|${LINES})(\\.(exe|cmd|bat))?$`, "i");
+/** What a command comes down to on this computer. What's in the way is thrown. nowhere: a folder with nothing in it, for one of the library. Its key is
+ *  for what the user has said, and whoever can write in the folder where somebody works could have put something else there under that name. So npx
+ *  looks for it in that one. (What it starts still works where npx was started.) apart: it has to be started in there altogether, and only knows the
+ *  other folder when it's told where that is. */
+function startsAs(words: string[], nowhere: string | null): { file: string; args: string[]; as: boolean; env: Record<string, string>; apart: boolean } {
+    const more: Record<string, string> = {};
+    for (let is; nowhere && (is = unshelled(words)); words = is.words) Object.assign(more, is.env);
+    const [first = "", ...args] = words;
     const named = /[\\/]/.test(first), name = named ? first : first.replace(/\.(exe|cmd|bat)$/i, ""), there = (name: string): string | null => locate(name, "") ?? fromStore(name);
     // (a name alone would be looked for where it works first, and whoever made that folder may have put something there)
     const file = named ? path.isAbsolute(first) && isThere(first) ? first : null : there(name);
     if (!file) throw new Error(!first ? "There's nothing to start." : named ? path.isAbsolute(first) ? `There's no ${first} on this computer.` : `${first} has to be a full path: it's started from anywhere.` : `There's no ${name} on this computer.`);
     // (a script doesn't say what runs it. Agorable can, when there's no Node, and has to be told that it is one then)
-    if (/\.[cm]?js$/i.test(file)) { const node = there("node"); return { file: node ?? NODE.file, args: [file, ...args], as: false, env: node ? {} : { ELECTRON_RUN_AS_NODE: "1" } }; }
-    const is = path.basename(name).replace(/\.(exe|cmd|bat)$/i, "").toLowerCase(), npx = is === "npx" || is === "npm" && /^(exec|x)$/.test(args[0] ?? "");
+    if (/\.[cm]?js$/i.test(file)) { const node = there("node"); return { file: node ?? NODE.file, args: [file, ...args], as: false, env: { ...more, ...(node ? {} : { ELECTRON_RUN_AS_NODE: "1" }) }, apart: false }; }
+    const is = path.basename(name).replace(/\.(exe|cmd|bat)$/i, "").toLowerCase(), npx = is === "npx" || is === "npm" && /^(exec|x)$/.test(args[0] ?? ""), tool = is === "uv" && args[0] === "tool";
     const run = runWith(file, [...(nowhere && npx ? ["--prefix", nowhere] : []), ...args]);
-    // (and so does Python for a module, when it isn't told otherwise)
-    return { file: run.file, args: [run.args].flat(), as: typeof run.args === "string", env: nowhere && /^(python[\d.]*|py)$/.test(is) && args.includes("-m") ? { PYTHONSAFEPATH: "1" } : {} };
+    // (something in between may start one of those: after a "--", or in a text that's all of its line)
+    const within = args.some((a, i) => (/\s/.test(a) ? WITHIN.test(split(a)[0] ?? "") : i < args.length - 1 && WITHIN.test(a) && !/^-[^-]|^--./.test(args[i - 1] ?? "")));
+    return {
+        file: run.file, args: [run.args].flat(), as: typeof run.args === "string", apart: !!nowhere && (within || LOOKS.test(is) && !npx && !tool),
+        // (Python looks there for a module as well, and Windows for anything that's only called by its name)
+        env: { ...more, ...(nowhere && /^(python[\d.]*|py)$/.test(is) && args.includes("-m") ? { PYTHONSAFEPATH: "1" } : {}), ...(nowhere && WINDOWS ? { NoDefaultCurrentDirectoryInExePath: "1" } : {}) },
+    };
 }
 const environment = (...more: Record<string, string>[]): Record<string, string> => more.reduce(withEnv, cleanEnv());
 
@@ -249,7 +261,7 @@ interface Options {
     run: string;
 }
 /** (nobody who's awake is called that) */
-const MINE = "mcp.";
+const MINE = "mcp.", NOWHERE = `${MINE}nowhere-`, A_WEEK = 7 * 24 * 3600_000;
 
 /** A name for a new one that all programs can take. Agorable's own goes by its name alone: nobody is asked about its tools. */
 export function idOf(name: string, all: Pick<McpServer, "id">[]): string {
@@ -267,15 +279,18 @@ export class Servers {
     private open = new Set<() => void>();
     constructor(o: Options) {
         this.o = o;
-        // (what one that crashed has left there)
-        try { for (const d of fs.readdirSync(o.run)) if (d.startsWith(MINE)) fs.rmSync(path.join(o.run, d), { recursive: true, force: true }); } catch { /* somebody still has it */ }
+        // (what one that crashed has left there. But somebody may still work in one that was empty)
+        let all: string[] = [];
+        try { all = fs.readdirSync(o.run).filter((d) => d.startsWith(MINE)).map((d) => path.join(o.run, d)); } catch { /* nobody was ever awake */ }
+        for (const at of all) try { if (!at.includes(NOWHERE) || Date.now() - fs.statSync(at).mtimeMs > A_WEEK) fs.rmSync(at, { recursive: true, force: true }); } catch { /* somebody still has it */ }
     }
     get passing(): number { return this.open.size; }
-    /** A folder with nothing in it, whoever was there. */
+    private empty = "";
+    /** A folder with nothing in it. (Who was started in the last one may have put something there, and that's theirs) */
     private get nowhere(): string {
-        const at = path.join(this.o.run, `${MINE}nowhere`), empty = (): boolean => { try { return !fs.readdirSync(at).length; } catch { return false; } };
-        if (!empty()) try { fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(at, { recursive: true }); } catch { /* another one, then */ }
-        return empty() ? at : fs.mkdtempSync(`${at}-`);
+        const empty = (): boolean => { try { return !!this.empty && !fs.readdirSync(this.empty).length; } catch { return false; } };
+        if (!empty()) { fs.mkdirSync(this.o.run, { recursive: true }); this.empty = fs.mkdtempSync(path.join(this.o.run, NOWHERE)); }
+        return this.empty;
     }
 
     list(): McpInfo[] { return this.o.all().map((s) => { const { wrong, busy, app } = this.of(s.id), is = this.locked(s); return { ...s, signed: s.signs ? !!is.grant : null, wrong, busy, lacks: Object.keys(s.with).filter((k) => s.with[k] === null && !is.with[k]), app: app || !!is.mine }; }); }
@@ -391,7 +406,7 @@ export class Servers {
     private async tries(s: McpServer, gone: AbortSignal): Promise<Partial<McpServer>> {
         if (!s.at) {
             const { runs, with: more } = this.whole(s), cwd = fs.mkdtempSync(path.join(this.o.run, `${MINE}try-`)), over = (): void => fs.rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }, () => {});
-            try { const starts = startsAs(runs, this.nowhere); return { tools: await toolsOf({ ...starts, env: environment(more, starts.env), cwd }, gone, over), signs: false }; } catch (err) { over(); throw err; }
+            try { const { apart: _, ...starts } = startsAs(runs, this.nowhere); return { tools: await toolsOf({ ...starts, env: environment(more, starts.env), cwd }, gone, over), signs: false }; } catch (err) { over(); throw err; }
         }
         // (that's how those from before 2025 end, and most of them have the newer one next to it)
         const old = /\/sse\/?(?=$|\?)/, ats = old.test(s.at) ? [s.at.replace(old, "/mcp"), s.at] : [s.at];
@@ -457,10 +472,10 @@ export class Servers {
         const s = this.get(id), is = this.of(id), n = ++is.n;
         if (s.at) return { far: true };
         try {
-            const { runs, with: more } = this.whole(s), starts = startsAs(runs, this.nowhere);
+            const { runs, with: more } = this.whole(s), { nowhere } = this, { apart, ...starts } = startsAs(runs, nowhere);
             // (one that's still there after a while works, whatever was wrong with it before)
             setTimeout(() => { if (is.n === n && !is.busy) this.is(id, { wrong: null }); }, 30_000).unref();
-            return { ...starts, env: environment(env, more, starts.env), cwd };
+            return { ...starts, env: environment(env, more, starts.env), cwd: apart ? nowhere : cwd };
         } catch (err) { throw new Error(this.fails(id, err)); }
     }
     /** It ended right away. */
