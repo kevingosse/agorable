@@ -9,10 +9,12 @@
 export interface Said {
     /** What it could be called. */
     name: string;
-    /** Where it is, or what starts it: it's one or the other, and the other is empty. */
+    /** Where it is, or what starts it: it's one or the other, and the other is empty. What only the user may see isn't in there, but under
+     *  "with": in its place is what it's called, as in "https://mcp.example/mcp?key=${key}". */
     at: string;
     runs: string;
-    /** What goes with what's asked there (in its headers), or in the environment of what's started, by name. Empty: only the user has that. */
+    /** That, and what goes with what's asked there (in its headers) or in the environment of what's started, by name. Empty: only the user
+     *  has that. */
     with: Record<string, string>;
 }
 type Json = Record<string, unknown>;
@@ -20,22 +22,38 @@ const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(
 
 // ---------- what's typed ----------
 
-/** What's typed in a terminal, one by one. A backslash is only a backslash: that's what paths have on Windows. */
-export const split = (line: string): string[] => [...line.matchAll(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g)].map(([w]) => w.replace(/"([^"]*)"|'([^']*)'/g, (_, a?: string, b?: string) => a ?? b ?? ""));
+/** The pieces that a word is made of. A backslash is only a backslash: that's what paths have on Windows. But in front of a quote that's between
+ *  two others it says that this one is part of the word, and so it does for a space in a path that's made of slashes. (And "<the folder that you
+ *  want>" is one thing) */
+const PIECE = /"((?:[a-z]:|\\)\\[^"]*)"|"((?:\\"|[^"])*)"|'([^']*)'|<[^<>"'\n]*>|\/(?:\\[^\w\n]|[^\s"'\\<])*|[^\s"'/<]+|</gi, WORD = new RegExp(`(?:${PIECE.source})+`, "gi");
+/** What's typed in a terminal, one by one. */
+export const split = (line: string): string[] => [...line.matchAll(WORD)].map(([w]) => w.replace(PIECE, (p: string, a?: string, b?: string, c?: string) => a ?? b?.replace(/\\"/g, '"') ?? c ?? (p.startsWith("/") ? p.replace(/\\(\W)/g, "$1") : p)));
 /** The other way round: what's typed for that. */
-export const joined = (words: string[]): string => words.map((w) => (/^[^\s"']+$/.test(w) ? w : !w.includes('"') ? `"${w}"` : w.split(/("+)/).filter(Boolean).map((p) => (p.startsWith('"') ? `'${p}'` : `"${p}"`)).join(""))).join(" ");
+export const joined = (words: string[]): string => words.map((w) => (/^([^\s"'/<]+|[^\s"'\\<]+)$/.test(w) ? w : !w.includes('"') && (!w.endsWith("\\") || /^([a-z]:|\\)\\/i.test(w)) ? `"${w}"` : w.split(/('+)/).filter(Boolean).map((p) => (p.startsWith("'") ? `"${p}"` : `'${p}'`)).join(""))).join(" ");
 
 /** Where the browser comes back to once the user has signed in. An app that they've made by hand for that has to name it. */
 export const backTo = (port: number): string => `http://localhost:${port}/callback`, PORT = 41_414, BACK = backTo(PORT);
 
-export const isAddress = (s: string): boolean => /^https?:\/\/[^\s/]+\S*$/i.test(s) && URL.canParse(s);
+export const isAddress = (s: string): boolean => /^https?:\/\/[^\s/]+\S*$/i.test(s) && URL.canParse(s) && !/[{}$]/.test(new URL(s).host);
 /** Something like "<your token>", that stands there for what only the user has. */
-const isOpen = (v: string): boolean => !v.trim() || /\$\{[^}]*\}|^\$[A-Z_]\w*$|^%\w+%$|<[^<>]+>|\b(your|my|insert|replace|enter|paste)[-_ ]?(own[-_ ]?)?\w*[-_ ]?(key|token|secret|password|pat|id|here|url|value)\b|^(x{3,}|\*{3,}|\.{3}|…|changeme|todo)$|…|(x{4,}|\.{3}|\*{3,})$/i.test(v.trim());
+const isOpen = (v: string): boolean => !v.trim() || /\$\{[^}]*\}|^\$[A-Z_]\w*$|^%\w+%$|<[^<>]+>|\b(your|my|insert|replace|enter|paste)((?:[-_ ]+[a-z\d]+)*[-_ ]+)?(api)?(key|token|secret|password|pat|id|here|url|value)\b|^(x{3,}|\*{3,}|\.{3}|…|changeme|todo)$|…|(x{4,}|\.{3}|\*{3,})$/i.test(v.trim());
 const given = (all: Json): Record<string, string> => Object.fromEntries(Object.entries(all).filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), isOpen(str(v)) ? "" : str(v)]));
 
+/** How often letters and numbers take turns. In what somebody has thought of that's seldom more than once in a word. */
+const turns = (v: string): number => v.split(/(?<=\d)(?=[a-z])|(?<=[a-z])(?=\d)/i).length - 1, mixed = (v: string): boolean => v.split(/[^a-z\d]+/i).some((p) => p.length > 11 && turns(p) > 1);
+const PATH = /^([a-z]:)?[.~]?[\\/]/i, KNOWN = /^(sk|pk|rk|gh[opsu]|github_pat|glpat|xox[a-z]|ya29|AKIA|AIza|eyJ)[-_.\w]{8}/;
+const random = (v: string): boolean => KNOWN.test(v) || /^[\w+/=.~:-]{12,}$/.test(v) && !PATH.test(v) && (mixed(v) || v.length > 19 && turns(v.replace(/[^a-z\d]+/gi, "")) > 5);
+/** What's under such a name when it isn't a key: how many, whether, or how. */
+const PLAINLY = /^(true|false|yes|no|on|off|none|null|auto|default|oauth2?|basic|bearer|header|query|env)$/i;
 /** Whether that's nobody's business but the user's: it's locked up then, and never shown again. */
-export const isKey = (name: string, value = ""): boolean => /key|token|secret|passw|auth|credential|cookie|(^|[_-])(pat|pwd|dsn)$/i.test(name) || /^(sk|pk|rk|gh[opsu]|github_pat|glpat|xox[a-z]|ya29|AKIA|AIza|eyJ)[-_.\w]{8}/.test(value) || /:\/\/[^/\s:@]*:[^/\s@]+@/.test(value)
-    || /^[\w+/=-]{28,}$/.test(value) && /\d/.test(value) && /[a-z]/i.test(value);
+export function isKey(name: string, value = ""): boolean {
+    const v = value.trim();
+    if (/passw|secret|(^|[_-])pwd$/i.test(name)) return true;
+    if (isAddress(v)) return keyed(v);
+    if (/key(?!board|word)|token|auth(?!ors?$)|credential|cookie|(^|[_-])(pat|dsn)$/i.test(name)) return !PLAINLY.test(v) && !(/^\d{1,7}$/.test(v) && !/(key|token|authorization)$/i.test(name)) && (!PATH.test(v) || mixed(v));
+    return random(v.replace(/^(bearer|basic|token)\s+/i, "")) || /:\/\/[^/\s:@]*:[^/\s@]+@/.test(v);
+}
+const keyed = (at: string): boolean => Object.values(apart({ name: "", at, runs: "", with: {} }).with).some(Boolean);
 
 /** What goes along with a server under that name, as it can be sent. far: in a header, and not in the environment. What can't be is thrown. */
 export function fits(name: string, value: string, far: boolean): string {
@@ -44,6 +62,63 @@ export function fits(name: string, value: string, far: boolean): string {
     const is = value.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim(), odd = far ? /[^\t\x20-\x7E\x80-\xFF]/.exec(is)?.[0] : undefined;
     if (odd) throw new Error(`There's ${odd < " " ? "a line break" : `a “${odd}”`} in ${name}, and that can't be sent. Is it all of it?`);
     return is;
+}
+
+// ---------- keys in an address or in a command ----------
+
+const GAP = /\$\{([\w.-]+)\}/g, hasGap = (s: string): boolean => s.search(GAP) >= 0;
+/** What those are called that it has a place for. */
+export const gaps = ({ at, runs }: Pick<Said, "at" | "runs">): string[] => [...new Set([...(at || runs).matchAll(GAP)].map(([, k]) => k!))];
+/** With what goes there, as far as that's known. */
+export const filled = (s: string, has: Record<string, string | null>, as: (v: string) => string = (v) => v): string => s.replace(GAP, (gap, k: string) => { const v = has[k]; return v == null ? gap : as(v); });
+/** How something is written in an address, so that it's nothing else there than what it is. */
+export const inAddress = (v: string): string => encodeURIComponent(v.toWellFormed()).replace(/%3D/g, "=");
+const read = (v: string): string => { try { return decodeURIComponent(v); } catch { return v; } };
+
+/** What only the user may see is taken out of its address, or out of its command, and goes with the rest of that. Anybody may read those two then:
+ *  they're in a file, and on a row in the window. */
+export function apart(s: Said): Said {
+    const has = { ...s.with }, made: Record<string, string> = {};
+    /** (nothing else may go by that name already) */
+    const gap = (name: string, value: string): string => {
+        const is = isOpen(value) ? "" : value, its = name.replace(/^-+/, "").replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "") || "key";
+        let n = its;
+        for (let i = 2; n in has && !(n in made && made[n] === is); i++) n = `${its}-${i}`;
+        has[n] = made[n] = is;
+        return `\${${n}}`;
+    };
+    /** What it's called there, when nothing else says it: "<YOUR_TOKEN>". */
+    const named = (v: string): string => (random(v) ? "key" : v.replace(/^\W+|\W+$/g, "").replace(/^(your|my|insert|enter|paste)[-_ ]+/i, "")), wants = (v: string): boolean => /[a-z]/i.test(v) && isOpen(v);
+    const address = (at: string, as: (v: string) => string = (v) => v): string => at.replace(/^([a-z][\w+.-]*:\/\/)(?:([^\s/?#@]*)@)?([^/?#]*)([^?#]*)(?:\?([^#]*))?/i, (_, by: string, who: string | undefined, host: string, where: string, q: string | undefined) => {
+        const [, user = "", pass] = /^([^:]*)(?::([\s\S]*))?$/.exec(who ?? "") ?? [];
+        const its = who === undefined ? "" : hasGap(who) ? `${who}@` : pass ? `${user}:${gap("password", as(pass))}@` : random(as(user)) ? `${gap("key", as(user))}@` : `${who}@`;
+        const parts = where.split("/").map((p) => (!hasGap(p) && (random(as(p)) || wants(as(p))) ? gap(named(as(p)), as(p)) : p)).join("/");
+        const asked = q?.split("&").map((p) => { const [, k = "", v] = /^([^=]*)(?:=([\s\S]*))?$/.exec(p)!; return hasGap(p) ? p : v === undefined ? (random(as(p)) ? gap("key", as(p)) : p) : isKey(as(k), as(v)) || wants(as(v)) ? `${k}=${gap(as(k), as(v))}` : p; }).join("&");
+        return `${by}${its}${host}${parts}${asked === undefined ? "" : `?${asked}`}`;
+    });
+    const word = (w: string, i: number, all: string[]): string => {
+        // (the first one is what's started)
+        if (!i || hasGap(w)) return w;
+        const option = i > 1 ? /^--?([\w-]+)$/.exec(all[i - 1]!)?.[1] ?? "" : "", [, set, v = ""] = /^(--?[\w.-]+|[a-z_][\w.-]*)=([\s\S]+)$/i.exec(w) ?? [], [, head, colon, more = ""] = /^([a-z][\w-]+)(:\s*)([^\s/][\s\S]*)$/i.exec(w) ?? [];
+        // (one that's in the middle of something: "<folder>:/data")
+        if (/^[^<]+<[^<>]+>|<[^<>]+>[^>]+$/.test(w) && !isKey(option, w) && !isKey(set ?? head ?? "", v || more)) return w.replace(/<([^<>]+)>/g, (_, k: string) => gap(named(k), ""));
+        if (set && (isKey(set, v) || wants(v))) return `${set}=${gap(set, v)}`;
+        if (head && isKey(head, more)) return `${head}${colon}${gap(head, more)}`;
+        if (option && !w.startsWith("-") && (isKey(option, w) || wants(w))) return gap(option, w);
+        // (a piece of settings, that may be in quotes itself)
+        if (/\{[\s\S]*"/.test(w)) return w.replace(/(\\*")([\w.-]+)\1(\s*:\s*)\1([^"\\]*)\1/g, (as, quote: string, k: string, sep: string, x: string) => (x && (isKey(k, x) || wants(x)) ? `${quote}${k}${quote}${sep}${quote}${gap(k, x)}${quote}` : as));
+        if (/^[^\s:]*:\/\//.test(v || w)) return v ? `${set}=${address(v)}` : address(w);
+        return random(w) || wants(w) ? gap(named(w), w) : w;
+    };
+    // (an editor asks for those, or has them from somewhere else)
+    const plain = (t: string): string => t.replace(/\$\{(?:input|env):([\w.-]+)\}/g, "${$1}"), words = split(plain(s.runs)), all = words.map(word), at = s.at && address(plain(s.at), read), runs = all.every((w, i) => w === words[i]) ? plain(s.runs) : joined(all);
+    for (const k of gaps({ at, runs })) has[k] ??= "";
+    return { ...s, at, runs, with: has };
+}
+/** And what anybody may read is written where it goes. Null: that's locked up. */
+export function settled<S extends Pick<Said, "at" | "runs"> & { with: Record<string, string | null> }>(s: S): S {
+    const its = gaps(s), open = Object.fromEntries(its.flatMap((k) => (s.with[k] ? [[k, s.with[k]]] : []))), some = Object.keys(open).length > 0;
+    return { ...s, at: filled(s.at, open, inAddress), runs: some ? joined(split(s.runs).map((w) => filled(w, open))) : s.runs, with: { ...Object.fromEntries(Object.entries(s.with).filter(([k]) => !its.includes(k))), ...Object.fromEntries(its.filter((k) => !(k in open)).map((k) => [k, null])) } };
 }
 
 // ---------- what it could be called ----------
@@ -68,7 +143,7 @@ function nameBy(words: string[]): string {
     const [program = "", ...rest] = words, all: string[] = [];
     for (let i = 0; i < rest.length; i++) { const w = rest[i]!; if (w.startsWith("-")) { if (w === "--from" || w === "--package" || w === "-m") all.push(rest[i + 1] ?? ""); if (TAKES.test(w)) i++; } else if (!SAYS.test(w) || all.length) all.push(w); }
     // (the first one is what's started, whatever that's given after it. By itself, a program is what it's called)
-    const is = all.find(Boolean) ?? program, path = is.replace(/\.(m?[jt]s|cjs|py|exe|cmd|sh|jar|dll)$/i, ""), parts = path.split(/[\\/]/).map((p) => p.replace(/^@/, "").replace(/(@|==|:)[^@]*$/, "")).filter(Boolean);
+    const is = all.find(Boolean) ?? program, path = is.replace(/\.(m?[jt]s|cjs|py|exe|cmd|sh|jar|dll)$/i, "").replace(/-\d+(\.\d+)+[-.\w]*$/, ""), parts = path.split(/[\\/]/).map((p) => p.replace(/^@/, "").replace(/(@|==|:)[^@]*$/, "")).filter(Boolean);
     return nice(parts.map(bare).findLast((p) => p && !PLAIN.test(p)) ?? parts.at(-1) ?? "");
 }
 /** By where it is, or by what starts it. */
@@ -85,19 +160,22 @@ function command(words: string[], env: Record<string, string>, name = ""): Said 
     if (!all[0]) return null;
     // (that one only stands between a program that can't go anywhere by itself and a server that's somewhere else)
     const far = all.findIndex((w) => /^mcp-remote(@[\w.-]+)?$/.test(w)), at = far < 0 ? undefined : all.slice(far).find(isAddress);
-    if (at) return { name: name || nameAt(at), at, runs: "", with: headers(all.slice(far).flatMap((w, i, rest) => (/^(--header|-H)$/.test(w) ? [rest[i + 1] ?? ""] : []))) };
+    // (what's in its environment is only there to be put in one of those)
+    if (at) return { name: name || nameAt(at), at, runs: "", with: headers(all.slice(far).flatMap((w, i, rest) => (/^(--header|-H)$/.test(w) ? [filled(rest[i + 1] ?? "", Object.fromEntries(Object.entries(env).filter(([, v]) => v)))] : []))) };
     return { name: name || nameBy(all), at: "", runs: joined(all), with: env };
 }
 const headers = (lines: string[]): Record<string, string> => given(Object.fromEntries(lines.flatMap((l) => { const [, k, v] = /^\s*([\w-]+)\s*[:=]\s*([\s\S]*)$/.exec(l) ?? []; return k ? [[k, v!.trim()]] : []; })));
 
 /** One of those that all programs have in their settings, whatever they call what's in it. */
 function one(o: Json, name: string): Said | null {
-    const at = [o.url, o.serverUrl, o.httpUrl, o.uri, o.endpoint].map(str).find(isAddress), called = name || str(o.name), env = given({ ...obj(o.env), ...obj(o.environment) });
+    // (what's used when nothing else is said)
+    const or = (v: unknown): string => str(v).replace(/\$\{\w+:-([^}]*)\}/g, "$1");
+    const at = [o.url, o.serverUrl, o.httpUrl, o.uri, o.endpoint].map(or).find(isAddress), called = name || str(o.name), env = given({ ...obj(o.env), ...obj(o.environment) });
     if (at) return {
         name: called || nameAt(at), at, runs: "",
         with: { ...given({ ...obj(o.headers), ...obj(o.http_headers), ...obj(obj(o.requestInit).headers) }), ...Object.fromEntries(Object.keys(obj(o.env_http_headers)).map((k) => [k, ""])), ...(str(o.bearer_token_env_var) ? { Authorization: "" } : {}) },
     };
-    const first = Array.isArray(o.command) ? o.command.map(str) : str(o.command) ? [str(o.command)] : [], args = Array.isArray(o.args) ? o.args.map(str) : [];
+    const first = Array.isArray(o.command) ? o.command.map(or) : str(o.command) ? [or(o.command)] : [], args = Array.isArray(o.args) ? o.args.map(or) : [];
     // (some write all of it in there)
     return first.length ? command([...(first.length === 1 && !args.length && !/[\\/]/.test(first[0]!) ? split(first[0]!) : first), ...args], env, called) : null;
 }
@@ -165,7 +243,8 @@ function adds(words: string[]): Said[] {
 }
 
 /** All that's in there: what's pasted may have several of them. What's wrong with it is thrown. */
-export function serversIn(text: string): Said[] {
+export const serversIn = (text: string): Said[] => found(text).map(apart);
+function found(text: string): Said[] {
     // (websites write one command on several lines, and show where it's typed)
     const t = text.replace(/^\s*```\w*\n|\n\s*```\s*$/g, "").trim(), line = t.replace(/^\s*(\$|>|PS [^>]*>)\s+/, "").replace(/\s*[\\`^]\r?\n\s*/g, " ");
     if (!t) throw new Error("There's nothing in there.");
@@ -177,6 +256,7 @@ export function serversIn(text: string): Said[] {
         if (/^["{[]/.test(t) && !/^"[^"]+"\s+\S/.test(t)) throw new Error(json(t) === undefined ? "That can't be read: a piece of it may be missing." : "There's no MCP server in there.");
     }
     if (/\n/.test(line.trim())) throw new Error("That isn't one command, nor anything else that's known here. Paste an address, one command, or the JSON that its website shows.");
+    if (/^https?:\/\/\S*$/i.test(t)) throw new Error("That address isn't complete: something in it is for you to put there.");
     const words = split(line);
     if (words.some((w, i) => /^add(-json)?$/.test(w) && words[i - 1] === "mcp")) { const all = adds(words); if (all.length) return all; throw new Error("That command doesn't say where the server is, or what starts it."); }
     const is = command(words, {});

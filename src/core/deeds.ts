@@ -14,7 +14,7 @@ import * as path from "node:path";
 import { inWords, switching } from "../shared/context.ts";
 import { bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
 import { keysOf, written } from "../shared/keys.ts";
-import { fits, isAddress, isKey, split } from "../shared/mcp.ts";
+import { apart, fits, gaps, isAddress, isKey, settled, split } from "../shared/mcp.ts";
 import { bare } from "../shared/names.ts";
 import { arranged, partOf, PARTS } from "../shared/parts.ts";
 import { effortName, isLocal, LOCAL, LOCALS, modelIn } from "../shared/runs.ts";
@@ -25,6 +25,7 @@ import { roomKey } from "../shared/types.ts";
 import type { Assistant, Chat, McpServer, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
+import { obj } from "./running.ts";
 import { idOf } from "./servers.ts";
 
 /** Something that an assistant wants to have done. */
@@ -264,17 +265,21 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
         show: (v: Settings["sources"]) => v.map((s) => `${s.name} (${s.at})${s.models.length ? `, with ${s.models.map((m) => m.id).join(", ")}` : ""}`).join("; "),
     },
     servers: {
-        about: 'the user\'s library of servers with tools (MCP), by name: {"Linear": {"at": "https://mcp.linear.app/mcp"}} for one that\'s somewhere else, {"Files": {"runs": "npx -y @modelcontextprotocol/server-filesystem D:/papers"}} for one that\'s started here. Those you give are added or changed, and null takes one away. Assistants have those that are on their own page (servers), chats those with "chats": true, and whoever is new those with "fresh": true. "with" is what goes in its headers, or in its environment: {"LOG": "debug"}. What\'s a key goes in "needs", by its name alone: ["GITHUB_TOKEN"]. The user is asked for that in the window, and to sign in where one does that. Never ask for a key yourself', much: true,
+        about: 'the user\'s library of servers with tools (MCP), by name: {"Linear": {"at": "https://mcp.linear.app/mcp"}} for one that\'s somewhere else, {"Files": {"runs": "npx -y @modelcontextprotocol/server-filesystem D:/papers"}} for one that\'s started here. Those you give are added or changed, and null takes one away. Assistants have those that are on their own page (servers), chats those with "chats": true, and whoever is new those with "fresh": true. "with" is what goes in its headers, or in its environment: {"LOG": "debug"}. What\'s a key goes in "needs", by its name alone: ["GITHUB_TOKEN"]. Where one goes into the address or the command itself, write ${NAME} there. The user is asked for that in the window, and to sign in where one does that. Never ask for a key yourself', much: true,
         as: (v, { is }) => inLibrary(v, is.servers),
-        // (an address may have a key in it, and a command too. What's shown comes back to the assistant)
-        show: (v: McpServer[], _, given) => v.map((s) => { const said = Object.keys(given ?? {}).some((k) => isCalled(s, k)), more = Object.entries(s.with).map(([k, x]) => (x === null ? k : `${k}=${x}`)); return said ? `${s.name} (${s.at || s.runs}${more.length ? `, with ${more.join(", ")}` : ""}${s.chats ? ", for chats" : ""}${s.fresh ? ", for new assistants" : ""})` : s.name; }).join("; "),
-        tells: (_, a) => Object.fromEntries(a.servers.list().map((s) => [s.id, { name: s.name, ...(s.at ? { at: new URL(s.at).host } : { runs: split(s.runs)[0] }), is: s.busy === "asked" ? "being tried" : s.wrong ? s.wrong.why : s.signed === false ? "The user has to sign in" : s.tools ? `works, ${s.tools.length} tools` : "not tried yet", chats: s.chats, fresh: s.fresh }])),
+        // (what's shown comes back to the assistant: of what it hasn't said itself, it only hears as much as it's told anyway)
+        show: (v: McpServer[], _, given) => v.map((s) => {
+            const k = Object.keys(given ?? {}).find((k) => isCalled(s, k)), said = k === undefined ? null : obj((given as Args)[k]), more = Object.entries(s.with).map(([n, x]) => (x === null || !(n in obj(said?.with)) ? n : `${n}=${x}`));
+            return said ? `${s.name} (${"at" in said || "runs" in said ? s.at || s.runs : isAt(s)}${more.length ? `, with ${more.join(", ")}` : ""}${s.chats ? ", for chats" : ""}${s.fresh ? ", for new assistants" : ""})` : s.name;
+        }).join("; "),
+        tells: (_, a) => Object.fromEntries(a.servers.list().map((s) => [s.id, { name: s.name, [s.at ? "at" : "runs"]: isAt(s), is: s.busy === "asked" ? "being tried" : s.wrong ? s.wrong.why : s.signed === false ? "The user has to sign in" : s.tools ? `works, ${s.tools.length} tools` : "not tried yet", chats: s.chats, fresh: s.fresh }])),
     },
     room: { about: "how much of a conversation the models on this computer keep in mind. More takes more of its memory, and is slower", choices: () => ROOMS, as: (v) => Number(one(ROOMS, v)), show: (v: number) => ROOMS[v] ?? `${v} tokens` },
     offers: { about: "whether a chat may offer, once, to go on as an assistant that remembers", free: true, as: yes, show: truth("yes", "no") },
     size: { about: "how big they are on the desktop", free: true, choices: () => SIZES, as: (v) => Number(one(SIZES, v)), show: (v: number) => SIZES[v] ?? String(v) },
     askKeys: { about: 'the keys that ask something from any program, as in "Ctrl+Space". No other program can use those then. Empty: none', as: (v) => { const s = String(v ?? "").trim(), keys = keysOf(s); if (s && !keys) throw new Error('it\'s a key with Ctrl, Alt or Super held, as in "Ctrl+Space" or "Ctrl+Alt+K"'); return keys ?? ""; }, show: (v: string) => written(v) || "none" },
 };
+const isAt = (s: McpServer): string => (s.at ? new URL(s.at).host : split(s.runs)[0] ?? "");
 const isCalled = (s: McpServer, name: string): boolean => [s.id, s.name.toLowerCase()].includes(name.trim().toLowerCase());
 /** The library, with what an assistant wants to have in there. */
 function inLibrary(v: unknown, was: McpServer[]): McpServer[] {
@@ -284,16 +289,25 @@ function inLibrary(v: unknown, was: McpServer[]): McpServer[] {
         const called = name(40)(k), old = all_.find((s) => isCalled(s, called));
         if (x === null) { all_ = all_.filter((s) => s !== old); continue; }
         if (typeof x !== "object") throw new Error(`what's ${called}? It has an address, in at, or a command that starts it, in runs`);
-        const moves = "at" in x || "runs" in x, at = moves ? String(x.at ?? "").trim() : old?.at ?? "", runs = moves ? line(4000)(x.runs) : old?.runs ?? "";
+        const moves = "at" in x || "runs" in x;
+        let at = moves ? String(x.at ?? "").trim() : old?.at ?? "", runs = moves ? line(4000)(x.runs) : old?.runs ?? "";
         if (!at === !runs) throw new Error(`what's ${called}? It has an address, in at, or a command that starts it, in runs`);
         if (at && !isAddress(at)) throw new Error(`where is ${called}? Its address goes in at, as in https://mcp.linear.app/mcp`);
-        const more = x.with ?? {}, moved = !old || old.at !== at || old.runs !== runs, has: McpServer["with"] = { ...old?.with };
+        const more = x.with ?? {}, has: McpServer["with"] = { ...old?.with };
+        if (moves) {
+            const out = apart({ name: "", at, runs, with: {} }), key = Object.keys(out.with).find((k) => out.with[k]);
+            if (key) throw new Error(`there's a key in ${at ? "that address" : "that command"}. Write \${${key}} in its place, and the user gives it in the window`);
+            ({ at, runs } = out);
+            // (what had its place in there goes nowhere else)
+            if (old) for (const k of gaps(old)) delete has[k];
+        }
         if (typeof more !== "object" || Array.isArray(more)) throw new Error('with is names and values: {"LOG": "debug"}');
         for (const [n, y] of Object.entries(more)) if (y === null) delete has[n]; else if (isKey(n, String(y))) throw new Error(`${n} looks like a key. Put its name in needs, and the user gives it in the window`); else has[n] = fits(n, String(y), !!at);
         for (const n of all(x.needs)) { fits(n, "", !!at); has[n] = null; }
+        const is = settled({ at, runs, with: has }), moved = !old || old.at !== is.at || old.runs !== is.runs;
         const s: McpServer = {
-            id: old?.id ?? idOf(called, all_), name: old?.name ?? called, at, runs, with: has, fresh: "fresh" in x ? yes(x.fresh) : old?.fresh ?? false, chats: "chats" in x ? yes(x.chats) : old?.chats ?? false,
-            ...(!moved && JSON.stringify(has) === JSON.stringify(old.with) ? { tools: old.tools, signs: old.signs, since: old.since } : { tools: null, signs: !moved && old.signs, since: Date.now() }),
+            id: old?.id ?? idOf(called, all_), name: old?.name ?? called, ...is, fresh: "fresh" in x ? yes(x.fresh) : old?.fresh ?? false, chats: "chats" in x ? yes(x.chats) : old?.chats ?? false,
+            ...(!moved && JSON.stringify(is.with) === JSON.stringify(old.with) ? { tools: old.tools, signs: old.signs, since: old.since } : { tools: null, signs: !moved && old.signs, since: Date.now() }),
         };
         all_ = old ? all_.map((o) => (o === old ? s : o)) : [...all_, s];
     }

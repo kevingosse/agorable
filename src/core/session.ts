@@ -99,7 +99,7 @@ export interface Again { tool: string; args: Record<string, unknown> }
  *  heard: how far that one was listened to until then. */
 export interface Kept { key: string; is: Record<string, unknown>; tools: [string, string | null][]; may: [string, Seen][]; theirs: string[]; wants: Again[]; joined: Joined | null; heard?: Heard }
 /** (Whoever adds something to a session says whether that's part of it. There's a test for that) */
-export const KEPT = ["file", "did", "undecided", "sleepy", "stale", "chosen", "servers", "told", "warned", "turns", "given", "called", "from", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
+export const KEPT = ["file", "did", "undecided", "sleepy", "stale", "chosen", "servers", "told", "warned", "turns", "given", "called", "from", "trusted", "knew", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
 /** How long that may wait, in milliseconds. (What one of its hooks tells doesn't: it's kept before that's answered) */
 const SOON = 100;
 
@@ -161,6 +161,8 @@ export class Session {
     private terminal: Terminal;
     private doors: Doors;
     private trusted: boolean;
+    /** Whether its program was told so as it started. */
+    private knew: boolean;
     private trust: () => void;
     /** How much it asks: what it was started with, and what it says about that itself. */
     private level: Permissions;
@@ -271,7 +273,7 @@ export class Session {
         this.chosen = chosen;
         if (!was) this.servers = servers;
         this.level = this.permissions = chosen.permissions;
-        this.trusted = trusted;
+        this.trusted = this.knew = trusted;
         this.trust = trust;
         this.given = talk;
         this.from = from;
@@ -410,14 +412,16 @@ export class Session {
             if (g.what === "tool") { await this.permits(g); return true; }
             const yes = g.options.findIndex((o) => /^yes\b/i.test(o));
             let pick = yes;
-            if (g.what === "other" || yes < 0) pick = await this.wants({ kind: "choice", what: `${this.harness.info.program} asks`, detail: g.detail, always: false, options: g.options });
+            if (g.what === "other" || (g.told ? this.knew : yes < 0)) pick = await this.wants({ kind: "choice", what: `${this.harness.info.program} asks`, detail: g.detail, always: false, options: g.options });
             else if (g.what === "unchecked" || !this.trusted) {
                 const q = g.what === "trust" ? { what: "Trust this folder", detail: this.who.folder ?? g.detail } : { what: "Never ask", detail: "Nothing will be checked" };
                 const said = await this.wants({ kind: g.what, ...q, always: false });
                 if (said > 0) this.stop();
                 if (said) return true;
-                if (g.what === "trust" && this.harness.trusts) { this.trusted = this.back = true; this.trust(); this.stop(true); return true; }
+                if (g.what === "trust") { this.trusted = true; this.trust(); }
+                if (g.what === "trust" && this.harness.trusts) { this.back = true; this.stop(true); return true; }
             }
+            if (g.told && !this.knew) { this.back = true; this.stop(true); return true; }
             if (pick >= 0) await this.pick(g, pick);
         // (what was written meanwhile waits for that, and its turn may be over by now)
         } finally { this.choosing = false; this.doors.changed(); void this.pump(); }

@@ -158,6 +158,9 @@ export interface Gate {
     options: string[];
     /** The one that Enter would pick now. */
     at: number;
+    /** About a folder: this isn't asked when it's told as it starts that it can trust that one. So a yes isn't picked there, and it's started
+     *  again. When it was told that and asks all the same, it's a question like any other. */
+    told?: true;
     /** About a tool: which of them is yes, which is no, and which is yes until it goes to sleep (-1: there's none). */
     means?: { yes: number; no: number; always: number };
     /** What that tool was given, as far as it's on the screen, line by line: without what the program itself says around that. */

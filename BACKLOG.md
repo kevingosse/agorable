@@ -121,7 +121,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
   - Agorable adds copies with more room to Ollama, called `agorable/…`. They take no space, and those that it doesn't need any more are deleted
   - Anthropic doesn't support Claude Code on other models than its own. Ollama and LM Studio both say how it's done
 - [x] Whoever gets another program in the middle of a conversation goes on with it: what was said and done there is told to the new one, without asking the old one for anything. How much that is, is shown before, and what gets lost. Tried with the real Claude Code, Codex, GitHub Copilot and Grok, one after the other, on a pretend model. With Antigravity only its own record was read for real, and how much one message may have there
-- [x] A library of MCP servers, and which of them somebody has is up to the user. Those of the folder where somebody works (`.mcp.json`) come on top, whatever program they run on. The user signs in once, in the browser, for all programs, and a key is in no file where an assistant works. Tried with the real Claude Code, Codex, GitHub Copilot and Grok, on a pretend model: with one at an address, one that's started with a command, and one that the folder brings. Not tried: Antigravity, and signing in to a real service
+- [x] A library of MCP servers, and which of them somebody has is up to the user. Those of the folder where somebody works (`.mcp.json`) come on top once the user trusts it, whatever program they run on. The user signs in once, in the browser, for all programs, and a key is in no file where an assistant works, also when it's a part of an address or of a command. Tried with the real Claude Code, Codex, GitHub Copilot and Grok, on a pretend model: with one at an address, one that's started with a command, and one that the folder brings. Not tried: Antigravity, and signing in to a real service
   - What's at an address is asked by Agorable, so no assistant can get at its key. One that's started here has its key in its environment: another program of the user's could find it there
   - A service that only lets in apps that it knows wants the user to make one there by hand. That could be spared them for some, with a small file about Agorable on a website
   - One that only speaks the way from before 2025 (SSE) has to have a newer address
@@ -178,11 +178,17 @@ Three reviews went over all of it: what a program or an assistant could do witho
 - What stays as it is, and is good to know:
   - What's said about files holds for the tools that write them. A command can write anywhere: that's why commands are asked about, or judged
   - A task (what an extension has done by an AI, with nobody there) can't ask. So it isn't allowed to do what it would have to ask about
+  - Whoever has an MCP server that's started on this computer could find out its key, if they went out of their way for it: it's in what runs for them. One at an address is asked by Agorable, and nobody gets to see its key
+  - What's in the settings of a program itself, everybody has who runs on that program, whatever the library says
   - An extension's program can do all that the user can, and a look (its style sheet) can change everything in the window, what an assistant asks included. Both are said before they're turned on, and that's always said without any look
 
 ### 14. Everybody at a glance
 - [ ] What somebody has said, read in the list with the mouse on them, and ticked off there: nobody has to leave the conversation they're in for that
 - [ ] A view with everybody who's awake, and all that they say to the user, as it comes. It looks like a room, but nobody is in one: they don't know of it, and don't hear each other
+
+### 15. Conversations to come back to
+- [ ] What's written on somebody's page begins a new conversation, and the earlier ones are listed below. One that's clicked there really goes on, and whoever it's with knows all that was said in it
+- [ ] "New conversation" instead of "Clear". The one before is in that list then, and it's only deleted by who deletes it there
 
 ## Animations
 

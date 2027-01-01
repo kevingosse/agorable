@@ -56,6 +56,10 @@ const ROOM = 32_768, FAR = 128_000, OUR = "agorable/";
 const BEST = ["claude", "copilot", "codex"];
 
 export const isHere = (at: string): boolean => { try { return /^(localhost|127(\.\d+){3}|\[::1\]|0\.0\.0\.0)$/i.test(new URL(at).hostname); } catch { return false; } };
+/** At home, or at work: on a network of the user's own, where things seldom have a certificate. */
+export const isNear = (at: string): boolean => { try { const { hostname: h } = new URL(at); return isHere(at) || /^(10|192\.168|172\.(1[6-9]|2\d|3[01])|169\.254|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.[\d.]+$|^\[f[cde]|\.(local|lan|home|internal|home\.arpa|localhost)$/i.test(h) || !/[.:]/.test(h); } catch { return false; } };
+/** Anybody on the way there could read what's sent. */
+export const isOverheard = (at: string): boolean => /^http:/i.test(at) && !isNear(at);
 /** Where a key may go: nowhere else than where it was given for. */
 export const origin = (at: string): string => { try { return new URL(at).origin; } catch { return ""; } };
 export const outside = new https.Agent({ keepAlive: true, proxyEnv: process.env } as https.AgentOptions);

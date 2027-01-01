@@ -81,6 +81,11 @@ export async function manyEnds(make: () => Port): Promise<void> {
 
 const folders: string[] = [];
 export function folder(): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agorable-test-")); folders.push(dir); return dir; }
+/** What's in the files of a home, all of it. (Some may be gone by the time that they're read, or belong to somebody who's still writing) */
+export function inFiles(dir: string, but = /^$/): string {
+    const all = (at: string): string[] => { try { return fs.readdirSync(at, { withFileTypes: true }).flatMap((f) => { const file = path.join(at, f.name); if (but.test(f.name)) return []; if (f.isDirectory()) return all(file); try { return f.isFile() ? [fs.readFileSync(file, "latin1")] : []; } catch { return []; } }); } catch { return []; } };
+    return all(dir).join("\n");
+}
 // (what whoever runs these tests has set up is nobody's business. And one that's started by a test, to crash, has the same: it
 // wouldn't get to clear away its own)
 process.env.HOME = process.env.USERPROFILE = process.env.TESTS_HOME ??= folder();

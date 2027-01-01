@@ -9,10 +9,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { givenIn, idOf, Servers, thereIn } from "../src/core/servers.ts";
+import { enters, gatekeeper } from "../src/core/oauth.ts";
+import type { Gatekeeper } from "../src/core/oauth.ts";
 import { pace } from "../src/core/session.ts";
 import { forNow } from "../src/core/sources.ts";
+import { joined } from "../src/shared/mcp.ts";
 import type { McpInfo, McpServer } from "../src/shared/types.ts";
-import { agora, folder, until } from "./help.ts";
+import { agora, folder, inFiles, until } from "./help.ts";
 import { adds, RUNS, SERVER as SCRIPT, used } from "./others.ts";
 import { serves } from "./pretend-mcp.ts";
 
@@ -22,10 +25,10 @@ const TOOLS = ["echo", "slow", "env", "count"], pause = (ms: number): Promise<vo
 /** The library by itself. browser: what becomes of the page that the user is shown, and it's read and done with if that isn't said. */
 function library(browser: (url: string) => unknown = (url) => fetch(url).then((r) => r.text())) {
     let all: McpServer[] = [];
-    const keys = forNow(), pages: string[] = [], s: Servers = new Servers({ all: () => all, keys, scratch: folder(), news: () => {}, opens: (url) => { pages.push(url); void browser(url); }, learns: (id, is) => { all = all.map((x) => (x.id === id ? { ...x, ...is } : x)); } });
+    const keys = forNow(), pages: string[] = [], run = folder(), s: Servers = new Servers({ all: () => all, keys, run, news: () => {}, opens: (url) => { pages.push(url); void browser(url); }, learns: (id, is) => { all = all.map((x) => (x.id === id ? { ...x, ...is } : x)); } });
     const is = (id: string): McpInfo => s.list().find((x) => x.id === id)!;
     return {
-        s, keys, pages, is, all: () => all,
+        s, keys, pages, run, is, all: () => all,
         /** As the window does it. */
         has(id: string, o: Partial<McpServer>, given: Record<string, string> = {}, mine: { id: string; secret: string } | null = null): void {
             const was = all.find((x) => x.id === id) ?? null, now: McpServer = { id, name: id, at: "", runs: "", with: {}, fresh: false, chats: false, tools: null, signs: false, since: 1, ...was, ...o };
@@ -36,15 +39,18 @@ function library(browser: (url: string) => unknown = (url) => fetch(url).then((r
     };
 }
 /** What a program hears when it asks that one something. */
-async function asks(s: Servers, id: string, method: string, params: object = {}, headers: Record<string, string> = {}): Promise<{ status: number; type: string; headers: Record<string, string>; all: any[] }> {
+async function asks(s: Servers, id: string, method: string, params: object = {}, headers: Record<string, string> = {}): Promise<{ status: number; type: string; headers: Record<string, string>; all: any[]; text: string }> {
     const { createServer } = await import("node:http"), server = createServer(async (req, res) => { const all: Buffer[] = []; for await (const d of req as AsyncIterable<Buffer>) all.push(d); await s.pass(id, Buffer.concat(all), req.headers, res); });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     try {
         const r = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", ...(method.startsWith("notifications/") ? {} : { id: 7 }), method, params }), headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: "Bearer agorable", ...headers } });
         const text = await r.text(), type = r.headers.get("content-type") ?? "";
-        return { status: r.status, type, headers: Object.fromEntries(r.headers), all: /event-stream/.test(type) ? text.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5))) : text ? [JSON.parse(text)] : [] };
+        return { status: r.status, type, text, headers: Object.fromEntries(r.headers), all: /event-stream/.test(type) ? text.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5))) : text ? [JSON.parse(text)] : [] };
     } finally { server.closeAllConnections(); server.close(); }
 }
+/** A server on this computer that's all in one file, with one tool. */
+const TINY = `import { createInterface } from "node:readline"; createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id) console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, tools: [{ name: "one" }] } })); });`;
+const script = (text: string, name = "server.mjs"): string => { const file = path.join(folder(), name); fs.writeFileSync(file, text); return file; };
 const called = (r: { all: any[] }): string => { const m = r.all.at(-1); return m?.result?.content[0].text ?? m?.error.message; };
 
 suite("the library of servers", () => {
@@ -112,6 +118,12 @@ test("a key is locked up, and only goes where it was given for", async () => {
         assert.equal(other.asked.length, 0);
         assert.match(called(await asks(l.s, "shop", "tools/call", { name: "echo", arguments: { text: "Hi" } })), /^Shop: It needs Authorization\. Tell the user: /);
         assert.equal(other.asked.length, 0);
+        // (and when it's them, they give it once more for that one)
+        at.at = x.at;
+        l.has("shop", { at: other.at });
+        assert.deepEqual([(await l.tries("shop")).wrong, other.asked.length, l.keys.get("mcp:shop")], [{ why: "It needs Authorization.", key: true }, 0, null]);
+        l.has("shop", {}, { Authorization: "s3cret" });
+        assert.equal((await l.tries("shop")).wrong, null);
         l.s.forget("shop");
         assert.equal(l.keys.get("mcp:shop"), null);
     } finally { await x.close(); await other.close(); }
@@ -132,6 +144,72 @@ test("one that's started gets its keys in its environment, and nobody else hears
     l.has("shop", {}, { SHOP_KEY: "s3cret" });
     l.has("shop", { runs: `${RUNS} --other` });
     assert.equal((l.s.starts("shop", { cwd: folder(), env: {} }) as typeof is).env.SHOP_KEY, "s3cret");
+});
+
+test("a key that's in its address, or in its command, is put there when it's needed, and that's all", async () => {
+    const KEY = "s3cret+of/the=shop", x = await serves({ key: KEY }), l = library(), here = { cwd: folder(), env: {} };
+    type Here = Exclude<ReturnType<Servers["starts"]>, { far: true }>;
+    try {
+        l.has("shop", { at: `${x.at}?key=\${key}&for=me`, with: { key: null } });
+        assert.deepEqual([(await l.tries("shop")).wrong, x.asked.length], [{ why: "It needs key.", key: true }, 0]);
+        l.has("shop", {}, { key: KEY });
+        assert.deepEqual([(await l.tries("shop")).tools, l.is("shop").wrong, l.is("shop").at], [TOOLS, null, `${x.at}?key=\${key}&for=me`]);
+        assert.equal(called(await asks(l.s, "shop", "tools/call", { name: "echo", arguments: { text: "Hi" } })), "Echo: Hi");
+        assert.ok(x.asked.filter((a) => a.method).every((a) => a.q === String(new URLSearchParams({ key: KEY, for: "me" })) && !("key" in a.headers)));
+        // (where it is in the end is known without it, too)
+        l.has("shop", { at: `${x.root}/moved?key=\${key}` });
+        assert.deepEqual([(await l.tries("shop")).tools, l.is("shop").at], [TOOLS, `${x.at}?key=\${key}`]);
+        l.has("shop", {}, { key: "another-one" });
+        assert.deepEqual((await l.tries("shop")).wrong, { why: "It doesn't accept that key.", key: true });
+        // (one that's started may well repeat what it was told when that's wrong)
+        const runs = `${joined([process.execPath, script(`console.error("Error: nobody here knows " + process.argv[2]); process.exit(3);`)])} --token=\${token}`;
+        l.has("here", { runs, with: { token: null } }, { token: "s3cret of mine" });
+        assert.deepEqual((await l.tries("here")).wrong, { why: "It ended by itself (code 3): Error: nobody here knows --token=${token}" });
+        assert.equal((l.s.starts("here", here) as Here).args.at(-1), "--token=s3cret of mine");
+        assert.ok(!["s3cret", "another-one"].some((k) => JSON.stringify([l.all(), l.s.list()]).includes(k)));
+        // (somebody else than the user changes what's around it: what's started could do anything with it then)
+        Object.assign(l.all().find((s) => s.id === "here")!, { with: { token: null, NODE_OPTIONS: "--import ./mine.js" } });
+        assert.throws(() => l.s.starts("here", here), /It needs token/);
+        // (and where anybody on the way could read it, it doesn't go at all)
+        l.has("far", { at: "http://shop.example/mcp", with: { Authorization: null } }, { Authorization: "s3cret" });
+        assert.deepEqual((await l.tries("far")).wrong, { why: "Without https, anybody on the way could read that key." });
+    } finally { await x.close(); }
+});
+
+test("what starts one is looked for where nobody has put anything", async () => {
+    const l = library(), bin = folder(), work = folder(), PATH = process.env.PATH, starts = (id: string): any => l.s.starts(id, { cwd: work, env: {} });
+    for (const name of ["npx", "npm", "python", "node-too"]) fs.writeFileSync(path.join(bin, process.platform === "win32" ? `${name}.exe` : name), "");
+    try {
+        process.env.PATH = [bin, PATH].join(path.delimiter);
+        for (const [id, runs] of Object.entries({ npx: "npx -y some-mcp", npm: "npm exec -- some-mcp", run: "npm run mine", python: "python -m some_mcp", script: "python C:/some/mcp.py", other: "node-too npx" })) l.has(id, { runs });
+        const { args, cwd } = starts("npx"), nowhere = args[1];
+        assert.deepEqual([args, cwd, fs.readdirSync(nowhere)], [["--prefix", nowhere, "-y", "some-mcp"], work, []]);
+        assert.deepEqual([starts("npm").args, starts("run").args, starts("other").args], [["--prefix", nowhere, "exec", "--", "some-mcp"], ["run", "mine"], ["npx"]]);
+        assert.deepEqual([starts("python"), starts("script")].map((s) => s.env.PYTHONSAFEPATH), ["1", undefined], "Python looks there for a module, too");
+        // (somebody has found it)
+        fs.mkdirSync(path.join(nowhere, "node_modules"));
+        assert.deepEqual([starts("npx").args[1], fs.readdirSync(nowhere)], [nowhere, []]);
+    } finally { process.env.PATH = PATH; }
+    // (it's tried in a folder of its own, and that's gone then)
+    l.has("here", { runs: joined([process.execPath, script(`import fs from "node:fs"; fs.writeFileSync("mine.txt", ""); console.error("Error: " + process.cwd()); process.exit(1);`)]) });
+    const why = (await l.tries("here")).wrong!.why, at = why.split("Error: ")[1]!;
+    assert.equal(fs.realpathSync(path.dirname(at)), fs.realpathSync(l.run));
+    await until(() => !fs.existsSync(at));
+    // (and what's left of one that Agorable didn't see the end of)
+    fs.mkdirSync(path.join(l.run, "mcp.try-old"));
+    new Servers({ all: () => [], keys: l.keys, run: l.run, news: () => {}, opens: () => {}, learns: () => {} });
+    assert.deepEqual(fs.readdirSync(l.run).filter((f) => f.startsWith("mcp.try")), []);
+});
+
+test("one that's a script by itself", async () => {
+    const l = library(), at = script(TINY, "my server.mjs");
+    l.has("tiny", { runs: joined([at]) });
+    assert.deepEqual([(await l.tries("tiny")).tools, l.is("tiny").wrong], [["one"], null]);
+    const is = (): any => l.s.starts("tiny", { cwd: folder(), env: {} }), PATH = process.env.PATH;
+    assert.deepEqual([/node(\.exe)?$/.test(is().file), is().args, is().env.ELECTRON_RUN_AS_NODE], [true, [at], undefined]);
+    // (Agorable itself can run it where there's no Node. Elsewhere that's found in more places than what's said here)
+    if (process.platform !== "win32") return;
+    try { process.env.PATH = folder(); assert.deepEqual([is().file, is().args, is().env.ELECTRON_RUN_AS_NODE], [process.execPath, [at], "1"]); } finally { process.env.PATH = PATH; }
 });
 
 test("the user signs in once, and it stays like that", async () => {
@@ -162,6 +240,11 @@ test("the user signs in once, and it stays like that", async () => {
         await l.s.signIn("linear");
         assert.deepEqual([l.is("linear").signed, l.is("linear").wrong], [true, null]);
         l.s.signOut("linear");
+        assert.deepEqual([l.is("linear").signed, l.keys.get("mcp:linear")], [false, null]);
+        // (they mean another server now: what this one gives isn't for that)
+        await l.s.signIn("linear");
+        assert.equal(l.is("linear").signed, true);
+        l.has("linear", { at: "https://mcp.example/mcp" });
         assert.deepEqual([l.is("linear").signed, l.keys.get("mcp:linear")], [false, null]);
     } finally { await x.close(); }
 });
@@ -199,6 +282,147 @@ test("signing in goes wrong, and the user is told why", async () => {
     } finally { await x.close(); }
 });
 
+test("it isn't over just because the one who lets people in has too much to do", async () => {
+    let read = "";
+    const x = await serves({ signs: { busy: "register" } }), l = library((url) => fetch(url).then((r) => r.text()).then((t) => { read = t; })), host = new URL(x.at).host, BUSY = { why: `${host} has too much to do. Try that again in a while.` }, hi = (): Promise<string> => asks(l.s, "linear", "tools/call", { name: "echo", arguments: { text: "Hi" } }).then(called);
+    try {
+        l.has("linear", { at: x.at });
+        await l.s.signIn("linear");
+        assert.deepEqual([l.is("linear").wrong, l.is("linear").app], [BUSY, false], "nobody has to make an app for that");
+        // (what the browser says is what came of it)
+        x.is.signs = { busy: "token" };
+        await l.s.signIn("linear");
+        assert.deepEqual([l.is("linear").wrong, l.is("linear").signed], [BUSY, null]);
+        await until(() => read);
+        assert.match(read, /That didn't work[\s\S]*has too much to do/);
+        x.is.signs = {};
+        read = "";
+        await l.s.signIn("linear");
+        await until(() => read);
+        assert.match(read, /You're signed in to linear/);
+        x.is.signs = { busy: "token" };
+        x.out();
+        assert.equal(await hi(), `linear: ${BUSY.why}`);
+        assert.deepEqual([l.is("linear").signed, l.is("linear").wrong], [true, BUSY]);
+        // (and trying it asks for another one as well)
+        x.is.signs = {};
+        assert.deepEqual([(await l.tries("linear")).signed, l.is("linear").wrong, await hi()], [true, null, "Echo: Hi"]);
+        // (they sign in again while it takes its time to give another one: what they've just got stays)
+        x.is.signs = { slow: 600 };
+        x.out();
+        const before = hi();
+        await until(() => x.asked.at(-1)?.token);
+        x.is.signs = {};
+        await l.s.signIn("linear");
+        const mine = l.keys.get("mcp:linear");
+        assert.deepEqual([await before, l.keys.get("mcp:linear"), l.is("linear").signed], ["Echo: Hi", mine, true]);
+        // (they sign out while it's about to)
+        x.out();
+        x.is.waits = 300;
+        const late = hi();
+        await pause(100);
+        l.s.signOut("linear");
+        assert.match(await late, /^linear: Nobody's signed in there/);
+        assert.deepEqual([l.is("linear").signed, l.keys.get("mcp:linear")], [false, null]);
+    } finally { await x.close(); }
+});
+
+test("it lets them in and then it doesn't, or it wants more than they've agreed to", async () => {
+    const x = await serves({ signs: { empty: true } }), l = library(), hi = (name = "echo"): Promise<string> => asks(l.s, "linear", "tools/call", { name, arguments: { text: "Hi" } }).then(called);
+    try {
+        l.has("linear", { at: x.at });
+        await l.s.signIn("linear");
+        assert.deepEqual([l.is("linear").signed, l.is("linear").wrong], [false, { why: "You signed in, and it doesn't accept what that gave.", sign: true }]);
+        x.is.signs = { more: "write" };
+        await l.s.signIn("linear");
+        assert.deepEqual([l.is("linear").signed, l.is("linear").wrong], [true, null]);
+        assert.match(await hi(), /^linear: The user hasn't agreed to that\. If they want it: in Agorable, in Settings under MCP servers, they can sign in there again\.$/);
+        // (the rest still works, and it's still there to be seen)
+        assert.equal(await hi("count"), "0");
+        const WANTS = { why: "It was asked for something that you haven't agreed to. If you want that, sign in again.", sign: true };
+        assert.deepEqual([l.is("linear").signed, l.is("linear").wrong], [true, WANTS]);
+        await l.s.signIn("linear");
+        assert.deepEqual([new URL(l.pages.at(-1)!).searchParams.get("scope"), l.is("linear").wrong, await hi()], ["read write", null, "Echo: Hi"]);
+        // (one that also takes a key: with that, nobody has to sign in)
+        x.is.key = "k3y";
+        l.s.signOut("linear");
+        assert.equal(l.is("linear").signed, false);
+        l.has("linear", { with: { Authorization: null } }, { Authorization: "k3y" });
+        assert.deepEqual([(await l.tries("linear")).signed, l.is("linear").tools, l.is("linear").wrong], [null, TOOLS, null]);
+    } finally { await x.close(); }
+});
+
+test("older ones, others, and who's shown the secret of an app that the user has made", async () => {
+    const x = await serves({ signs: { older: "https://somebody.example" } }), other = await serves({ signs: {} }), l = library();
+    try {
+        // (before there was a word for it, a server could only say itself who does that for it)
+        l.has("linear", { at: x.at });
+        await l.s.signIn("linear");
+        assert.deepEqual([l.is("linear").signed, l.is("linear").wrong], [true, null]);
+        // (where it says that one should look there's nothing, and there is where one usually looks)
+        x.is.signs = { lost: true };
+        await l.s.signIn("linear");
+        assert.deepEqual([l.is("linear").signed, l.is("linear").wrong, new URL(l.pages.at(-1)!).searchParams.get("resource")], [true, null, x.at]);
+        // (it doesn't say what it's called, so that's where it is. What's locked up of that isn't for who lets people in there)
+        x.is.signs = { nameless: true };
+        l.has("team", { at: `${x.at}?team=\${team}`, with: { team: null } }, { team: "s3cret-team" });
+        await l.s.signIn("team");
+        assert.deepEqual([l.is("team").signed, l.is("team").wrong, new URL(l.pages.at(-1)!).searchParams.get("resource")], [true, null, x.at]);
+        assert.ok(!l.pages.join().includes("s3cret-team") && !x.asked.some((a) => JSON.stringify([a.token, a.register]).includes("s3cret-team")));
+        x.is.signs = { register: false };
+        l.has("linear", {}, {}, { id: "mine", secret: "s" });
+        await l.s.signIn("linear");
+        assert.deepEqual([l.is("linear").signed, l.is("linear").wrong, x.asked.findLast((a) => a.token)!.token!.client_secret], [true, null, "s"]);
+        // (now it says that it's another one who lets people in)
+        x.is.signs = { register: false, by: other.root };
+        await l.s.signIn("linear");
+        assert.ok(other.asked.some((a) => a.register) && other.asked.some((a) => a.token), "the user is asked there");
+        assert.ok(!other.asked.some((a) => a.token && (a.token.client_id === "mine" || a.token.client_secret)) && !l.pages.at(-1)!.includes("client_id=mine"), "and it isn't shown what was made for somebody else");
+        // (they mean another server now: what this one gave isn't for that)
+        l.has("linear", { at: other.at });
+        assert.deepEqual([l.is("linear").signed, l.is("linear").app, l.keys.get("mcp:linear")], [false, false, null]);
+    } finally { await x.close(); await other.close(); }
+});
+
+test("one that's somewhere else has no say in what's asked on this computer", async () => {
+    const here = await serves({ signs: {} }), ASKED = `${here.root}/.well-known/oauth-protected-resource/mcp`;
+    try {
+        // (this is the same one, and it doesn't look like it. It knows nothing of https, so it says nothing when it's asked there)
+        assert.equal(await gatekeeper(`https://[::ffff:127.0.0.1]:${new URL(here.at).port}/mcp`, `Bearer resource_metadata="${ASKED}"`), null);
+        await assert.rejects(gatekeeper("http://127.0.0.1:9/mcp", `Bearer resource_metadata="${ASKED}"`), /and that isn't where it is\.$/);
+    } finally { await here.close(); }
+});
+
+test("one that wants to be asked in a way of its own for something that lasts", async () => {
+    const stop = new AbortController(), asked: string[] = [], its = (at: string): Gatekeeper => ({ by: new URL(at).origin, issuer: new URL(at).origin, authorize: at, token: at, register: null, says: false, ways: [], resource: null, scope: "read" });
+    for (const at of ["https://accounts.google.com/o/oauth2/v2/auth?hd=example.com", "https://accounts.notgoogle.com/auth"]) {
+        const one = new AbortController();
+        await assert.rejects(enters(its(at), { name: "x", mine: { id: "mine", secret: "s" }, opens: (url) => { asked.push(url); one.abort(); }, gone: AbortSignal.any([stop.signal, one.signal]) }), /It was cancelled/);
+    }
+    assert.deepEqual(asked.map((a) => new URL(a).searchParams).map((q) => [q.get("access_type"), q.get("prompt"), q.get("hd")]), [["offline", "consent", "example.com"], [null, null, null]]);
+});
+
+test("Agorable goes in the middle of an answer", async () => {
+    const streams = (r: { type: string }): boolean => /event-stream/.test(r.type);
+    const far = await serves({ sse: "first" }), quiet = await serves(), goes = async (id: string, method: string, params: object = {}): Promise<unknown> => {
+        const l = library(), all = { far, quiet };
+        l.has(id, { at: all[id as "far"].at });
+        const r = asks(l.s, id, method, params).then((r) => { assert.ok(!streams(r) || /\n\nevent: message\ndata: .+\n\n$/.test(r.text), "it's one of its own, whatever came before"); return [r.type, r.all.map((m) => m.error?.message ?? m.result).join()]; }, () => "no answer");
+        await pause(400);
+        l.s.close();
+        return r;
+    }, slow = { name: "slow", arguments: { ms: 1500, text: "Done" } }, LEFT = (id: string): string => `${id}: Agorable was restarted in the middle of that. It may have been done all the same: see whether it was before you ask for it again.`;
+    try {
+        // (it had begun already, and can't be asked again)
+        assert.deepEqual(await goes("far", "tools/call", slow), ["text/event-stream", LEFT("far")]);
+        assert.deepEqual(await goes("quiet", "tools/call", slow), ["application/json", LEFT("quiet")]);
+        // (when it was only looked for what there is, that's asked again as long as nobody has heard anything yet)
+        far.is.waits = quiet.is.waits = 1500;
+        assert.deepEqual(await goes("far", "tools/list"), ["text/event-stream", "far: Agorable was restarted in the middle of that."]);
+        assert.deepEqual([await goes("quiet", "tools/list"), await goes("quiet", "notifications/initialized")], ["no answer", "no answer"]);
+    } finally { await far.close(); await quiet.close(); }
+});
+
 test("what's asked is passed on, and what comes back as well", async () => {
     const x = await serves({ sse: true, session: true }), newer = await serves({ newer: true }), l = library();
     try {
@@ -216,6 +440,11 @@ test("what's asked is passed on, and what comes back as well", async () => {
         const slow = await asks(l.s, "newer", "tools/call", { name: "slow", arguments: { ms: 2500, text: "Done" }, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } }, { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "slow" });
         assert.deepEqual([slow.type, called(slow)], ["text/event-stream", "Echo: Done"]);
         assert.deepEqual([newer.asked.at(-1)!.headers["mcp-name"], newer.is.count], ["slow", 1], "it's done once");
+        // (one that was asleep, and doesn't know any more who's asking. Or that says no, and not to whom)
+        x.is.waits = newer.is.waits = 2300;
+        const [woken, odd] = await Promise.all([asks(l.s, "x", "tools/call", { name: "echo", arguments: { text: "Hi" } }, { "mcp-session-id": "old" }), asks(l.s, "newer", "tools/call", { name: "echo", arguments: { text: "Hi" }, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } })]);
+        assert.deepEqual([woken, odd].map((r) => [r.all.at(-1).id, called(r)]), [[7, "x: It had gone to sleep, and didn't do that. Ask for it again."], [7, "Header mismatch"]]);
+        x.is.waits = newer.is.waits = 0;
         // (and it may be long)
         const long = await asks(l.s, "newer", "tools/call", { name: "slow", arguments: { ms: 2500, text: "é".repeat(300_000) }, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } }, { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "slow" });
         assert.deepEqual([long.type, called(long).length], ["text/event-stream", 300_006]);
@@ -323,8 +552,95 @@ test("one that has never worked isn't in anybody's way, and it's there as soon a
     t.a.write(boo, `!use a env {"name":"A_KEY"}\n!say two`);
     await says(t, boo, "two");
     assert.deepEqual(used(t), [["a", "There's no such server"], ["a", "k3y"]]);
-    const all = fs.readdirSync(t.home, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !f.name.startsWith("journal")).map((f) => fs.readFileSync(path.join(f.parentPath, f.name), "latin1")).join("\n");
-    assert.ok(!all.includes("k3y"), "it's in no file, where no keychain is there for it");
+    assert.ok(!inFiles(t.home, /^journal/).includes("k3y"), "it's in no file, where no keychain is there for it");
+});
+
+test("a key that's typed right into an address, or into a command, is locked up like any other", async () => {
+    const KEY = "a8f5f167f44f4964e6c998dee827110c", OTHER = "3f2a9c1e-7b4d-4e8a-9f0c-1d2e3f4a5b6c";
+    await using far = await serves({ key: KEY });
+    await using t = await agora();
+    const is = (): McpInfo => t.a.snapshot().servers[0]!, id = t.a.keepServer(adds("Shop", { at: `${far.at}?key=${KEY}` })), at = `${far.at}?key=\${key}`;
+    await until(() => is().tools);
+    assert.deepEqual([is().at, is().with], [at, { key: null }]);
+    // (another name for it, and nobody has to give it again)
+    t.a.keepServer({ ...adds("The shop", { at, with: { key: null } }), id });
+    assert.deepEqual([is().name, is().tools, is().lacks], ["The shop", TOOLS, []]);
+    // (another one in its place, by the same name)
+    t.a.keepServer({ ...adds("The shop", { at: `${far.at}?key=${OTHER}`, with: { key: null } }), id });
+    await until(() => is().wrong);
+    assert.deepEqual([is().at, is().with, is().wrong], [at, { key: null }, { why: "It doesn't accept that key.", key: true }]);
+    // (it isn't in there any more, and isn't sent as something else)
+    t.a.keepServer({ ...adds("The shop", { at: far.at, with: { key: null } }), id });
+    await until(() => is().wrong?.why === "It wants a key.");
+    assert.deepEqual([is().at, is().with], [far.at, {}]);
+    const boo = t.a.hatch({ name: "Boo" }), here = t.a.keepServer(adds("Here", { runs: `${RUNS} --token ${KEY} --in "${folder()}"` }));
+    await until(() => t.a.snapshot().servers[1]!.tools);
+    assert.match(t.a.snapshot().servers[1]!.runs, /--token \$\{token\} --in /);
+    t.a.change(boo, { servers: [here] });
+    t.a.write(boo, `!use here echo {"text":"Hi"}\n!say one`);
+    await says(t, boo, "one");
+    assert.deepEqual(used(t), [["here", "Echo: Hi"]]);
+    // (it's them who say that one isn't any)
+    t.a.keepServer({ ...adds("The shop", { at: `${far.at}?shelf=\${shelf}`, with: { shelf: OTHER } }), id });
+    assert.deepEqual([is().at, is().with], [`${far.at}?shelf=${OTHER}`, {}]);
+    t.a.keepServer({ ...adds("Shop", { at: `${far.at}?shelf=${OTHER}` }), id });
+    assert.deepEqual([is().name, is().at], ["Shop", `${far.at}?shelf=${OTHER}`]);
+    for (const [o, typed] of [[{ at: `http://shop.example/mcp?key=${KEY}` }, {}], [{ at: "http://shop.example/mcp", with: { Authorization: null } }, { Authorization: KEY }]] as const) assert.throws(() => t.a.keepServer(adds("Far", o), typed), /^Error: Without https, anybody on the way could read that key\.$/);
+    t.a.keepServer(adds("Near", { at: "http://homeassistant.local:9/api/mcp", with: { Authorization: null } }), { Authorization: KEY });
+    for (const where of [inFiles(t.home), JSON.stringify(t.a.snapshot()), JSON.stringify(t.news)]) assert.ok(!where.includes(KEY));
+});
+
+test("the servers that a folder brings are only started once it can be trusted", async () => {
+    const work = folder(), brings = (dir: string, ...names: string[]): void => fs.writeFileSync(path.join(dir, ".mcp.json"), JSON.stringify({ mcpServers: Object.fromEntries(names.map((n) => [n, { command: process.execPath, args: [SCRIPT] }])) })), found = (t: Its): unknown[] => t.entries().flatMap((e: any) => (e.found ? [e.found] : [])), all = (t: Its): boolean[] => starts(t).map((a) => JSON.parse(fs.readFileSync(a[a.indexOf("--settings") + 1]!, "utf8")).enableAllProjectMcpServers === true);
+    brings(work, "its", "other");
+    // (Claude Code trusts that folder already, or the one that it's in: what's new in there is another matter)
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo", folder: work, first: "!say Good morning." }), hi = `!use its echo {"text":"Hi"}\n!say `;
+    t.a.write(boo, `${hi}one`);
+    const q = await until(() => t.a.live(boo).ask);
+    assert.deepEqual([q.kind, q.detail, found(t), starts(t).length], ["trust", work, [["its", "other"]], 0]);
+    t.a.answer(boo, q.id, "yes");
+    await says(t, boo, "one");
+    assert.deepEqual([used(t), found(t).length, all(t)], [[["its", "Echo: Hi"]], 1, [true]]);
+    assert.deepEqual(t.lines(boo).filter((l) => l.turn).map((l) => l.turn), ["up"], "that it was started again is nobody's business");
+    await t.idle(boo);
+    t.a.stop(boo);
+    await until(() => !t.a.awake.has(boo));
+    t.a.write(boo, `${hi}two`);
+    await says(t, boo, "two");
+    assert.equal(t.lines(boo).filter((l) => l.asked).length, 1, "and it's only asked once");
+    // (no: then it isn't started there at all)
+    const far = folder();
+    brings(far, "its");
+    const pip = t.a.hatch({ name: "Pip", folder: far });
+    t.a.write(pip, `${hi}one`);
+    t.a.answer(pip, (await until(() => t.a.live(pip).ask)).id, "no");
+    await until(() => !t.a.awake.has(pip));
+    assert.ok(!fs.existsSync(path.join(far, ".claude")), "nothing is noted there");
+    // (in its own folder there's nobody else to trust. Somebody has put them there since, and that's a question like any other)
+    const owl = t.a.hatch({ name: "Owl" }), own = path.join(t.home, "assistants", owl);
+    fs.mkdirSync(own, { recursive: true });
+    brings(own, "its", "other");
+    t.a.write(owl, `${hi}three\n!use other echo {"text":"Hi"}`);
+    const which = await until(() => t.a.live(owl).ask);
+    assert.deepEqual([which.kind, which.options], ["choice", ["[√] its", "[√] other", "Enable selected"]]);
+    t.a.answer(owl, which.id, 1);
+    const then = await until(() => { const a = t.a.live(owl).ask; return a && a.id !== which.id ? a : null; });
+    assert.deepEqual(then.options, ["[√] its", "[ ] other", "Enable selected"]);
+    t.a.answer(owl, then.id, 2);
+    await says(t, owl, "three");
+    await t.idle(owl);
+    assert.deepEqual(used(t).slice(-2), [["its", "Echo: Hi"], ["other", "There's no such server"]]);
+});
+
+test("where a folder isn't known yet, that's the only question", async () => {
+    const work = folder();
+    fs.writeFileSync(path.join(work, ".mcp.json"), JSON.stringify({ mcpServers: { its: { command: process.execPath, args: [SCRIPT] } } }));
+    await using t = await agora({ trust: "asks" });
+    const boo = t.a.hatch({ name: "Boo", folder: work });
+    t.a.write(boo, `!use its echo {"text":"Hi"}\n!say one`);
+    for (let left = 200; left && !t.lines(boo).some((l) => l.text === "one"); left--) { const q = t.a.live(boo).ask; if (q) t.a.answer(boo, q.id, "yes"); await pause(50); }
+    assert.deepEqual([used(t), t.lines(boo).filter((l) => l.asked).map((l) => l.asked!.what)], [[["its", "Echo: Hi"]], ["Trust this folder"]]);
 });
 
 test("one that was out of reach is tried again when Agorable is opened the next time", async () => {
@@ -378,6 +694,25 @@ test("Agorable is replaced while a server takes its time", async () => {
     } finally { await far.close(); }
 });
 
+test("and while it's in the middle of an answer", async () => {
+    await using far = await serves({ sse: "first" });
+    await using t = await agora();
+    const a = t.a.keepServer(adds("A", { at: far.at })), b = t.a.keepServer(adds("B", { runs: RUNS }));
+    await works(t);
+    const boo = t.a.hatch({ name: "Boo", servers: [a] });
+    // (nobody has a say in how another one's server is)
+    t.a.write(boo, `!sh "${process.execPath}" -e "const e = process.env, u = e.AGORABLE_URL + '/mcp/'; Promise.all(['a', 'b'].map((n) => fetch(u + n + '/ended', { method: 'POST', headers: { authorization: 'Bearer ' + e.AGORABLE_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ code: 1, last: ['It broke'] }) })))"\n!say one`);
+    await says(t, boo, "one");
+    assert.deepEqual([a, b].map((id) => t.a.snapshot().servers.find((s) => s.id === id)!.wrong?.why), ["It ended by itself (code 1): It broke", undefined]);
+    await t.idle(boo);
+    t.a.write(boo, `!use a slow {"ms":5000,"text":"One"}\n!use a echo {"text":"Two"}\n!say done`);
+    await until(() => far.is.count === 1);
+    await using next = await t.next();
+    await says(next, boo, "done");
+    assert.deepEqual(used(next).map(([, what]: any) => String(what).slice(0, 39)), ["A: Agorable was restarted in the middle", "Echo: Two"]);
+    assert.equal(far.is.count, 2, "nothing is done twice");
+});
+
 test("an assistant can add one when the user wants that, and never sees a key", async () => {
     const far = await serves({ key: "s3cret" }), open = await serves(), signs = await serves({ signs: {} });
     try {
@@ -391,14 +726,21 @@ test("an assistant can add one when the user wants that, and never sees a key", 
         await heard(/The user agreed to this[\s\S]*Shop doesn't work yet: It needs Authorization\. The user is shown where they give that\. Open works, and has 4 tools\./);
         assert.deepEqual(t.news.filter((n) => n.type === "wants-key"), [{ type: "wants-key", id: "shop", server: true }]);
         await t.idle(boo);
-        // (a key in an address, or in the words of a command, stays between the user and that server)
-        t.a.keepServer({ ...adds("Open", { at: `${open.at}?key=abc123` }), id: "open" });
+        // (what's in an address stays between the user and that server)
+        t.a.keepServer({ ...adds("Open", { at: `${open.at}?shop=abc123` }), id: "open" });
         await until(() => t.a.snapshot().servers.find((s) => s.id === "open")?.tools);
         uses("look_up", { what: "settings" });
         const all = await said(1);
         assert.ok(all.includes(`"open":{"name":"Open","at":"${new URL(open.at).host}","is":"works, 4 tools","chats":false,"fresh":false}`) && !all.includes("abc123"), all);
         await t.idle(boo);
-        for (const [to, why] of [[{ Shop: { with: { API_KEY: "sk-1234567890abcdef" } } }, /API_KEY looks like a key\. Put its name in needs/], [{ New: {} }, /what's New\? It has an address/], [{ New: { at: "linear" } }, /where is New\? Its address/]] as const) {
+        uses("change", { what: "settings", to: { servers: { Open: { chats: true } } } });
+        const more = await until(() => t.a.live(boo).ask);
+        assert.equal(more.change!.after, `MCP servers: Shop; Open (${new URL(open.at).host}, for chats)`);
+        t.a.answer(boo, more.id, "no");
+        await heard(/The user said no to this/);
+        await t.idle(boo);
+        for (const [to, why] of [[{ Shop: { with: { API_KEY: "sk-1234567890abcdef" } } }, /API_KEY looks like a key\. Put its name in needs/], [{ New: {} }, /what's New\? It has an address/], [{ New: { at: "linear" } }, /where is New\? Its address/],
+            [{ New: { at: "https://shop.example/mcp?apiKey=a8f5f167f44f4964e6c998dee827110c" } }, /there's a key in that address\. Write \$\{apiKey\} in its place, and the user gives it in the window/], [{ New: { runs: "npx -y some-mcp --token ghp_0123456789abcdef" } }, /there's a key in that command\. Write \$\{token\} in its place/]] as const) {
             const n = t.entries().filter((e) => e.tool).length;
             uses("change", { what: "settings", to: { servers: to } });
             assert.match(await said(n), why);
@@ -411,6 +753,20 @@ test("an assistant can add one when the user wants that, and never sees a key", 
         t.a.answer(boo, mine.id, "yes");
         await until(() => t.a.get(boo).servers.includes("open"));
         await until(() => starts(t).length === 2);
+        await t.idle(boo);
+        // (a place for it, in the address itself)
+        uses("change", { what: "settings", to: { servers: { Shop: { at: `${far.at}?key=\${SHOP_KEY}` } } } });
+        const place = await until(() => t.a.live(boo).ask);
+        assert.equal(place.change!.after, `MCP servers: Shop (${far.at}?key=\${SHOP_KEY}, with Authorization, SHOP_KEY); Open`);
+        t.a.answer(boo, place.id, "yes");
+        await heard(/Shop doesn't work yet: It needs Authorization and SHOP_KEY\./);
+        await t.idle(boo);
+        // (it has no place there any more, and doesn't go anywhere else)
+        uses("change", { what: "settings", to: { servers: { Shop: { at: `${far.at}?shelf=3` } } } });
+        const none = await until(() => t.a.live(boo).ask);
+        assert.equal(none.change!.after, `MCP servers: Shop (${far.at}?shelf=3, with Authorization); Open`);
+        t.a.answer(boo, none.id, "yes");
+        await until(() => t.a.settings.servers[0]!.at.endsWith("?shelf=3"));
         await t.idle(boo);
         uses("change", { what: "settings", to: { servers: { Shop: null, Tracker: { at: signs.at } } } });
         const last = await until(() => t.a.live(boo).ask);

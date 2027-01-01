@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { suite, test } from "node:test";
 import type { Page } from "playwright-core";
 import { serves } from "../pretend-mcp.ts";
+import { inFiles } from "../help.ts";
 import { start } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof start>>;
@@ -30,8 +31,6 @@ const browser = async (t: T): Promise<() => Promise<string>> => {
     await t.app.evaluate(({ shell }) => { (globalThis as any).opened = []; shell.openExternal = async (u: string) => { (globalThis as any).opened.push(u); }; });
     return () => t.until(async () => (await t.app.evaluate(() => (globalThis as any).opened as string[])).pop());
 };
-/** What's in the files of its home, all of it. */
-const kept = (home: string): string => fs.readdirSync(home, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => { try { return fs.readFileSync(path.join(f.parentPath, f.name), "latin1"); } catch { return ""; } }).join("\n");
 
 suite("servers with tools", { concurrency: 3 }, () => {
 
@@ -125,7 +124,7 @@ test("a piece of settings, with a key that's locked up, and one that's still to 
         const { servers } = await t.call("snapshot");
         assert.deepEqual([servers[0].name, servers[0].with, servers[0].lacks], ["The shop", { Authorization: null }, []]);
         // (the system has locked it up)
-        const all = kept(t.home), all64 = Buffer.from("Bearer s3cret-of-the-shop").toString("base64");
+        const all = inFiles(t.home), all64 = Buffer.from("Bearer s3cret-of-the-shop").toString("base64");
         for (const secret of ["s3cret-of-the-shop", all64]) assert.ok(!all.includes(secret) && !JSON.stringify(await t.call("snapshot")).includes(secret));
         // what's said to it has the key
         await page.click('.sheet-foot >> text="Done"');
@@ -133,6 +132,47 @@ test("a piece of settings, with a key that's locked up, and one that's still to 
         await page.click('.row[data-id="boo"]');
         await t.write(`!use shop echo ${JSON.stringify({ text: "Two cakes." })}`);
         assert.equal((await t.until(() => t.entries().find((e) => e.used)))!.text, "Echo: Two cakes.");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("a key that's a part of an address, or of a command", async () => {
+    const KEY = "a8f5f167f44f4964e6c998dee827110c", OTHER = "3f2a9c1e-7b4d-4e8a-9f0c-1d2e3f4a5b6c";
+    await using shop = await serves({ key: KEY });
+    const t = await start(), { page } = t, keys = (): Promise<unknown[]> => page.locator(".mcp-with").evaluateAll((all) => all.map((el) => [...[...el.querySelectorAll("input")].map((x) => (x.type === "password" ? x.value || x.placeholder : `${x.value}${x.readOnly ? "!" : ""}`)), el.querySelectorAll("button").length]));
+    try {
+        await t.call("hatch", { name: "Boo" });
+        await library(page);
+        await paste(page, `${shop.at}?key=${KEY}&shelf=3`);
+        // (it's taken out of there before anybody sees it, and it's called what it's called in there)
+        await page.waitForSelector('h2:text-is("New MCP server")');
+        assert.deepEqual([await page.inputValue('input[aria-label="Address"]'), await keys()], [`${shop.at}?key=\${key}&shelf=3`, [["key!", KEY, 1]]]);
+        await page.fill('input[aria-label="Name"]', "Shop");
+        await page.click('.sheet-foot >> text="Add"');
+        await page.waitForSelector(`${row("shop")} .prov-is.fine:text-is("4 tools")`);
+        // (and so is another one that's typed in its place)
+        await page.click(`${row("shop")} .mcp-who`);
+        assert.deepEqual(await keys(), [["key!", "••••••••", 1]]);
+        await page.fill('input[aria-label="Address"]', `${shop.at}?shelf=3&api_key=${OTHER}`);
+        await page.locator('input[aria-label="Address"]').blur();
+        assert.deepEqual([await page.inputValue('input[aria-label="Address"]'), await keys()], [`${shop.at}?shelf=3&api_key=\${api_key}`, [["api_key!", OTHER, 1]]]);
+        // (that's only known once it's left, and somebody may be done before that)
+        await page.fill('input[aria-label="Address"]', `${shop.at}?key=${KEY}`);
+        await page.press('input[aria-label="Address"]', "Enter");
+        await page.waitForSelector(`${row("shop")} .prov-is.fine:text-is("4 tools")`);
+        assert.deepEqual((await t.call("snapshot")).servers.map((s: { at: string; with: object }) => [s.at, s.with]), [[`${shop.at}?key=\${key}`, { key: null }]]);
+        // a command, with what stands there on its website for what only they have
+        await page.fill(BOX, `${RUNS} --token <your token>`);
+        await page.press(BOX, "Enter");
+        await page.waitForSelector('h2:text-is("New MCP server")');
+        assert.deepEqual([(await page.inputValue('textarea[aria-label="Runs"]')).endsWith(" --token ${token}"), await keys()], [true, [["token!", "Needed", 1]]]);
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "token");
+        await page.fill('input[aria-label="token"]', OTHER);
+        await page.fill('input[aria-label="Name"]', "Here");
+        await page.click('.sheet-foot >> text="Add"');
+        await page.waitForSelector(`${row("here")} .prov-is.fine:text-is("4 tools")`);
+        assert.match(await page.innerText(`${row("here")} .prov-head small`), / --token …$/);
+        for (const key of [KEY, OTHER]) assert.ok(!inFiles(t.home).includes(key) && !JSON.stringify(await t.call("snapshot")).includes(key));
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
@@ -196,6 +236,8 @@ test("an assistant adds one, the user is asked for what it needs, and a folder b
         await page.click(".head >> text=About");
         await page.waitForSelector('.its-servers .still:has-text("docs")');
         await t.write(`!tool change ${JSON.stringify({ what: "settings", to: { servers: { Shop: { at: shop.at, with: { Authorization: null } } } } })}`);
+        // (that there are some in its folder is something to say yes to first)
+        await page.click('.ask-card:has-text("Trust this folder?") >> text="Trust"');
         await page.waitForSelector(".ask-card .ask-change .in");
         assert.match(await page.innerText(".ask-card .ask-change .in"), /MCP servers: Shop/);
         await page.click(".ask-card >> text=Allow");
@@ -225,6 +267,11 @@ test("one that only lets in apps that it knows", async () => {
         await page.fill('input[aria-label="Name"]', "Forge");
         await page.press('input[aria-label="Name"]', "Enter");
         await page.click(`${row("forge")} >> text="Sign in"`);
+        // (they may have said yes there meanwhile to what it is)
+        await page.waitForSelector(`${row("forge")} >> text="Add it…"`);
+        await page.click('[aria-label="More about Forge"]');
+        await page.click('.menu-item:has-text("Sign in")');
+        await page.waitForSelector(`${row("forge")} .prov-is:text-is("Needs a client ID")`);
         await page.click(`${row("forge")} >> text="Add it…"`);
         assert.match(await page.innerText(".mcp-back"), /http:\/\/localhost:\d+\/callback/);
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Client ID");
@@ -233,6 +280,16 @@ test("one that only lets in apps that it knows", async () => {
         await page.click('.sheet-foot >> text="Save"');
         await page.click(`${row("forge")} >> text="Sign in"`);
         await fetch(await opened());
+        await page.waitForSelector(`${row("forge")} .prov-is.fine:text-is("Signed in")`);
+        // (an assistant wants something that they haven't agreed to)
+        forge.is.signs!.more = "write";
+        await t.call("write", "boo", '!use forge echo {"text":"Hi"}');
+        await page.waitForSelector(`${row("forge")} .prov-more:has-text("you haven't agreed to")`);
+        assert.equal(await page.innerText(`${row("forge")} .prov-is.fine`), "Signed in");
+        await page.click(`${row("forge")} >> text="Sign in again"`);
+        await t.until(async () => (await opened()).includes("write"));
+        await fetch(await opened());
+        await page.waitForSelector(`${row("forge")} .prov-more`, { state: "detached" });
         await page.waitForSelector(`${row("forge")} .prov-is.fine:text-is("Signed in")`);
         await page.click('[aria-label="More about Forge"]');
         await page.click('.menu-item:has-text("Sign out")');

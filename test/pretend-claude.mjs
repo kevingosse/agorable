@@ -32,6 +32,8 @@
 //   !half <text>            writes that, and doesn't come to the end of it until it's stopped
 //   !title <text>           what it calls this, in the title of its terminal
 //
+// A server that somebody has put into the .mcp.json of its folder is asked about first, as the real one does.
+//
 // Somebody's signed in, unless PRETEND_SIGNED says "out"; or "fresh", and then it wants to be set up first. PRETEND_VERSION is which one
 // it is: an old one doesn't know "auth", and takes that for something to do. (PRETEND_IS is that too, and makes no difference to it)
 // It has four models, and is set up for the one that settings.json in CLAUDE_CONFIG_DIR says, if there's such a folder. Whoever
@@ -171,8 +173,8 @@ process.stdin.on("data", (d) => {
         else if (key >= " " && !key.startsWith("\x1b")) box += key;
     }
 });
-function choose(title, options, at = 0, hurry = 0) {
-    const draw = () => print(`\x1b[2J\x1b[H${title}\n${options.map((o, i) => `${i === at ? SIGN : " "} ${o}`).join("\n")}\nenter to confirm · esc to cancel`);
+function choose(title, options, at = 0, hurry = 0, before = "") {
+    const draw = () => print(`\x1b[2J\x1b[H${title}\n${options.map((o, i) => `${before}${i === at ? SIGN : " "} ${o}`).join("\n")}\nenter to confirm · esc to cancel`);
     draw();
     return new Promise((done) => {
         const opened = Date.now(), late = hurry ? setTimeout(() => { dialog = null; done(options.at(-1)); }, hurry) : null;
@@ -180,6 +182,20 @@ function choose(title, options, at = 0, hurry = 0) {
             if (Date.now() - opened < 300) return;   // (the real one doesn't listen at once either)
             if (key.startsWith("\x1b[")) clearTimeout(late);
             if (key === "\x1b[A") at = Math.max(0, at - 1); else if (key === "\x1b[B") at = Math.min(options.length - 1, at + 1); else if (key === "\r") { dialog = null; print("\x1b[2J\x1b[H"); done(options[at]); return; }
+            draw();
+        };
+    });
+}
+
+/** A list of things, and which of them are ticked when it's done with. */
+function ticks(title, all) {
+    let at = 0;
+    const on = new Set(all), draw = () => print(`\x1b[2J\x1b[H${title}\n${[...all.map((o) => `[${on.has(o) ? "√" : " "}] ${o}`), "   Enable selected"].map((o, i) => `  ${i === at ? SIGN : " "} ${o}`).join("\n")}\n\n  space to select · esc to reject all`);
+    draw();
+    return new Promise((done) => {
+        dialog = (key) => {
+            if (key === "\x1b[A") at = Math.max(0, at - 1); else if (key === "\x1b[B") at = Math.min(all.length, at + 1);
+            else if (key === "\r" && at === all.length || key === "\x1b") { dialog = null; print("\x1b[2J\x1b[H"); done(key === "\r" ? [...on] : []); return; } else if (/^[\r ]$/.test(key)) { if (!on.delete(all[at])) on.add(all[at]); }
             draw();
         };
     });
@@ -259,7 +275,7 @@ async function run() {
             const [a, b, ...more] = rest.split(" ");
             if (order === "say") await tool("mcp__agorable__say", { text: rest }, () => mcp("say", { text: rest }));
             if (order === "post") await tool("mcp__agorable__post", {}, () => mcp("post", { room: a, last_seen: Number(b), text: more.join(" ") }));
-            if (order === "use") await uses(besides(mcpServers), a, b, JSON.parse(more.join(" ") || "{}"));
+            if (order === "use") await uses({ ...Object.fromEntries(Object.entries(its).filter(([n]) => may.has(n))), ...besides(mcpServers) }, a, b, JSON.parse(more.join(" ") || "{}"));
             if (order === "tool") await tool(`mcp__agorable__${a}`, {}, () => mcp(a, JSON.parse([b, ...more].join(" ") || "{}")));
             if (order === "sh") await tool("Bash", { command: rest }, async () => { const r = spawnSync(rest, { shell: true, encoding: "utf8" }); journal({ sh: rest, code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }); return r.stdout.trim(); });
             if (order === "text") await writes(last = rest.replaceAll("\\n", "\n"), { on: TOOLS.includes(all[i + 1]?.[1]) });
@@ -338,6 +354,17 @@ if (process.env.PRETEND_TRUST !== "known") {
     const said = await choose(`Trust this folder?\n\n${process.cwd()}\n`, ["No, exit", "Yes, I trust this folder"]);
     journal({ trust: said });
     if (/^No/.test(said)) { print("Claude Code didn't start because this folder isn't trusted."); process.exit(1); }
+}
+// (what somebody has put into the folder for it, unless it was told that it may start all of that. What's said to that is kept in there)
+const KEPT = path.join(".claude", "settings.local.json"), read = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; } }, its = read(".mcp.json").mcpServers ?? {}, may = new Set(settings.enableAllProjectMcpServers ? Object.keys(its) : read(KEPT).enabledMcpjsonServers), not = new Set(read(KEPT).disabledMcpjsonServers);
+const asked = Object.keys(its).filter((n) => !may.has(n) && !not.has(n));
+if (asked.length) {
+    journal({ found: asked });
+    const MAY = "MCP servers may execute code or access system resources. All tool calls require approval.", yes = asked.length > 1 ? await ticks(`  ${asked.length} new MCP servers found in this project\n  Select any you wish to enable.\n\n  ${MAY}\n`, asked)
+        : /^Continue/.test(await choose(`  New MCP server found in this project: ${asked[0]}\n\n  ${MAY}\n`, ["Use this MCP server", "Use this and all future MCP servers in this project", "Continue without using this MCP server"], 2, 0, "  ")) ? [] : asked;
+    for (const n of asked) (yes.includes(n) ? may : not).add(n);
+    fs.mkdirSync(".claude", { recursive: true });
+    fs.writeFileSync(KEPT, JSON.stringify({ enabledMcpjsonServers: [...may], disabledMcpjsonServers: [...not] }));
 }
 if (process.env.PRETEND_QUESTION) journal({ chose: await choose("Resume this conversation?\n\nIt would use about 12% of your limit.\n", ["1. Resume", "2. Start a new conversation"]) });
 if (mode === "bypassPermissions") {

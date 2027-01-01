@@ -397,7 +397,7 @@ export interface McpServer {
     at: string;
     runs: string;
     /** What goes with what's asked there (in its headers), or in the environment of what's started. Null: that's locked up, and nobody is
-     *  shown what it is. */
+     *  shown what it is. When its address or its command has a place for it ("${key}"), it goes there instead. */
     with: Record<string, string | null>;
     /** Whoever is new has it from the start, and so do chats. */
     fresh: boolean;
@@ -413,8 +413,9 @@ export interface McpServer {
 export interface McpInfo extends McpServer {
     /** Whether they're signed in. Null: nobody has to be. */
     signed: boolean | null;
-    /** What's wrong with it, as far as anybody knows. key: it's a key that's missing, or another one. */
-    wrong: { why: string; key?: true } | null;
+    /** What's wrong with it, as far as anybody knows. key: it's a key that's missing, or another one. sign: the user has to sign in again for
+     *  that, and what they've agreed to until now still works. */
+    wrong: { why: string; key?: true; sign?: true } | null;
     /** What only the user has, and hasn't given yet. */
     lacks: string[];
     /** One can only sign in there with an app that the user has made there by hand. */

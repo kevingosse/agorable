@@ -14,7 +14,7 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as https from "node:https";
 import * as path from "node:path";
-import { isAddress, joined, serversIn, split } from "../shared/mcp.ts";
+import { filled, gaps, inAddress, isAddress, serversIn, split } from "../shared/mcp.ts";
 import type { McpInfo, McpServer, McpThere } from "../shared/types.ts";
 import { slug } from "./files.ts";
 import type { Given } from "./harness.ts";
@@ -22,13 +22,13 @@ import { challenge, enters, gatekeeper, Over, renewed, Unknown } from "./oauth.t
 import type { Grant } from "./oauth.ts";
 import { all as list, byLine, cleanEnv, endAll, locate, NODE, obj, pipedAs, reason as lastly, runWith, short, str, whenOver, WINDOWS, withEnv } from "./running.ts";
 import type { Json } from "./running.ts";
-import { isHere, origin, outside, reason, Shut, whole } from "./sources.ts";
+import { isHere, isOverheard, origin, outside, reason, Shut, whole } from "./sources.ts";
 import type { Keys } from "./sources.ts";
 
-/** What's locked up of one. for: where that was given for, and it goes nowhere else. mine: an app that the user has made by hand, for a
- *  service that only lets in those that it knows. */
-interface Locked { for: string; with: Record<string, string>; mine?: { id: string; secret: string }; grant?: Grant }
-interface State { wrong: McpInfo["wrong"]; busy: McpInfo["busy"]; stop: AbortController | null; /** See McpInfo. */ app: boolean; /** What it has asked for that wasn't agreed to. */ more: string; renewing: Promise<Grant> | null; /** How many times it was started. */ n: number }
+/** What's locked up of one. for: what that was given for, and it goes nowhere else. mine: an app that the user has made by hand, for a
+ *  service that only lets in those that it knows. by: who that is, and nobody else is shown its secret. */
+interface Locked { for: string; with: Record<string, string>; mine?: { id: string; secret: string; by?: string }; grant?: Grant }
+interface State { wrong: McpInfo["wrong"]; busy: McpInfo["busy"]; stop: AbortController | null; /** See McpInfo. */ app: boolean; /** Who lets people in there, as far as that was asked. */ by: string | null; /** What it has asked for that wasn't agreed to. */ more: string; renewing: Promise<Grant> | null; /** How many times it was started. */ n: number }
 
 /** What the helper starts. as: the line is one text, and goes to the system as it is. */
 export interface Starts { file: string; args: string[]; as: boolean; env: Record<string, string>; cwd: string }
@@ -60,7 +60,7 @@ function sent(at: string, { method = "POST", headers, body, gone, once = false }
         const q = (secure ? https : http).request(to, { method, signal: gone, ...(secure ? { agent: once ? fresh : outside } : once ? { agent: false } : {}), headers: { ...headers, ...(body ? { "content-length": body.length } : {}) } }, (r) => {
             const next = r.headers.location && URL.canParse(r.headers.location, at) ? new URL(r.headers.location, at) : null;
             // (many want a slash at the end, or none. What opens the door goes nowhere else, though)
-            if (next && [307, 308].includes(r.statusCode ?? 0) && left) { r.resume(); if (next.origin !== to.origin) fail(new Error(`It's somewhere else now: ${next.href}`)); else sent(next.href, { method, headers, body, gone, once }, left - 1).then(done, fail); return; }
+            if (next && [307, 308].includes(r.statusCode ?? 0) && left) { r.resume(); if (next.origin !== to.origin) fail(new Error(`It's somewhere else now: at ${next.host}.`)); else sent(next.href, { method, headers, body, gone, once }, left - 1).then(done, fail); return; }
             done(Object.assign(r, { at }));
         });
         q.on("error", (err: NodeJS.ErrnoException) => { if (q.reusedSocket && err.code === "ECONNRESET" && !gone.aborted) sent(at, { method, headers, body, gone, once }, left).then(done, fail); else fail(err); }).end(body);
@@ -139,20 +139,26 @@ async function toolsAt(said: string, headers: Record<string, string>, gone: Abor
 /** (what comes from the Microsoft Store can be started, and not be looked at) */
 const isThere = (f: string): boolean => { if (fs.existsSync(f)) return true; try { return WINDOWS && fs.lstatSync(f).isSymbolicLink(); } catch { return false; } };
 const fromStore = (name: string): string | null => (WINDOWS ? (process.env.PATH ?? "").split(path.delimiter).filter(Boolean).map((d) => path.join(d, `${name}.exe`)).find(isThere) ?? null : null);
-/** What a command comes down to on this computer. What's in the way is thrown. */
-function startsAs(runs: string): { file: string; args: string[]; as: boolean } {
-    const [first = "", ...args] = split(runs), named = /[\\/]/.test(first), name = named ? first : first.replace(/\.(exe|cmd|bat)$/i, "");
+/** What a command comes down to on this computer. What's in the way is thrown. nowhere: a folder with nothing in it. npx looks for what it starts in
+ *  the folder that it's in, and whoever can write there could have put something else there under that name. So it looks in that one. (What it
+ *  starts still works where npx was started) */
+function startsAs([first = "", ...args]: string[], nowhere: string | null): { file: string; args: string[]; as: boolean; env: Record<string, string> } {
+    const named = /[\\/]/.test(first), name = named ? first : first.replace(/\.(exe|cmd|bat)$/i, ""), there = (name: string): string | null => locate(name, "") ?? fromStore(name);
     // (a name alone would be looked for where it works first, and whoever made that folder may have put something there)
-    const file = named ? path.isAbsolute(first) && isThere(first) ? first : null : locate(name, "") ?? fromStore(name);
+    const file = named ? path.isAbsolute(first) && isThere(first) ? first : null : there(name);
     if (!file) throw new Error(!first ? "There's nothing to start." : named ? path.isAbsolute(first) ? `There's no ${first} on this computer.` : `${first} has to be a full path: it's started from anywhere.` : `There's no ${name} on this computer.`);
-    const run = runWith(file, args);
-    return { file: run.file, args: [run.args].flat(), as: typeof run.args === "string" };
+    // (a script doesn't say what runs it. Agorable can, when there's no Node, and has to be told that it is one then)
+    if (/\.[cm]?js$/i.test(file)) { const node = there("node"); return { file: node ?? NODE.file, args: [file, ...args], as: false, env: node ? {} : { ELECTRON_RUN_AS_NODE: "1" } }; }
+    const is = path.basename(name).replace(/\.(exe|cmd|bat)$/i, "").toLowerCase(), npx = is === "npx" || is === "npm" && /^(exec|x)$/.test(args[0] ?? "");
+    const run = runWith(file, [...(nowhere && npx ? ["--prefix", nowhere] : []), ...args]);
+    // (and so does Python for a module, when it isn't told otherwise)
+    return { file: run.file, args: [run.args].flat(), as: typeof run.args === "string", env: nowhere && /^(python[\d.]*|py)$/.test(is) && args.includes("-m") ? { PYTHONSAFEPATH: "1" } : {} };
 }
 const environment = (...more: Record<string, string>[]): Record<string, string> => more.reduce(withEnv, cleanEnv());
 
-/** What one that's started here has. */
-function toolsOf(runs: string, more: Record<string, string>, cwd: string, gone: AbortSignal): Promise<string[]> {
-    const { file, args, as } = startsAs(runs), env = environment(more), child = pipedAs({ file, args: as ? args[0]! : args, cwd, env }), waits = new Map<number, { done(r: Json): void; fail(err: Error): void }>(), last: string[] = [];
+/** What one that's started here has. ended: it isn't there any more, whatever came of it. */
+function toolsOf({ file, args, as, env, cwd }: Starts, gone: AbortSignal, ended: () => void): Promise<string[]> {
+    const child = pipedAs({ file, args: as ? args[0]! : args, cwd, env }), waits = new Map<number, { done(r: Json): void; fail(err: Error): void }>(), last: string[] = [];
     let n = 0, over: Error | null = null;
     const say = (m: Json): void => { child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`); }, ends = (err: Error): void => { over ??= err; for (const w of waits.values()) w.fail(over); waits.clear(); };
     byLine(child.stdout, (line) => {
@@ -163,8 +169,8 @@ function toolsOf(runs: string, more: Record<string, string>, cwd: string, gone: 
     });
     byLine(child.stderr, (line) => { last.push(line); last.splice(0, last.length - 40); });
     child.stdin.on("error", () => {});
-    child.on("error", (err) => ends(new Error(`It can't be started: ${err.message}`)));
-    whenOver(child, (code) => ends(new Error(endedWith(code, last))));
+    child.on("error", (err) => { ends(new Error(`It can't be started: ${err.message}`)); ended(); });
+    whenOver(child, (code) => { ends(new Error(endedWith(code, last))); ended(); });
     gone.addEventListener("abort", () => ends(new Error("It was cancelled.")), { once: true });
     const late = setTimeout(() => ends(new Error("It was started, and it doesn't answer.")), COMES);
     const ask = (method: string, params: Json): Promise<Json> => new Promise((done, fail) => { if (over) return fail(over); waits.set(++n, { done, fail }); say({ id: n, method, params }); });
@@ -186,7 +192,8 @@ const OF_FOLDERS = ".mcp.json";
 export function thereIn(folder: string): McpThere[] {
     try { return serversIn(fs.readFileSync(path.join(folder, OF_FOLDERS), "utf8")).map(({ name, at, runs }) => ({ name, at, runs, from: OF_FOLDERS })); } catch { return []; }
 }
-/** The same for a program that doesn't look for them there by itself: as they're written there, with what's in the environment put in. */
+/** The same for a program that doesn't look for them there by itself: as they're written there, with what's in the environment put in. (Those come
+ *  from there, and so may npx take what it starts from there) */
 export function givenIn(folder: string, env: Record<string, string>): Given[] {
     let all: Json;
     try { all = obj(obj(JSON.parse(fs.readFileSync(path.join(folder, OF_FOLDERS), "utf8"))).mcpServers); } catch { return []; }
@@ -196,7 +203,8 @@ export function givenIn(folder: string, env: Record<string, string>): Given[] {
         const o = obj(v), name = called.replace(/[^\w-]+/g, "_").replace(/agorable/gi, "its"), url = put(o.url), command = put(o.command);
         if (isAddress(url)) return o.type === "sse" ? [] : [{ name, url, headers: each(o.headers) }];
         if (!command) return [];
-        try { const { file, args, as } = startsAs(joined([command, ...(Array.isArray(o.args) ? o.args.map(put) : [])])); return [{ name, ...(as ? { file: command, args: Array.isArray(o.args) ? o.args.map(put) : [] } : { file, args }), env: each(o.env) }]; } catch { return [{ name, file: command, args: Array.isArray(o.args) ? o.args.map(put) : [], env: each(o.env) }]; }
+        const all = Array.isArray(o.args) ? o.args.map(put) : [], its = each(o.env), asIs: Given = { name, file: command, args: all, env: its };
+        try { const { file, args, as, env } = startsAs([command, ...all], null); return [as ? asIs : { name, file, args, env: { ...env, ...its } }]; } catch { return [asIs]; }
     });
 }
 
@@ -210,9 +218,11 @@ interface Options {
     /** There's something else to show. */
     news(): void;
     opens(url: string): void;
-    /** Where those that are started here are tried. */
-    scratch: string;
+    /** Where there's a folder for each one who's awake: what has to be somewhere for a moment goes there too. */
+    run: string;
 }
+/** (nobody who's awake is called that) */
+const MINE = "mcp.";
 
 /** A name for a new one that all programs can take. Agorable's own goes by its name alone: nobody is asked about its tools. */
 export const idOf = (name: string, all: Pick<McpServer, "id">[]): string => slug(slug(name).replace(/agorable/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "server", (x) => all.some((o) => o.id === x));
@@ -224,18 +234,36 @@ export class Servers {
     private o: Options;
     private states = new Map<string, State>();
     /** What's being passed on, and how that's given up. */
-    private open = new Set<(why: string) => void>();
-    constructor(o: Options) { this.o = o; }
+    private open = new Set<() => void>();
+    constructor(o: Options) {
+        this.o = o;
+        // (what one that crashed has left there)
+        try { for (const d of fs.readdirSync(o.run)) if (d.startsWith(MINE)) fs.rmSync(path.join(o.run, d), { recursive: true, force: true }); } catch { /* somebody still has it */ }
+    }
     get passing(): number { return this.open.size; }
+    /** A folder with nothing in it, whoever was there. */
+    private get nowhere(): string {
+        const at = path.join(this.o.run, `${MINE}nowhere`), empty = (): boolean => { try { return !fs.readdirSync(at).length; } catch { return false; } };
+        if (!empty()) try { fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(at, { recursive: true }); } catch { /* another one, then */ }
+        return empty() ? at : fs.mkdtempSync(`${at}-`);
+    }
 
     list(): McpInfo[] { return this.o.all().map((s) => { const { wrong, busy, app } = this.of(s.id), is = this.locked(s); return { ...s, signed: s.signs ? !!is.grant : null, wrong, busy, lacks: Object.keys(s.with).filter((k) => s.with[k] === null && !is.with[k]), app: app || !!is.mine }; }); }
-    private of(id: string): State { const is = this.states.get(id) ?? { wrong: null, busy: null, stop: null, app: false, more: "", renewing: null, n: 0 }; this.states.set(id, is); return is; }
+    private of(id: string): State { const is = this.states.get(id) ?? { wrong: null, busy: null, stop: null, app: false, by: null, more: "", renewing: null, n: 0 }; this.states.set(id, is); return is; }
     private get(id: string): McpServer { const s = this.o.all().find((x) => x.id === id); if (!s) throw new Error("That server isn't in the library any more."); return s; }
     private is(id: string, now: Partial<State>): void { const was = this.of(id), before = JSON.stringify([was.wrong, was.busy]); Object.assign(was, now); if (JSON.stringify([was.wrong, was.busy]) !== before) this.o.news(); }
+    /** What's wrong is on its row, and whoever asks it something is told too. (What a server says may repeat what it was shown) */
+    private fails(id: string, err: unknown, more: Partial<State> = {}): string {
+        const s = this.o.all().find((x) => x.id === id), why = s ? this.hides(s, words(err)) : words(err);
+        this.is(id, { ...more, wrong: { why, ...(err instanceof Shut || err instanceof Unknown ? { key: true as const } : {}) } });
+        return why;
+    }
 
     // ---------- what's locked up ----------
 
-    private static where = (s: Pick<McpServer, "at" | "runs">): string => (s.at ? origin(s.at) : s.runs);
+    /** What a key is given for. Another command is another program, and so is one in another environment: it may be told there to start something
+     *  else first. */
+    private static where = (s: Pick<McpServer, "at" | "runs" | "with">): string => (s.at ? origin(s.at) : JSON.stringify([s.runs, Object.entries(s.with).filter(([, v]) => v !== null).sort()]));
     private locked(s: McpServer): Locked {
         let is: Partial<Locked> = {};
         try { is = JSON.parse(this.o.keys.get(`mcp:${s.id}`) ?? "{}") as Partial<Locked>; } catch { /* as if there were none */ }
@@ -244,30 +272,49 @@ export class Servers {
     private lock(s: McpServer, now: Partial<Locked>): void { const { for: where, ...is } = { ...this.locked(s), ...now, for: Servers.where(s) }; this.o.keys.set(`mcp:${s.id}`, Object.keys(is.with).length || is.mine || is.grant ? JSON.stringify({ for: where, ...is }) : null); }
     /** What the user has given for it: only what's said changes. was: what it was until now, and what they gave for that is still good, as
      *  it's them who have changed it. */
-    keep(s: McpServer, keys: Record<string, string>, mine: Locked["mine"] | null, was: McpServer | null): void {
-        const before: Locked | null = was && { ...this.locked(was) }, same = !!before && (!s.at || before.for === origin(s.at)), said = Object.fromEntries(Object.entries(keys).filter(([k, v]) => s.with[k] === null && v.trim()).map(([k, v]) => [k, /^authorization$/i.test(k) && !/\s/.test(v.trim()) ? `Bearer ${v.trim()}` : v.trim()]));
-        const all = { ...(before && (same || !s.at) ? before.with : {}), ...said }, app = mine ?? (same ? before?.mine : undefined);
+    keep(s: McpServer, keys: Record<string, string>, mine: { id: string; secret: string } | null, was: McpServer | null): void {
+        const before: Locked | null = was && { ...this.locked(was) }, same = !!before && (!s.at || before.for === origin(s.at)), said = Object.fromEntries(Object.entries(keys).filter(([k, v]) => s.with[k] === null && v.trim()).map(([k, v]) => [k, /^authorization$/i.test(k) && !/\s/.test(v.trim()) ? `Bearer ${v.trim()}` : v.trim()])), { by } = this.of(s.id);
+        const all = { ...(before && (same || !s.at) ? before.with : {}), ...said }, app = mine ? { ...mine, ...(by ? { by } : {}) } : same ? before?.mine : undefined;
         if (!same) this.of(s.id).app = false;
         this.lock(s, { with: Object.fromEntries(Object.entries(all).filter(([k]) => s.with[k] === null)), mine: app?.id ? app : undefined, grant: same && !mine ? before?.grant : undefined } as Partial<Locked>);
     }
     forget(id: string): void { this.of(id).stop?.abort(); this.states.delete(id); this.o.keys.set(`mcp:${id}`, null); }
-    /** What goes along with it. What's missing is thrown. */
-    private along(s: McpServer): Record<string, string> {
-        const has = this.locked(s).with, lacks = Object.keys(s.with).filter((k) => s.with[k] === null && !has[k]);
+    /** All of it, with what's locked up where it goes. What's missing is thrown. */
+    private whole(s: McpServer): { at: string; runs: string[]; with: Record<string, string> } {
+        const has = this.locked(s).with, lacks = Object.keys(s.with).filter((k) => s.with[k] === null && !has[k]), its = gaps(s);
         if (lacks.length) throw new Shut(`It needs ${lacks.join(" and ")}.`);
-        return Object.fromEntries(Object.entries(s.with).map(([k, v]) => [k, v ?? has[k]!]));
+        const all = Object.fromEntries(Object.entries(s.with).map(([k, v]) => [k, v ?? has[k]!]));
+        return { at: filled(s.at, all, inAddress), runs: split(s.runs).map((w) => filled(w, all)), with: Object.fromEntries(Object.entries(all).filter(([k]) => !its.includes(k))) };
     }
-    /** The same for one that's somewhere else, with what it gave when the user signed in. */
-    private async opens(s: McpServer, anew = false): Promise<Record<string, string>> {
-        const more = Object.fromEntries(Object.entries(this.along(s)).filter(([, v]) => v)), { grant } = this.locked(s);
-        if (!grant || Object.keys(more).some((k) => /^authorization$/i.test(k))) return more;
+    /** The same for one that's somewhere else, with what it gave when the user signed in. signed: with that, and not with a key. */
+    private async opens(s: McpServer, anew = false): Promise<{ at: string; headers: Record<string, string>; signed: boolean }> {
+        const { at, with: more } = this.whole(s), headers = Object.fromEntries(Object.entries(more).filter(([, v]) => v)), { with: has, grant } = this.locked(s);
+        if (isOverheard(at) && (grant || Object.keys(has).length)) throw new Error("Without https, anybody on the way could read that key.");
+        if (!grant || Object.keys(headers).some((k) => /^authorization$/i.test(k))) return { at, headers, signed: false };
         const now = anew || grant.until !== null && grant.until < Date.now() && grant.refresh ? await this.renews(s, grant) : grant;
-        return { ...more, authorization: `Bearer ${now.token}` };
+        return { at, headers: { ...headers, authorization: `Bearer ${now.token}` }, signed: true };
     }
-    /** (two at once would each use up what the other one needs) */
+    /** (two at once would each use up what the other one needs. And the user may have signed out meanwhile) */
     private renews(s: McpServer, grant: Grant): Promise<Grant> {
         const is = this.of(s.id);
-        return is.renewing ??= renewed(grant).then((g) => { this.lock(s, { grant: g }); return g; }, (err) => { if (err instanceof Over) this.lock(s, { grant: undefined } as Partial<Locked>); throw err; }).finally(() => { is.renewing = null; this.o.news(); });
+        return is.renewing ??= renewed(grant).then((g) => {
+            const now = this.locked(s).grant;
+            if (!now) throw new Over("Nobody's signed in there any more.");
+            if (now.token !== grant.token) return now;
+            this.lock(s, { grant: g });
+            return g;
+        }, (err) => { if (err instanceof Over && this.locked(s).grant?.token === grant.token) this.lock(s, { grant: undefined } as Partial<Locked>); throw err; }).finally(() => { is.renewing = null; this.o.news(); });
+    }
+    /** A text in which that isn't to be read. */
+    private hides(s: McpServer, text: string): string {
+        const { with: has, grant, mine } = this.locked(s), all = [...Object.entries(has), ["token", grant?.token ?? ""], ["token", grant?.refresh ?? ""], ["secret", mine?.secret ?? ""]].map(([k, v]) => [k!, v!.replace(/^(bearer|basic|token)\s+/i, "")] as const);
+        // (the longest first: one may be a part of another one. And what's that short is in any text)
+        return all.filter(([, v]) => v.length > 5).flatMap(([k, v]) => [[k, v], [k, inAddress(v)], [k, encodeURIComponent(v)]] as const).sort(([, a], [, b]) => b.length - a.length).reduce((t, [k, v]) => t.replaceAll(v, `\${${k}}`), text);
+    }
+    /** Where it is in the end, as anybody may read it. as: how that was said. Nothing: it can't be said without what's locked up. */
+    private shown(s: McpServer, as: string, asked: string, now: string): { at?: string } {
+        const at = now === asked ? as : this.hides(s, now);
+        return at !== s.at && gaps(s).every((k) => gaps({ at, runs: "" }).includes(k)) ? { at } : {};
     }
 
     // ---------- trying one, and signing in ----------
@@ -282,25 +329,34 @@ export class Servers {
         try {
             const r = await this.tries(s, stop.signal);
             // (whoever was started while it didn't work has to look for it again)
-            if (now()) { const again = !!r.tools && (!!is.wrong || !s.tools); Object.assign(is, { wrong: null, busy: null }); this.o.learns(id, { ...r, ...(again ? { since: Date.now() } : {}) }); }
-        } catch (err) { if (now()) this.is(id, { wrong: { why: words(err), ...(err instanceof Shut ? { key: true as const } : {}) }, busy: null }); } finally { if (now()) { is.stop = null; this.is(id, { busy: null }); } }
+            if (now()) { const again = !!r.tools && (!!is.wrong || !s.tools); Object.assign(is, { wrong: null, busy: null, more: "" }); this.o.learns(id, { ...r, ...(again ? { since: Date.now() } : {}) }); }
+        } catch (err) { if (now()) this.fails(id, err, { busy: null }); } finally { if (now()) { is.stop = null; this.is(id, { busy: null }); } }
     }
     private async tries(s: McpServer, gone: AbortSignal): Promise<Partial<McpServer>> {
-        if (!s.at) { fs.mkdirSync(this.o.scratch, { recursive: true }); return { tools: await toolsOf(s.runs, this.along(s), this.o.scratch, gone) }; }
+        if (!s.at) {
+            const { runs, with: more } = this.whole(s), cwd = fs.mkdtempSync(path.join(this.o.run, `${MINE}try-`)), over = (): void => fs.rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }, () => {});
+            try { const starts = startsAs(runs, this.nowhere); return { tools: await toolsOf({ ...starts, env: environment(more, starts.env), cwd }, gone, over), signs: false }; } catch (err) { over(); throw err; }
+        }
         // (that's how those from before 2025 end, and most of them have the newer one next to it)
-        const ats = /\/sse\/?$/.test(s.at) ? [s.at.replace(/\/sse\/?$/, "/mcp"), s.at] : [s.at];
-        for (const [i, at] of ats.entries()) try { return await toolsAt(at, await this.opens(s), gone); } catch (err) {
-            if (i < ats.length - 1 && !(err instanceof Closed)) continue;
-            if (!(err instanceof Closed)) throw ats.length > 1 && /^There's no MCP server/.test(words(err)) ? new Error("It only speaks the way from before 2025 (SSE), or nobody's there. Its website may have a newer address.") : err;
-            return { ...(at === s.at ? {} : { at }), ...await this.shut(s, at, err.said) };
+        const old = /\/sse\/?(?=$|\?)/, ats = old.test(s.at) ? [s.at.replace(old, "/mcp"), s.at] : [s.at];
+        for (const [i, as] of ats.entries()) for (let anew = false; ; anew = true) {
+            const { at, headers, signed } = await this.opens({ ...s, at: as }, anew);
+            try { const r = await toolsAt(at, headers, gone); return { tools: r.tools, signs: signed, ...this.shown(s, as, at, r.at) }; } catch (err) {
+                // (what it gave isn't good any more, and it may give something else for that)
+                if (err instanceof Closed && signed && !anew && this.locked(s).grant?.refresh) continue;
+                if (i < ats.length - 1 && !(err instanceof Closed)) break;
+                if (!(err instanceof Closed)) throw ats.length > 1 && /^There's no MCP server/.test(words(err)) ? new Error("It only speaks the way from before 2025 (SSE), or nobody's there. Its website may have a newer address.") : err;
+                return { ...this.shown(s, as, at, at), ...await this.shut(s, at, err.said) };
+            }
         }
         throw new Error("There's no MCP server at that address.");
     }
     /** It didn't let Agorable in. The user can sign in there, or it's a key that it wants. */
     private async shut(s: McpServer, at: string, said: string | undefined): Promise<Partial<McpServer>> {
-        const { mine: _, grant, with: has } = this.locked(s), keyed = Object.keys(s.with).some((k) => /^authorization$/i.test(k));
-        if (keyed || !await gatekeeper(at, said)) throw new Shut(Object.keys(has).length ? "It doesn't accept that key." : "It wants a key.");
-        if (grant) this.lock(s, { grant: undefined } as Partial<Locked>);
+        const keyed = Object.keys(s.with).some((k) => /^authorization$/i.test(k)), g = keyed ? null : await gatekeeper(at, said, s.at), is = this.locked(s);
+        if (!g) throw new Shut(Object.keys(is.with).length ? "It doesn't accept that key." : "It wants a key.");
+        this.of(s.id).by = g.by;
+        if (is.grant) this.lock(s, { grant: undefined } as Partial<Locked>);
         return { signs: true };
     }
     /** The user signs in there, in their browser. */
@@ -312,18 +368,24 @@ export class Servers {
         this.is(id, { busy: "signing", wrong: null });
         try {
             // (what it says when nobody's in is how it's known where that is)
-            const r = await sent(s.at, { headers: { "content-type": "application/json", accept: BOTH, ...WHO }, body: Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: OLDER, capabilities: {}, clientInfo: ME } })), gone: AbortSignal.any([stop.signal, AbortSignal.timeout(ANSWERS)]) }).catch((err) => { throw new Error(unreachable(s.at, err)); });
+            const { at } = this.whole(s), r = await sent(at, { headers: { "content-type": "application/json", accept: BOTH, ...WHO }, body: Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: OLDER, capabilities: {}, clientInfo: ME } })), gone: AbortSignal.any([stop.signal, AbortSignal.timeout(ANSWERS)]) }).catch((err) => { throw new Error(unreachable(at, err)); });
             r.resume();
-            const g = await gatekeeper(r.at ?? s.at, r.headers["www-authenticate"]);
+            if (isOverheard(at)) throw new Error("Without https, anybody on the way could read what it gives you there.");
+            const g = await gatekeeper(r.at ?? at, r.headers["www-authenticate"], s.at), { mine } = this.locked(s);
             if (!g) throw new Shut("One can't sign in there. It may want a key.");
+            is.by = g.by;
+            // (what they've made somewhere is shown to nobody else, whoever lets people in there now)
+            const known = mine && (!mine.by || mine.by === g.by) ? { ...mine, by: g.by } : undefined;
             const more = [...new Set([...(g.scope ?? "").split(" "), ...is.more.split(" ")])].filter(Boolean).join(" ");
-            const grant = await enters({ ...g, scope: more || null }, { name: s.name, mine: this.locked(s).mine ?? null, opens: this.o.opens, gone: stop.signal });
+            const grant = await enters({ ...g, scope: more || null }, { name: s.name, mine: known ?? null, opens: this.o.opens, gone: stop.signal });
             if (!now()) return;
-            this.lock(s, { grant });
-            is.more = "";
+            this.lock(s, { grant, ...(known ? { mine: known } : {}) });
+            Object.assign(is, { more: "", app: false });
             this.o.learns(id, { signs: true, since: Date.now() });
             await this.ask(id);
-        } catch (err) { if (now()) this.is(id, { ...(err instanceof Unknown ? { app: true } : {}), wrong: stop.signal.aborted ? null : { why: words(err), ...(err instanceof Shut || err instanceof Unknown ? { key: true as const } : {}) } }); } finally { if (now()) { is.stop = null; this.is(id, { busy: null }); } }
+            // (it has just let them in, and wants nothing of that now)
+            if (!is.stop && !is.wrong && !this.locked(this.get(id)).grant) this.is(id, { wrong: { why: "You signed in, and it doesn't accept what that gave.", sign: true } });
+        } catch (err) { if (now()) { if (stop.signal.aborted) this.is(id, { wrong: null }); else this.fails(id, err, err instanceof Unknown ? { app: true } : {}); } } finally { if (now()) { is.stop = null; this.is(id, { busy: null }); } }
     }
     /** Whatever it's at. */
     stop(id: string): void { const is = this.of(id); is.stop?.abort(); is.stop = null; this.is(id, { busy: null }); }
@@ -340,62 +402,81 @@ export class Servers {
         const s = this.get(id), is = this.of(id), n = ++is.n;
         if (s.at) return { far: true };
         try {
-            const starts = { ...startsAs(s.runs), env: environment(env, this.along(s)), cwd };
+            const { runs, with: more } = this.whole(s), starts = startsAs(runs, this.nowhere);
             // (one that's still there after a while works, whatever was wrong with it before)
             setTimeout(() => { if (is.n === n && !is.busy) this.is(id, { wrong: null }); }, 30_000).unref();
-            return starts;
-        } catch (err) { this.is(id, { wrong: { why: words(err), ...(err instanceof Shut ? { key: true as const } : {}) } }); throw err; }
+            return { ...starts, env: environment(env, more, starts.env), cwd };
+        } catch (err) { throw new Error(this.fails(id, err)); }
     }
     /** It ended right away. */
-    ended(id: string, code: number | null, last: string[]): void { if (!this.o.all().some((s) => s.id === id)) return; const is = this.of(id); is.n++; this.is(id, { wrong: { why: endedWith(code, last) } }); }
+    ended(id: string, code: number | null, last: string[]): void { if (!this.o.all().some((s) => s.id === id)) return; this.of(id).n++; this.fails(id, new Error(endedWith(code, last))); }
 
     /** What a program asks a server goes there, and what comes back goes to the program as it comes. */
     async pass(id: string, body: Buffer, headers: http.IncomingHttpHeaders, res: http.ServerResponse): Promise<void> {
-        let q: Json = {}, told = false, still: NodeJS.Timeout | undefined, soon: NodeJS.Timeout | undefined;
+        let q: Json = {}, told = false, from: http.IncomingMessage | null = null, streams = false, still: NodeJS.Timeout | undefined, soon: NodeJS.Timeout | undefined;
         try { q = obj(JSON.parse(body.toString("utf8"))); } catch { /* it says that itself */ }
         const s = this.o.all().find((x) => x.id === id && x.at), gone = new AbortController(), asks = q.id !== undefined && !!q.method, call = q.method === "tools/call";
+        const quiet = (): void => { clearInterval(still); clearTimeout(soon); };
         // (from then on, nobody asks the same again when Agorable isn't there any more: it may be done already)
-        const tell = (): void => { if (told || res.headersSent) return; told = true; res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" }); res.flushHeaders(); still = setInterval(() => res.write(": \n\n"), 20_000); };
-        const says = (m: unknown, status = 200): void => { if (res.destroyed || res.writableEnded) return; if (told) { res.end(`event: message\ndata: ${typeof m === "string" ? m.replace(/\r?\n/g, " ") : JSON.stringify(m)}\n\n`); return; } res.writeHead(status, { "content-type": "application/json" }); res.end(typeof m === "string" ? m : JSON.stringify(m)); };
+        const tell = (): void => { if (told || res.headersSent) return; told = streams = true; res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" }); res.flushHeaders(); still = setInterval(() => res.write(": \n\n"), 20_000); };
+        const says = (m: unknown, status = 200): void => {
+            quiet();
+            if (res.destroyed || res.writableEnded) return;
+            // (what came before may have stopped in the middle of a line)
+            if (streams) res.end(`${from ? "\n\n" : ""}event: message\ndata: ${JSON.stringify(m)}\n\n`); else if (res.headersSent) res.destroy(); else { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(m)); }
+        };
         // (what can't be helped is an answer, in words that an assistant can make something of. While it's only looked for what's there, it's
         // one that programs take for a moment that passes: they try that again)
-        const no = (why: string, later = false): void => { if (!asks) { if (!res.headersSent) res.statusCode = 202; res.end(); } else says({ jsonrpc: "2.0", id: q.id, error: { code: -32000, message: s ? `${s.name}: ${why}` : why } }, later && /^(initialize|server\/discover)$/.test(str(q.method)) ? 502 : 200); };
-        const left = (why: string): void => { no(why); gone.abort(); };
+        const no = (why: string, later = false): void => { if (!asks) { quiet(); if (!res.headersSent) res.statusCode = 202; res.end(); } else says({ jsonrpc: "2.0", id: q.id, error: { code: -32000, message: s ? `${s.name}: ${this.hides(s, why)}` : why } }, later && /^(initialize|server\/discover)$/.test(str(q.method)) ? 502 : 200); };
+        // (what was only looked for is asked again once there's somebody here, as long as no answer has begun)
+        const left = (): void => { from?.unpipe(res); if (call || asks && streams) no(call ? LEFT : "Agorable was restarted in the middle of that."); else if (streams) res.end(); else res.destroy(); gone.abort(); };
         if (!s) return no("You don't have that server any more.");
         this.open.add(left);
-        res.on("close", () => { this.open.delete(left); clearInterval(still); clearTimeout(soon); if (!res.writableEnded) gone.abort(); });
+        res.on("close", () => { this.open.delete(left); quiet(); if (!res.writableEnded) gone.abort(); });
         if (call && /text\/event-stream/.test(headers.accept ?? "")) soon = setTimeout(tell, SOON);
         const its = Object.fromEntries(Object.entries(headers).flatMap(([k, v]) => (v === undefined || /^(host|connection|keep-alive|transfer-encoding|content-length|expect|authorization|origin|cookie|accept-encoding|proxy-.*|upgrade|te|trailer)$/.test(k) ? [] : [[k, String(v)]])));
         for (let anew = false; ; anew = true) {
-            let r: http.IncomingMessage;
-            try { r = await sent(s.at, { headers: { ...its, ...await this.opens(s, anew) }, body, gone: gone.signal, once: call }); } catch (err) {
+            let r: http.IncomingMessage, at = s.at, signed = false;
+            try { const way = await this.opens(s, anew); ({ at, signed } = way); r = await sent(at, { headers: { ...its, ...way.headers }, body, gone: gone.signal, once: call }); } catch (err) {
                 if (gone.signal.aborted) return;
-                const over = err instanceof Over, why = over ? SIGN : err instanceof Shut ? `${words(err)} ${KEY}` : unreachable(s.at, err);
-                this.is(id, { wrong: { why: over ? "You have to sign in again." : err instanceof Shut ? words(err) : why, ...(err instanceof Shut ? { key: true as const } : {}) } });
-                return no(why, !over && !(err instanceof Shut));
+                const over = err instanceof Over, why = this.fails(id, over ? new Error("You have to sign in again.") : err instanceof Shut ? err : new Error(unreachable(at, err)));
+                return no(over ? SIGN : err instanceof Shut ? `${why} ${KEY}` : why, !over && !(err instanceof Shut));
             }
-            const status = r.statusCode ?? 500, { error, scope } = challenge(r.headers["www-authenticate"]);
-            if (status === 401 && !anew && this.locked(s).grant?.refresh) { r.resume(); continue; }
-            if (status === 401 || status === 403 && error === "insufficient_scope") {
+            const status = r.statusCode ?? 500, { error, scope } = challenge(r.headers["www-authenticate"]), is = this.of(id);
+            if (status === 401 && !anew && signed && this.locked(s).grant?.refresh) { r.resume(); continue; }
+            if (status === 403 && error === "insufficient_scope") {
                 r.resume();
-                if (status === 403) { this.of(id).more = [this.locked(s).grant?.scope, scope].filter(Boolean).join(" "); this.is(id, { wrong: { why: "It wants to be allowed more than you've agreed to. Sign in again for that." } }); return no(`For that, it wants to be allowed more than the user has agreed to. ${SIGN}`); }
-                try { this.o.learns(id, await this.shut(s, s.at, r.headers["www-authenticate"])); this.is(id, { wrong: null }); this.o.news(); return no(SIGN); } catch (err) { this.is(id, { wrong: { why: words(err), ...(err instanceof Shut ? { key: true as const } : {}) } }); return no(`${words(err)} ${KEY}`); }
+                if (!signed) return no("The key that the user has given it isn't allowed to do that.");
+                is.more = [this.locked(s).grant?.scope, scope].filter(Boolean).join(" ");
+                this.is(id, { wrong: { why: "It was asked for something that you haven't agreed to. If you want that, sign in again.", sign: true } });
+                return no("The user hasn't agreed to that. If they want it: in Agorable, in Settings under MCP servers, they can sign in there again.");
             }
-            clearTimeout(soon);
-            if (status < 400) this.is(id, this.of(id).busy ? {} : { wrong: null });
+            if (status === 401) {
+                r.resume();
+                try { this.o.learns(id, await this.shut(s, at, r.headers["www-authenticate"])); this.is(id, { wrong: null }); this.o.news(); return no(SIGN); } catch (err) { return no(`${this.fails(id, err)} ${KEY}`); }
+            }
+            quiet();
+            // (what it wants to be allowed is still to be seen, whatever else works)
+            if (status < 400 && !is.busy && !is.more) this.is(id, { wrong: null });
+            const comes = status < 400 && /text\/event-stream/.test(r.headers["content-type"] ?? "");
             if (!told) {
                 res.writeHead(status, Object.fromEntries(Object.entries(r.headers).filter(([k, v]) => v !== undefined && !/^(connection|keep-alive|transfer-encoding|set-cookie|www-authenticate|strict-transport-security|alt-svc|proxy-.*|trailer|upgrade)$/.test(k))));
                 res.flushHeaders();
-                r.on("error", () => res.destroy()).pipe(res);
-                return;
             }
-            clearInterval(still);
-            if (status < 400 && /text\/event-stream/.test(r.headers["content-type"] ?? "")) { r.on("error", () => res.destroy()).pipe(res); return; }
+            if (!told || comes) { from = r; streams = comes; r.on("error", () => { if (!res.writableEnded) res.destroy(); }).pipe(res); return; }
             const text = await whole(r, LARGE);
-            return /^\s*\{[\s\S]*"jsonrpc"/.test(text) ? says(text) : no(`It says no (${status})${reason(text) ? `: ${reason(text)}` : "."}`);
+            let m: Json;
+            try { m = obj(JSON.parse(text)); } catch { m = {}; }
+            // (one that was asleep doesn't know any more who's asking, and that's all it says)
+            if (status === 404 && headers["mcp-session-id"]) return no("It had gone to sleep, and didn't do that. Ask for it again.");
+            return m.jsonrpc ? says({ ...m, id: q.id }) : no(`It says no (${status})${reason(text) ? `: ${reason(text)}` : "."}`);
         }
     }
     /** Agorable goes, and nobody will hear any more what comes back. */
-    close(): void { for (const is of this.states.values()) is.stop?.abort(); for (const left of [...this.open]) left("Agorable was restarted in the middle of that. It may have been done all the same: see whether it was before you ask for it again."); }
+    close(): void {
+        for (const is of this.states.values()) is.stop?.abort();
+        for (const left of [...this.open]) try { left(); } catch { /* nobody's there to hear it */ }
+    }
 }
+const LEFT = "Agorable was restarted in the middle of that. It may have been done all the same: see whether it was before you ask for it again.";
 const SIGN = "Nobody's signed in there. Tell the user: they can do that in Agorable, in Settings under MCP servers.", KEY = "Tell the user: that's in Agorable, in Settings under MCP servers. Never ask them for a key yourself.";

@@ -12,7 +12,7 @@ import { BODIES, freshBody } from "../shared/looks.ts";
 import type { Bodies } from "../shared/looks.ts";
 import { moodOf, MOODS } from "../shared/moods.ts";
 import { bare, called, isMeant } from "../shared/names.ts";
-import { fits, isAddress, nameOf, split } from "../shared/mcp.ts";
+import { apart, fits, gaps, isAddress, nameOf, settled, split } from "../shared/mcp.ts";
 import { kept, reads } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { isTime, lastDue } from "../shared/times.ts";
@@ -49,7 +49,7 @@ import { givenIn, idOf, served, Servers, thereIn } from "./servers.ts";
 import { isGone, ONCE_MORE, pace, Session } from "./session.ts";
 import type { Again, Doors, Kept, Letter } from "./session.ts";
 import { SigningIn } from "./signing.ts";
-import { forNow, Shut, Sources } from "./sources.ts";
+import { isOverheard, forNow, Shut, Sources } from "./sources.ts";
 import type { Keys } from "./sources.ts";
 import type { Hello, Terminals } from "./terminals.ts";
 import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
@@ -164,7 +164,7 @@ export class Agora {
         const keys = o.keys ?? forNow();
         this.sources = new Sources({ added: () => this.kept.sources, used: () => this.kept.providers, room: () => this.kept.room, keys, can: () => this.found.flatMap((f) => { const asks = f.version === null ? undefined : this.o.harnesses.find((h) => h.info.id === f.id)?.asks; return asks ? [{ id: f.id, asks }] : []; }) });
         this.servers = new Servers({
-            all: () => this.kept.servers, keys, opens: (url) => this.o.opens?.(url), scratch: this.home.scratch, news: () => this.noteServers(),
+            all: () => this.kept.servers, keys, opens: (url) => this.o.opens?.(url), run: this.home.run, news: () => this.noteServers(),
             learns: (id, is) => { this.set({ servers: this.kept.servers.map((s) => (s.id === id ? { ...s, ...is } : s)) }); },
         });
         this.server = new Server((key) => {
@@ -457,20 +457,27 @@ export class Agora {
         return {
             pass: (id, body, headers, res) => { let has = id; try { has = its(id); } catch { has = ""; } return this.servers.pass(has, body, headers, res); },
             helps: (id, what, body) => {
+                try { its(id); } catch (err) { return { wrong: err instanceof Error ? err.message : String(err) }; }
                 if (what === "ended") return this.servers.ended(id, typeof body.code === "number" ? body.code : null, Array.isArray(body.last) ? body.last.map(String) : []);
-                try { return this.servers.starts(its(id), { cwd: s.up.cwd ?? this.home.scratch, env: this.all.get(s.who.id)?.env ?? {} }); } catch (err) { return { wrong: err instanceof Error ? err.message : String(err) }; }
+                try { return this.servers.starts(id, { cwd: s.up.cwd ?? this.home.scratch, env: this.all.get(s.who.id)?.env ?? {} }); } catch (err) { return { wrong: err instanceof Error ? err.message : String(err) }; }
             },
         };
     }
     /** One more, or another one than it was. typed: what it needs that nobody is to see, by name: only those that are new. mine: an app that
      *  the user has made by hand at a service that wants that. */
     keepServer({ id, name, at, runs, with: more, fresh, chats }: Pick<McpServer, "name" | "at" | "runs" | "with" | "fresh" | "chats"> & { id: string | null }, typed: Record<string, string> = {}, mine: { id: string; secret: string } | null = null): string {
-        const all = this.kept.servers, was = all.find((s) => s.id === id) ?? null, is = { at: at.trim(), runs: runs.trim() };
-        if (!is.at === !is.runs) throw new Error("A server has an address, or a command that starts it.");
-        if (is.at && !isAddress(is.at)) throw new Error("That isn't an address. It looks like https://mcp.linear.app/mcp.");
-        const with_ = Object.fromEntries(Object.entries(more).map(([k, v]) => { const fit = fits(k, v ?? "", !!is.at); return [k, v === null ? v : fit]; })), keys = Object.fromEntries(Object.entries(typed).map(([k, v]) => [k, fits(k, v, !!is.at)]));
+        const all = this.kept.servers, was = all.find((s) => s.id === id) ?? null, said = { at: at.trim(), runs: runs.trim() };
+        if (!said.at === !said.runs) throw new Error("A server has an address, or a command that starts it.");
+        if (said.at && !isAddress(said.at)) throw new Error("That isn't an address. It looks like https://mcp.linear.app/mcp.");
+        // (one that they've typed right into it is locked up like the others. What they've said isn't one stays as it is, and what had its place in
+        // there goes nowhere else)
+        const old = was ? gaps(was).filter((k) => !gaps(said).includes(k)) : [], its = Object.fromEntries(Object.entries(more).filter(([k]) => !old.includes(k)));
+        const out = was?.at === said.at && was.runs === said.runs ? { ...said, with: {} } : apart({ name: "", ...said, with: Object.fromEntries(Object.entries(its).map(([k, v]) => [k, v ?? ""])) }), found = Object.entries(out.with).filter(([k]) => !(k in its));
+        const given = { ...typed, ...Object.fromEntries(found.filter(([, v]) => v)) }, is = settled({ at: out.at, runs: out.runs, with: { ...its, ...Object.fromEntries(found.map(([k]) => [k, null])) } });
+        const with_ = Object.fromEntries(Object.entries(is.with).map(([k, v]) => { const fit = fits(k, v ?? "", !!is.at); return [k, v === null ? v : fit]; })), keys = Object.fromEntries(Object.entries(given).map(([k, v]) => [k, fits(k, v, !!is.at)]));
+        if (isOverheard(is.at) && Object.values(with_).includes(null)) throw new Error("Without https, anybody on the way could read that key.");
         const called = name.trim() || nameOf(is) || "Server", moved = !was || was.at !== is.at || was.runs !== is.runs, another = moved || !!mine || Object.values(keys).some((v) => v.trim()) || JSON.stringify(was.with) !== JSON.stringify(with_), keyed = Object.keys(with_).some((k) => /^authorization$/i.test(k));
-        const s: McpServer = { id: was?.id ?? idOf(called, all), name: called, ...is, with: with_, fresh, chats, tools: another ? null : was.tools, signs: !moved && !keyed && was.signs, since: another ? Date.now() : was.since };
+        const s: McpServer = { id: was?.id ?? idOf(called, all), name: called, at: is.at, runs: is.runs, with: with_, fresh, chats, tools: another ? null : was.tools, signs: !moved && !keyed && was.signs, since: another ? Date.now() : was.since };
         this.servers.keep(s, keys, mine, was);
         this.set({ servers: was ? all.map((o) => (o === was ? s : o)) : [...all, s] });
         if (another) void this.servers.ask(s.id);

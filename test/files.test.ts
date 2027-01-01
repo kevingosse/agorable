@@ -105,7 +105,14 @@ test("Claude Code: rules, and the question about a folder", () => {
     assert.deepEqual(claude.gate(`● Done.\n\n${rule_}\n  Resume this conversation?\n\n  It would use about 12% of your limit.\n\n  ❯ 1. Resume\n       Keep working in it\n\n    2. Start a new conversation\n\n  Enter to confirm · Esc to cancel`),
         { what: "other", detail: "Resume this conversation?\n\nIt would use about 12% of your limit.", options: ["Resume", "Start a new conversation"], at: 0 });
     assert.deepEqual(claude.gate(` 2 new servers found\n Pick those you want.\n   Use this one\n ❯ Use all of them\n   None\n\n enter to select`)?.options, ["Use this one", "Use all of them", "None"]);
+    // the servers that somebody has put into the folder (as they were in Claude Code 2.1.358)
+    const may = "  MCP servers may execute code or access system resources. All tool calls require approval. Learn more in\n  the MCP documentation.", one = `\n${rule_}\n  New MCP server found in this project: its1\n\n${may}\n\n    Use this MCP server\n    Use this and all future MCP servers in this project\n  ❯ Continue without using this MCP server\n\n  enter to confirm · esc to reject`;
+    const many = (at: number): string => `\n${rule_}\n  3 new MCP servers found in this project\n  Select any you wish to enable.\n\n${may}\n\n${["[√] its1", "[ ] its2", "[√] its3", "   Enable selected"].map((o, i) => `  ${i === at ? "❯" : " "} ${o}`).join("\n")}\n\n  space to select · esc to reject all`, all = ["[√] its1", "[ ] its2", "[√] its3", "Enable selected"];
+    assert.deepEqual([claude.gate(one)].map((g) => [g?.what, g?.told, g?.at, g?.options]), [["trust", true, 2, ["Use this MCP server", "Use this and all future MCP servers in this project", "Continue without using this MCP server"]]]);
+    assert.deepEqual([0, 3].map((at) => claude.gate(many(at))).map((g) => [g?.what, g?.told, g?.at, g?.options]), [["trust", true, 0, all], ["trust", true, 3, all]]);
+    assert.match(claude.gate(many(1))!.detail, /^3 new MCP servers found in this project\nSelect any you wish to enable\.\n\nMCP servers may execute code/);
     // what's in the box, or in what was said, isn't a question
+    assert.equal(claude.gate(`● ${one.trim()}\n\n${rule_}\n❯ \n${rule_}\n  ? for shortcuts`), null);
     assert.equal(claude.gate(`● It looks like this:\n\n  ❯ 1. Yes\n    2. No\n\n  Enter to confirm\n\n${rule_}\n❯ \n${rule_}\n  ? for shortcuts`), null);
     assert.equal(claude.gate(`● Press enter to confirm, then:\n  ❯ one\n    two\n\n${rule_}\n❯ \n${rule_}\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt`), null);
 });
