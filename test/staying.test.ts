@@ -9,10 +9,11 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { suite, test } from "node:test";
+import { keeper } from "../src/core/keeper.ts";
 import { KEPT } from "../src/core/session.ts";
-import { Terminals } from "../src/core/terminals.ts";
+import { SPEAKS, Terminals } from "../src/core/terminals.ts";
 import { crashing } from "./crashing.ts";
-import { agora, keeperWith, port, runs, until } from "./help.ts";
+import { agora, folder, keeperWith, port, runs, until } from "./help.ts";
 
 /** How often its program was started. */
 const starts = (t: Awaited<ReturnType<typeof agora>>, name: string): number => t.entries(name).filter((e) => e.args).length;
@@ -206,6 +207,18 @@ test("when the process that holds them ends, they can all go on where they were,
     u.a.write(boo, "!say Still here.");
     await until(() => u.lines(boo).at(-1)!.text === "Still here.");
     assert.deepEqual([starts(u, "Boo"), door(u.home)], [2, url]);
+});
+
+test("what's cut off when that process ends is no message, and no trouble either", async () => {
+    const home = folder(), file = path.join(home, "keeper.json"), at = process.platform === "win32" ? `\\\\.\\pipe\\agorable-test-${process.pid}-torn` : path.join(home, "torn.sock");
+    const hello = { t: "hello", speaks: SPEAKS, made: "it", pid: 0, url: "", open: [], notes: {} }, server = net.createServer((s) => s.on("error", () => {}).once("data", () => s.end(`${JSON.stringify(hello)}\n{"t":"trouble","text":"half of i`)));
+    await new Promise<void>((done) => server.listen(at, done));
+    fs.writeFileSync(file, JSON.stringify({ at, secret: "s", made: "it" }));
+    const told: string[] = [], way = keeper({ file, made: "it", start: () => Promise.reject(new Error("There is one.")), trouble: (what) => told.push(what) });
+    let over = false;
+    way.lost(() => { over = true; });
+    try { await until(() => over); } finally { server.close(); }
+    assert.deepEqual(told, ["The process that holds the terminals ended by itself."]);
 });
 
 test("a program that hasn't asked anything for a while is still heard", async () => {

@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { bySize } from "../src/core/running.ts";
+import { byLine, bySize } from "../src/core/running.ts";
 import { Terminals } from "../src/core/terminals.ts";
 import type { FromHost, Port } from "../src/core/terminals.ts";
 import { bare } from "../src/host/bare.ts";
@@ -135,6 +135,28 @@ for (const sized of [undefined, true] as const) test(`one without a terminal goe
     await until(() => two.over);
     assert.deepEqual([two.over, runs(pid)], [[3, undefined], false]);
 }));
+
+test("what comes line by line: in whatever pieces, however long one is, and also when something goes wrong with another one", async () => {
+    const told = ["one", "é — 🍰", `${"x".repeat(30_000)}é`, "  two"], all = Buffer.from(`${told.join("\n")}\r\n\n \nthe rest`);
+    const heard = async (pieces: Buffer[], ...rest: [((l: string) => void)?]): Promise<string[]> => { const s = new PassThrough(), got: string[] = [], over = new Promise((r) => s.on("end", r)); byLine(s, (l) => got.push(l), ...rest); for (const p of pieces) { s.write(p); await new Promise(setImmediate); } s.end(); await over; return got; };
+    for (const n of [1, 7, 4096, all.length]) assert.deepEqual(await heard(Array.from({ length: Math.ceil(all.length / n) }, (_, i) => all.subarray(i * n, (i + 1) * n))), [...told, "the rest"], String(n));
+    const rest: string[] = [];
+    assert.deepEqual([await heard([all], (l) => rest.push(l)), rest], [told, ["the rest"]]);
+    // (60 MB: if all that's there was looked through again with each piece, that would take many seconds of what it has to think with)
+    const s = new PassThrough(), piece = Buffer.alloc(65_536, "x");
+    let long = 0;
+    byLine(s, (l) => { long = l.length; });
+    await new Promise(setImmediate);
+    const began = process.cpuUsage();
+    for (let i = 0; i < 960; i++) s.write(piece);
+    s.write("\n");
+    const { user, system } = process.cpuUsage(began);
+    assert.equal(long, 960 * 65_536);
+    assert.ok(user + system < 2_000_000, `${Math.round((user + system) / 1000)} ms`);
+    const js = `import { PassThrough } from "node:stream"; import { byLine, bySize } from ${JSON.stringify(new URL("../src/core/running.ts", import.meta.url).href)}; const of = (m) => "Content-Length: " + m.length + "\\r\\n\\r\\n" + m, all = ["one", "two", "three"];
+        process.on("uncaughtException", (err) => console.log(err.message)); for (const [by, m] of [[byLine, (l) => l + "\\n"], [bySize, of]]) { const s = new PassThrough(); by(s, (l) => { if (l === "two") throw new Error("Two is wrong."); console.log(l); }); s.write(all.map(m).join("")); s.end(m("four")); }`;
+    assert.deepEqual(execFileSync(process.execPath, ["--input-type=module", "-e", js], { encoding: "utf8" }).trim().split(/\r?\n/).sort(), ["Two is wrong.", "Two is wrong.", "four", "four", "one", "one", "three", "three"]);
+});
 
 test("one that says how long each message is: whatever is in them, and in whatever pieces they come", async () => {
     const of = (...all: string[]): Buffer => Buffer.concat(all.map((m) => Buffer.from(`Content-Length: ${Buffer.byteLength(m)}\r\n\r\n${m}`))), told = ["one", "two\n\r\n\r\nlines", "é — 🍰", `${"x".repeat(30_000)}é`, "Content-Length: 5\r\n\r\nin there"], all = of(...told);

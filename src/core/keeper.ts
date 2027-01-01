@@ -63,7 +63,8 @@ function met(door: Door, hear: (m: FromHost) => void, gone: () => void): Promise
             const m = JSON.parse(line) as FromHost;
             if (!hello) { if (m.t !== "hello") return; hello = m; clearTimeout(late); done({ s, hello }); }
             hear(m);
-        });
+        // (it ended while it was saying something)
+        }, () => {});
     });
 }
 

@@ -117,11 +117,20 @@ export const hookCommand = (bin: string, event: string): string => (WINDOWS ? `a
 
 // ---------- one that's spoken to on its input and its output ----------
 
-/** Each line that comes from there, as soon as all of it is there. */
-export function byLine(from: NodeJS.ReadableStream, each: (line: string) => void): void {
-    let text = "";
+/** Tells of one of them. (What goes wrong with it is no reason to lose those that came along with it: they may be about somebody else) */
+const tell = (each: (message: string) => void, message: string): void => { try { each(message); } catch (err) { setImmediate(() => { throw err; }); } };
+/** Each line that comes from there, as soon as all of it is there. rest: what's told of what comes after the last of them. (Where every
+ *  message is a line, it was cut off, and it's none) */
+export function byLine(from: NodeJS.ReadableStream, each: (line: string) => void, rest = each): void {
+    // (a long one comes in many pieces, and they're only put together once all of them are there)
+    let parts: string[] = [];
     from.setEncoding("utf8");
-    from.on("data", (d: string) => { text += d; const all = text.split("\n"); text = all.pop()!; for (const l of all) if (l.trim()) each(l.trimEnd()); }).on("end", () => { if (text.trim()) each(text.trimEnd()); });
+    from.on("data", (d: string) => {
+        const all = d.split("\n"), last = all.pop()!;
+        if (all.length) { all[0] = parts.join("") + all[0]; parts = []; }
+        if (last) parts.push(last);
+        for (const l of all) if (l.trim()) tell(each, l.trimEnd());
+    }).on("end", () => { const l = parts.join("").trimEnd(); if (l) tell(rest, l); });
 }
 /** The same for one that puts the length of each message in front of it, as the servers of editors do. */
 export function bySize(from: NodeJS.ReadableStream, each: (message: string) => void): void {
@@ -129,20 +138,19 @@ export function bySize(from: NodeJS.ReadableStream, each: (message: string) => v
     from.on("data", (d: Buffer) => {
         parts.push(d);
         has += d.length;
-        // (a long one comes in many pieces, and they're only put together once all of them are there)
-        if (has < needs) return;
+        if (has < needs) return;   // (see byLine)
         let got = Buffer.concat(parts);
         needs = 0;
         for (let head; (head = got.indexOf("\r\n\r\n")) >= 0;) {
             const end = head + 4 + (Number(/content-length: *(\d+)/i.exec(got.toString("latin1", 0, head))?.[1]) || 0);
             if (got.length < end) { needs = end; break; }
-            if (end > head + 4) each(got.toString("utf8", head + 4, end));
+            if (end > head + 4) tell(each, got.toString("utf8", head + 4, end));
             got = got.subarray(end);
         }
         parts = [got];
         has = got.length;
     // (what's left is no message: it may say why it has ended)
-    }).on("end", () => { for (const l of Buffer.concat(parts).toString().split("\n")) if (l.trim()) each(l.trimEnd()); });
+    }).on("end", () => { for (const l of Buffer.concat(parts).toString().split("\n")) if (l.trim()) tell(each, l.trimEnd()); });
 }
 /** What a line of a log begins with: when that was, and how bad it is. */
 const LOGGED = /^\s*\d{4}-\d\d-\d\dT[\d:.]+Z?\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+/;

@@ -167,7 +167,8 @@ const ways = net.createServer((s) => {
         if (m?.t !== "hello" || m.secret !== door.secret) { s.destroy(); return; }
         known = true;
         here(s);
-    });
+    // (so did Agorable)
+    }, () => {});
 });
 
 const listen = (port: number): Promise<void> => new Promise((done, fail) => { server.once("error", fail).listen(port, "127.0.0.1", () => { server.off("error", fail); done(); }); });
