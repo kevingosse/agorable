@@ -68,7 +68,7 @@ test("a picture opens in the window, as large as it fits, and from there in the 
         await shows(3000, 1000);
         // All of it, and as wide as the window lets it be. What's behind can't be reached meanwhile.
         const room = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })), fits = await box();
-        assert.ok(Math.abs(fits.width / fits.height - 3) < 0.02 && fits.x > 0 && fits.x < 40 && fits.x + fits.width < room.width && fits.y > 40 && fits.y + fits.height < room.height - 50, JSON.stringify([fits, room]));
+        assert.ok(Math.abs(fits.width / fits.height - 3) < 0.02 && fits.x > 58 && fits.x < 90 && fits.x + fits.width < room.width && fits.y > 40 && fits.y + fits.height < room.height - 50, JSON.stringify([fits, room]));
         assert.ok(await page.evaluate(() => document.querySelector<HTMLElement>(".window")!.inert));
         // Twice as large, and what was clicked is still under the mouse. Then it's moved.
         const at = { x: fits.x + fits.width * 0.75, y: fits.y + fits.height / 2 };

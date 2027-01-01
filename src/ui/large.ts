@@ -15,14 +15,16 @@ export const close = (): void => open?.end();
 /** There's room for it somewhere else now. */
 export const place = (): void => open?.place();
 
-/** all: those it came with. The arrow keys go from one to the next. */
+/** all: those it came with. The arrows at its sides go from one to the next, and so do those on the keyboard. */
 export function large(file: string, all: string[] = [file], reach: (() => Reach) | null = null): void {
     close();
     // (from a picture that was clicked, one goes on writing. With the keyboard, one goes on from there)
     const on = document.activeElement as HTMLElement | null, from = on?.matches(":focus-visible") ? on : document.querySelector<HTMLElement>(".composer textarea") ?? on, behind = document.querySelector<HTMLElement>(".window"), was = !!behind?.inert;
     let at = Math.max(0, all.indexOf(file)), img: HTMLImageElement | null = null, twice = false, moved = false;
-    const room = h("div.large-room"), does = h("div.large-does", all.length > 1 ? [button("Previous", "left", () => go(-1)), button("Next", "right", () => go(1))] : null, button("Open outside of Agorable", "out", out), button("Close", "close", end));
-    const card = h("div.large-card", room, does), el = h("div.large", { class: reach ? "beside" : "", role: "dialog", "aria-modal": String(!reach), tabindex: "-1", onclick: (e: Event) => { if (!(e.target as Element).closest("img, .large-does")) end(); } }, card);
+    const turns = all.length > 1 ? [button("Previous", "left", () => go(-1)), button("Next", "right", () => go(1))] : [], nth = h("span.large-nth");
+    // (where there's no room at its sides, they're below it with the others)
+    const room = h("div.large-room"), does = h("div.large-does", reach ? turns : null, turns.length ? nth : null, button("Open outside of Agorable", "out", out), button("Close", "close", end));
+    const card = h("div.large-card", room, does), el = h("div.large", { class: [reach ? "beside" : "", turns.length ? "many" : ""].join(" ").trim(), role: "dialog", "aria-modal": String(!reach), tabindex: "-1", onclick: (e: Event) => { if (!(e.target as Element).closest("img, .large-does, .icon-btn")) end(); } }, reach ? null : turns[0], card, reach ? null : turns[1]);
 
     /** As large as it fits, but no larger than it is by itself (a drawing made of lines has no size of its own). */
     function fit(): void {
@@ -46,9 +48,10 @@ export function large(file: string, all: string[] = [file], reach: (() => Reach)
     function draw(): void {
         const is = all[at]!, name = is.split(/[\\/]/).pop()!, next = h("img", { role: "button", tabindex: "0", draggable: "false", alt: name, src: `/picture?path=${encodeURIComponent(is)}` }) as HTMLImageElement, still = (): boolean => open === mine && all[at] === is;
         el.setAttribute("aria-label", all.length > 1 ? `${name}, ${at + 1} of ${all.length}` : name);
+        nth.textContent = `${at + 1} / ${all.length}`;
         next.decode().then(() => {
             if (!still()) return;
-            const keys = !does.contains(document.activeElement);
+            const keys = !document.activeElement?.closest(".large .icon-btn");
             twice = false;
             el.classList.remove("twice");
             room.replaceChildren(img = next);
