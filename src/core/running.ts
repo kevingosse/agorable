@@ -382,6 +382,58 @@ export function really(file: string): string {
     const there = really(up);
     return there && path.join(there, path.basename(at));
 }
+/** Whether a name is one of those that are meant with a "*" or a "?" in them. (However many there are, this doesn't take long) */
+function fits(name: string, like: string): boolean {
+    let n = 0, l = 0, star = -1, from = 0;
+    while (n < name.length) {
+        if (like[l] === "*") { star = l++; from = n; } else if (like[l] === "?" || like[l] === name[n]) { l++; n++; } else if (star >= 0) { l = star + 1; n = ++from; } else return false;
+    }
+    while (like[l] === "*") l++;
+    return l === like.length;
+}
+/** One letter out of several, and what else may be in a name in some shells and isn't read here: then the rest may be anything. */
+const ONE = /\[[!^]?[^[\]!^][^[\]]*\]/g, MORE = WINDOWS ? /\[[\s\S]*/ : /[[(][\s\S]*/;
+/** All that a word in a command may be the name of, seen from a folder, as far as there's anything by that name. With a "*" in it, or
+ *  something like that, it's whatever fits. Of those that are in one folder there's only that folder, and the links among them. Null:
+ *  that can't be known, or not by then. */
+export function meant(word: string, from: string, until = Infinity): string[] | null {
+    // (on Windows, "link/.." is where that link is. Elsewhere it's next to where that leads)
+    const at = WINDOWS ? path.resolve(from, word) : path.isAbsolute(word) ? word : `${from}/${word}`, { root } = path.parse(at), parts = at.slice(root.length).split(WINDOWS ? "\\" : "/"), up = (d: string): string => path.dirname(really(d) || d);
+    // (looking for something on another computer already tells that one who's asking. And "**" goes further down in some shells)
+    if (WINDOWS ? at.startsWith("\\\\") && root !== path.parse(from).root || /^[\\/]\?/.test(word) : word.includes("**")) return null;
+    let all = [root];
+    for (const [i, part] of parts.entries()) {
+        // (Windows doesn't look at dots behind a name)
+        const name = WINDOWS ? part.replace(/(?<=[^. ])[. ]+$/, "") : part, like = name.replace(ONE, "?").replace(MORE, "*").toLowerCase(), last = i === parts.length - 1;
+        if (!/[*?]/.test(like)) { all = [...new Set(all.map((d) => (name === ".." ? up(d) : path.join(d, name))))]; continue; }
+        all = [...new Set(all.flatMap((d) => {
+            let its: fs.Dirent[] = [];
+            try { its = Date.now() > until ? [] : fs.readdirSync(d, { withFileTypes: true }).filter((e) => fits(e.name.toLowerCase(), like)); } catch { /* then there's nothing in there */ }
+            return [path.join(d, name), ...(last && its.length ? [d] : []), ...(!WINDOWS && like.startsWith(".") && fits("..", like) ? [up(d)] : []), ...its.filter((e) => e.isSymbolicLink() || !last && e.isDirectory()).map((e) => path.join(d, e.name))];
+        }))];
+        if (all.length > 200 || Date.now() > until) return null;
+    }
+    return all.filter((f) => { try { return !!fs.lstatSync(f, { throwIfNoEntry: false }); } catch { return false; } });
+}
+/** Whether one may end up where it may not, when it goes through all of these folders and wherever the links in there lead. If there's too much
+ *  of that to know it soon, it may. */
+export async function leadsOut(folders: string[], may: (file: string) => boolean, ms = 3000): Promise<boolean> {
+    const until = Date.now() + ms, left = [...new Set(folders)], all = left.map(itself);
+    while (left.length) {
+        const found = await Promise.all(left.splice(0, 32).map(async (d) => Promise.all((await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() || e.isSymbolicLink()).map(async (e) => {
+            const at = path.join(d, e.name);
+            return { at, to: e.isSymbolicLink() ? await fs.promises.realpath(at).catch(() => "") : null };
+        }))));
+        for (const { at, to } of found.flat()) {
+            if (to && all.some((d) => to === d || within(to, d))) continue;
+            if (to !== null && (!to || all.length > 100 || !may(to))) return true;
+            left.push(to ?? at);
+            if (to) all.push(to);
+        }
+        if (Date.now() > until) return true;
+    }
+    return false;
+}
 /** All the names of these folders. Some programs work in the place that a link leads to, and a rule only says yes by the name that's in
  *  it. */
 export const names = (dirs: string[]): string[] => [...new Set(dirs.flatMap((d) => [d, really(d) || d]))];

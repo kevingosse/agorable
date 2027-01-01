@@ -28,7 +28,7 @@ import type { Around, Ears, Message } from "./acp.ts";
 import type { Behind, Harness, Joined, Link, Place, Report, Seen, Start } from "./harness.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
-import { all, around, asking, behind, besides, changing, cleanEnv, doing, isFree, isOrIn, locate, mayHold, names, obj, piped, printed, setupIn, short, signsIn, spoken, str, strays, there, WINDOWS, withEnv } from "./running.ts";
+import { all, around, asking, behind, besides, changing, cleanEnv, doing, isFree, isOrIn, leadsOut, locate, mayHold, meant, names, obj, piped, printed, setupIn, short, signsIn, spoken, str, strays, there, WINDOWS, withEnv } from "./running.ts";
 import type { Act, Change, Json } from "./running.ts";
 import { WITHOUT } from "./words.ts";
 
@@ -179,6 +179,9 @@ const LOOKS = /^(get-content|gc|cat|type|get-childitem|gci|ls|dir|get-item|gi|te
 const SIFTS = /^(select(-object|-string)?|sls|sort(-object)?|group(-object)?|measure(-object)?|where(-object)?|\?|get-unique|format-(table|list|wide)|f[tlw]|out-string|convert(from|to)-json|head|tail|wc|cut|tr|grep|rg|findstr)$/i;
 /** What git does with what's in the folder, and nothing else. (Some of the rest goes to another computer) */
 const IN_GIT = /^(status|diff|log|show|branch|tag|blame|reflog|stash|grep|ls-files|ls-tree|rev-parse|rev-list|merge-base|describe|shortlog|show-ref|for-each-ref|cat-file)( |$)|^remote( -v)?$/;
+/** What has some of them do more than that: start a program, write a file, or go by a list of names that's in one. (What begins with two dashes
+ *  can be cut short) */
+const MORE: Record<string, RegExp> = { rg: /^-([a-zA-Z]*z|-(pre|hos|sea))/, git: /^-(O|-(ou|op))/, wc: /^--f/, du: /^--f/, ...(WINDOWS ? {} : { sort: /^-([a-zA-Z\d.,]*[oT]|-(o|co|t|fil))/ }) };
 /** What takes a command somewhere else. Without a place, that isn't where it was (and it's told here as if it were). */
 const GOES = /^(cd|chdir|sl|set-location|pushd|push-location)$/i;
 /** What stands for something else, and only whatever runs the command knows for what. */
@@ -186,10 +189,32 @@ const STANDS = WINDOWS ? /[$`{}]|(?<![\w^@])~|:\/\// : /[$`{}\\]|(?<![\w^@])~|:\
 /** Whether a part of a command is one of those, word by word. given: it gets something from the part before it. Then it may take that for the
  *  name of a file, and nobody knows which one that would be. */
 function isKnown([name = "", ...words]: string[], given: boolean): boolean {
-    if (name !== "git" && words.some((w) => /^[\w.\\]{2,}:|%/.test(w))) return false;
+    if (name !== "git" && words.some((w) => /^[\w.\\]{2,}:|%/.test(w)) || words.some((w) => MORE[name.toLowerCase()]?.test(w))) return false;
     if (given || SIFTS.test(name)) return SIFTS.test(name);
-    return name === "git" ? IN_GIT.test(words.join(" ")) : LOOKS.test(name) || GOES.test(name) && words.length === 1 && /^[^-+]/.test(words[0]!);
+    return name === "git" ? IN_GIT.test(words.join(" ").replace(/^(--no-pager|-P) /, "")) : LOOKS.test(name) || GOES.test(name) && words.length === 1 && /^[^-+]/.test(words[0]!);
 }
+/** The folders where a part of a command goes wherever the links in there lead: from the one that it's run in, and from those that it names. at:
+ *  what there is by such a name. */
+function deepIn([name = "", ...words]: string[], from: string, at: (name: string) => string[]): string[] {
+    const has = (is: RegExp): boolean => words.some((w) => is.test(w)), lists = /^(get-childitem|gci|ls|dir)$/i.test(name);
+    let on = words.filter((w) => !w.startsWith("-")), deep = /^rg$/i.test(name) ? has(/^-([a-zA-Z]*L|-fol)/) : lists ? has(WINDOWS ? /^-fol/i : /^-([a-zA-Z]*[LH]|-de)/) : /^(grep|du)$/i.test(name) && has(/^-([a-zA-Z]*[RSLDH]|-de)/);
+    if (name === "git") {
+        // For git, a junction is a folder like any other, as long as it doesn't know what's in there. (With a ":" in front it's anywhere in its
+        // repository. And it compares folders that have nothing to do with one, without being told)
+        on = on.slice(1).map((w) => (/^:[/(]/.test(w) ? path.parse(from).root : w));
+        deep = has(/^-([a-z]*o|u(?!n)|-(unt|no-i|oth))/) || words.includes("diff") && on.filter((w) => at(w).length).length > 1;
+    } else if (lists && WINDOWS) {
+        // PowerShell also does when it looks for a name in all the folders of one. That's so as well when it's asked for something by its name,
+        // and that isn't there: then it's looked for from there on. (What comes after these options is no name)
+        on = words.filter((w, i) => !w.startsWith("-") && !/^-(i|ex|filt|dep|ea$|errora|at)/i.test(words[i - 1] ?? ""));
+        deep ||= has(/^-([rs]|dep)/i) && (has(/^-([in]|ex)/i) || on.some((w) => /[*?[]/.test(w) || !at(w).length));
+        on = on.map((w) => (at(w).length ? w : path.dirname(w)));
+    }
+    return deep ? [from, ...on.flatMap(at)] : [];
+}
+
+/** What of a word may be a name. There can be several in one, and what an option is given can be written right after it. */
+const bare = (word: string): string[] => [word, ...(word.includes(",") ? word.split(",") : [])].flatMap((w) => (!w.startsWith("-") ? [w] : w.startsWith("--") ? [w.slice(w.indexOf("=") + 1 || w.length)] : [...w.slice(0, 200)].map((_, i) => w.slice(i + 1))));
 
 /** What it's at while it tries something again, or does what one of its commands says. */
 const AGAIN = "again", COMMAND = "command";
@@ -201,7 +226,7 @@ const eventOf = (m: Message): Json => obj(m.params.event), byOf = (m: Message): 
 
 /** Everything that's said there, and heard, once it runs. */
 function speaks(x: It, { start, ears, at }: Now): { wire: Wire; link: Link; asks(what: string, params?: Json): Promise<Json>; sets(): Promise<Json>; waits(n: number): void; goesOn(asked: Message[]): void } {
-    const tell = (r: Report): void => { void ears.tell(r); }, { ask, drop } = questions(x, ears.tell), { cwd, own } = x.s, its = [own ?? cwd, cwd];
+    const tell = (r: Report): void => { void ears.tell(r); }, { ask, first, drop } = questions(x, ears.tell), { cwd, own } = x.s, its = [own ?? cwd, cwd];
     const asks = (what: string, params: Json = {}): Promise<Json> => wire.ask(`session.${what}`, { sessionId: x.talk, ...params });
     /** (When it's gone, that's told already) */
     const does = (what: string, params: Json = {}): void => { asks(what, params).catch(() => {}); };
@@ -372,12 +397,19 @@ function speaks(x: It, { start, ears, at }: Now): { wire: Wire; link: Link; asks
     const isFor = ({ writes, reads }: Pick<Told, "writes" | "reads">): "yes" | "no" | null => decided({ kind: writes.length ? "edit" : "read", input: {}, files: writes.length ? writes : reads, diffs: [] }, x.s);
     /** A command that only looks at something, where it may. It says that itself, and which files those could be. But it doesn't always know:
      *  a name may only come together while that runs, be one of many, or be about something else than a file. Then it isn't this, and neither
-     *  is what isn't known here. */
-    const looks = (is: Json): boolean => {
+     *  is what isn't known here. And it leaves some out (//./C:/x), so every word may be a name. What it is then are the folders where it goes
+     *  wherever links lead. */
+    const looks = (is: Json): string[] | null => {
         const text = str(is.fullCommandText), places = list(is.possiblePaths), parts = all(is.commandSegments), piped = text.replaceAll("||", "").includes("|");
-        if (is.readOnly !== true || is.hasWriteFileRedirection || is.hasParseErrors || all(is.possibleUrls).length || STANDS.test(text) || places.some((p) => /[*?[].*[\\/]/.test(p))) return false;
-        if (!parts.length || !parts.every((c, i) => c.workingDirectory && !c.hasUnboundExecutableContent && isKnown(list(c.staticTokens), piped && i > 0))) return false;
-        return isFor({ writes: [], reads: [...new Set([cwd, ...parts.map((c) => str(c.workingDirectory))])].flatMap((d) => [d, ...places.map((p) => path.resolve(d, p))]) }) === "yes";
+        if (is.readOnly !== true || is.hasWriteFileRedirection || is.hasParseErrors || all(is.possibleUrls).length || STANDS.test(text)) return null;
+        if (!parts.length || !parts.every((c, i) => c.workingDirectory && !c.hasUnboundExecutableContent && isKnown(list(c.staticTokens), piped && i > 0))) return null;
+        const dirs = [...new Set([cwd, ...parts.map((c) => str(c.workingDirectory))])], until = Date.now() + 300, found = new Map<string, string[] | null>();
+        const at = (w: string, d: string): string[] => { const k = `${d}\n${w}`; if (!found.has(k)) found.set(k, Date.now() > until ? null : meant(w, d, until)); return found.get(k) ?? []; };
+        for (const w of new Set([...places, ...parts.flatMap((c) => list(c.staticTokens).slice(1)).flatMap(bare)])) for (const d of dirs) at(w, d);
+        const deep = parts.flatMap((c) => { const d = str(c.workingDirectory); return deepIn(list(c.staticTokens), d, (w) => at(w, d)); }), there = [...found.values()];
+        if (there.includes(null)) return null;
+        const reads = [...new Set([...dirs, ...dirs.flatMap((d) => places.map((p) => path.resolve(d, p))), ...there.flatMap((f) => f ?? [])])];
+        return reads.length <= 100 && isFor({ writes: [], reads }) === "yes" ? deep : null;
     };
     const wonders = async (m: Message): Promise<void> => {
         const by = byOf(m), d = obj(eventOf(m).data), is = obj(d.permissionRequest), shows = obj(d.promptRequest), id = str(is.toolCallId), { permissions } = x.s, judge = obj(d.assistedApprovalAssessment), judged = permissions === "auto";
@@ -391,7 +423,10 @@ function speaks(x: It, { start, ears, at }: Now): { wire: Wire; link: Link; asks
         // (somebody else's hook may want the user to be asked, and so may whoever looks after this computer)
         const must = shows.kind === "hook" || [is, shows].some((q) => q.managedApprovalRequired === true);
         // (it asks twice about a command with an address in it, and the user has seen all of it the first time)
-        if (!must && (said || c.said === "yes" || looks(is) || judged && judge.recommendation === "approve" && !writes.some((f) => strays(path.resolve(cwd, f), its)))) return yes();
+        if (!must && (said || c.said === "yes" || judged && judge.recommendation === "approve" && !writes.some((f) => strays(path.resolve(cwd, f), its)))) return yes();
+        const deep = must ? null : looks(is), out = deep?.length ? await first(m, leadsOut(deep, (f) => isFor({ writes: [], reads: [f] }) === "yes")) : !deep;
+        if (out === null) return;
+        if (!out) return yes();
         // What a yes can be for from now on, when that's no more than what the user can see.
         const ids = list(shows.commandIdentifiers), often = must ? null : permissions === "ask" && writes.length && writes.every((f) => isFree(path.resolve(cwd, f), [cwd])) ? {}
             : shows.kind === "commands" && shows.canOfferSessionApproval === true && ids.length ? { says: `Always allow ${short(ids.join(", "), 40)}`, approval: { kind: "commands", commandIdentifiers: ids } }

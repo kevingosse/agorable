@@ -401,7 +401,7 @@ export const answers = (o: Json | undefined): Json => ({ outcome: o ? { outcome:
 export const WHY: Record<string, string> = { max_tokens: "Its answer was too long, and was cut.", max_turn_requests: "It has done as much as it may in one go. Tell it to go on, if it should.", refusal: "The model it runs on won't answer that." };
 
 /** What it has asked, and the user hasn't answered yet. x.asked: the same, for the next Agorable. */
-export function questions(x: { asked: Message[] }, tell: Ears["tell"]): { ask(m: Message, about: Omit<Extract<Report, { is: "asks" }>, "is" | "reply">): Promise<"yes" | "no" | "always" | null>; drop(which?: (m: Message) => boolean): void } {
+export function questions(x: { asked: Message[] }, tell: Ears["tell"]): { ask(m: Message, about: Omit<Extract<Report, { is: "asks" }>, "is" | "reply">): Promise<"yes" | "no" | "always" | null>; first<T>(m: Message, finds: Promise<T>): Promise<T | null>; drop(which?: (m: Message) => boolean): void } {
     const open = new Map<Message, AbortController>(), over = (which: (m: Message) => boolean): void => { x.asked = x.asked.filter((m) => !which(m)); };
     return {
         // (null: nobody waits for an answer any more)
@@ -413,6 +413,13 @@ export function questions(x: { asked: Message[] }, tell: Ears["tell"]): { ask(m:
             open.delete(m);
             over((q) => q === m);
             return answer as "yes" | "no" | "always" | null;
+        },
+        /** What has to be known before the user is asked, if they are. (The same) */
+        async first(m, finds) {
+            x.asked = [...x.asked, m];
+            const found = await finds, waits = x.asked.includes(m);
+            over((q) => q === m);
+            return waits ? found : null;
         },
         drop(which = () => true) { over(which); for (const [m, gone] of open) if (which(m)) gone.abort(); },
     };

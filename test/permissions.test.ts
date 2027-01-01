@@ -9,8 +9,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { agora, folder, remove, until } from "./help.ts";
+import { linked } from "./others.ts";
 import { claude } from "../src/core/claude.ts";
-import { isFree, setupIn, strays, WINDOWS } from "../src/core/running.ts";
+import { isFree, leadsOut, meant, setupIn, strays, WINDOWS } from "../src/core/running.ts";
 import { pace } from "../src/core/session.ts";
 
 suite("permissions", { concurrency: 4 }, () => {
@@ -41,6 +42,35 @@ test("what programs go by is never written without a question, wherever it may w
     for (const f of [...set, "out/a.txt", ...setupIn("").map((f) => `${f}/a`)]) assert.deepEqual([isFree(at(f), [own]), strays(at(f), [own])], [false, true], f);
     assert.deepEqual([isFree(path.join(far, "a"), [own]), strays(path.join(far, "a"), [own])], [false, false], "it asks about others by itself");
     assert.ok(isFree(path.join(far, ".x", "a"), [own, path.join(far, ".x")]), "a folder may be hidden itself");
+});
+
+test("what a word in a command may be the name of is what a shell would take it for", () => {
+    const { real } = linked(), top = path.dirname(real), is = (word: string): string[] | null => meant(word, real)?.map((f) => path.relative(top, f).replaceAll("\\", "/")).sort() ?? null;
+    fs.mkdirSync(path.join(real, "sub"));
+    for (const f of ["real/near.txt", "real/sub/x", "other/x"]) fs.writeFileSync(path.join(top, f), "");
+    for (const [word, ...files] of [["near.txt", "real/near.txt"], ["", "real"], [".", "real"], ["far.txt"], ["sub//x", "real/sub/x"], ["../other/x", "other/x"], [path.join(top, "other"), "other"], ["/no/such/x"], ["out/x", "real/out/x"], ["nowhere", "real/nowhere"],
+        ["n*", "real", "real/nowhere"], ["near*", "real"], ["far*"], ["?ut", "real", "real/out"], ["*", "real", "real/nowhere", "real/out"], ["o*/x", "real/out/x"], ["*/x", "real/out/x", "real/sub/x"], ["s*/../../other/x", "other/x"], ["su[b]", "real"], ["[a-z]ut/x", "real/out/x"], ["[[:alpha:]]ut/x", "real/out/x", "real/sub/x"], ["[!]a]ut/x", "real/out/x", "real/sub/x"], ["su[", "real"], ["[a-z]+/x"], ["../o*", ""]] as [string, ...string[]][]) assert.deepEqual(is(word), files, word);
+    if (WINDOWS) {
+        for (const word of [`//./${real}`, `//?/${real}/near.txt`, `\\\\.\\${real}`, "\\??\\C:\\x", "//server/share/x"]) assert.equal(is(word), null, word);
+        assert.deepEqual(meant("near.txt", `\\\\?\\${real}`), [`\\\\?\\${real}\\near.txt`], "that's where it works, so there's nobody to tell");
+        assert.deepEqual([is("NEAR.TXT. "), is("out/../near.txt"), is(".*"), is("(out|sub)/x")], [["real/NEAR.TXT"], ["real/near.txt"], [], []]);
+    } else assert.deepEqual([is("out/../other/x"), is("out/../near.txt"), is(".*"), is("**/x"), is("(out|sub)/x")], [["other/x"], [], [""], null, ["real/out/x", "real/sub/x"]]);
+    // however many there are in one
+    fs.writeFileSync(path.join(real, "a".repeat(120)), "");
+    const from = Date.now();
+    assert.deepEqual([is(`${"*a".repeat(60)}b`), is("*a".repeat(60))], [[], ["real"]]);
+    assert.ok(Date.now() - from < 2000);
+});
+
+test("where links lead is found out all the way, or else they may lead anywhere", async () => {
+    const { real } = linked(), top = path.dirname(real), at = (...f: string[]): string => path.join(top, ...f), may = (f: string): boolean => f === at("other");
+    assert.equal(await leadsOut([real], may), true, "one that leads nowhere yet may lead anywhere");
+    fs.unlinkSync(at("real", "nowhere"));
+    fs.mkdirSync(at("other", "down"));
+    fs.symlinkSync(real, at("other", "down", "back"), "junction");
+    assert.deepEqual([await leadsOut([real], may), await leadsOut([real], () => false), await leadsOut([at("none")], may), await leadsOut([real], may, -1)], [false, true, false, true]);
+    fs.symlinkSync(top, at("other", "down", "up"), "junction");
+    assert.equal(await leadsOut([real], may), true, "it's in the place that the first one leads to");
 });
 
 test("Claude Code doesn't know what the others go by, so it's told to ask about that", async () => {

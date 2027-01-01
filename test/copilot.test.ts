@@ -170,16 +170,42 @@ test("one yes is for all that it asks about the same thing, but not for what som
     t.its("permission.completed", { requestId: "r5" });
     await until(() => !t.open.length);
     assert.deepEqual([t.told.slice(was).filter((r) => r.is === "asks").length, t.wrote.length], [1, 0]);
+    // (or not even while it's looked into)
+    const deep = (requestId: string): void => t.its("permission.requested", { requestId, permissionRequest: { readOnly: true, commandSegments: [{ staticTokens: ["rg", "-L", "x"], workingDirectory: t.start.cwd }] }, promptRequest: { kind: "commands", fullCommandText: "rg -L x" } });
+    deep("r6");
+    t.its("permission.completed", { requestId: "r6" });
+    deep("r7");
+    assert.deepEqual([(await t.answers({ success: true })).params.requestId, t.told.slice(was).filter((r) => r.is === "asks").length, t.wrote.length], ["r7", 1, 0]);
 });
 
 test("a command that only looks at something isn't asked about, when it's sure what that is", async () => {
-    const { real } = linked(), t = await asking({ cwd: real }), memory = path.join(t.start.own, "memory"), far = path.join(path.dirname(real), "other");
+    const { real } = linked(), t = await asking({ cwd: real }), memory = path.join(t.start.own, "memory"), far = path.join(path.dirname(real), "other"), windows = process.platform === "win32";
     /** What a real one says about such a command: where each of its parts is run, and with which words. (None: it can't tell) */
     const looks = async (run: string, possiblePaths: string[], parts: (string[] | null)[], { at = real, ...more }: { at?: string } & Said = {}): Promise<boolean> => (await t.asks("powershell", { command: run }, command(run, { readOnly: true, possiblePaths, possibleUrls: [], hasWriteFileRedirection: false, hasParseErrors: false, commandSegments: parts.map((staticTokens) => ({ staticTokens, hasUnboundExecutableContent: false, workingDirectory: at })), ...more }))).length === 1;
-    const one = (run: string, ...paths: string[]): [string, string[], string[][]] => [run, paths, [run.split(" ")]];
-    for (const [run, ...paths] of [["ls"], ["Get-Content near.txt", "near.txt"], ["git show HEAD:near.txt", "show"], ["git diff HEAD~1", "diff"], ["git log --format=%h", "log"], ["git remote -v", "remote"], ["gc near*", "near*"], [`ls ${memory}`, memory], ["cd .", "."]] as const) assert.ok(await looks(...one(run, ...paths)), run);
+    const one = (run: string, ...paths: string[]): [string, string[], string[][]] => [run, paths, [run.split(" ")]], secret = path.join(far, "x");
+    for (const f of [secret, path.join(real, "near.txt")]) fs.writeFileSync(f, "");
+    for (const [run, ...paths] of [["ls"], ["Get-Content near.txt", "near.txt"], ["git show HEAD:near.txt", "show"], ["git diff HEAD~1", "diff"], ["git log --format=%h", "log"], ["git remote -v", "remote"], ["gc near*", "near*"], ["gc */near.txt", "*/near.txt"], [`ls ${memory}`, memory], ["cd .", "."],
+        // (what nobody has on this computer is no file: it's only what's looked for)
+        ["rg /api/users near.txt", "near.txt"], ["git grep /api/users"], ["rg [a-z]+/(near|far).* near.txt", "near.txt"], ["rg -n near -g *.txt"], ["ls -Recurse -Depth 1"], ["git --no-pager log --oneline"], ["git -P diff"]] as const) assert.ok(await looks(...one(run, ...paths)), run);
     assert.ok(await looks("cd sub; ls", ["sub"], [["cd", "sub"], ["ls"]], { at: path.join(real, "sub") }));
-    for (const [run, ...paths] of [["Get-Content ../x", "../x"], ["ls out", "out"], [`ls ${far}`, far], ["Get-Content env:PATH"], ["Get-ItemProperty HKCU:\\Software"], ["cat $HOME/x", "x"], ["cat ~/x", "~/x"], ["cat `x`", "x"], ["gc o*/x", "o*/x"], ["cat {a,/b}", "{a,/b}"], ["type %USERPROFILE%\\x", "%USERPROFILE%\\x"], ["cd"], ["cd -"], ["popd"], ["whoami"], ["nslookup secret.example.com"], ["git"], ["git -C . log", "."], ["git ls-remote ."], ["git remote show origin", "remote", "show", "origin"]] as const) assert.ok(!await looks(...one(run, ...paths)), run);
+    for (const [run, ...paths] of [["Get-Content ../x", "../x"], ["ls out", "out"], [`ls ${far}`, far], ["Get-Content env:PATH"], ["Get-ItemProperty HKCU:\\Software"], ["cat $HOME/x", "x"], ["cat ~/x", "~/x"], ["cat `x`", "x"], ["gc o*/x", "o*/x"], ["cat {a,/b}", "{a,/b}"], ["type %USERPROFILE%\\x", "%USERPROFILE%\\x"], ["cd"], ["cd -"], ["popd"], ["whoami"], ["nslookup secret.example.com"], ["git"], ["git -C . log", "."], ["git ls-remote ."], ["git remote show origin", "remote", "show", "origin"],
+        // it doesn't say about all of them that they're files
+        [`gc ${secret}`], ["gc ../other/x"], [`gc ${secret.replaceAll("\\", "/")}`], [`rg -f${secret} near.txt`, "near.txt"], [`rg --file=${secret} near.txt`, "near.txt"], ["gc near.txt,../other/x"], ...(windows ? [`gc //./${secret}`, `gc //?/${secret}`, `gc \\\\?\\${secret}`, `gc \\??\\${secret}`, "ls //server/share"].map((c) => [c]) : []),
+        // one of those that fit is a link, and that leads out of there
+        ["ls o*", "o*"], ["ls *", "*"], ["sls near o??", "o??"], ["gc [o]ut/x", "[o]ut/x"],
+        // some of what these can do isn't looking
+        ["rg --pre near.txt near"], ["rg -nz near"], ["rg --hostname-bin near.txt near"], ["git grep -Onear.txt near"], ["git grep --open near"], ["git log --outp=near.txt"], ["git --no-pager push"], ["wc --files=near.txt"], ...(windows ? [] : ["sort --comp=sh near.txt", "sort -ro near.txt near.txt", "sort --files0=near.txt"].map((c) => [c]))] as [string, ...string[]][]) assert.ok(!await looks(...one(run, ...paths)), run);
+    // these go wherever links lead, so it's looked up whether one leads out of there
+    const deep = ["rg -L sub", "rg -nL near", "rg --follow near", "grep -R near .", "du -sL", "git grep --untracked near", "git grep --no-index near", "git --no-pager ls-files -mo", "git status -uall", "git diff . sub", ...(windows ? ["ls -Recurse -FollowSymlink", "ls -Recurse -Include *.txt", "ls -r *.txt", "ls -Depth 3 x", "ls -s -Name", "gci -Recurse -ea Ignore -Exclude *.md -Path ."] : ["ls -LR"])], all = (): Promise<string[]> => deep.reduce<Promise<string[]>>(async (was, run) => [...await was, ...(await looks(...one(run)) ? [] : [run])], Promise.resolve([]));
+    for (const d of [memory, path.join(real, "sub", "down")]) fs.mkdirSync(d, { recursive: true });
+    assert.deepEqual(await all(), deep);
+    for (const f of ["out", "nowhere"]) fs.unlinkSync(path.join(real, f));
+    for (const [to, f] of [[real, "up"], [memory, "memory"]] as const) fs.symlinkSync(to, path.join(real, "sub", f), "junction");
+    assert.deepEqual(await all(), []);
+    assert.ok(!await looks(...one("git grep --untracked near -- :/")) && await looks(...one("git grep near -- :/")), "that's all that it has, wherever that is");
+    if (windows) assert.deepEqual([await looks(...one(`ls -Recurse ${far.slice(2)}/y`)), await looks(...one(`ls -Recurse -Filter *.txt ${real}`)), await looks(...one("ls -Recurse sub"))], [false, true, true], "it's looked for from there on, when there's nothing by that name");
+    fs.symlinkSync(far, path.join(real, "sub", "down", "far"), "junction");
+    assert.deepEqual(await all(), deep);
     const run = one("Get-Content near.txt", "near.txt");
     for (const more of [{ readOnly: undefined }, { hasParseErrors: true }, { hasWriteFileRedirection: true }, { possibleUrls: [{ url: "https://example.com" }] }, { commandSegments: [] }, { commandSegments: undefined }, { at: far }, { at: "" }]) assert.ok(!await looks(...run, more), JSON.stringify(more));
     assert.ok(!await looks("Get-Content ('..' + '/x')", [], [null]));
