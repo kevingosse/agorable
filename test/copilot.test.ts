@@ -186,11 +186,13 @@ test("a command that only looks at something isn't asked about, when it's sure w
     for (const f of [secret, path.join(real, "near.txt")]) fs.writeFileSync(f, "");
     for (const [run, ...paths] of [["ls"], ["Get-Content near.txt", "near.txt"], ["git show HEAD:near.txt", "show"], ["git diff HEAD~1", "diff"], ["git log --format=%h", "log"], ["git remote -v", "remote"], ["gc near*", "near*"], ["gc */near.txt", "*/near.txt"], [`ls ${memory}`, memory], ["cd .", "."],
         // (what nobody has on this computer is no file: it's only what's looked for)
-        ["rg /api/users near.txt", "near.txt"], ["git grep /api/users"], ["rg [a-z]+/(near|far).* near.txt", "near.txt"], ["rg -n near -g *.txt"], ["ls -Recurse -Depth 1"], ["git --no-pager log --oneline"], ["git -P diff"]] as const) assert.ok(await looks(...one(run, ...paths)), run);
+        ["rg /api/users near.txt", "near.txt"], ["git grep /api/users"], ["rg [a-z]+/(near|far).* near.txt", "near.txt"], ["rg -n near -g *.txt"], ["ls -Recurse -Depth 1"], ["git --no-pager log --oneline"], ["git -P diff"], ["git --version"], ["Write-Host hi"]] as const) assert.ok(await looks(...one(run, ...paths)), run);
     assert.ok(await looks("cd sub; ls", ["sub"], [["cd", "sub"], ["ls"]], { at: path.join(real, "sub") }));
     for (const [run, ...paths] of [["Get-Content ../x", "../x"], ["ls out", "out"], [`ls ${far}`, far], ["Get-Content env:PATH"], ["Get-ItemProperty HKCU:\\Software"], ["cat $HOME/x", "x"], ["cat ~/x", "~/x"], ["cat `x`", "x"], ["gc o*/x", "o*/x"], ["cat {a,/b}", "{a,/b}"], ["type %USERPROFILE%\\x", "%USERPROFILE%\\x"], ["cd"], ["cd -"], ["popd"], ["whoami"], ["nslookup secret.example.com"], ["git"], ["git -C . log", "."], ["git ls-remote ."], ["git remote show origin", "remote", "show", "origin"],
         // it doesn't say about all of them that they're files
-        [`gc ${secret}`], ["gc ../other/x"], [`gc ${secret.replaceAll("\\", "/")}`], [`rg -f${secret} near.txt`, "near.txt"], [`rg --file=${secret} near.txt`, "near.txt"], ["gc near.txt,../other/x"], ...(windows ? [`gc //./${secret}`, `gc //?/${secret}`, `gc \\\\?\\${secret}`, `gc \\??\\${secret}`, "ls //server/share"].map((c) => [c]) : []),
+        [`gc ${secret}`], ["gc ../other/x"], [`gc ${secret.replaceAll("\\", "/")}`], [`rg -f${secret} near.txt`, "near.txt"], [`rg --file=${secret} near.txt`, "near.txt"], ["gc near.txt,../other/x"], ...(windows ? [`gc //./${secret}`, `gc //?/${secret}`, `gc \\\\?\\${secret}`, `gc \\??\\${secret}`, "ls //server/share",
+            // (and PowerShell takes all of these for a quote, a dash or a space)
+            ...["\u2018out/x\u2019", "\u201cout/x\u201d", "near.txt\u00a0out/x", "near.txt\u0085out/x", "near.txt\u3000out/x", "@'\nout/x\n'@"].map((w) => `gc ${w}`), "ls \u2013Recurse \u2014Include *.txt"].map((c) => [c]) : []),
         // one of those that fit is a link, and that leads out of there
         ["ls o*", "o*"], ["ls *", "*"], ["sls near o??", "o??"], ["gc [o]ut/x", "[o]ut/x"],
         // some of what these can do isn't looking
@@ -211,7 +213,7 @@ test("a command that only looks at something isn't asked about, when it's sure w
     assert.ok(!await looks("Get-Content ('..' + '/x')", [], [null]));
     // (what's in front of a "|" may make up a name)
     const piped = (run: string): Promise<boolean> => looks(run, [], run.split(/ \|+ /).map((p) => p.split(" ")));
-    assert.deepEqual([await piped("ls | sort Length | select -First 3"), await piped("ls || cat"), await piped("Get-Location | Split-Path | ls"), await piped("git ls-files | cat")], [true, true, false, false]);
+    assert.deepEqual([await piped("ls | sort Length | select -First 3"), await piped("ls || cat"), await piped("Get-Location | Split-Path | ls"), await piped("git ls-files | cat"), await piped("git ls-files | cat near.txt")], [true, true, false, !windows, false]);
     assert.ok(!await looks(`cd ${memory}; cat ../door.json`, [memory, "../door.json"], [["cd", memory], ["cat", "../door.json"]], { at: memory }), "from there, that's something else");
     const hides = await asking({ cwd: real, hidden: [path.join(real, "secret")] });
     assert.equal((await hides.asks("bash", { command: "ls -R" }, command("ls -R", { readOnly: true, possiblePaths: [], commandSegments: [{ staticTokens: ["ls", "-R"], workingDirectory: real }] }))).length, 3, "there's something in there that nobody looks at");

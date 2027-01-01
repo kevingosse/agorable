@@ -175,22 +175,23 @@ interface It {
 interface Now { start(hear: (m: Message) => void): Wire; ears: Ears; at: Place }
 
 /** Commands that only look at something, and those that only go through what another one gives them. */
-const LOOKS = /^(get-content|gc|cat|type|get-childitem|gci|ls|dir|get-item|gi|test-path|resolve-path|get-filehash|get-location|gl|pwd|get-date|get-command|gcm|which|write-output|echo|start-sleep|sleep|stat|du|basename|dirname|realpath)$/i;
+const LOOKS = /^(get-content|gc|cat|type|get-childitem|gci|ls|dir|get-item|gi|test-path|resolve-path|get-filehash|get-location|gl|pwd|get-date|get-command|gcm|which|write-(output|host)|echo|start-sleep|sleep|stat|du|basename|dirname|realpath)$/i;
 const SIFTS = /^(select(-object|-string)?|sls|sort(-object)?|group(-object)?|measure(-object)?|where(-object)?|\?|get-unique|format-(table|list|wide)|f[tlw]|out-string|convert(from|to)-json|head|tail|wc|cut|tr|grep|rg|findstr)$/i;
 /** What git does with what's in the folder, and nothing else. (Some of the rest goes to another computer) */
-const IN_GIT = /^(status|diff|log|show|branch|tag|blame|reflog|stash|grep|ls-files|ls-tree|rev-parse|rev-list|merge-base|describe|shortlog|show-ref|for-each-ref|cat-file)( |$)|^remote( -v)?$/;
+const IN_GIT = /^(status|diff|log|show|branch|tag|blame|reflog|stash|grep|ls-files|ls-tree|rev-parse|rev-list|merge-base|describe|shortlog|show-ref|for-each-ref|cat-file)( |$)|^(remote( -v)?|--version)$/;
 /** What has some of them do more than that: start a program, write a file, or go by a list of names that's in one. (What begins with two dashes
  *  can be cut short) */
 const MORE: Record<string, RegExp> = { rg: /^-([a-zA-Z]*z|-(pre|hos|sea))/, git: /^-(O|-(ou|op))/, wc: /^--f/, du: /^--f/, ...(WINDOWS ? {} : { sort: /^-([a-zA-Z\d.,]*[oT]|-(o|co|t|fil))/ }) };
 /** What takes a command somewhere else. Without a place, that isn't where it was (and it's told here as if it were). */
 const GOES = /^(cd|chdir|sl|set-location|pushd|push-location)$/i;
-/** What stands for something else, and only whatever runs the command knows for what. */
-const STANDS = WINDOWS ? /[$`{}]|(?<![\w^@])~|:\/\// : /[$`{}\\]|(?<![\w^@])~|:\/\/|[<>]\(/;
+/** What stands for something else, and only whatever runs the command knows for what. (For PowerShell, a dash, a quote or a space can also be one
+ *  of those that are only used in print) */
+const STANDS = WINDOWS ? /[$`{}\x85\u2013-\u2015\u2018-\u201f]|[^\S \t\r\n]|@['"]|(?<![\w^@])~|:\/\// : /[$`{}\\]|(?<![\w^@])~|:\/\/|[<>]\(/;
 /** Whether a part of a command is one of those, word by word. given: it gets something from the part before it. Then it may take that for the
  *  name of a file, and nobody knows which one that would be. */
 function isKnown([name = "", ...words]: string[], given: boolean): boolean {
     if (name !== "git" && words.some((w) => /^[\w.\\]{2,}:|%/.test(w)) || words.some((w) => MORE[name.toLowerCase()]?.test(w))) return false;
-    if (given || SIFTS.test(name)) return SIFTS.test(name);
+    if (given || SIFTS.test(name)) return SIFTS.test(name) || !WINDOWS && name === "cat" && !words.length;
     return name === "git" ? IN_GIT.test(words.join(" ").replace(/^(--no-pager|-P) /, "")) : LOOKS.test(name) || GOES.test(name) && words.length === 1 && /^[^-+]/.test(words[0]!);
 }
 /** The folders where a part of a command goes wherever the links in there lead: from the one that it's run in, and from those that it names. at:
