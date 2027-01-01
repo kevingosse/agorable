@@ -6,6 +6,9 @@
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { isOurs } from "../src/core/acp.ts";
@@ -399,6 +402,23 @@ test("older ones, others, and who's shown the secret of an app that the user has
         l.has("linear", {}, {}, { id: "mine", secret: "s" });
         await l.s.signIn("linear");
         assert.deepEqual([l.is("linear").signed, l.is("linear").wrong, x.asked.findLast((a) => a.token)!.token!.client_secret], [true, null, "s"]);
+        // (it doesn't say how it wants to hear which app that is)
+        for (const way of ["basic", "post"] as const) {
+            x.is.signs = { register: false, way };
+            await l.s.signIn("linear");
+            assert.deepEqual([l.is("linear").signed, l.is("linear").wrong], [true, null], way);
+            // (and then it's known)
+            x.out();
+            const before = x.asked.length;
+            assert.equal(called(await asks(l.s, "linear", "tools/call", { name: "echo", arguments: { text: "Hi" } })), "Echo: Hi");
+            assert.deepEqual(x.asked.slice(before).filter((a) => a.token).map((a) => /^Basic /.test(a.headers.authorization ?? "")), [way === "basic"]);
+        }
+        // (the oldest ones say nothing at all about it, and have it at the places that were agreed on then)
+        x.is.signs = { silent: true };
+        l.has("oldest", { at: x.at });
+        assert.deepEqual([(await l.tries("oldest")).signed, l.is("oldest").wrong], [false, null]);
+        await l.s.signIn("oldest");
+        assert.deepEqual([l.is("oldest").signed, l.is("oldest").wrong, l.is("oldest").tools], [true, null, TOOLS]);
         // (now it says that it's another one who lets people in)
         x.is.signs = { register: false, by: other.root };
         await l.s.signIn("linear");
@@ -416,6 +436,15 @@ test("one that's somewhere else has no say in what's asked on this computer", as
         // (this is the same one, and it doesn't look like it. It knows nothing of https, so it says nothing when it's asked there)
         assert.equal(await gatekeeper(`https://[::ffff:127.0.0.1]:${new URL(here.at).port}/mcp`, `Bearer resource_metadata="${ASKED}"`), null);
         await assert.rejects(gatekeeper("http://127.0.0.1:9/mcp", `Bearer resource_metadata="${ASKED}"`), /and that isn't where it is\.$/);
+        // (it names one here that lets people in for it: nobody asks that one anything. What's asked of far.example is answered here as well)
+        const far = await serves({ signs: { nameless: true, by: `${here.root}/admin/reboot` } }), { request } = https, heard: string[] = [], asked = http.request;
+        try {
+            https.request = ((to: URL, { agent: _, ...o }: http.RequestOptions, done: (r: http.IncomingMessage) => void) => asked(new URL(to.pathname, far.root), o, done)) as typeof https.request;
+            http.request = ((to: URL, ...rest: [http.RequestOptions, (r: http.IncomingMessage) => void]) => { heard.push(to.href); return asked(to, ...rest); }) as typeof http.request;
+            syncBuiltinESMExports();
+            await assert.rejects(gatekeeper("https://far.example/mcp", undefined), /^Error: The way to sign in at 127\.0\.0\.1:\d+ isn't safe: it has no https\.$/);
+            assert.deepEqual(heard, []);
+        } finally { Object.assign(https, { request }); Object.assign(http, { request: asked }); syncBuiltinESMExports(); await far.close(); }
     } finally { await here.close(); }
 });
 

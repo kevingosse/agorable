@@ -20,7 +20,8 @@ import { pathToFileURL } from "node:url";
 type Json = Record<string, any>;
 interface Signs { /** For how many seconds it's good. */ lasts?: number; /** false: it only knows the app "mine". */ register?: false; /** It doesn't give another one for that. */ refuses?: boolean; /** What the user says there. */ says?: "no"; /** Who it says it is, when it's somebody else. */ iss?: string;
     /** It has too much to do for that: to let an app make itself known, or to give what it's asked for. */ busy?: "register" | "token"; /** It's from before 2025-06-18, and names that one. */ older?: string; /** Where it says that more is to be read, there's nothing. */ lost?: boolean;
-    /** What it has given is good for nothing. */ empty?: boolean; /** How long it takes to give another one, in ms. */ slow?: number; /** It gives nothing to get another one with. */ once?: boolean; /** Giving another one ends what it gave before. */ turns?: boolean; /** It doesn't say what it's called itself. */ nameless?: boolean; /** Who does that for it, when it's another one. */ by?: string; /** echo wants that too. */ more?: string }
+    /** What it has given is good for nothing. */ empty?: boolean; /** How long it takes to give another one, in ms. */ slow?: number; /** It gives nothing to get another one with. */ once?: boolean; /** Giving another one ends what it gave before. */ turns?: boolean; /** It doesn't say where it is that one signs in. */ silent?: boolean;
+    /** It doesn't say how an app has to say which one it is, and only takes it like that. */ way?: "basic" | "post"; /** It doesn't say what it's called itself. */ nameless?: boolean; /** Who does that for it, when it's another one. */ by?: string; /** echo wants that too. */ more?: string }
 /** newer: as in what "newer" says above. sse: it answers as it comes, and when that's "first", it begins before it has anything to say, and stops in the middle of a line. session: it
  *  wants to hear again which one that is. key: what it wants to be shown, or to find in its address. signs: the user signs in there. */
 export interface Is { newer?: boolean; sse?: boolean | "first"; session?: boolean; key?: string; signs?: Signs; /** How often echo and slow were used. */ count?: number; /** How many more tools it has, that take long to read. */ more?: number; /** How long it takes for anything, in ms. */ waits?: number;
@@ -55,8 +56,9 @@ export async function serves(is: Is = {}, port = 0) {
         if (["/moved", "/for-now", "/moved-too"].includes(pathname)) { res.writeHead(pathname === "/moved" ? 308 : pathname === "/for-now" ? 307 : 301, { location: `/mcp${new URL(req.url!, at).search}` }); res.end(); return; }
         if (signs) {
             const form = Object.fromEntries(new URLSearchParams(text));
+            if (pathname.startsWith("/.well-known/") && signs.silent) return json(404);
             if (pathname === "/.well-known/oauth-protected-resource/mcp" && !signs.older) return json(200, { ...(signs.nameless ? {} : { resource: `${at}/mcp` }), authorization_servers: [signs.by ?? at], scopes_supported: ["read"] });
-            if (pathname === "/.well-known/oauth-authorization-server") return json(200, { issuer: signs.older ?? at, authorization_endpoint: `${at}/authorize`, token_endpoint: `${at}/token`, ...(signs.register === false ? {} : { registration_endpoint: `${at}/register` }), code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none", "client_secret_post"], authorization_response_iss_parameter_supported: true });
+            if (pathname === "/.well-known/oauth-authorization-server") return json(200, { issuer: signs.older ?? at, authorization_endpoint: `${at}/authorize`, token_endpoint: `${at}/token`, ...(signs.register === false ? {} : { registration_endpoint: `${at}/register` }), code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: signs.way ? undefined : ["none", "client_secret_post"], authorization_response_iss_parameter_supported: true });
             if (pathname === `/${signs.busy}`) { asked.push({ headers, method: pathname }); return json(429, { error: "too_many_requests", message: "Too many requests" }); }
             if (pathname === "/register") { asked.push({ headers, register: JSON.parse(text) }); return json(201, { ...JSON.parse(text), client_id: "app" }); }
             if (pathname === "/authorize") {
@@ -69,6 +71,9 @@ export async function serves(is: Is = {}, port = 0) {
             }
             if (pathname === "/token") {
                 asked.push({ headers, token: form });
+                const basic = /^Basic (.+)$/.exec(headers.authorization ?? "")?.[1];
+                if (basic) { const [id, secret] = Buffer.from(basic, "base64").toString().split(":"); Object.assign(form, { client_id: id, client_secret: secret }); }
+                if (signs.way && !!basic !== (signs.way === "basic")) return json(401, { error: "invalid_client" });
                 if (signs.slow && form.grant_type === "refresh_token") await wait(signs.slow);
                 const was = codes.get(form.code), fine = form.grant_type === "refresh_token" ? !signs.refuses && again.delete(form.refresh_token)
                     : was && codes.delete(form.code) && was.redirect_uri === form.redirect_uri && was.client_id === form.client_id && was.resource === form.resource && createHash("sha256").update(form.code_verifier!).digest("base64url") === was.code_challenge && (form.client_id !== "mine" || form.client_secret === "s");

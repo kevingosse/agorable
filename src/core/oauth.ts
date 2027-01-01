@@ -35,7 +35,7 @@ export interface Gatekeeper {
     scope: string | null;
 }
 /** Agorable, as one of them knows it, and nobody else does. */
-export interface Client { id: string; secret?: string; way: string; back: string }
+export interface Client { id: string; secret?: string; /** How it says which one it is. "": that isn't known yet. */ way: string; back: string }
 /** What one of them gives when the user agrees. until: when it's time for another one, in ms. at: where there's more of it. */
 export interface Grant { by: string; client: Client; token: string; refresh: string | null; until: number | null; scope: string | null; at: string; resource: string | null }
 
@@ -89,14 +89,16 @@ export async function gatekeeper(at: string, said: string | undefined, as = at):
     // (before 2025-06-18 nobody said who it is: it was the server itself)
     const issuer = strings(about?.authorization_servers)[0] ?? to.origin;
     if (!URL.canParse(issuer)) return null;
-    const i = new URL(issuer), deep = i.pathname.replace(/\/+$/, "") !== "";
+    const i = new URL(issuer), deep = i.pathname.replace(/\/+$/, "") !== "", UNSAFE = `The way to sign in at ${i.host} isn't safe: it has no https.`;
+    if (!closed(issuer)) { if (about) throw new Error(UNSAFE); return null; }
     for (const where of [known("oauth-authorization-server", i), known("openid-configuration", i), ...(deep ? [known("openid-configuration", i, true)] : [])]) {
         const is = await page(where), says = str(is?.issuer);
         if (!is || !str(is.authorization_endpoint) || !str(is.token_endpoint)) continue;
         // (somebody could pass for another one otherwise. A slash at the end is all that may differ: many forget it, and it's the same one. But
         // where the server itself was asked, it may well name the one that does this for it)
         if (about && says.replace(/\/$/, "") !== issuer.replace(/\/$/, "")) throw new Error(`${i.host} says that it's ${says || "nobody"}.`);
-        if (![issuer, str(is.authorization_endpoint), str(is.token_endpoint)].every(closed)) throw new Error(`The way to sign in at ${i.host} isn't safe: it has no https.`);
+        if (![str(is.authorization_endpoint), str(is.token_endpoint)].every(closed)) throw new Error(UNSAFE);
+        // (one that says nothing about it is asked with PKCE all the same: some know it and don't say so, Microsoft's among them)
         const S256 = is.code_challenge_methods_supported;
         if (S256 !== undefined && !strings(S256).includes("S256")) throw new Error(`The way to sign in at ${i.host} isn't safe: it doesn't know PKCE.`);
         const wanted = scope ?? (strings(about?.scopes_supported).join(" ") || null), stays = strings(is.scopes_supported).includes("offline_access"), name = `${new URL(as).origin}${new URL(as).pathname}`;
@@ -106,7 +108,11 @@ export async function gatekeeper(at: string, said: string | undefined, as = at):
         };
     }
     if (about) throw new Error(`${i.host} doesn't say how to sign in there.`);
-    return null;
+    // (before 2025-06-18 it didn't have to say where that is: then it's always at the same places. Whether there's anything of that kind shows when
+    // it's asked for nothing at all)
+    const all = await asks(`${to.origin}/token`, { form: {} });
+    return all && [400, 401].includes(all.status) && /^(invalid_(request|client|grant|scope)|unauthorized_client|unsupported_grant_type)$/.test(str(obj(all.body).error))
+        ? { by: to.origin, issuer: to.origin, authorize: `${to.origin}/authorize`, token: `${to.origin}/token`, register: `${to.origin}/register`, says: false, ways: [], resource: null, scope: scope ?? null } : null;
 }
 
 /** Listens where the browser comes back to. Null: somebody else does already. */
@@ -136,8 +142,12 @@ async function register(g: Gatekeeper, port: number): Promise<Client> {
 
 /** Gives back what it was given, for what the server wants to see. */
 async function trades({ at, by, client: c, resource, refresh, scope }: Omit<Grant, "token" | "until">, form: Record<string, string>): Promise<Grant> {
-    const basic = c.secret && c.way === "client_secret_basic", enc = (s: string): string => encodeURIComponent(s).replace(/%20/g, "+");
-    const r = await asks(at, { form: { ...form, ...(basic ? {} : { client_id: c.id }), ...(c.secret && !basic ? { client_secret: c.secret } : {}), ...(resource ? { resource } : {}) }, headers: basic ? { authorization: `Basic ${Buffer.from(`${enc(c.id)}:${enc(c.secret!)}`).toString("base64")}` } : {} }), is = obj(r?.body), host = new URL(by).host;
+    const enc = (s: string): string => encodeURIComponent(s).replace(/%20/g, "+"), host = new URL(by).host, asked = (way: string): Promise<Said | null> => {
+        const basic = c.secret && way === "client_secret_basic";
+        return asks(at, { form: { ...form, ...(basic ? {} : { client_id: c.id }), ...(c.secret && !basic ? { client_secret: c.secret } : {}), ...(resource ? { resource } : {}) }, headers: basic ? { authorization: `Basic ${Buffer.from(`${enc(c.id)}:${enc(c.secret!)}`).toString("base64")}` } : {} });
+    };
+    // (one that doesn't say how it wants that should take the first of them, and not all do. It says so before it looks at anything else)
+    const first = await asked(c.way || "client_secret_basic"), other = !c.way && str(obj(first?.body).error) === "invalid_client", r = other ? await asked("client_secret_post") : first, way = c.way || (other ? "client_secret_post" : "client_secret_basic"), is = obj(r?.body);
     if (!r || r.status >= 400 || !str(is.access_token)) {
         // (it's only over when it says so, and not when it has too much to do, or when something in front of it lets nobody through)
         const error = str(is.error), over = r && r.status < 500 && r.status !== 429 && (error ? !/^(temporarily_unavailable|slow_down|server_error)$/.test(error) : r.status === 400 || r.status === 401);
@@ -145,7 +155,7 @@ async function trades({ at, by, client: c, resource, refresh, scope }: Omit<Gran
     }
     const lasts = Number(is.expires_in);
     // (many give another one each time, and the one before is of no use then. Some say nothing, and it stays the same)
-    return { at, by, client: c, resource, token: str(is.access_token), refresh: str(is.refresh_token) || refresh, until: lasts > 0 ? Date.now() + lasts * 1000 - Math.min(60_000, lasts * 200) : null, scope: str(is.scope) || scope };
+    return { at, by, client: { ...c, way }, resource, token: str(is.access_token), refresh: str(is.refresh_token) || refresh, until: lasts > 0 ? Date.now() + lasts * 1000 - Math.min(60_000, lasts * 200) : null, scope: str(is.scope) || scope };
 }
 
 const shown = (title: string, text: string): string => `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Agorable</title><meta name="viewport" content="width=device-width"><style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:0 24px;text-align:center}h1{font-size:22px;margin:0 0 4px}p{margin:0;opacity:.75}</style><h1>${title}</h1><p>${text}</p></html>`;
@@ -168,7 +178,7 @@ export async function enters(g: Gatekeeper, { name, mine, opens, gone }: { name:
     if (!here) throw new Error(mine ? `Something else on this computer uses ${BACK}, where the browser comes back to.` : "The browser can't come back here: no port is free.");
     try {
         // (Agorable makes itself known each time: many forget an app that they haven't seen for a while, and only tell the user)
-        const client: Client = mine ? { id: mine.id, ...(mine.secret ? { secret: mine.secret } : {}), way: !mine.secret ? "none" : g.ways.length && !g.ways.includes("client_secret_post") ? "client_secret_basic" : "client_secret_post", back: BACK } : await register(g, here.port), to = new URL(g.authorize);
+        const client: Client = mine ? { id: mine.id, ...(mine.secret ? { secret: mine.secret } : {}), way: !mine.secret ? "none" : !g.ways.length ? "" : g.ways.includes("client_secret_post") ? "client_secret_post" : "client_secret_basic", back: BACK } : await register(g, here.port), to = new URL(g.authorize);
         for (const [k, v] of Object.entries({ response_type: "code", client_id: client.id, redirect_uri: client.back, state, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", ...(g.scope ? { scope: g.scope } : {}), ...(g.resource ? { resource: g.resource } : {}), ...(g.scope?.split(" ").includes("offline_access") ? { prompt: "consent" } : {}), ...(/(^|\.)google\.com$/i.test(to.hostname) ? GOOGLE : {}) })) to.searchParams.set(k, v);
         const code = await new Promise<string>((done, fail) => {
             const no = (why: string): string => { fail(new Error(why)); return why; };
