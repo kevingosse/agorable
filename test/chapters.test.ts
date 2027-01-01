@@ -338,6 +338,30 @@ test("one that's deleted is gone, and the others aren't", async () => {
     assert.deepEqual([await about(t, boo), leeks === soup], [["And tomorrow"], false]);
 });
 
+test("whoever was awake when this came goes on where they were, and what was said before that is there as well", async () => {
+    const t = await agora(), boo = t.a.hatch({ name: "Boo" }), own = path.join(t.home, "assistants", boo);
+    await talk(t, boo, "What shall we plant?", "Plums.");
+    await sleeps(t, boo);
+    await talk(t, boo, "And for dinner?", "Soup.");
+    t.a.write(boo, "!busy 1500\n!say With leeks.");
+    await until(() => t.a.live(boo).status === "working");
+    // (as the one before this has left it: all in one file, and nobody says which conversation that was)
+    await using u = await t.next(() => {
+        const ids = fs.readdirSync(path.join(own, "chapters"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort(), awake = path.join(t.home, "awake.json"), up = JSON.parse(fs.readFileSync(awake, "utf8"));
+        fs.writeFileSync(path.join(own, "talk.jsonl"), ids.map((c) => fs.readFileSync(path.join(own, "chapters", c, "talk.jsonl"), "utf8")).join(""));
+        fs.rmSync(path.join(own, "chapters"), { recursive: true });
+        delete up[boo].chapter;
+        fs.writeFileSync(awake, JSON.stringify(up));
+    });
+    await until(() => u.lines(boo).some((l) => l.text === "With leeks."));
+    await u.idle(boo);
+    assert.deepEqual(await about(u, boo), ["And for dinner", "What shall we plant"]);
+    assert.deepEqual([u.entries("Boo").filter((e) => e.args).length, u.lines(boo).filter((l) => l.from === "you").length], [2, 2], "it didn't begin again, and it's in the one that it was in");
+    const plums = (await u.a.chaptersOf(boo))[1]!;
+    u.a.write(`${boo}/${plums.id}`, "!say Mirabelles.");
+    await until(() => inside(u, `${boo}/${plums.id}`).includes("Mirabelles."));
+});
+
 test("closed or replaced on the way from one to the other, it's in the one that the user wanted", async () => {
     await Promise.all(["again", "next"].map(async (how) => {
         const t = await agora(), boo = t.a.hatch({ name: "Boo" }), plums = await talk(t, boo, "What shall we plant?", "Plums.");
