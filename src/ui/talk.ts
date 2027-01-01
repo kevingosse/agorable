@@ -5,7 +5,7 @@
 // What's said, and the box to answer in: with an assistant (its portrait next to what it says), in a room (a card each, in
 // everybody's colour), or in a chat (only words, as they're written). A room can also be shown as a place (place.ts): the box
 // stays where it is, and what's said goes up in the sky, which it lets through. What assistants write to each other in private looks
-// like a room, without a box: it's only there to be read. With an assistant, it's one of those they've had: that one stays there,
+// like a room, without a box: it's only there to be read. So does the Agora, where all that they say to the user comes together. With an assistant, it's one of those they've had: that one stays there,
 // whatever else they're in by now, and what's written there goes on with it.
 
 import { button, capital, fill, h, hour, icon, line as inline, list, low, md, menu, near, paint, plain, redraws, sameDay, time, when } from "./dom.ts";
@@ -21,7 +21,7 @@ import { Place } from "./place.ts";
 import { Ring } from "./ring.ts";
 import { runChips } from "./chips.ts";
 import { programOf, starter } from "./runs.ts";
-import { ask, awake, chatAt, failed, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
+import { agora, ask, awake, chatAt, failed, firstNew, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { NEW, picks } from "./switching.ts";
 import { query } from "../shared/find.ts";
@@ -29,7 +29,7 @@ import { tokens as inTokens } from "../shared/context.ts";
 import { uncoded } from "../shared/md.ts";
 import { MARK, pictures } from "../shared/pictures.ts";
 import { lasted } from "../shared/times.ts";
-import { BETWEEN, chapterKey, inOrder, isNews, isSaid } from "../shared/types.ts";
+import { AGORA, BETWEEN, chapterKey, inOrder, isNews, isSaid } from "../shared/types.ts";
 import type { Ask, Context, Hit, Line, Live, Part, RoomInfo, Saying } from "../shared/types.ts";
 
 const MINUTE = 60_000;
@@ -98,6 +98,7 @@ export class Talk {
     private to: string | null = null;
     private prev: Line | null = null;
     private missed: number;
+    private first: Line | undefined;
     private more = true;
     /** Where it says that nobody's awake to read what you say. */
     private nobody: HTMLElement | null = null;
@@ -115,18 +116,21 @@ export class Talk {
         this.id = id;
         this.chapter = chapter;
         this.missed = unread.get(this.where) ?? 0;
+        this.first = this.all ? firstNew() : undefined;
         this.tail = h("div.talk-tail");
         this.log = h("div.talk-log", { role: "log", tabindex: "-1" }, this.lines = h("div.talk-lines", this.tail));
         this.words = h("div.talk-now");
-        if (this.room) this.chip = h("button.chip.to", { type: "button", title: "To", onclick: (e: MouseEvent) => this.aim(e) });
+        if (this.room && !this.all) this.chip = h("button.chip.to", { type: "button", title: "To", onclick: (e: MouseEvent) => this.aim(e) });
         else { this.runs = h("span.runs-on"); this.ring = new Ring(); }
         // (what's begun for the next one is the same as on their page)
         this.box = composer({ id: chapter === null || this.blank ? id : chapterKey(id, chapter), placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone", chips: [this.chip, this.runs].filter((x) => x !== null), beside: this.ring?.el, send: (text, files) => this.sends(text, files) });
         if (this.person) this.perch = new Perch(id, this.box.text, this.words);
-        this.above = this.between ? null : home.above?.((change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
-        this.el = h("div.talk", { data: { kind: this.room || this.between ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.down, this.words, this.perch?.el, this.above?.el, this.between ? null : this.box.el)));
-        if (!this.between) drops(this.el, this.box.tray);
-        if (this.room) this.address(this.box.to);
+        this.above = this.mute ? null : home.above?.((change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
+        this.el = h("div.talk", { class: this.all ? "agora" : "", data: { kind: this.room || this.between ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.down, this.words, this.perch?.el, this.above?.el, this.mute ? null : this.box.el)));
+        if (!this.mute) drops(this.el, this.box.tray);
+        if (this.chip) this.address(this.box.to);
+        // (each of those leads to where it was said)
+        if (this.all) this.lines.addEventListener("click", ({ target }) => { const el = (target as Element).closest<HTMLElement>("[data-in]"); if (el && !(target as Element).closest("a, button, .tile, .picture") && !getSelection()?.toString()) home.goTo?.(el.dataset.in!, Number(el.dataset.at)); });
         if (this.chat) this.end = home.end?.(this.chat.id, (change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
         this.shape();
         this.redraw();
@@ -151,7 +155,7 @@ export class Talk {
         this.log.addEventListener("scroll", () => { const { top } = this; this.top = this.log.scrollTop; if (this.near && !this.past) this.follow = true; else if (this.top < top) this.follow = false; this.ends(); if (this.log.scrollTop < 60) void this.earlier(); else if (this.past && this.near) void this.later(); });
         requestAnimationFrame(() => { if (this.follow) this.bottom(); });
         // (what was said in a chat of another day isn't here yet, nor in any conversation that somebody isn't in. That one may be gone)
-        if (!lines.has(this.where) && !this.blank) void ask.earlier(this.where, 0).then((all) => { if (!lines.has(this.where)) lines.set(this.where, all); if (!this.past) this.redraw(); }, (err: unknown) => { failed(err); home.show(id); });
+        if (!lines.has(this.where) && !this.blank) void ask.earlier(this.where, 0).then((all) => { if (!lines.has(this.where)) lines.set(this.where, all); if (!this.past) this.redraw(); if (this.wanted) this.at(this.wanted); }, (err: unknown) => { failed(err); home.show(id); });
         void this.weighs();
     }
     /** What it's called on the other side. (By somebody's id alone, it's the one that they're in) */
@@ -168,9 +172,12 @@ export class Talk {
         if (blank) void sent.then(() => { if (this.blank) { this.chapter = this.person?.live.chapter ?? null; this.redraw(); } });
     }
     get person(): Person | null { return people.get(this.id) ?? null; }
-    get room(): RoomInfo | null { return roomAt(this.id); }
+    get room(): RoomInfo | null { return this.all ? agora() : roomAt(this.id); }
     get chat(): Asked | null { return chatAt(this.id); }
     private get between(): boolean { return this.id === BETWEEN; }
+    private get all(): boolean { return this.id === AGORA; }
+    /** There's nobody to write to. */
+    private get mute(): boolean { return this.between || this.all; }
     /** Of what they write to each other: only what that one wrote or got. */
     only: string | null = null;
     sees(who: string | null): void { this.only = who; this.past = null; this.redraw(); if (who) void this.fills(who); }
@@ -223,8 +230,8 @@ export class Talk {
         if (this.shown) this.el.prepend(h("div.talk-shown", this.shown.el));
         if (now === "place") {
             this.place = new Place(this.id, {
-                el: this.el, log: this.log, foot: this.words.closest<HTMLElement>(".talk-foot")!, text: this.box.text, bottom: () => this.bottom(), reach: (l) => this.shows(l), light: (night) => this.light(night), asked: () => this.update(),
-                to: (who) => { this.address(this.to === who ? null : who); this.box.focus(); },
+                el: this.el, log: this.log, foot: this.words.closest<HTMLElement>(".talk-foot")!, text: this.box.text, bottom: () => this.bottom(), reach: (l) => { if (this.all) home.goTo?.(l.in!, l.at); else this.shows(l.at); }, light: (night) => this.light(night), asked: () => this.update(),
+                to: (who) => { if (this.all) return home.show(who); this.address(this.to === who ? null : who); this.box.focus(); },
             });
             this.el.prepend(this.place.el);
             this.log.after(this.place.edge, this.down);
@@ -238,20 +245,24 @@ export class Talk {
         for (const el of [this.log, this.place?.edge]) if (el) { if (night === undefined) { delete el.dataset.look; el.removeAttribute("style"); } else el.dataset.look = night ? "dark" : "light"; }
         if (this.lines.childElementCount > 1) this.inPlace();
     }
+    private wanted = 0;
+    /** What was said then, for whoever comes from somewhere else. (It may not be here yet) */
+    at(when: number): void { this.wanted = when; if (this.shows(when, "nearest")) { this.wanted = 0; this.follow = this.near; } }
     /** From its first word. */
-    private shows(l: Line): void {
-        const el = this.lines.querySelector<HTMLElement>(`[data-at="${l.at}"]`);
-        if (!el) return;
-        el.scrollIntoView({ block: "start" });
+    private shows(at: number, block: ScrollLogicalPosition = "start"): boolean {
+        const el = this.lines.querySelector<HTMLElement>(`[data-at="${at}"]`);
+        if (!el) return false;
+        el.scrollIntoView({ block });
         el.classList.remove("reached");
         requestAnimationFrame(() => el.classList.add("reached"));
+        return true;
     }
 
     // (a picture has no size before it's there, and pushes the end away once it has)
     private follow = true;
     private top = 0;
     bottom(): void { this.follow = true; this.log.scrollTop = this.log.scrollHeight; }
-    focus(): void { if (this.between) this.log.focus({ preventScroll: true }); else this.box.focus(); }
+    focus(): void { if (this.mute) this.log.focus({ preventScroll: true }); else this.box.focus(); }
     private get near(): boolean { return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 80; }
     private ends(): void { this.down.hidden = this.near && !this.past; }
     private redraw(): void {
@@ -266,7 +277,7 @@ export class Talk {
         this.drawn = [];
         this.prev = null;
         // (what isn't news may have come after it)
-        let first = -1;
+        let first = this.first ? all.indexOf(this.first) : -1;
         for (let i = all.length, left = this.past ? 0 : this.missed; left && i--;) if (isNews(this.id, all[i]!) && !--left) first = i;
         all.forEach((l, i) => { if (i && i === first) { this.tail.before(h("div.msg.new-mark", h("span", "New"))); this.prev = null; } this.add(l); });
         if (!this.past) this.writes(saying.get(this.id));
@@ -409,6 +420,7 @@ export class Talk {
         if (l.wake) this.nobody?.remove();
         if (l.wake || l.from !== "you") this.nobody = l.wake ? el : null;
         el.dataset.at = String(l.began ?? l.at);
+        if (l.in) el.dataset.in = l.in;
         if (fresh && !written) el.classList.add("new");
         if (written) written.replaceWith(el); else this.tail.before(el);
         if (fresh) this.goes(l.did?.length ? el : null);
@@ -442,7 +454,7 @@ export class Talk {
         return h("div.msg.note", l.wake ? icon("moon", 14) : null, h("span", l.text), wake.map((p) => h("button.inline.wake", { onclick: (e: MouseEvent) => { (e.currentTarget as HTMLElement).remove(); ask.callIn(room!.id, p.id); } }, wake.length > 1 ? `Wake ${p.name}` : "Wake up")));
     }
     /** Whether that's the same one, who goes on. */
-    private goesOn(l: Line): boolean { const p = this.prev; return !!p && p.from === l.from && p.to === l.to && l.at - p.at < 12 * MINUTE && sameDay(p.at, l.at); }
+    private goesOn(l: Line): boolean { const p = this.prev; return !!p && p.from === l.from && p.to === l.to && p.in === l.in && l.at - p.at < 12 * MINUTE && sameDay(p.at, l.at); }
     /** One line up in the sky of a place: who, always as wide, for all the words to begin at the same distance; the words; and the
      *  time. One turn out of two is darker, all the way across. */
     private tiny(l: Line): HTMLElement {
@@ -595,11 +607,11 @@ export class Talk {
     }
     private stop(p: Other): HTMLElement { return h("button.btn.small", { onclick: () => ask.interrupt(p.id) }, icon("stop", 14), "Stop"); }
     private inRoom(r: RoomInfo): (HTMLElement | null)[] {
-        const there = members(r), busy = this.place ? [] : there.filter((p) => ["thinking", "working"].includes(p.live.status)), late = there.filter((p) => p.live.stuck);
+        const there = members(r), busy = this.place ? [] : there.filter((p) => ["thinking", "working"].includes(p.live.status)), late = this.all ? [] : there.filter((p) => p.live.stuck);
         // (in a place, it asks in person. When there's no room for that, one at a time: they're standing right above)
         const asking = there.filter((p) => p.live.ask && !this.place?.shows(p.id)).slice(0, this.place ? 1 : undefined);
         return [
-            !there.length && people.size ? h("div.now-line", "Nobody here", h("span.grow"), h("button.btn.small", { onclick: () => home.room?.(r) }, "Add…")) : null,
+            !there.length && this.all ? h("div.now-line", icon("moon", 14), "Everybody's asleep") : !there.length && people.size ? h("div.now-line", "Nobody here", h("span.grow"), h("button.btn.small", { onclick: () => home.room?.(r) }, "Add…")) : null,
             ...asking.map((p, i) => { const q = p.live.ask!, first = ["unchecked", "choice"].includes(q.kind), says = (label: string, a: "yes" | "no", cls = ""): HTMLButtonElement => h("button.btn.small", { class: cls, onclick: () => ask.answer(p.id, q.id, a) }, label) as HTMLButtonElement, may = isShort(q) ? [says("Allow", "yes", "main"), says("No", "no")] : [];
                 // (one that moves up when another one goes is under the mouse all of a sudden)
                 if (may.length) ripens(`${q.id} ${i} of ${asking.length}`, may);
@@ -607,7 +619,8 @@ export class Talk {
                 // (what goes with that one has to be read first)
                 may.length ? may : h("button.btn.small", { onclick: () => home.show(p.id) }, "See")); }),
             late.length ? h("div.now-line.warn", icon("warn", 14), h("b", `${list(late.map((p) => p.name))} ${late.length > 1 ? "haven't" : "hasn't"} read this yet`), h("span.grow"), h("button.btn.small", { onclick: () => late.forEach((p) => ask.again(p.id)) }, "Send again"))
-                : this.place ? null : h("div.now-line", busy.length ? [h("i.dots3"), h("span.now-one", { title: busy.length > 1 ? "" : uncoded(busy[0]!.live.line), html: inline(busy.length > 1 ? `${list(busy.map((p) => p.name))} are busy` : `${busy[0]!.name}: ${busy[0]!.live.line.toLowerCase()}`) }), busy.length > 1 ? null : since(busy[0]!)] : null),
+                : this.place ? null : this.all ? h("div.now-all", busy.map((p) => h("button.now-line", { type: "button", onclick: () => home.show(p.id) }, face(p, 18, "working"), h("b", p.name), h("span.now-one", { title: uncoded(p.live.line), html: inline(p.live.line) }), since(p))))
+                : h("div.now-line", busy.length ? [h("i.dots3"), h("span.now-one", { title: busy.length > 1 ? "" : uncoded(busy[0]!.live.line), html: inline(busy.length > 1 ? `${list(busy.map((p) => p.name))} are busy` : `${busy[0]!.name}: ${busy[0]!.live.line.toLowerCase()}`) }), busy.length > 1 ? null : since(busy[0]!)] : null),
         ];
     }
 

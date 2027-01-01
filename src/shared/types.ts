@@ -190,6 +190,8 @@ export interface Line {
     hatched?: string;
     /** In an assistant's own conversation: an extension that it made, or changed, for the user to look at. */
     offer?: string;
+    /** In what all of them say together (see AGORA): which conversation that's from. */
+    in?: string;
     /** What a tool of an extension has answered, drawn by one of its pages from what's in data. The text says what it is. */
     shown?: Shown;
     /** A question that has been answered; or something that the program blocked by itself, and the text says why; or
@@ -482,6 +484,8 @@ export interface Settings {
     size: number;
     /** An assistant stands on the box where the user writes to it, or only looks over its edge from behind, or isn't there. */
     perch: "up" | "peeks" | "off";
+    /** How the Agora is shown, where all that they say comes together. */
+    agora: "chat" | "place";
     /** The keys that ask something from any program: "Ctrl+Space" (see keys.ts). Empty: none. */
     askKeys: string;
 }
@@ -620,7 +624,7 @@ export type News =
     /** Somebody's in another conversation from now on. lines: the end of that one. unread: how much there is to read in any of theirs. */
     | { type: "chapter"; who: string; chapter: string; lines: Line[]; unread: Record<string, number> }
     /** The list of their conversations isn't the same any more. */
-    | { type: "chapters"; who: string }
+    | { type: "chapters"; who: string; /** That one was deleted; or all of them, when it's who. */ gone?: string }
     /** That conversation starts again from nothing. */
     | { type: "cleared"; where: string; lines: Line[] }
     | { type: "read"; where: string }
@@ -664,6 +668,11 @@ export const toRead = (unread: Iterable<[string, number]>): number => [...unread
 const HOUR = 3_600_000;
 /** Whether a chat is still in the list. Nobody goes back to the others, and they can be found. */
 export const isRecent = (c: Chat, now = Date.now()): boolean => c.pinned || now - c.at < 16 * HOUR;
+
+/** What all assistants say to the user, as one conversation. Nothing is kept there: it's made of theirs. */
+export const AGORA = "agora:all";
+/** How something in a conversation with one of them is told there. Null: it isn't. (What Agorable has to say about them is news as well) */
+export const inAgora = (who: string, where: string, l: Line): Line | null => (isNews(who, l) && [who, "app"].includes(l.from) ? { at: l.at, from: who, text: l.text, in: where, ...(l.files ? { files: l.files } : {}), ...(l.mood ? { mood: l.mood } : {}) } : null);
 
 /** Whether somebody said that, or it's only a note. */
 export const isSaid = (l: Line): boolean => l.from !== "app" || !!l.letter;

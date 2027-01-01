@@ -18,6 +18,8 @@ export interface There {
     /** Which conversation is shown. */
     view(): string;
     show(where: string): void;
+    /** To what was said then, in that conversation. */
+    goTo?(where: string, at: number): void;
     terminal(id: string): void;
     card?(): void;
     /** Another conversation with somebody: it begins once something's written there. */

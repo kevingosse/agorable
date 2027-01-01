@@ -14,7 +14,7 @@ const picture = (file: string, props: Record<string, unknown> = {}): HTMLElement
 
 /** A picture is shown in the window, where there's room for that, and the others in that message come after it. Anything else opens in the program that's for it. */
 function opens(el: HTMLElement): void {
-    const file = el.dataset.path!, all = [...new Set([...(el.closest(".msg, .tray") ?? el).querySelectorAll<HTMLElement>(".picture")].map((x) => x.dataset.path!))];
+    const file = el.dataset.path!, all = [...new Set([...(el.closest(".msg, .peek-msg, .tray") ?? el).querySelectorAll<HTMLElement>(".picture")].map((x) => x.dataset.path!))];
     if (there.large && PICTURE.test(file)) there.large(file, all.includes(file) ? all : [file]); else bridge.openPath(file);
 }
 document.addEventListener("click", (e) => { const a = (e.target as Element).closest?.<HTMLElement>("a.path, .picture"); if (a) opens(a); });

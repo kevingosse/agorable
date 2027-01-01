@@ -20,7 +20,7 @@ import { addNotes, filesIn, INDEX, Memory, pointTo, sweep } from "./memory.ts";
 import { partOf } from "../shared/parts.ts";
 import { checks, comesTo, exactly, isLocal, LOCAL, LOCALS, modelIn, usualOf, worksFor } from "../shared/runs.ts";
 import type { Runs, Used } from "../shared/runs.ts";
-import { AHEAD, BETWEEN, chapterKey, chatKey, isNews, isSaid, lentOf, roomKey, whoseIs } from "../shared/types.ts";
+import { AGORA, AHEAD, BETWEEN, chapterKey, chatKey, inAgora, isNews, isSaid, lentOf, roomKey, whoseIs } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
 import type { Answer, Assistant, Brought, Chapter, Draft, Found, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, McpInfo, McpServer, McpThere, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
 import { ASKED, Chapters, FOUND, NAMED } from "./chapters.ts";
@@ -61,7 +61,7 @@ import { AWAY, cameBack, cutShort, frame, frameRoom, instructions, newCode, noti
 /** What somebody else has written to it, as it's shown in its own conversation. */
 const letter = ({ at, name, text, files }: Mail): Line => ({ at, from: "app", letter: name, text, ...(files?.length ? { files } : {}) });
 const ASLEEP: Session["live"] = { status: "asleep", line: "Asleep", did: [], ask: null, waiting: [], stuck: false, behind: [], since: null, context: null, needs: null, terminal: false };
-const SHOWN = 200, PAGE = 20, MISSED = 10, LATE = 5 * 60_000;
+const SHOWN = 200, SAID = 80, PAGE = 20, MISSED = 10, LATE = 5 * 60_000;
 /** How long one may take to write down what matters when the user is waiting for it somewhere else. */
 const PUTS = 3 * 60_000;
 /** After how long one whose program has ended counts as fallen. */
@@ -788,6 +788,7 @@ export class Agora {
         const lines: Record<string, Line[]> = {};
         for (const id of this.all.keys()) lines[id] = this.log(id).lines.slice(-SHOWN);
         for (const where of [...[...this.rooms.keys()].map(roomKey), ...this.chats.recent(), BETWEEN]) lines[where] = this.log(where).lines.slice(-SHOWN);
+        lines[AGORA] = this.allSaid(SAID);
         return { home: this.home.root, settings: this.kept, harnesses: this.found, sources: this.sources.every(), servers: this.servers.list(), marks: this.marks, assistants: this.people(), rooms: [...this.rooms.values()], chats: this.chats.list(), lines, saying: Object.fromEntries(this.chats.saying), unread: this.unread(), guests: this.programs.guests, extensions: this.extensions.list(), looks: this.extensions.looks, out: this.outside };
     }
 
@@ -1253,6 +1254,7 @@ export class Agora {
     }
     /** What was said before the last lines, for whoever has that many already. */
     earlier(where: string, have: number): Line[] {
+        if (where === AGORA) { const all = this.allSaid(have + SAID); return all.slice(0, Math.max(0, all.length - have)); }
         const l = this.log(where);
         while (l.lines.length < have + SHOWN && l.earlier()) { /* further back */ }
         const to = Math.max(0, l.lines.length - have);
@@ -1280,8 +1282,9 @@ export class Agora {
         this.home.saveSeen(this.seen);
         if (fs.existsSync(folder)) await this.discard(folder);
         if (one === null) this.chapters.forget(id); else this.chapters.drop(id, one);
+        const gone = one === null ? id : chapterKey(id, one);
         if (here && !this.awake.has(id)) this.isIn(id);
-        this.tell({ type: "chapters", who: id });
+        this.tell({ type: "chapters", who: id, gone });
         this.changed(id);
     }
     /** It's in that one from now on. */
@@ -1324,15 +1327,21 @@ export class Agora {
         if (!s.turns && !s.working) s.stop(); else s.parts({ id: `note:${f.code}`, text: f.text, how: "push", proof: f.code });
     }
     /** What was said last with somebody, in whichever of their conversations. most: of how many of those. */
-    lastOf(id: string, many: number, is: (l: Line) => boolean = isSaid, most = Infinity): Line[] {
-        const out: Line[] = [];
+    lastOf(id: string, many: number, is: (l: Line) => boolean = isSaid, most = Infinity): Line[] { return this.lastIn(id, many, is, most).map(({ l }) => l); }
+    private lastIn(id: string, many: number, is: (l: Line) => boolean, most = Infinity): { where: string; l: Line }[] {
+        const out: { where: string; l: Line }[] = [];
         for (const chapter of this.chapters.ids(id).reverse().slice(0, most)) {
-            const log = this.log(chapterKey(id, chapter));
+            const where = chapterKey(id, chapter), log = this.log(where);
             while (log.lines.filter(is).length < many && log.earlier()) { /* further back */ }
-            out.push(...log.lines.filter(is).slice(-many));
+            out.push(...log.lines.filter(is).slice(-many).map((l) => ({ where, l })));
             if (out.length >= many) break;
         }
-        return out.sort((a, b) => a.at - b.at).slice(-many);
+        return out.sort((a, b) => a.l.at - b.l.at).slice(-many);
+    }
+
+    /** The same of all of them together, as it's told in the Agora. */
+    private allSaid(many: number): Line[] {
+        return [...this.all.keys()].flatMap((id) => this.lastIn(id, many, (l) => !!inAgora(id, id, l)).flatMap(({ where, l }) => inAgora(id, where, l) ?? [])).sort((a, b) => a.at - b.at).slice(-many);
     }
 
     // ---------- finding it again ----------

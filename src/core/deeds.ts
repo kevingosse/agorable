@@ -228,6 +228,7 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     title: { about: "what this Agorable is called, when there are several on this computer", free: true, as: line(24) },
     owl: { about: "the colour of the owl on its icon", free: true, choices: () => Object.keys(OWLS), as: (v) => one(Object.keys(OWLS), v) },
     perch: { about: "an assistant's mascot, on the box where the user writes to it: whole, only looking over its edge from behind, or not there", free: true, choices: () => PERCH, as: (v) => one(PERCH, v) },
+    agora: { about: "how the Agora is shown, a page where the user sees what all assistants say to them: as one chat, or as a place where those who are awake stand", free: true, choices: () => ({ chat: "Chat", place: "Place" }), as: (v) => one(["chat", "place"], v) },
     sound: { about: "whether there's a sound when the user is told something", free: true, as: yes, show: truth("yes", "no") },
     visits: { about: "how the user is told: whoever has something for them comes out on their desktop, says it and goes back in, or it's a notification of the system", free: true, as: yes, show: truth("the mascots", "the system") },
     tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's for them", all: "Everything", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v), show: (v: Settings["tell"]) => ({ mine: "for me", all: "all", nothing: "none" })[v] },

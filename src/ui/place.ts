@@ -19,10 +19,11 @@ import { h, md, menu, plain } from "./dom.ts";
 import type { Scene } from "./kit.ts";
 import { scenery } from "./look.ts";
 import { lifts } from "./drag.ts";
-import { awake, members, on, out, people, roomAt } from "./state.ts";
+import { agora, awake, members, on, out, people, roomAt } from "./state.ts";
 import type { Person } from "./state.ts";
 import { there } from "./there.ts";
 import { afterwards } from "../shared/md.ts";
+import { AGORA } from "../shared/types.ts";
 import type { Line, RoomInfo } from "../shared/types.ts";
 
 /** What it needs of the conversation that it's in. */
@@ -121,7 +122,7 @@ export class Place {
         this.edge.remove();
         this.el.remove();
     }
-    private get room() { return roomAt(this.id); }
+    private get room() { return this.id === AGORA ? agora() : roomAt(this.id); }
 
     // ---------- the scenery ----------
     /** Where they'd stand now: just above the box, and what's above that. */
@@ -219,7 +220,7 @@ export class Place {
         if (!p || !f) return;
         f.body.dress(p);
         f.body.is(p.live.status);
-        f.body.grab.setAttribute("aria-label", `${p.name}: ${up(p)}. Write to it`);
+        f.body.grab.setAttribute("aria-label", `${p.name}: ${up(p)}. ${this.id === AGORA ? "Open" : "Write to it"}`);
         if (this.tag?.who === id) this.names(id);
         const q = p.live.ask;
         if ((q?.id ?? null) === f.asks) return;

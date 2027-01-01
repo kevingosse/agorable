@@ -9,7 +9,7 @@
 /* what moves the window, and what's on it that doesn't */
 [data-drag] { -webkit-app-region: drag; } [data-drag] button, [data-drag] input { -webkit-app-region: no-drag; }
 /* (over what can be dragged, a menu or a dialog wouldn't get its clicks) */
-body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-drag; }
+body:has(.sheet-wrap, .large, .peek, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-drag; }
 .takes { background: var(--a-soft); box-shadow: inset 0 0 0 2px var(--a-line); }
 
 /* a portrait */
@@ -66,6 +66,15 @@ body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-regi
 .row.agent:hover .row-line { mask-image: linear-gradient(90deg, #000 calc(100% - 66px), transparent calc(100% - 44px)); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 66px), transparent calc(100% - 44px)); }
 .row.chat:hover .row-name { mask-image: linear-gradient(90deg, #000 calc(100% - 34px), transparent calc(100% - 14px)); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 34px), transparent calc(100% - 14px)); }
 .pin.on .icon { fill: currentColor; }
+/* what nobody has read yet, next to its row (peek.ts) */
+.peek { position: fixed; z-index: 30; display: flex; flex-direction: column; width: 380px; max-width: calc(100vw - 120px); max-height: min(62vh, 480px); border-radius: 13px; background: var(--raised); color: var(--t1); font-size: 14px; box-shadow: 0 0 0 1px var(--line2), 0 10px 34px rgba(24, 16, 34, .2); animation: peek .12s ease-out; }
+@keyframes peek { from { opacity: 0; transform: translateX(-5px); } }
+.peek::before { content: ""; position: absolute; left: -6px; top: calc(var(--tip) - 6px); width: 12px; height: 12px; background: var(--raised); box-shadow: -1px 1px 0 0 var(--line2); transform: rotate(45deg); }
+.peek header { display: flex; align-items: center; gap: 8px; padding: 11px 12px 7px 14px; } .peek header b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peek header .btn { display: inline-flex; align-items: center; gap: 5px; } .peek time { color: var(--t3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.peek-all { overflow: hidden auto; padding: 0 0 8px; user-select: text; -webkit-user-select: text; } .peek-msg { padding: 5px 14px 7px; cursor: pointer; } .peek-msg:hover { background: var(--hover); }
+.peek-msg > small { display: flex; align-items: baseline; gap: 8px; font-size: 13px; } .peek-msg .picture img { max-height: 120px; }
+@media (prefers-reduced-motion: reduce) { .peek { animation: none; } }
 .unread { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--a); color: var(--on-a); font: 600 11px/18px var(--ui); text-align: center; }
 .unread:empty { display: none; }
 .row.chat { height: 31px; }
@@ -74,7 +83,7 @@ body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-regi
 .row.chat .row-line { flex: 0 0 auto; }
 .row.chat .row-line:empty { display: none; }
 .row.chat.news .row-name { font-weight: 600; color: var(--t1); }
-.row.channel { height: 32px; }
+.row.channel, .row.square { height: 32px; }
 .row.channel small { color: var(--t3); }
 .stamp { border-radius: 7px; flex: none; }
 .row.letters .row-mark { color: var(--t3); } .row.letters.news .row-name { font-weight: 500; } .row.letters .unread { background: var(--press); color: var(--t2); }
@@ -117,7 +126,7 @@ body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-regi
 .in-place .head { border-bottom: 1px solid var(--line); }
 .head .title, .whose b { font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .head .title:has(+ .about) { flex: none; max-width: 60%; }
-.head .title .hash { margin-right: 2px; }
+.head .title .hash { margin-right: 2px; } .head b.title:has(.stamp) { display: flex; align-items: center; gap: 9px; }
 .head button.title, .whose { padding: 3px 8px; margin-left: -8px; border-radius: 6px; }
 .head button.title:has(.stamp) { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 9px 0 4px; }
 .head button.title:hover, .whose:hover { background: var(--hover); }
@@ -130,7 +139,7 @@ body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-regi
 @container pane (max-width: 620px) { .head .about, .head .where, .whose .dim, .head .btn .label { display: none; } .head .btn { padding: 0 8px; } }
 .where { display: inline-flex; align-items: center; gap: 5px; color: var(--t3); font-size: 12.5px; white-space: nowrap; }
 .who { display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 7px; border-radius: 8px; color: var(--t3); flex: none; }
-.who:hover { background: var(--hover); color: var(--t1); }
+button.who:hover { background: var(--hover); color: var(--t1); }
 .who .faces { display: flex; gap: 3px; }
 .who .tile { border-radius: 6px; }
 .who .is-asleep { opacity: .5; }
@@ -316,6 +325,10 @@ body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-regi
 .talk.takes { background: var(--a-softer); }
 .talk-log { flex: 1; min-height: 0; overflow: hidden auto; padding: 14px 24px max(22px, var(--clear, 0px)); cursor: auto; user-select: text; -webkit-user-select: text; }
 .talk-log:focus-visible { outline: none; }
+/* the Agora: each of those leads to where it was said, and there's nobody to write to */
+.agora [data-in] { cursor: pointer; } .talk.agora .msg.named:hover .msg-main { background: var(--a-soft); } .agora .msg.tiny:hover { background: color-mix(in srgb, var(--t1) 11%, transparent); }
+.now-all { display: flex; flex-wrap: wrap; gap: 2px 18px; } .now-all .now-line { max-width: 100%; margin: 0; text-align: left; } .now-all b { font-weight: 600; } .now-all .now-line:hover { color: var(--t1); }
+.agora[data-mode="place"] .talk-foot { min-height: 46px; }
 .talk-lines, .talk-col { width: 100%; max-width: 740px; margin: 0 auto; }
 .talk[data-kind="channel"] .talk-lines, .talk[data-kind="channel"] .talk-col { max-width: 860px; }
 .talk-lines { display: flex; flex-direction: column; gap: 16px; min-height: 100%; justify-content: flex-end; }
@@ -323,16 +336,16 @@ body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-regi
 .msg.new { animation: msg .18s ease-out; }
 @keyframes msg { from { opacity: 0; transform: translateY(6px); } }
 .msg p + *, .msg ul + *, .msg pre + * { margin-top: 9px; }
-.msg ul, .leaf ul { padding-left: 19px; }
-.msg li, .leaf li { margin: 3px 0; }
-.msg li::marker, .leaf li::marker { color: var(--t3); }
+.msg ul, .leaf ul, .peek ul { padding-left: 19px; }
+.msg li, .leaf li, .peek li { margin: 3px 0; }
+.msg li::marker, .leaf li::marker, .peek li::marker { color: var(--t3); }
 .msg-text { overflow-wrap: anywhere; }
 /* (each paragraph on the side where its own language begins, and code always on the left) */
 .msg-text :is(p, li, h3, h4, h5, td, th), .leaf :is(p, li, td, th) { unicode-bidi: plaintext; }
 .msg-text code, .leaf code { unicode-bidi: isolate; } pre { direction: ltr; text-align: left; }
 .msg-text code { padding: 1px 5px; border-radius: 5px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); }
-.msg pre, .leaf pre, .bubble pre { position: relative; margin: 0; padding: 11px 14px; border-radius: 9px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); overflow-x: auto; font-size: 13px; line-height: 1.5; }
-.msg pre code, .leaf pre code { padding: 0; background: none; box-shadow: none; }
+.msg pre, .leaf pre, .bubble pre, .peek pre { position: relative; margin: 0; padding: 11px 14px; border-radius: 9px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); overflow-x: auto; font-size: 13px; line-height: 1.5; }
+.msg pre code, .leaf pre code, .peek pre code { padding: 0; background: none; box-shadow: none; }
 .copy { position: absolute; right: 7px; top: 7px; padding: 2px 8px; border-radius: 6px; font: 500 11.5px/1.5 var(--ui); color: var(--t2); background: var(--raised); box-shadow: 0 0 0 1px var(--line); opacity: 0; }
 pre:hover .copy, .copy:focus-visible { opacity: 1; }
 .msg.you { align-self: flex-end; max-width: 78%; display: grid; justify-items: end; gap: 3px; }
@@ -373,7 +386,7 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
 .talk[data-kind="channel"] .msg.named .msg-main { justify-self: start; max-width: 100%; padding: 8px 14px 10px; border-radius: 4px 12px 12px 12px; background: var(--a-softer); box-shadow: inset 0 0 0 1px var(--a-soft); }
 .talk[data-kind="channel"] .msg.named.more { margin-top: -6px; }
 .talk[data-kind="channel"] .msg.named.more .msg-main { border-radius: 12px; }
-.talk[data-kind="channel"] .msg-text code { background: color-mix(in srgb, var(--bg) 62%, transparent); }
+.talk[data-kind="channel"] .msg-text :not(pre) > code { background: color-mix(in srgb, var(--bg) 62%, transparent); }
 .did { margin-bottom: 7px; color: var(--t3); font-size: 13px; }
 .did { overflow-wrap: anywhere; } .going .msg-acts { display: none; }
 .did summary { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; list-style: none; border-radius: 5px; }
@@ -565,7 +578,7 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 
 .standing { image-rendering: pixelated; }
 .msg a { color: var(--a-text); text-underline-offset: 2px; }
-.msg ol, .leaf ol { margin: 0; padding-left: 22px; } .msg ol + * { margin-top: 9px; }
+.msg ol, .leaf ol, .peek ol { margin: 0; padding-left: 22px; } .msg ol + * { margin-top: 9px; }
 /* not read yet */
 .msg.you.waits .msg-text { opacity: .55; }
 .now-line.warn b { color: #9A6408; } [data-look="dark"] .now-line.warn b { color: #F2C766; }
@@ -652,7 +665,7 @@ textarea.code { width: 100%; padding: 8px 11px; border: 0; border-radius: 8px; b
 .comes { animation: comes .25s ease-out; } @keyframes comes { from { opacity: 0; } }
 
 /* ---------- what models write ---------- */
-.msg-text > * + *, .msg-text li > * + *, .msg-text blockquote > * + * { margin-top: 9px; } .msg-text li > ul, .msg-text li > ol { margin-top: 3px; }
+.msg-text > * + pre, .msg-text > * + *, .msg-text li > * + *, .msg-text blockquote > * + * { margin-top: 9px; } .msg-text li > ul, .msg-text li > ol { margin-top: 3px; }
 .msg-text .title { line-height: 1.35; } .msg-text .title.t1 { font-size: 18px; } .msg-text .title.t2 { font-size: 16.5px; } .msg-text .title.t3 { font-size: 15px; } .msg-text * + .title { margin-top: 17px; } .msg-text .title + * { margin-top: 6px; }
 .msg-text hr { height: 1px; border: 0; background: var(--line2); } .msg-text * + hr, .msg-text hr + * { margin-top: 15px; }
 .msg-text blockquote { margin-left: 0; margin-right: 0; padding: 1px 0 1px 12px; border-left: 3px solid var(--line2); color: var(--t2); }

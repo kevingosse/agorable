@@ -14,20 +14,22 @@ import { follow, its } from "./extensions.ts";
 import { find } from "./find.ts";
 import { start } from "./hatch.ts";
 import * as home from "./home.ts";
+import { peeks } from "./peek.ts";
 import * as sheets from "./sheets.ts";
 import { get } from "./slot.ts";
-import { ask, awake, chatAt, chats, cmd, extensions, on, out, people, read, roomAt, rooms, settings, toRead, unread } from "./state.ts";
+import { agora, ask, awake, chatAt, chats, cmd, extensions, on, out, people, read, roomAt, rooms, settings, toRead, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { uncoded } from "../shared/md.ts";
 import { arranged, partOf } from "../shared/parts.ts";
 import type { ExtensionInfo, RoomInfo, Row } from "../shared/types.ts";
-import { BETWEEN, chatKey, isRecent, roomKey } from "../shared/types.ts";
+import { AGORA, BETWEEN, chatKey, isRecent, roomKey } from "../shared/types.ts";
 
 let side: HTMLElement, list: HTMLElement;
 
 export function build(): HTMLElement {
     side = h("aside.side");
     dress();
+    peeks(side);
     on("cast unread look", dress);
     on("person", (id) => { tidy(); const p = people.get(id), c = chatAt(id), row = list.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`); if (row && (p || c)) redraws(list, () => row.replaceWith(p ? personRow(p) : chatRow(c!))); });
     // (they tell each time that anything about them changes: most of that isn't in here)
@@ -63,7 +65,7 @@ function sections(): HTMLElement[] {
     const title = (name: string, add: string, i: Icon, act: () => void): HTMLElement => h("h3", h("span", { title: MOVES }, name), button(add, settings.side === "rail" ? "plus" : i, act));
     const parts: Record<string, HTMLElement> = {}, added = theirs(), mine = [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name));
     // (always there, even with nobody to put in one yet: how else would anybody know that there are rooms?)
-    parts.rooms = h("section.sec", { data: { sec: "channels" } }, title("Rooms", "New room", "plus", () => sheets.room()), mine.map(roomRow), home.wrote() || home.view() === BETWEEN ? betweenRow() : null);
+    parts.rooms = h("section.sec", { data: { sec: "channels" } }, title("Rooms", "New room", "plus", () => sheets.room()), people.size > 1 || home.view() === AGORA ? agoraRow() : null, mine.map(roomRow), home.wrote() || home.view() === BETWEEN ? betweenRow() : null);
     parts.assistants = h("section.sec", { data: { sec: "agents" } }, title("Assistants", "New assistant", "plus", () => sheets.ideas()),
         pinned.map(personRow), pinned.length && up.length ? h("hr") : null, up.map(personRow),
         rest ? h("button.row.others", { class: home.view() === "all" ? "here" : "", title: "All assistants", onclick: () => home.show("all") }, icon("moon", 14), h("span", settings.side === "rail" ? String(rest) : `${rest} asleep`)) : null);
@@ -140,7 +142,7 @@ function personRow(p: Person): HTMLElement {
         h("span.row-pic", portrait(p)), h("span.row-words", h("b.row-name", { dir: "auto" }, p.name), h("span.row-line", { dir: "auto" }, awake(p) ? uncoded(p.live.line) : p.job || p.live.line)),
         h("span.row-end", outside(p.id), count(p.id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = p.live.status;
-    el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? uncoded(p.live.line) : p.job}` : p.job;
+    el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? uncoded(p.live.line) : p.job}` : toRead(p.id) ? "" : p.job;
     paint(el, accentOf(p.species, p.coat));
     lifts(el, p.id, () => people.get(p.id) ?? p);
     return el;
@@ -162,6 +164,12 @@ function addedRow(ext: string, r: Row): HTMLElement {
     const el = row(`${partOf(ext)}/${r.id}`, "added", act, (e) => menu(its(x), { x: e.clientX, y: e.clientY }),
         h("span.row-mark", icon((hasIcon(r.icon) ? r.icon : hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)), h("span.row-words", h("b.row-name", { dir: "auto" }, r.text), h("span.row-line", { dir: "auto" }, r.note)), h("span.row-end", r.busy ? h("i.dots3") : null, h("i.unread", r.count ? String(r.count) : "")));
     el.title = settings.side === "rail" && r.note ? `${r.text}: ${r.note}` : r.note || r.text;
+    return el;
+}
+/** What all of them say, in one place. (How much of it is new is said next to each of them) */
+function agoraRow(): HTMLElement {
+    const { name, scene, color } = agora(), el = row(AGORA, "square", () => home.show(AGORA), (e) => menu(home.agoraMenu(), { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(scene, color)), h("b.row-name", name), h("span.grow"));
+    el.title = settings.side === "rail" ? name : "What all assistants say";
     return el;
 }
 /** What they write to each other in private. It's there once they do. */

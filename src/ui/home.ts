@@ -24,11 +24,11 @@ import { ailing, serversSheet } from "./servers.ts";
 import * as side from "./side.ts";
 import { providersSheet } from "./providers.ts";
 import { get, looks, Slot } from "./slot.ts";
-import { ask, awake, bridge, chatAt, cmd, extensions, guests, isThere, lines, mac, members, on, out, people, read, roomAt, servers, settings, sources, toRead, unread, whatIsRead } from "./state.ts";
+import { agora, ask, awake, bridge, chatAt, cmd, extensions, guests, isThere, lines, mac, members, on, out, people, read, roomAt, servers, settings, sources, toRead, unread, whatIsRead } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
-import { BETWEEN, chapterKey, chatKey, whoseIs } from "../shared/types.ts";
-import type { Hit } from "../shared/types.ts";
+import { AGORA, BETWEEN, chapterKey, chatKey, whoseIs } from "../shared/types.ts";
+import type { Hit, Settings } from "../shared/types.ts";
 import { Talk } from "./talk.ts";
 import { Shell } from "./term.ts";
 import * as there from "./there.ts";
@@ -58,7 +58,7 @@ const chat = () => chatAt(at);
 
 export function build(root: HTMLElement): void {
     const manage = (): void => { sheets.leave(); providersSheet(); };
-    there.is({ view, show, anew: (id) => open(id, "anew"), terminal, card, personMenu, lifts, large, room: sheets.room, dropCleared: sheets.dropCleared, source: (s) => { sheets.leave(); sourceSheet(s); }, providers: manage, turnsOn: (x) => { sheets.leave(); sheets.turnOn(x); }, asks: (title, says, buttons) => { sheets.open(title, says, buttons, { width: 430, cls: "decides" }); return sheets.close; }, offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
+    there.is({ view, show, goTo, anew: (id) => open(id, "anew"), terminal, card, personMenu, lifts, large, room: sheets.room, dropCleared: sheets.dropCleared, source: (s) => { sheets.leave(); sourceSheet(s); }, providers: manage, turnsOn: (x) => { sheets.leave(); sheets.turnOn(x); }, asks: (title, says, buttons) => { sheets.open(title, says, buttons, { width: 430, cls: "decides" }); return sheets.close; }, offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
     head = h("header.head", { data: { drag: "" } });
     main = h("main.pane");
     app = h("div.app", side.build(), main);
@@ -68,12 +68,12 @@ export function build(root: HTMLElement): void {
     around.go = (where) => { if (!isThere(where)) throw new Error(`There's no conversation called "${where}".`); sheets.closeAll(); show(where); };
     around.draft = (to, text, by) => { if (to !== "new" && !isThere(to)) throw new Error(`There's no conversation called "${to}".`); sheets.closeAll(); draftTo(to, text, by); };
     on("extensions", follow);
-    whatIsRead((where) => where === conversation() && !front && document.hasFocus());
+    whatIsRead((where) => (where === conversation() || (conversation() === AGORA && people.has(whoseIs(where)))) && !front && document.hasFocus());
     window.addEventListener("focus", reads);
     on("chapters", (id) => { if (id === at && page instanceof Talk) void isGone(page); });
     on("cast", () => {
         // (whoever was shown may be gone)
-        if (at !== "new" && at !== "all" && at !== BETWEEN && !isThere(at)) return open(first(), undefined, false);
+        if (!["new", "all", BETWEEN, AGORA].includes(at) && !isThere(at)) return open(first(), undefined, false);
         dressHead();
         page?.refresh?.();
     });
@@ -111,7 +111,7 @@ export function build(root: HTMLElement): void {
     window.addEventListener("keydown", (e) => { const act = keys[letter(e)]; if (act && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal" && !document.querySelector(".sheet-wrap")) { e.preventDefault(); closePicture(); act(); } });
     tidy(isThere);
     const last = localStorage.getItem("at") ?? "";
-    open(isThere(last) || last === "new" || (last === BETWEEN && wrote()) ? last : first());
+    open(isThere(last) || last === "new" || (last === BETWEEN && wrote()) || (last === AGORA && people.size > 1) ? last : first());
     follow();
     tab(localStorage.getItem("tab") || null);
 }
@@ -180,6 +180,8 @@ export function show(where: string): void {
     const is = known(where), asks = is !== where;
     if (kind === "talk" ? is !== conversation() : where !== at || asks || anew) open(is, asks ? "talk" : undefined); else page?.focus?.();
 }
+/** To what was said then, in that conversation. */
+export function goTo(where: string, then: number): void { show(where); if (page instanceof Talk) page.at(then); }
 /** Somebody was clicked in the list: that leads to what they've said and nobody has read, also when they're in another conversation by now.
  *  And from their last one to their page, when they're asleep. */
 export function meet(id: string): void {
@@ -197,7 +199,13 @@ export function reach(hit: Hit, words: string): void {
     if (page instanceof Talk) { void page.reach(hit, words); dressHead(); }
 }
 /** What's in front of the user is read. */
-function reads(): void { const where = conversation(); if (where !== null && !front && document.hasFocus()) read(where); }
+function reads(): void {
+    const where = conversation();
+    if (where === null || front || !document.hasFocus()) return;
+    if (where === AGORA) readAll(); else read(where);
+}
+const theirs = (): string[] => [...unread.keys()].filter((w) => people.has(whoseIs(w)));
+const readAll = (): void => theirs().forEach(read);
 /** The conversation that's shown may have been deleted. */
 async function isGone(was: Talk): Promise<void> {
     const all = await ask.chaptersOf(at).catch(() => null);
@@ -224,7 +232,7 @@ function open(where: string, as?: "talk" | "terminal" | "write" | "anew", mine =
     anew = as === "anew" && !!p && awake(p);
     if (one && as === "terminal" && one.live.terminal) kind = "terminal";
     else if (p && chapter === undefined && as !== "talk" && (anew || (!awake(p) && (as !== undefined || !unread.has(id))))) kind = "whose";
-    else if (one || r || at === BETWEEN) kind = "talk";
+    else if (one || r || at === BETWEEN || at === AGORA) kind = "talk";
     else if (at === "all" || at === "new") kind = "other";
     else return open(first());
     // (what was begun on their page goes along, when it's they who have woken up)
@@ -260,16 +268,20 @@ export function card(shown = !about): void {
     dressHead();
 }
 
+type View = [id: string, name: string, icon: Icon];
+const VIEWS: View[] = [["chat", "Chat", "chat"], ["place", "Place", "place"]];
+/** Chat, place, or what else there is to see it as. */
+const shownAs = (views: View[], as: string, pick: (view: string) => void): HTMLElement => h("div.seg.shown-as", { role: "radiogroup", "aria-label": "Show it as", onkeydown: arrows }, views.map(([v, name, pic]) => h("button", { type: "button", role: "radio", "aria-checked": String(as === v), tabindex: as === v ? "0" : "-1", class: as === v ? "on" : "", title: name, onclick: (e: MouseEvent) => { pick(v); if (e.detail) page?.focus?.(); } }, icon(pic, 15), h("span.label", name))));
 function dressHead(): void { redraws(head, drawHead); }
 function drawHead(): void {
-    main.classList.toggle("in-place", kind === "talk" && room()?.view === "place");
+    main.classList.toggle("in-place", kind === "talk" && (at === AGORA ? settings.agora : room()?.view) === "place");
     const p = person(), r = room(), c = chat(), panels = extensions.filter((x) => x.on && x.panel && !x.wrong).map((x) => { const on_ = beside?.slot.id === x.id; return h("button.icon-btn.to-panel", { title: x.name, "aria-label": x.name, "aria-pressed": String(on_), class: on_ ? "on" : "", onclick: () => panel(x.id) }, icon((hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)); });
     if (r) {
-        const views: [string, string, string, Icon][] = [["chat", "Chat", "Chat", "chat"], ["place", "Place", "Place", "place"], ...ways(r).map((x): [string, string, string, Icon] => [partOf(x.id), x.name, x.name, (hasIcon(x.icon) ? x.icon : "puzzle") as Icon])], as = views.some(([v]) => v === r.view) ? r.view : "chat";
+        const views: View[] = [...VIEWS, ...ways(r).map((x): View => [partOf(x.id), x.name, (hasIcon(x.icon) ? x.icon : "puzzle") as Icon])], as = views.some(([v]) => v === r.view) ? r.view : "chat";
         const there = members(r), up = there.filter(awake).length, listening = guests.filter((g) => g.rooms === "all" || g.rooms.includes(r.id));
         fill(head, h("button.title", { title: "Settings", onclick: () => sheets.room(r) }, stamp(r.scene, r.color, 30), r.name), h("span.dim.about", r.about), h("span.grow"),
             h("button.who", { title: `${up} of ${there.length} awake`, onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null, listening.length ? h("span.guests", { title: `${list(listening.map((g) => g.name))} ${listening.length > 1 ? "are" : "is"} listening` }, icon("prompt", 13), String(listening.length)) : null),
-            h("div.seg.shown-as", { role: "radiogroup", "aria-label": "Show it as", onkeydown: arrows }, views.map(([v, name, title, pic]) => h("button", { type: "button", role: "radio", "aria-checked": String(as === v), tabindex: as === v ? "0" : "-1", class: as === v ? "on" : "", title, onclick: (e: MouseEvent) => { ask.changeRoom(r.id, { view: v }); if (e.detail) page?.focus?.(); } }, icon(pic, 15), h("span.label", name)))), panels,
+            shownAs(views, as, (view) => ask.changeRoom(r.id, { view })), panels,
             button("Settings", "gear", () => sheets.room(r)));
     } else if (c) {
         // (not while another title is being written there)
@@ -287,6 +299,11 @@ function drawHead(): void {
             kind === "whose" ? null : button("Conversations", "clock", (e) => chapters(p.id, near(e, { right: true }), page instanceof Talk ? page.chapter : null, (c, all) => (c === null ? open(p.id, "anew", true, all) : show(chapterKey(p.id, c)))), `to-chapters${toRead(p.id) > (unread.get(conversation() ?? "") ?? 0) ? " news" : ""}`),
             h("button.btn.small", { class: about ? "on" : "", "aria-pressed": String(!!about), title: "About", onclick: () => card() }, icon("card", 15), h("span.label", "About")),
             button("More", "dots", (e) => menu(personMenu(p), near(e, { right: true }))));
+    } else if (at === AGORA) {
+        const { name, scene, color, view } = agora(), up = members(agora());
+        fill(head, h("b.title", stamp(scene, color, 30), name), h("span.grow"),
+            h("span.who", h("span.faces", up.slice(0, 7).map((x) => h("span", { title: x.name }, tile(x, 24)))), up.length > 7 ? `+${up.length - 7}` : null),
+            shownAs(VIEWS, view, (v) => ask.set({ agora: v as Settings["agora"] })));
     } else if (at === BETWEEN && page instanceof Talk) {
         const { only } = page, who = only ? people.get(only) : null, sees = (id: string | null) => () => between(id);
         // (all of them: what one of them wrote long ago may not be here yet)
@@ -306,6 +323,7 @@ export function between(only: string | null = null): void {
     if (page instanceof Talk && page.only !== only) page.sees(only);
     dressHead();
 }
+export const agoraMenu = (): Items => [theirs().length ? { label: "Mark all as read", icon: "check", act: readAll } : { label: "Open", icon: "chat", act: () => show(AGORA) }];
 export const betweenMenu = (): Items => [
     unread.has(BETWEEN) ? { label: "Mark as read", icon: "check", act: () => read(BETWEEN) } : null,
     { label: "Find…", icon: "search", hint: at === BETWEEN ? cmd("F") : undefined, act: () => find(BETWEEN) },
@@ -315,6 +333,7 @@ export const betweenMenu = (): Items => [
 /** Out on the desktop, or back. */
 const outOrBack = (who: string): HTMLElement => (who in out ? button("Back to the window", "home", () => ask.callBack(who), "to-out on") : button("Put on the desktop", "out", () => ask.takeOut(who), "to-out"));
 const outItem = (who: string): Items[number] => (who in out ? { label: "Back to the window", icon: "home", act: () => ask.callBack(who) } : { label: "Put on the desktop", icon: "out", act: () => ask.takeOut(who) });
+const seenItem = (who: string): Items[number] => (toRead(who) ? { label: "Mark as read", icon: "check", act: () => [...unread.keys()].filter((w) => whoseIs(w) === who).forEach(read) } : null);
 export function personMenu(p: Person): Items {
     const up = awake(p), here = at === p.id;
     return [
@@ -331,6 +350,7 @@ export function personMenu(p: Person): Items {
         "-",
         up ? { label: "Put to sleep", icon: "moon", act: () => ask.rest(p.id) } : { label: "Wake up", icon: "sun", act: () => ask.wake(p.id) },
         up ? { label: "Stop now", icon: "stop", act: () => ask.stop(p.id) } : null,
+        seenItem(p.id),
         { label: p.pinned ? "Unpin" : "Pin", icon: "pin", act: () => ask.change(p.id, { pinned: !p.pinned }) },
         lines.get(p.id)?.length ? { label: "Find…", icon: "search", hint: here ? cmd("F") : undefined, act: () => find(p.id) } : null,
         "-",
@@ -350,6 +370,7 @@ export function chatMenu(c: Asked): Items {
         { label: "Hatch an assistant…", icon: "hatch", act: () => hatch.start(c.id) },
         outItem(id),
         { label: "Rename…", icon: "pencil", act: () => { show(id); rename(c); } },
+        seenItem(id),
         { label: c.pinned ? "Unpin" : "Pin", icon: "pin", act: () => ask.changeChat(c.id, { pinned: !c.pinned }) },
         { label: "Find…", icon: "search", hint: here ? cmd("F") : undefined, act: () => find(id) },
         c.live.terminal && !(here && kind === "terminal") ? { label: "Terminal", icon: "prompt", act: () => terminal(id) } : null,

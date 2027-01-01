@@ -11,7 +11,7 @@ import { suite, test } from "node:test";
 import { Chapters, FOUND, NAMED, noted } from "../src/core/chapters.ts";
 import type { KeptChapter } from "../src/core/chapters.ts";
 import type { Chapter, Line } from "../src/shared/types.ts";
-import { chapterKey } from "../src/shared/types.ts";
+import { AGORA, chapterKey } from "../src/shared/types.ts";
 import { agora, before, folder, until } from "./help.ts";
 
 const DAY = Date.parse("2026-12-20T08:00:00"), text = (l: Line): string => l.text, at = (min: number): number => DAY + min * 60_000;
@@ -318,6 +318,19 @@ test("words are found in all of them, and it finds its own, wherever it is", asy
     assert.deepEqual(wheres(await t.a.search("plums", { where: plums })), wheres(await t.a.search("plums")));
     const found = (await t.a.findFor(boo, "plums")).split("\n").filter((l) => /^- (?!The user)/.test(l));
     assert.deepEqual(found, ["- You, in your conversation with the user, just now: Soup with plums.", "- Fanny, in another conversation of yours with the user, just now: Plums need sun.", "- You, in another conversation of yours with the user, just now: Plums, and more plums."]);
+});
+
+test("what they all say comes together, from whichever conversation that is, and as far back as one wants", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" }), plums = await talk(t, boo, "What shall we plant?", "Plums.");
+    const mail = await talk(t, pip, "Any mail?", "None.");
+    await sleeps(t, boo);
+    const soup = await talk(t, boo, "And for dinner?", "Soup."), all = (lines: Line[]): unknown[] => lines.map((l) => [l.from, l.text, l.in]);
+    assert.deepEqual(all(t.a.snapshot().lines[AGORA]!), [[boo, "Plums.", plums], [pip, "None.", mail], [boo, "Soup.", soup]]);
+    assert.deepEqual([all(t.a.earlier(AGORA, 2)), t.a.earlier(AGORA, 3)], [[[boo, "Plums.", plums]], []]);
+    await t.a.dropChapter(plums);
+    assert.deepEqual(t.news.filter((n) => n.type === "chapters" && n.gone).map((n) => (n as { gone: string }).gone), [plums]);
+    assert.deepEqual(all(t.a.snapshot().lines[AGORA]!), [[pip, "None.", mail], [boo, "Soup.", soup]]);
 });
 
 test("one that's deleted is gone, and the others aren't", async () => {

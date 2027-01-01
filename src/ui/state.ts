@@ -7,7 +7,7 @@
 import type { Answer, Assistant, Brought, Chapter, Chat, Draft, ExtensionInfo, Found, Guest, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, McpInfo, McpServer, McpThere, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
 import type { Runs } from "../shared/runs.ts";
 import type { Drawing } from "../shared/scene.ts";
-import { chapterKey, chatKey, isNews, roomKey, whoseIs } from "../shared/types.ts";
+import { AGORA, chapterKey, chatKey, inAgora, isNews, roomKey, whoseIs } from "../shared/types.ts";
 import { pasted } from "./pasted.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -76,9 +76,20 @@ export let marks: Record<string, string> = {};
 export let out: Out = {};
 /** The program that was started ahead, for the next thing that's asked. */
 export let ahead: { harness: string; live: Live } | null = null;
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", agora: "chat", order: [], permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
+/** The Agora, as a room is: whoever's awake is there, and nobody can be written to. */
+export const agora = (): RoomInfo => ({ id: "", name: "Agora", about: "", scene: "square", color: "#4E73D2", view: settings.agora, drawn: [], members: [...people.values()].filter(awake).sort((a, b) => a.name.localeCompare(b.name)).map((p) => p.id) });
+/** By the name that stays when somebody is in another one: of an assistant's conversations, which one that is. */
+const exactly = (where: string): string => { const p = people.get(where); return p ? chapterKey(p.id, p.live.chapter ?? "") : where; };
+/** What nobody has read yet in what they say together: the first of it. */
+export function firstNew(): Line | undefined {
+    const left = new Map([...unread].flatMap(([where, n]) => (people.has(whoseIs(where)) ? [[exactly(where), n] as [string, number]] : [])));
+    let first: Line | undefined;
+    for (const l of [...lines.get(AGORA) ?? []].reverse()) { const n = left.get(l.in!) ?? 0; if (n) { left.set(l.in!, n - 1); first = l; } }
+    return first;
+}
 /** Whether there's such a conversation: an assistant's (any of those they've had), a room's, or a chat. */
 export const isThere = (where: string): boolean => people.has(whoseIs(where)) || !!roomAt(where) || !!chatAt(where);
 /** How much there is to read there. By an assistant's id, that's in all of their conversations. */
@@ -235,12 +246,18 @@ function free(ms: number): void { clearTimeout(pressed); pressed = setTimeout(()
 window.addEventListener("pointerdown", () => free(LONG), true);
 for (const k of ["pointerup", "pointercancel"]) window.addEventListener(k, () => { if (pressed) free(20); }, true);
 
+/** What was said in a conversation that's deleted, or by somebody who's gone, isn't in what they say together any more. */
+function without(gone: string): void {
+    const all = lines.get(AGORA) ?? [], left = all.filter((l) => l.in !== gone && whoseIs(l.in!) !== gone);
+    if (left.length < all.length) { lines.set(AGORA, left); emit("cleared", AGORA); }
+}
+
 export async function begin(): Promise<void> {
     document.documentElement.dataset.os = mac ? "mac" : "windows";
     const hear = (n: News): void => {
         switch (n.type) {
             case "assistant": { const was = people.get(n.assistant.id); people.set(n.assistant.id, n.assistant); if (!lines.has(n.assistant.id)) lines.set(n.assistant.id, []); emit("person", n.assistant.id); if (!was || JSON.stringify({ ...was, live: awake(was) }) !== JSON.stringify({ ...n.assistant, live: awake(n.assistant) })) emit("cast", n.assistant.id); break; }
-            case "assistant-gone": people.delete(n.id); for (const all of [lines, unread]) for (const where of [...all.keys()]) if (whoseIs(where) === n.id) all.delete(where); emit("cast", n.id); break;
+            case "assistant-gone": people.delete(n.id); for (const all of [lines, unread]) for (const where of [...all.keys()]) if (whoseIs(where) === n.id) all.delete(where); emit("cast", n.id); without(n.id); break;
             case "chapter": {
                 // By their id alone, it's the one they're in. What's here of any other is by its own name. (If that's this one, it goes
                 // further back than what comes along)
@@ -255,7 +272,7 @@ export async function begin(): Promise<void> {
                 emit("unread", n.who);
                 break;
             }
-            case "chapters": emit("chapters", n.who); break;
+            case "chapters": emit("chapters", n.who); if (n.gone) without(n.gone); break;
             case "room": rooms.set(n.room.id, n.room); if (!lines.has(roomKey(n.room.id))) lines.set(roomKey(n.room.id), []); emit("cast", roomKey(n.room.id)); break;
             case "room-gone": rooms.delete(n.id); lines.delete(roomKey(n.id)); unread.delete(roomKey(n.id)); emit("cast", roomKey(n.id)); break;
             case "chat": {
@@ -284,6 +301,8 @@ export async function begin(): Promise<void> {
                 if (all && all.length > 1200 && !here) all.splice(0, all.length - 400);
                 if (here) ask.read(n.where); else if (isNews(n.where, n.line)) { unread.set(n.where, (unread.get(n.where) ?? 0) + 1); emit("unread", n.where); }
                 emit("line", n.where, n.line);
+                const who = whoseIs(n.where), told = people.has(who) ? inAgora(who, exactly(n.where), n.line) : null, together = lines.get(AGORA);
+                if (told && together) { together.push(told); if (together.length > 1200) together.splice(0, together.length - 400); emit("line", AGORA, told); }
                 break;
             }
             case "cleared": lines.set(n.where, n.lines); emit("cleared", n.where); break;

@@ -152,7 +152,7 @@ export class Home {
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
     settings(): Settings {
-        const s: Settings = { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) };
+        const s: Settings = { look: "system", side: "wide", agora: "chat", order: Object.keys(PARTS), permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) };
         // (0.3.3 only knew whether it's there)
         return typeof s.perch === "boolean" ? { ...s, perch: s.perch ? "up" : "peeks" } : s;
     }

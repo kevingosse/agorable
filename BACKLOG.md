@@ -190,8 +190,8 @@ Three reviews went over all of it: what a program or an assistant could do witho
   - An extension's program can do all that the user can, and a look (its style sheet) can change everything in the window, what an assistant asks included. Both are said before they're turned on, and that's always said without any look
 
 ### 14. Everybody at a glance
-- [ ] What somebody has said, read in the list with the mouse on them, and ticked off there: nobody has to leave the conversation they're in for that
-- [ ] A view with everybody who's awake, and all that they say to the user, as it comes. It looks like a room, but nobody is in one: they don't know of it, and don't hear each other
+- [x] What somebody has said, read in the list with the mouse on them, and ticked off there: nobody has to leave the conversation they're in for that
+- [x] A view with everybody who's awake, and all that they say to the user, as it comes. It looks like a room, but nobody is in one: they don't know of it, and don't hear each other
 
 ### 15. Conversations to come back to
 - [x] What's written on somebody's page begins a new conversation, and the earlier ones are listed below. One that's clicked there really goes on, and whoever it's with knows all that was said in it
