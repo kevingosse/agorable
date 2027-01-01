@@ -68,7 +68,8 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
         try {
             const boo = await t.call("hatch", { name: "Boo" });
             extension(t.home, "charts", { "extension.json": { name: "Charts", icon: "chart", program: ["node", "program.js"], tools: [{ name: "draw", description: "Draws." }] },
-                "program.js": 'const a = require(process.env.AGORABLE_LIB); a.tools({ draw: ({ many = 1, high = 90, late = 0 }) => ({ text: "Drawn", title: "Spending in May", show: "chart.html", data: { many, high, late } }) });',
+                "program.js": 'const a = require(process.env.AGORABLE_LIB); a.tools({ draw: ({ many = 1, high = 90, late = 0, show = "chart.html" }) => ({ text: "Drawn", title: "Spending in May", show, data: { many, high, late } }) });',
+                "slow.html": `<!DOCTYPE html><meta charset="utf-8"><body style="margin: 0"><div style="height: 300px"></div><script>setTimeout(() => document.head.append(Object.assign(document.createElement("script"), { src: "agorable.js" })), 2000);</script>`,
                 "chart.html": `${HEAD}<div id="is"></div><button id="more">More</button><script type="module">await agorable.ready; const is = document.getElementById("is"), { many, high, late } = agorable.me.data; is.textContent = many + " in " + agorable.me.place; if (late) await new Promise((r) => setTimeout(r, late)); is.style.height = high + "px"; document.getElementById("more").onclick = () => { is.style.height = "300px"; };</script>` });
             await on(t, "charts");
             await p.click('.row[data-id="boo"]');
@@ -101,6 +102,10 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await p.waitForFunction(() => [...document.querySelectorAll<HTMLElement>(".x-drawing")].slice(-2).map((el) => el.offsetHeight).join() === "349,640");
             const [slow, log] = await Promise.all([p.locator(".x-drawing").nth(10).boundingBox(), p.locator(".talk-log").boundingBox()]);
             assert.ok(slow!.y + slow!.height <= log!.y + 1, `it was in sight: ${JSON.stringify([slow, log])}`);
+            // (also when it's already far up before it has said anything about that, and then it goes)
+            await t.idle(boo);
+            await t.write(`!tool charts_draw {"show":"slow.html"}${'\n!tool charts_draw {"high":600}'.repeat(3)}`);
+            await p.waitForFunction(() => [...document.querySelectorAll<HTMLElement>(".x-drawing")].slice(12).map((el) => `${el.offsetHeight} ${el.querySelectorAll("iframe").length}`).join() === "300 0,640 1,640 1,640 1");
             // without it, there's still what it was
             await t.call("turnExtension", "charts", false);
             await p.waitForSelector(".x-gone >> text=Spending in May");

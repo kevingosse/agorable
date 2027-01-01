@@ -227,7 +227,7 @@ export class Offer {
 
 const HIGH = 640, heights = new Map<string, number>();
 /** What a tool has answered, drawn by one of its pages. A long conversation can have many of those: each is only there while it's
- *  about to be seen, and leaves its room behind when it goes. */
+ *  about to be seen, and leaves its room behind when it goes. So one that has begun stays until it has said how large that is. */
 export class Drawn {
     readonly el = h("figure.x-drawn");
     private what: NonNullable<Line["shown"]>;
@@ -243,6 +243,7 @@ export class Drawn {
     /** How long it has before that: it's very likely to be as big again as it was, however busy the computer is. */
     private time = 700;
     private later: ReturnType<typeof setTimeout> | undefined;
+    private waits: ReturnType<typeof setTimeout> | undefined;
     private seen: IntersectionObserver;
     constructor(l: Line, grows: (change: () => void) => void) {
         this.what = l.shown!;
@@ -254,7 +255,7 @@ export class Drawn {
         this.refresh();
         this.seen.observe(this.el);
     }
-    dispose(): void { clearTimeout(this.later); this.seen.disconnect(); this.frame?.dispose(); }
+    dispose(): void { clearTimeout(this.later); clearTimeout(this.waits); this.seen.disconnect(); this.frame?.dispose(); }
     private tall(high: number): void { this.high = high; this.room.style.height = `${high}px`; }
     /** (a page has nothing in it yet when it begins, and what's below would jump up and down again: it only gets smaller once it
      *  has had the time to draw itself) */
@@ -265,20 +266,24 @@ export class Drawn {
         if (high < this.high && left > 0) { this.later = setTimeout(() => this.fits(high), left); return; }
         heights.set(this.key, high);
         if (high !== this.high) this.grows(() => this.tall(high));
+        if (!this.near) this.refresh();
     }
     refresh(): void {
-        const x = get(this.what.ext), there = !!x?.on && !x.wrong, is = JSON.stringify([there, x?.version, this.near]);
+        const x = get(this.what.ext), there = !!x?.on && !x.wrong, here = this.near || !!this.frame && !heights.has(this.key), is = JSON.stringify([there, x?.version, here]);
         if (is === this.is) return;
         this.is = is;
         clearTimeout(this.later);
+        clearTimeout(this.waits);
         this.frame?.dispose();
         this.frame = null;
         if (!there) return this.grows(() => fill(this.el, h("p.x-gone", icon("puzzle", 14), h("b", this.text), h("span.dim", `${this.what.name} is off`))));
-        if (this.near) {
+        if (here) {
             const f = this.frame = new Frame(this.what.ext, "answer", { file: this.what.file, data: this.what.data });
             this.begun = 0;
             this.time = heights.has(this.key) ? 4000 : 700;
             f.onfit = (_, high) => this.fits(Math.max(24, Math.min(HIGH, high)));
+            // (some never do)
+            this.waits = setTimeout(() => { if (!heights.has(this.key)) this.fits(this.high); }, 10_000);
             f.onstuck = () => fill(this.room, h("p.x-gone", icon("warn", 14), "It hangs", h("button.inline", { onclick: () => ask.againExtension(this.what.ext) }, "Reload")));
             fill(this.room, f.el);
         } else fill(this.room);
