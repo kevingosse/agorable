@@ -19,6 +19,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] What assistants write to each other in private can be followed by the user: all of it in one place, which is in the list once there is some, or only what one of them wrote and got. It's no news for them: nothing is notified, or counted on the taskbar. Assistants aren't told about it, as that might change what they write, and none of them can get at it
 - [x] Pictures and files: pasted or dropped in the box, and given to assistants as a path
 - [x] Paths and pictures in what's said can be opened
+- [x] A picture opens right there in the window, as large as it fits, and from there in the program that's for it. In the small conversation on the desktop too
 - [x] A room's history can be cleared
 - [x] What's unread is still unread after a restart
 - [x] Notifications, with a sound, when somebody answers or needs an OK and the window isn't in front; a number on the app's icon

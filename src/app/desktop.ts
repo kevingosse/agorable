@@ -536,7 +536,7 @@ export class Desktop {
     private beside(s: Own, feet: Point, was: Near | null = null): Area & Beside { return beside(nearest(this.areas, feet), { half: s.half, tall: s.tall, ...feet }, { ...TALK, ...this.big }, was); }
     /** What its page has to know. */
     private tells(n: Near): object {
-        const is = { box: n.box, grows: n.grows, limits: n.limits, fixed: !!this.big?.height, room: inside(nearest(this.areas, n.feet), this.bounds({ ...n, off: null })) };
+        const is = { box: n.box, on: n.on, grows: n.grows, limits: n.limits, fixed: !!this.big?.height, room: inside(nearest(this.areas, n.feet), this.bounds({ ...n, off: null })) };
         n.told = JSON.stringify(is);
         return is;
     }

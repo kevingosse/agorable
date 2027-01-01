@@ -15,6 +15,7 @@ import { above, Bar, brings, Drawn, Offer, shown as asShown, tabs, ways } from "
 import { find, isOpen } from "./find.ts";
 import { around, moved } from "./frames.ts";
 import * as hatch from "./hatch.ts";
+import { close as closePicture, large } from "./large.ts";
 import { programOf } from "./runs.ts";
 import * as sheets from "./sheets.ts";
 import { sourceSheet } from "./source.ts";
@@ -51,7 +52,7 @@ const chat = () => chatAt(at);
 
 export function build(root: HTMLElement): void {
     const manage = (): void => { sheets.leave(); providersSheet(); };
-    there.is({ view, show, terminal, card, personMenu, lifts, room: sheets.room, source: (s) => { sheets.leave(); sourceSheet(s); }, providers: manage, turnsOn: (x) => { sheets.leave(); sheets.turnOn(x); }, asks: (title, says, buttons) => { sheets.open(title, says, buttons, { width: 430, cls: "decides" }); return sheets.close; }, offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
+    there.is({ view, show, terminal, card, personMenu, lifts, large, room: sheets.room, source: (s) => { sheets.leave(); sourceSheet(s); }, providers: manage, turnsOn: (x) => { sheets.leave(); sheets.turnOn(x); }, asks: (title, says, buttons) => { sheets.open(title, says, buttons, { width: 430, cls: "decides" }); return sheets.close; }, offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
     head = h("header.head", { data: { drag: "" } });
     main = h("main.pane");
     app = h("div.app", side.build(), main);
@@ -98,7 +99,7 @@ export function build(root: HTMLElement): void {
     });
     const keys: Record<string, () => void> = { b: side.fold, n: () => show("new"), k: () => find(), f: () => { if (!isOpen()) find(front ? null : at); } };
     around.key = (key) => keys[key]?.();
-    window.addEventListener("keydown", (e) => { const act = keys[letter(e)]; if (act && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal" && !document.querySelector(".sheet-wrap")) { e.preventDefault(); act(); } });
+    window.addEventListener("keydown", (e) => { const act = keys[letter(e)]; if (act && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal" && !document.querySelector(".sheet-wrap")) { e.preventDefault(); closePicture(); act(); } });
     tidy(isThere);
     const last = localStorage.getItem("at") ?? "";
     open(isThere(last) || last === "new" || (last === BETWEEN && wrote()) ? last : first());
@@ -117,6 +118,7 @@ const first = (): string => [...people.values()].find(awake)?.id ?? [...people.v
 const here = (id: string | null): boolean => tabs().some((x) => x.id === id && !x.apart);
 /** Brings a tab in front: the page of an extension, or Agorable itself. */
 export function tab(id: string | null): void {
+    closePicture();
     if (id && get(id)?.apart) return bridge.front({ page: id });
     front = here(id) ? id : null;
     localStorage.setItem("tab", front ?? "");
@@ -177,6 +179,7 @@ export const terminal = (id: string, shown = true): void => open(id, shown ? "te
 /** mine: the user has asked for it. Otherwise it only gets the keyboard if what it takes the place of had it: they may be typing in
  *  the list, or in a sheet. */
 function open(id: string, as?: "talk" | "terminal" | "write", mine = true): void {
+    closePicture();
     const had = main.contains(document.activeElement) ? document.activeElement : null, caret = had instanceof HTMLTextAreaElement && id === at ? [had.selectionStart, had.selectionEnd] as const : null;
     page?.dispose?.();
     at = id;

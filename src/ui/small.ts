@@ -12,9 +12,11 @@ import "./css/desktop.css";
 import { Body, caretOf } from "./bodies.ts";
 import { button, fill, h, icon, menusFit, paint } from "./dom.ts";
 import { Tray } from "./files.ts";
+import { close as closePicture, large, place as placePicture } from "./large.ts";
 import { accentOf, face, stamp } from "./look.ts";
 import { runChips } from "./chips.ts";
 import { keepUsual, usual } from "./runs.ts";
+import type { Reach } from "./large.ts";
 import { ask, awake, begin, bridge, chatAt, chats, mac, on, people, read, rooms, settings, whatIsRead } from "./state.ts";
 import type { Person } from "./state.ts";
 import { Talk } from "./talk.ts";
@@ -26,8 +28,8 @@ import type { RoomInfo } from "../shared/types.ts";
 
 const desk = bridge.desk;
 /** What's shown now. */
-let shown: { where: string | null; focus(): void; dispose(): void; near?(n: object): void } | null = null;
-is({ view: () => shown?.where ?? "", show: (where) => desk("show", { where }), terminal: (where) => desk("show", { where }), providers: () => desk("providers") });
+let shown: { where: string | null; focus(): void; dispose(): void; near?(n: object): void; large?(file: string, all: string[]): void } | null = null;
+is({ view: () => shown?.where ?? "", show: (where) => desk("show", { where }), terminal: (where) => desk("show", { where }), providers: () => desk("providers"), large: (file, all) => { if (shown?.large) shown.large(file, all); else bridge.openPath(file); } });
 whatIsRead((where) => where === shown?.where);
 /** What of this window is on the screen. */
 let room: Edges | null = null;
@@ -46,7 +48,7 @@ function line(): void {
     const shell = freshShell([...chats.values()]), egg = new Body({ species: "egg", coat: shell }), perch = h("div.ask-perch"), list = h("div.ask-list"), why = h("div.ask-why", { hidden: true, role: "status" });
     const text = h("textarea", { rows: "1", "aria-label": "Ask anything", spellcheck: "false" }) as HTMLTextAreaElement, go = h("button.send", { type: "submit", title: "Send", "aria-label": "Send" }, icon("up")) as HTMLButtonElement;
     const whom = h("button.chip.whom", { type: "button", title: "Remove", onclick: () => { aim(null); text.focus(); } }), hint = h("span.ask-hint", people.size ? [h("kbd", "@"), "somebody"] : null, rooms.size ? [h("kbd", "#"), "a room"] : null);
-    const tray = new Tray(() => { typed(); }, text), run = usual() ?? undefined, runs = h("span.runs-on");
+    const tray = new Tray(() => { typed(); }, text, false), run = usual() ?? undefined, runs = h("span.runs-on");
     const chip = (): void => { if (run) fill(runs, ...runChips(run, (x) => { Object.assign(run, x); if (!("permissions" in x)) keepUsual(run); chip(); text.focus(); }, { brief: true })); };
     const el = h("div.ask", { role: "dialog", "aria-label": "Ask anything" }, perch, h("form.ask-line", { onsubmit: (e: Event) => { e.preventDefault(); void send(); } }, whom, text, hint, runs, go), tray.el, list, why);
 
@@ -141,8 +143,8 @@ function line(): void {
 type Edges = Record<"left" | "top" | "right" | "bottom", number>;
 interface Area { x: number; y: number; width: number; height: number }
 /** Where it is in its window, as tall as it can get, and how far its edges can be pulled there. fixed: it's as tall as that, whatever is in
- *  it. Otherwise it's as tall as what was said, and grows from its bottom or from its top. */
-interface Near { box: Area; limits: Edges; grows: "up" | "down"; fixed: boolean }
+ *  it. Otherwise it's as tall as what was said, and grows from its bottom or from its top. on: on which side of them. */
+interface Near { box: Area; limits: Edges; grows: "up" | "down"; fixed: boolean; on: "over" | "after" | "before" }
 interface Opened extends Near { where: string; files?: string[]; least: { width: number; height: number }; widest: number }
 const clamp = (v: number, from: number, to: number): number => Math.max(from, Math.min(v, to));
 
@@ -155,6 +157,11 @@ function talk({ where, files = [], least, widest, ...near }: Opened): void {
     const place = (): void => {
         const { box: { x, y, width, height }, grows, fixed } = near;
         Object.assign(el.style, { left: `${x}px`, width: `${width}px`, height: fixed ? `${height}px` : "", maxHeight: `${height}px`, ...(grows === "up" ? { top: "auto", bottom: `calc(100% - ${y + height}px)` } : { top: `${y}px`, bottom: "auto" }) });
+    };
+    /** A picture may be larger than that: as far as there's something on the screen to the left and above, but not over whoever stands there. */
+    const across = (): Reach => {
+        const { box: { x, y, width, height }, limits, grows, on } = near, up = grows === "up";
+        return { left: on === "after" ? x : Math.max(limits.left, room?.left ?? 0), top: up ? Math.max(limits.top, room?.top ?? 0) : y, right: x + width, bottom: y + height, up };
     };
     /** The edge that's pulled follows the mouse, and the one across from it stays where it is. (Whoever stands there goes along: Desktop.pulls) */
     const pull = (e: PointerEvent, sides: (keyof Edges)[]): void => {
@@ -185,7 +192,7 @@ function talk({ where, files = [], least, widest, ...near }: Opened): void {
     // (twice: as big as it was at first)
     for (const x of ["", "left", "right"]) for (const y of ["", "top", "bottom"]) { const sides = [y, x].filter(Boolean) as (keyof Edges)[]; if (sides.length) el.append(h("div.small-edge", { class: sides.join(" "), onpointerdown: (e: PointerEvent) => pull(e, sides), ondblclick: () => desk("usual") })); }
     const off = on("cast person", (id) => { if (id === where) dress(); }), grown = new ResizeObserver(() => hot());
-    shown = { where, focus: () => t.focus(), dispose: () => { off(); grown.disconnect(); t.dispose(); }, near: (n) => { Object.assign(near, n); place(); } };
+    shown = { where, focus: () => t.focus(), dispose: () => { off(); closePicture(); grown.disconnect(); t.dispose(); }, near: (n) => { Object.assign(near, n); place(); placePicture(); }, large: (file, all) => large(file, all, across) };
     place();
     dress();
     fill(document.body, el);
@@ -202,7 +209,7 @@ const real = (el: HTMLElement): Area => ({ x: el.offsetLeft, y: el.offsetTop, wi
 /** Where there's something to click: the mouse goes through the rest. */
 let told = "";
 function hot(): void {
-    const talks = document.querySelector<HTMLElement>(".small-talk"), box = talks && real(talks), areas = [...document.querySelectorAll(".small-talk, .small-edge, .ask-line, .ask-list, .ask-why, .ask > .tray, .menu")].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height).map((r) => ({ x: Math.floor(r.left), y: Math.floor(r.top), width: Math.ceil(r.width), height: Math.ceil(r.height) })), now = JSON.stringify([areas, box]);
+    const talks = document.querySelector<HTMLElement>(".small-talk"), box = talks && real(talks), areas = [...document.querySelectorAll(".small-talk, .small-edge, .ask-line, .ask-list, .ask-why, .ask > .tray, .menu, .large-card")].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height).map((r) => ({ x: Math.floor(r.left), y: Math.floor(r.top), width: Math.ceil(r.width), height: Math.ceil(r.height) })), now = JSON.stringify([areas, box]);
     if (now !== told) { told = now; desk("hot", { areas, box }); }
 }
 new MutationObserver(() => requestAnimationFrame(hot)).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style", "class"] });
@@ -229,7 +236,7 @@ bridge.onDesk((what, data) => {
     if (what === "near") { shown?.near?.(d); hot(); }
     if (what === "faint") document.querySelector(".small-talk")?.classList.toggle("faint", !!data);
     // (over what's there, the mouse is for this window)
-    if (what === "mouse" && data) { const p = data as { x: number; y: number; takes: boolean }, is = !!document.elementFromPoint(p.x, p.y)?.closest(".small-talk, .ask-line, .ask-list, .ask-why, .ask > .tray, .menu"); if (is !== p.takes) desk("takes", { is }); }
+    if (what === "mouse" && data) { const p = data as { x: number; y: number; takes: boolean }, is = !!document.elementFromPoint(p.x, p.y)?.closest(".small-talk, .ask-line, .ask-list, .ask-why, .ask > .tray, .menu, .large-card"); if (is !== p.takes) desk("takes", { is }); }
 });
 await document.fonts.ready;
 desk("ready");

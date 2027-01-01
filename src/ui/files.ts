@@ -6,13 +6,21 @@
 
 import { button, h, icon } from "./dom.ts";
 import { ask, bridge, emit } from "./state.ts";
+import { there } from "./there.ts";
 import { counted, mark, PICTURE, pictures, without } from "../shared/pictures.ts";
 
 const base = (file: string): string => file.split(/[\\/]/).pop() || file;
 const picture = (file: string, props: Record<string, unknown> = {}): HTMLElement => h("img", { src: `/picture?path=${encodeURIComponent(file)}`, alt: base(file), draggable: "false", ...props });
 
-document.addEventListener("click", (e) => { const a = (e.target as Element).closest?.<HTMLElement>("a.path"); if (a) bridge.openPath(a.dataset.path!); });
-document.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.target as Element).matches?.("a.path")) bridge.openPath((e.target as HTMLElement).dataset.path!); });
+/** A picture is shown in the window, where there's room for that, and the others in that message come after it. Anything else opens in the program that's for it. */
+function opens(el: HTMLElement): void {
+    const file = el.dataset.path!, all = [...new Set([...(el.closest(".msg, .tray") ?? el).querySelectorAll<HTMLElement>(".picture")].map((x) => x.dataset.path!))];
+    if (there.large && PICTURE.test(file)) there.large(file, all.includes(file) ? all : [file]); else bridge.openPath(file);
+}
+document.addEventListener("click", (e) => { const a = (e.target as Element).closest?.<HTMLElement>("a.path, .picture"); if (a) opens(a); });
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.target as Element).matches?.("a.path")) opens(e.target as HTMLElement); });
+// (a drawing made of lines may not say how large it is: then there would be nothing to see)
+document.addEventListener("load", (e) => { const i = e.target; if (i instanceof HTMLImageElement && !i.offsetWidth) i.closest(".picture")?.classList.add("any-size"); }, true);
 
 const chip = (file: string): HTMLElement => h("button.chip.file", { type: "button", title: file, onclick: () => bridge.openPath(file) }, icon("file", 14), h("span", base(file)));
 
@@ -21,7 +29,7 @@ export function attached(files: string[], loaded: () => void, text = ""): HTMLEl
     const all = counted(text, files) > 1 ? pictures(files) : [];
     return h("div.files", files.map((f) => {
         if (!PICTURE.test(f)) return chip(f);
-        const el = h("button.picture", { type: "button", title: f, onclick: () => bridge.openPath(f) }, all.length ? h("b.nth", String(all.indexOf(f) + 1)) : null, picture(f, { onload: loaded, onerror: () => { el.replaceWith(chip(f)); loaded(); } }));
+        const el = h("button.picture", { type: "button", title: f, data: { path: f } }, all.length ? h("b.nth", String(all.indexOf(f) + 1)) : null, picture(f, { onload: loaded, onerror: () => { el.replaceWith(chip(f)); loaded(); } }));
         return el;
     }));
 }
@@ -33,9 +41,12 @@ export class Tray {
     /** What's written there, where they may have been pasted. */
     private text: HTMLTextAreaElement | null;
     private changed: () => void;
-    constructor(changed: () => void, text: HTMLTextAreaElement | null = null) {
+    private looks: boolean;
+    /** looks: a picture in there can be looked at. */
+    constructor(changed: () => void, text: HTMLTextAreaElement | null = null, looks = true) {
         this.changed = changed;
         this.text = text;
+        this.looks = looks;
         text?.addEventListener("input", () => this.names());
         text?.addEventListener("paste", (e) => { if (e.clipboardData?.files.length && !e.clipboardData.getData("text/plain")) { e.preventDefault(); void this.pasted(e.clipboardData); } });
         // (a mark goes in one piece)
@@ -78,7 +89,7 @@ export class Tray {
         this.files.forEach((f, i) => { const el = this.el.children[i]?.querySelector(".its-name"), name = all.includes(f) ? `Image ${all.indexOf(f) + 1}` : base(f); if (el && el.textContent !== name) el.textContent = name; });
     }
     private draw(): void {
-        this.el.replaceChildren(...this.files.map((f) => h("span.waiting-file", { title: f }, PICTURE.test(f) ? picture(f) : icon("file", 16), h("span.its-name", base(f)), button(`Take ${base(f)} out`, "close", () => this.takeOut(f)))));
+        this.el.replaceChildren(...this.files.map((f) => h("span.waiting-file", { title: f }, !PICTURE.test(f) ? icon("file", 16) : this.looks ? h("button.picture", { type: "button", title: f, data: { path: f } }, picture(f)) : picture(f), h("span.its-name", base(f)), button(`Take ${base(f)} out`, "close", () => this.takeOut(f)))));
         this.names();
         this.changed();
     }

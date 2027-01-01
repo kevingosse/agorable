@@ -45,6 +45,89 @@ test("a pasted picture is sent as a file, and shown; a path can be opened", asyn
     } finally { await t.close(); }
 });
 
+test("a picture opens in the window, as large as it fits, and from there in the program that's for it", async () => {
+    const t = await start(), { page } = t, img = page.locator(".large img");
+    const box = async (): Promise<{ x: number; y: number; width: number; height: number }> => (await img.boundingBox())!, outside = (): Promise<string[]> => t.app.evaluate(() => (globalThis as any).opened);
+    /** That wide, once it's there. */
+    const shows = async (wide: number, high: number): Promise<void> => { await page.waitForFunction(([w, h]) => { const i = document.querySelector<HTMLImageElement>(".large img"); return i?.naturalWidth === w && i.naturalHeight === h; }, [wide, high] as const); };
+    try {
+        await t.app.evaluate(({ shell }) => { (globalThis as any).opened = []; shell.openPath = async (p: string) => { (globalThis as any).opened.push(p); return ""; }; });
+        const files: string[] = [];
+        for (const [name, w, h] of [["wide", 3000, 1000], ["small", 120, 80]] as const) {
+            const png = await page.evaluate(([w, h]) => { const c = document.createElement("canvas"); Object.assign(c, { width: w, height: h }); const g = c.getContext("2d")!; g.fillStyle = "#4E73D2"; g.fillRect(0, 0, w, h); return c.toDataURL("image/png"); }, [w, h] as const);
+            files.push(path.join(t.home, `${name}.png`));
+            fs.writeFileSync(files.at(-1)!, Buffer.from(png.split(",")[1]!, "base64"));
+        }
+        const [wide, small] = files as [string, string], note = path.join(t.home, "note.txt"), gone = path.join(t.home, "gone.png");
+        fs.writeFileSync(note, "Hello");
+        await t.call("hatch", { name: "Obol" });
+        await page.click('.row[data-id="obol"]');
+        await t.write(`!tool say ${JSON.stringify({ text: "Two of them.", files })}`);
+        await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>(".msg.it .picture img")].filter((i) => i.naturalWidth > 1).length === 2);
+        await page.locator(".msg.it .picture").first().click();
+        await shows(3000, 1000);
+        // All of it, and as wide as the window lets it be. What's behind can't be reached meanwhile.
+        const room = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })), fits = await box();
+        assert.ok(Math.abs(fits.width / fits.height - 3) < 0.02 && fits.x > 0 && fits.x < 40 && fits.x + fits.width < room.width && fits.y > 40 && fits.y + fits.height < room.height - 50, JSON.stringify([fits, room]));
+        assert.ok(await page.evaluate(() => document.querySelector<HTMLElement>(".window")!.inert));
+        // Twice as large, and what was clicked is still under the mouse. Then it's moved.
+        const at = { x: fits.x + fits.width * 0.75, y: fits.y + fits.height / 2 };
+        await page.mouse.click(at.x, at.y);
+        const twice = await box();
+        assert.ok(Math.abs(twice.width - 3000) < 3 && Math.abs((at.x - twice.x) / twice.width - 0.75) < 0.01, JSON.stringify(twice));
+        await page.mouse.down();
+        await page.mouse.move(at.x + 120, at.y, { steps: 4 });
+        await page.mouse.up();
+        assert.ok(Math.abs((await box()).x - twice.x - 120) < 2, "it went along with the mouse");
+        await page.mouse.click(at.x, at.y);
+        assert.deepEqual(await box(), fits);
+        // The next one is no larger than it is, and after the last comes the first.
+        await page.keyboard.press("ArrowRight");
+        await shows(120, 80);
+        assert.equal((await box()).width, 120);
+        assert.equal(await page.getAttribute(".large", "aria-label"), "small.png, 2 of 2");
+        await page.click('.large [aria-label="Next"]');
+        await shows(3000, 1000);
+        // Away with Escape, with a click beside it, and with what else there is to see. Then one goes on writing.
+        await page.keyboard.press("Escape");
+        assert.equal(await page.locator(".large").count(), 0);
+        await page.keyboard.type("Nice");
+        assert.equal(await page.inputValue(".composer textarea"), "Nice");
+        await page.fill(".composer textarea", "");
+        await page.locator(".msg.it .picture").nth(1).click();
+        await shows(120, 80);
+        await page.mouse.click(30, 300);
+        assert.equal(await page.locator(".large").count(), 0);
+        await page.locator(".msg.it .picture").nth(1).click();
+        await page.keyboard.press("Control+n");
+        await page.waitForSelector(".begin textarea");
+        assert.deepEqual([await page.locator(".large").count(), await page.evaluate(() => document.querySelector<HTMLElement>(".window")!.inert)], [0, false]);
+        await page.click('.row[data-id="obol"]');
+        // And there's its own program for it. What's only named is shown too; what isn't a picture never is; and one that's gone is said to be.
+        await page.locator(".msg.it .picture").first().click();
+        await page.click('.large [aria-label="Open outside of Agorable"]');
+        assert.equal(await page.locator(".large").count(), 0);
+        await t.until(async () => (await outside()).length === 1);
+        await t.write(`!say One is ${small}, and then there's ${note}, and ${gone}.`);
+        await page.click(`.msg.it a.path >> text=${small}`);
+        await shows(120, 80);
+        assert.equal(await page.locator('.large [aria-label="Next"]').count(), 0);
+        await page.keyboard.press("Escape");
+        await page.click(`.msg.it a.path >> text=${note}`);
+        await t.until(async () => (await outside()).length === 2);
+        assert.deepEqual(await outside(), [wide, note]);
+        await page.click(`.msg.it a.path >> text=${gone}`);
+        await page.waitForSelector(`.toast >> text=isn't there any more`);
+        assert.deepEqual([await page.locator(".large").count(), (await outside()).length], [0, 2]);
+        // (a drawing made of lines that doesn't say how large it is can be seen as well)
+        const lines = path.join(t.home, "lines.svg");
+        fs.writeFileSync(lines, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16"><path d="M1 1h22v14z"/></svg>');
+        await t.write(`!tool say ${JSON.stringify({ text: "Lines.", files: [lines] })}`);
+        await page.waitForFunction(() => { const i = [...document.querySelectorAll<HTMLImageElement>(".msg.it .picture img")].at(-1)!; return i.offsetWidth === 360 && i.offsetHeight === 240; });
+        assert.deepEqual(t.errors.filter((e) => !/404/.test(e)), []);
+    } finally { await t.close(); }
+});
+
 test("pictures are pasted into what's written, and are called by their number there", async () => {
     const t = await start(), { page } = t, box = page.locator(".composer textarea"), words = (): Promise<string> => box.inputValue();
     const paste = async (n: number, name = "image.png"): Promise<void> => {
@@ -78,7 +161,7 @@ test("pictures are pasted into what's written, and are called by their number th
         assert.equal(await words(), "The button [Image 1] is wrong, and the square is white. [Image 2] ");
         await page.keyboard.type("[Image 3]");
         // One that's taken out takes its mark along, and the others are called by their new numbers.
-        await page.locator(".waiting-file button").nth(1).click();
+        await page.locator(".waiting-file .icon-btn").nth(1).click();
         assert.equal(await words(), "The button [Image 1] is wrong, and the square is white. [Image 2]");
         assert.deepEqual(await names(), ["Image 1", "Image 2"]);
         const files = await page.locator(".waiting-file").evaluateAll((all) => all.map((el) => (el as HTMLElement).title));

@@ -9,7 +9,7 @@
 /* what moves the window, and what's on it that doesn't */
 [data-drag] { -webkit-app-region: drag; } [data-drag] button, [data-drag] input { -webkit-app-region: no-drag; }
 /* (over what can be dragged, a menu or a dialog wouldn't get its clicks) */
-body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-drag; }
+body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-drag; }
 .takes { background: var(--a-soft); box-shadow: inset 0 0 0 2px var(--a-line); }
 
 /* a portrait */
@@ -268,7 +268,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 .leaf-body { flex: 1; overflow: auto; padding: 16px 20px 24px; cursor: auto; user-select: text; -webkit-user-select: text; }
 .leaf-body:focus-visible { outline-offset: -2px; }
 .leaf-body > .dim { font-size: 13px; }
-.leaf-picture { max-width: 100%; border-radius: 8px; }
+.picture.leaf-picture { max-width: 100%; } .picture.leaf-picture img { max-height: none; }
 .leaf { font-size: 13.5px; }
 .leaf .just-in { background: var(--a-soft); box-shadow: 0 0 0 3px var(--a-soft); border-radius: 2px; }
 .leaf.raw { font: 12.5px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -574,7 +574,7 @@ a.path:hover { text-decoration-color: currentColor; }
 .files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
 .msg.you .files { justify-content: flex-end; }
 .picture { max-width: min(360px, 100%); padding: 0; border-radius: 9px; overflow: hidden; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); cursor: zoom-in; }
-.picture img { display: block; max-width: 100%; max-height: 240px; }
+.picture img { display: block; max-width: 100%; max-height: 240px; } .picture.any-size { width: 360px; } .picture.any-size img { width: 100%; }
 .picture:has(> .nth) { position: relative; } .nth { position: absolute; left: 6px; top: 6px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: rgba(43, 34, 51, .82); color: #FFF5E2; font: 600 12px/20px var(--ui); text-align: center; }
 a.mark { padding: 1px 6px 2px; border-radius: 6px; background: var(--hover); font-size: .92em; text-decoration: none; white-space: nowrap; } a.mark:hover { background: var(--press); }
 .chip.file { max-width: 260px; } .chip.file span { overflow: hidden; text-overflow: ellipsis; }
@@ -583,6 +583,17 @@ a.mark { padding: 1px 6px 2px; border-radius: 6px; background: var(--hover); fon
 .waiting-file img { width: 28px; height: 28px; border-radius: 5px; object-fit: cover; }
 .waiting-file > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .waiting-file .icon-btn { width: 24px; height: 24px; flex: none; }
+.waiting-file .picture { flex: none; border-radius: 5px; }
+/* as large as there's room for (large.ts): all of the window, and its buttons stay over it */
+.large { position: fixed; inset: 0; z-index: 45; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 46px 24px 68px; background: color-mix(in srgb, var(--side) 88%, transparent); backdrop-filter: blur(16px); animation: large .1s ease-out; } @keyframes large { from { opacity: 0; } }
+.large::before { content: ""; position: absolute; inset: 0 0 auto; height: 40px; -webkit-app-region: drag; } [data-os="windows"] .large::before { right: 138px; }
+.large-card { display: contents; } .large-room { max-width: 100%; max-height: 100%; overflow: auto; border-radius: 8px; box-shadow: 0 0 0 1px var(--line), 0 10px 34px rgba(24, 16, 34, .2); }
+.large img { background: var(--bg); cursor: zoom-in; outline: none; } .large.twice img { cursor: zoom-out; } .large.twice img:active { cursor: grabbing; }
+.large-does { position: absolute; left: 50%; bottom: 17px; transform: translateX(-50%); display: flex; gap: 3px; padding: 3px; border-radius: 10px; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), 0 4px 14px rgba(24, 16, 34, .14); } .large-does .icon-btn { width: 36px; height: 30px; }
+/* (next to somebody on the desktop there's nothing behind it: it has a frame, and that's all there is of it) */
+.large.beside { inset: auto; padding: 0; place-items: start end; background: none; backdrop-filter: none; pointer-events: none; } .large.beside.up { place-items: end; } .large.beside::before { content: none; }
+.beside .large-card { display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; gap: 8px; max-width: 100%; max-height: 100%; padding: 8px; border-radius: 13px; background: var(--bg); box-shadow: 0 0 0 1px var(--line2), 0 8px 24px rgba(14, 8, 26, .36); pointer-events: auto; } .beside .large-room { box-shadow: 0 0 0 1px var(--line); } .beside .large-does { position: static; transform: none; padding: 0; background: none; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .large { animation: none; } }
 .composer .add-file { width: 28px; height: 28px; color: var(--t3); }
 .takes-files .composer { box-shadow: inset 0 0 0 2px var(--a-line); background: var(--a-soft); }
 /* what somebody else wrote to it */

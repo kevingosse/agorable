@@ -11,6 +11,7 @@ import * as easel from "./easel.ts";
 import * as extensions from "./extensions.ts";
 import { around } from "./frames.ts";
 import * as home from "./home.ts";
+import { close as closePicture } from "./large.ts";
 import { TONES, ideas as unused, ideaTile } from "./ideas.ts";
 import type { Idea } from "./ideas.ts";
 import { freshColor } from "../shared/looks.ts";
@@ -43,6 +44,7 @@ export function leave(): void {
 }
 function ends(): void { const was = sheet; sheet = null; was?.off?.(); was?.wrap.remove(); }
 export function open(title: string, body: HTMLElement, buttons: (HTMLElement | null)[], { width = 560, cls = "" } = {}): HTMLElement {
+    closePicture();
     const from = sheet ? sheet.from : document.activeElement;
     ends();
     const el = h("div.sheet", { class: cls, role: "dialog", "aria-modal": "true", "aria-label": title, style: { width: `${width}px` } }, h("h2", title), body, h("footer.sheet-foot", buttons));

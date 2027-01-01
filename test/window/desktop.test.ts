@@ -5,6 +5,8 @@
 // Out of the window. All of it happens out of sight, on a screen that isn't there; and the mouse is only a pair of numbers.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { suite, test } from "node:test";
 import type { Page } from "playwright-core";
 import { chips, cut, pick, start } from "./help.ts";
@@ -222,6 +224,43 @@ test("a question stays over its head until it's answered; and what nobody was th
         await b.waitForSelector(".bubble >> text=Now it's off.");
         await b.evaluate(() => (window as any).later(40));
         await d.eventually(async () => !(await unread()), "that one was read");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("a picture in the small conversation gets as large as the screen lets it, and never covers whoever stands there", async () => {
+    const t = await start(), d = desk(t);
+    try {
+        await t.app.evaluate(({ shell }) => { (globalThis as any).opened = []; shell.openPath = async (p: string) => { (globalThis as any).opened.push(p); return ""; }; });
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" }), file = path.join(t.home, "wide.png");
+        const png = await t.page.evaluate(() => { const c = document.createElement("canvas"); Object.assign(c, { width: 2000, height: 1000 }); c.getContext("2d")!.fillRect(0, 0, 2000, 1000); return c.toDataURL("image/png"); });
+        fs.writeFileSync(file, Buffer.from(png.split(",")[1]!, "base64"));
+        for (const [at, wide] of [[{ x: SCREEN.x + 900, y: 850 }, true], [{ x: SCREEN.x + 200, y: 300 }, false]] as const) {
+            await t.call("takeOut", boo, at);
+            await d.stands(boo);
+            await d.lands(boo);
+            if (wide) { await t.call("write", boo, `!tool say ${JSON.stringify({ text: "Look.", files: [file] })}`); await d.eventually(async () => (await t.call("snapshot")).lines[boo].some((l: any) => l.files?.length), "it's said"); }
+            await t.app.evaluate((_, who) => { (globalThis as any).desktop.talk(who); }, boo);
+            const talk = await d.talk(), s = await d.small(), w = (await d.bounds("small.html"))!;
+            await s.click(".msg.it .picture");
+            await s.waitForSelector(".large img");
+            await wait(150);
+            const r = (await s.locator(".large-card").boundingBox())!, card = { x: w.x + r.x, y: w.y + r.y, width: r.width, height: r.height }, { x, y } = (await d.out())[boo]!;
+            assert.ok(card.x >= SCREEN.x && card.y >= 0 && card.x + card.width <= SCREEN.x + SCREEN.width && card.y + card.height <= SCREEN.height, `on the screen: ${JSON.stringify(card)}`);
+            assert.ok(card.y + card.height < y - 40 || card.x > x + 20 || card.x + card.width < x - 20, `next to them: ${JSON.stringify([card, { x, y }])}`);
+            assert.ok(wide ? card.width > talk.width + 150 : card.width <= talk.width, JSON.stringify([card, talk]));
+            // (a click there is for it, and not for what's behind the window)
+            const hot = await t.app.evaluate(() => (globalThis as any).desktop.small.hot as Area[]);
+            assert.ok(hot.some((a) => a.x <= r.x + 1 && a.y <= r.y + 1 && a.x + a.width >= r.x + r.width - 1 && a.y + a.height >= r.y + r.height - 1), JSON.stringify([hot, r]));
+            // Escape is for the picture first, and then for the conversation.
+            await s.keyboard.press("Escape");
+            assert.deepEqual([await s.locator(".large").count(), await s.locator(".small-talk").count()], [0, 1]);
+            await s.click(".msg.it .picture");
+            await s.click('.large [aria-label="Open outside of Agorable"]');
+            await d.eventually(async () => (await t.app.evaluate(() => (globalThis as any).opened)).length === (wide ? 1 : 2), "it's opened outside");
+            await s.keyboard.press("Escape");
+            await d.eventually(async () => !(await d.bounds("small.html"))!.visible, "it's shut");
+        }
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

@@ -18,7 +18,7 @@ its own, and a face.
 - Out of the window, on your desktop: drag an assistant or a chat past the edge. It stays where you put it, and what it has to say is said over its head. Click it for a small conversation, drag it back to send it home. If you'd like that better than notifications, whoever has something to say comes out by itself, says it, and goes back in.
 - Ctrl+Space asks anything, from any program. Other keys can do that, or none.
 - What they ask permission for is asked in the window. How much they ask is up to you, for all of them in the settings and for each on its card. By default, that's the auto mode of the program they run on: it decides by itself what's safe, and blocks the rest.
-- Pictures and files, given to them or shown by them.
+- Pictures and files, given to them or shown by them. A picture opens right there, as large as it fits, and from there in your own viewer.
 - What you can do in the window, you can ask an assistant for: "tell me every weekday at half past seven which plants need water", "I'd like somebody for the taxes". What matters is shown to you first, and you say yes or no.
 - Something to do at a set time, every morning or on Fridays: an assistant wakes up for it. If the computer was off by then, it's done once it's on again.
 - Agorable stays next to the clock when its window is closed. Whoever is awake goes on while it's updated or restarted, and for a few minutes when it has crashed. Only quitting it stops them, and the next time they go on where they were.

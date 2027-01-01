@@ -38,6 +38,8 @@ export interface There {
     /** Something to decide before it goes on, in front of everything else. It gives what takes that away. (The small window has no room
      *  for that: it's where the last menu was there) */
     asks?(title: string, says: HTMLElement, buttons: HTMLElement[]): () => void;
+    /** A picture, as large as there's room for. all: those it came with. */
+    large?(file: string, all: string[]): void;
     /** What extensions say above the box. */
     above?(grows: (change: () => void) => void): Part;
     /** What they have to send along, for a menu. at: where that's asked for. */

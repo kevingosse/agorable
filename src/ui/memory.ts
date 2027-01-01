@@ -92,7 +92,7 @@ export async function inside(p: Person, path: string | null = null): Promise<voi
         fill(head, h("b", name(to)), h("span.dim", { title: new Date(f.at).toLocaleString("en-GB") }, written(f.at)), h("span.grow"),
             h("button.btn.small", { onpointerdown: (e: Event) => e.preventDefault(), onclick: () => correct(to) }, icon("pencil", 13), "Correct…"),
             button("Open", "file", () => bridge.openPath(f.file)));
-        fill(body, f.picture ? h("img.leaf-picture", { src: `/picture?path=${encodeURIComponent(f.file)}`, alt: name(to) }) : f.text === null ? h("p.dim", "Not a text file") : !f.text.trim() ? h("p.dim", "Empty") : isMd ? page(f.text, fresh, (at) => leads(to, at)) : raw(f.text.split("\n"), fresh),
+        fill(body, f.picture ? h("button.picture.leaf-picture", { type: "button", title: name(to), data: { path: f.file } }, h("img", { src: `/picture?path=${encodeURIComponent(f.file)}`, alt: name(to) })) : f.text === null ? h("p.dim", "Not a text file") : !f.text.trim() ? h("p.dim", "Empty") : isMd ? page(f.text, fresh, (at) => leads(to, at)) : raw(f.text.split("\n"), fresh),
             f.more ? h("button.inline", { onclick: () => bridge.openPath(f.file) }, "Open the rest") : null);
         body.scrollTop = again ? y : 0;
         if (!again) body.querySelector(".just-in")?.scrollIntoView({ block: "center" });
