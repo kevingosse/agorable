@@ -75,6 +75,18 @@ test("what the user writes in the middle of a turn is read once", async () => {
     assert.deepEqual(t.a.live(boo).waiting, []);
 });
 
+test("what a rule says no to doesn't hold back what the user writes after that", { skip: waits && "It takes nothing while it works" }, async () => {
+    await using t = await start(on);
+    const boo = t.hatch();
+    t.a.write(boo, "!denied cat secret\n!busy 700\n!busy 700");
+    await until(() => t.a.live(boo).status === "working");
+    t.a.write(boo, "!say two");
+    assert.ok((await until(() => t.all().find((e) => e.comes === "!say two"))).during, "before the end of its turn");
+    await until(() => t.lines(boo).some((l) => l.text === "two"));
+    await t.idle(boo);
+    assert.deepEqual([t.a.live(boo).waiting, t.a.live(boo).behind], [[], []]);
+});
+
 test("it asks in the window: yes, always, and no, which it's told about", async () => {
     await using t = await start(on);
     const boo = t.hatch({ permissions: "ask" }), asked = async () => until(() => t.a.live(boo).ask);

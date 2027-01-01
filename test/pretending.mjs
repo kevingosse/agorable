@@ -9,6 +9,7 @@
 //   !say <text>             !post <room> <last_seen> <text>      !tool <name> <json>
 //   !run <command>          asks first, on its screen
 //   !both <a> && <b>        two commands at once: it asks about one, then about the other
+//   !denied <command>       a rule says no to that, and no hook tells that it's over
 //   !write <file> <text>    asks too
 //   !two {file, text, run}  that and a command at once: it asks about the file first
 //   !busy <ms>              a tool that takes that long, and that it doesn't ask about
@@ -88,7 +89,7 @@ export async function call(hook, body) {
  * its.hook(event, x)  tells one of these, and resolves to what others wrote in the meantime (a list): "start" (only when its hooks say
  *                     so) "message" {text} "step" "tool" {id, name, input} "tool-over" {id, name, input} "tool-refused" the same
  *                     "done" {last, left: what goes on in the background} "failed" {why} "stopped"
- * its.wrote(what)     writes that down: { text, more } what it wrote, { user } what it got, { halted } what it was writing when it was stopped (null: a tool),
+ * its.wrote(what)     writes that down: { text, more } what it wrote, { user } what it got, { denied } what a rule said no to, { halted } what it was writing when it was stopped (null: a tool),
  *                     { half } what it's writing, before it's stopped, { title }
  * its.draw(state)     its whole screen: { said, typed, list, busy, waiting, question, page, left }
  * its.questions       what it asks: { run(command), write(file, text) } → { title, options, at, yes, always, lines }. lines: what it's
@@ -165,7 +166,7 @@ export async function pretend(its) {
     // ---------- turns ----------
     let turn = null, calls = 0;
     const allowed = new Set();
-    function got(text) { if (its.command?.(text, { page, s, draw, journal })) return; s.waiting.push(text); if (!turn) void run(); }
+    function got(text) { if (its.command?.(text, { page, s, draw, journal })) return; journal({ comes: text, during: !!turn }); s.waiting.push(text); if (!turn) void run(); }
     async function mcp(name, input) {
         if (its.connected && !turn.tools) { journal({ tool: name, input, without: true }); return; }
         const r = its.calls ? { json: () => its.calls(name, input) } : await fetch(its.server.url, { method: "POST", headers: { "Content-Type": "application/json", ...Object.fromEntries(Object.entries(its.server.headers).map(([k, v]) => [k, known(v)])) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: input } }) }), { result } = await r.json();
@@ -223,6 +224,7 @@ export async function pretend(its) {
             if (order === "post") await tool({ name: "post", input: {}, ours: true }, () => mcp("post", { room: a, last_seen: Number(b), text: more.join(" ") }));
             if (order === "tool") await tool({ name: a, input: {}, ours: true }, () => mcp(a, JSON.parse([b, ...more].join(" ") || "{}")));
             if (order === "run") await tool({ run: rest }, (id) => asks(its.questions.run(rest, id), rest));
+            if (order === "denied") { const x = { id: randomUUID(), run: rest }; await its.hook("tool", x); its.wrote({ denied: x }); }
             if (order === "both") {
                 const two = rest.split(" && ").map((c) => ({ c, id: randomUUID() }));
                 for (const { c, id } of two) await its.hook("tool", { id, run: c });

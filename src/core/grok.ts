@@ -283,6 +283,7 @@ ${words}
         async on(file) { const s = settingsOf(await fs.promises.readFile(path.join(path.dirname(file), "summary.json"), "utf8")), model = str(s.current_model_id); return model ? { model, effort: str(s.reasoning_effort) || null } : null; },
         means(line) {
             const p = (line.params ?? {}) as { update?: Json; _meta?: Json }, u = p.update ?? {}, text = str((u.content as Json | undefined)?.text);
+            if (u.sessionUpdate === "tool_call_update" && /^(completed|failed)$/.test(str(u.status))) return [{ is: "tool-over", id: str(u.toolCallId) }];
             // (one line for each thing it has written, once it's all there)
             return u.sessionUpdate === "agent_message_chunk" && text.trim() ? [{ is: "writes", id: str(p._meta?.eventId) || String(line.timestamp_us), text }] : [];
         },

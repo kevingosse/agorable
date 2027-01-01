@@ -89,9 +89,9 @@ test("it's asked about a change by where that really is, whatever links lead the
     assert.deepEqual(["auto", "default"].map((mode) => asked(real, path.join(real, "..", "other", "a"), mode)), [true, false]);
 });
 
-test("what it writes is in its log, one whole message at a time", () => {
-    const wrote = linesOf("grok", "log").flatMap((l) => grok.log!.means(l) as { is: string; id: string; text: string }[]);
-    assert.deepEqual(wrote.map((w) => w.is), ["writes", "writes"]);
+test("what it writes is in its log, one whole message at a time, and so is the end of what it has done", () => {
+    const told = linesOf("grok", "log").flatMap((l) => grok.log!.means(l) as { is: string; id: string; text: string }[]), wrote = told.filter((t) => t.is === "writes");
+    assert.deepEqual(told.map((t) => t.is), ["writes", "tool-over", "writes"]);
     assert.equal(wrote[0]!.text, "I'll list the files in this folder, then write twelve lines about bread.");
     assert.notEqual(wrote[0]!.id, wrote[1]!.id);
 });

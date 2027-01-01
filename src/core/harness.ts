@@ -95,13 +95,16 @@ type Told =
     | { is: "ready"; inbox?: Inbox | null }
     /** It got something: the text as the model has it. refuse: what this hook is answered for its model not to get that. */
     | { is: "read"; text: string; refuse?: unknown }
-    /** It asks its model for something more, in the same turn: whatever it looked like, that isn't over. */
+    /** It asks its model for something more, in the same turn: whatever it looked like, that isn't over. And whatever it wanted to do
+     *  before that is decided. */
     | { is: "goes-on" }
     /** It's about to do something. what: in a few words, or null when that's nobody's business. asks: what its question would be
-     *  about, for the programs that only ask on their screen. */
-    | { is: "tool"; id: string; what: string | null; asks?: Seen }
+     *  about, for the programs that only ask on their screen. by: who that is, when it's somebody who helps it. */
+    | { is: "tool"; id: string; what: string | null; asks?: Seen; by?: string }
     /** That's over, whether it went well or not. */
     | { is: "tool-over"; id: string }
+    /** So is all that it had begun, however each of them ended: also those that nothing else is told about, because a rule said no. */
+    | { is: "tools-over"; by?: string }
     /** It asks for permission. The answer goes back to it. says: what its own answer for "always" is called (see Ask). */
     | { is: "asks"; what: string; detail: string; always: boolean; says?: string; change?: Ask["change"]; reply: (yes: "yes" | "no" | "always") => unknown }
     /** It wanted to do that, and the program blocked it without asking anybody. */

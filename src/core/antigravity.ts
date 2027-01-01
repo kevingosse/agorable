@@ -185,7 +185,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
                 // (it asks its questions in its own words, where the user is)
                 if (call.name === "ask_question") return { is: "nothing", answer: { decision: "deny", reason: "Nobody sees that here. Ask it in your own words, the way you answer, and end your turn." } };
                 const a = act(call.name ?? "", call.args ?? {});
-                return { is: "tool", id, what: helper ? null : doing(a), ...(a.does === "nothing" ? {} : { asks: asking(a) }) };
+                return { is: "tool", id, what: helper ? null : doing(a), ...(a.does === "nothing" ? {} : { asks: asking(a) }), ...(helper ? { by: str(body.conversationId) } : {}) };
             }
             case "PostToolUse": return { is: "tool-over", id };
             case "Stop": {

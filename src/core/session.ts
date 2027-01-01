@@ -93,12 +93,12 @@ export interface Again { tool: string; args: Record<string, unknown> }
  *  heard: how far that one was listened to until then. */
 export interface Kept { key: string; is: Record<string, unknown>; tools: [string, string | null][]; may: [string, Seen][]; theirs: string[]; wants: Again[]; joined: Joined | null; heard?: Heard }
 /** (Whoever adds something to a session says whether that's part of it. There's a test for that) */
-export const KEPT = ["file", "did", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
+export const KEPT = ["file", "did", "undecided", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
 /** How long that may wait, in milliseconds. (What one of its hooks tells doesn't: it's kept before that's answered) */
 const SOON = 100;
 
 /** How long it takes to worry, in milliseconds. (Shorter in some tests.) */
-export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000, watch: 400, written: 1000 };
+export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000, watch: 400, written: 1000, decided: 30_000 };
 /** One that couldn't go on with a session tries again after so long: its program may be in the middle of an update. */
 export const ONCE_MORE = [2500, 10_000];
 /** Unless it says that there's no such session any more. */
@@ -194,6 +194,9 @@ export class Session {
      *  began, with how much it had done before. */
     private tools = new Map<string, string | null>();
     private ran = 0;
+    /** Those of them that may still come with a question, and since when: nothing is typed meanwhile, or that could be its answer. by: who
+     *  helps it with that, and nothing for itself. */
+    private undecided: { id: string; by: string; at: number }[] = [];
     /** When its turn began. */
     private since = 0;
     /** How full its context is, and when that's looked up again. */
@@ -260,7 +263,8 @@ export class Session {
         this.given = talk;
         this.doors = { ...doors, changed: () => { this.keepSoon(); doors.changed(); } };
         this.key = was?.key ?? randomUUID();
-        if (was) Object.assign(this, was.is, { tools: new Map(was.tools), may: new Map(was.may), theirs: new Set(was.theirs) });
+        // (until 0.5.1 that wasn't kept)
+        if (was) Object.assign(this, { undecided: was.tools.map(([id]) => ({ id, by: "", at: Date.now() })) }, was.is, { tools: new Map(was.tools), may: new Map(was.may), theirs: new Set(was.theirs) });
         const { served, ...how } = was ? { file: this.file, args: [], cwd: this.cwd, env: this.env, ...(was.joined ? { served: harness.again!(was.joined, { cwd: this.cwd, env: this.env, tools }) } : {}) } : launch(this.key), ears: Ears = {
             data: (d, whole) => doors.data(d, whole),
             title: (t) => { const about = harness.title(t); if (about) doors.titled?.(about); },
@@ -273,7 +277,7 @@ export class Session {
         this.screen = !served || !!served.at;
         this.served = !!served;
         this.terminal = served ? this.joins(terminals, how, served, ears, !!was) : was ? terminals.take(this.key, ears, `${harness.info.program} isn't there any more.`) : terminals.start(this.key, how, ears);
-        this.clock = setInterval(() => { doors.changed(); void this.lost(); void this.moves(); if (this.ready && !this.busy) void this.dialog(); }, pace.look);
+        this.clock = setInterval(() => { doors.changed(); void this.lost(); void this.moves(); if (this.ready && !this.busy) void this.dialog(); void this.pump(); }, pace.look);
         if (was) this.wasAlone(); else if (!served) void this.begin();
     }
     /** It has gone on by itself for a while. */
@@ -514,7 +518,7 @@ export class Session {
         // (nothing may come any more about what it wasn't allowed to do)
         if (said !== 1) return;
         this.refused = `${seen.what}: ${seen.detail.length > 600 ? `${seen.detail.slice(0, 600)}…` : seen.detail}`;
-        if (id) { this.may.delete(id); this.tools.delete(id); if (!this.tools.size) this.doing = ""; }
+        if (id) this.finished([id]);
     }
     /** What it's asking about now. */
     private about: string | null = null;
@@ -673,7 +677,7 @@ export class Session {
     get open(): number { return this.asks.filter((a) => a.again).length; }
     /** Whether it has asked for something in Agorable, and the user hasn't said anything yet. */
     get wondering(): boolean { return this.asks.some((a) => a.ask.kind === "wake" || a.ask.kind === "change"); }
-    private get mayType(): boolean { return !this.asked && !this.setting && !this.frozen && !this.choosing && !this.tools.size && !this.halfTyped; }
+    private get mayType(): boolean { return !this.asked && !this.setting && !this.frozen && !this.choosing && !this.halfTyped && !this.undecided.some((u) => Date.now() - u.at < pace.decided); }
     private get halfTyped(): boolean { return !!this.half.trim(); }
 
     /** The next one that can go now: what others wrote may have to wait for a hook that takes it along (see gives), and all that
@@ -827,11 +831,13 @@ export class Session {
                 this.wrong = null;
                 this.words = null;
                 if (!this.busy) { this.busy = true; this.since = Date.now(); void this.watches(); }
+                if (this.undecided.some((u) => !u.by)) { this.undecided = this.undecided.filter((u) => u.by); void this.pump(); }
                 break;
             case "tool":
                 while (this.typing) await this.typing;
                 this.halted = null;
                 this.wrong = null;
+                this.undecided.push({ id: r.id, by: r.by ?? "", at: Date.now() });
                 if (!this.batch || (!this.tools.size && Date.now() - this.ran > THINKS)) this.batch = { at: Date.now(), did: this.did.length };
                 this.tools.set(r.id, r.what);
                 if (r.asks) this.may.set(r.id, r.asks);
@@ -841,12 +847,13 @@ export class Session {
                 break;
             case "tool-over":
                 this.halted = null;
-                if (this.about === r.id) this.gone();
-                this.tools.delete(r.id);
-                this.behind = this.behind.filter((b) => b.id !== r.id);
+                this.finished([r.id]);
                 this.ran = Date.now();
-                this.may.delete(r.id);
-                if (!this.tools.size) this.doing = "";
+                void this.pump();
+                break;
+            case "tools-over":
+                this.finished(this.undecided.flatMap((u) => (u.by === (r.by ?? "") ? [u.id] : [])));
+                this.ran = Date.now();
                 void this.pump();
                 break;
             case "writes": this.writes(r); break;
@@ -860,11 +867,8 @@ export class Session {
             case "blocked": {
                 const at = this.did.lastIndexOf(this.tools.get(r.id) ?? "");
                 if (at >= 0) this.did.splice(at, 1);
-                this.tools.delete(r.id);
+                this.finished([r.id]);
                 this.ran = Date.now();
-                if (!this.tools.size) this.doing = "";
-                if (this.about === r.id) this.gone();
-                this.may.delete(r.id);
                 if (!this.theirs.has(r.id)) this.doors.blocked(r.what, r.detail, r.why);
                 void this.pump();
                 break;
@@ -880,7 +884,7 @@ export class Session {
                 });
                 clearInterval(calm);
                 if (!this.link) this.holds--;
-                if (said === "no") this.tools.clear();
+                if (said === "no") { this.tools.clear(); this.undecided = []; }
                 return said === null ? null : r.reply(typeof said === "number" ? "yes" : said);
             }
             case "done": case "failed": case "stopped":
@@ -889,6 +893,14 @@ export class Session {
         }
         this.doors.changed();
         return r.answer ?? (r.give ? this.gives(r.give) : null);
+    }
+    /** Those are over, or will never begin. */
+    private finished(ids: string[]): void {
+        if (this.about !== null && ids.includes(this.about)) this.gone();
+        for (const id of ids) { this.tools.delete(id); this.may.delete(id); }
+        this.behind = this.behind.filter((b) => !ids.includes(b.id));
+        this.undecided = this.undecided.filter((u) => !ids.includes(u.id));
+        if (!this.tools.size) this.doing = "";
     }
     /** Its receipt: whatever is in there has arrived. */
     private receives(got: string): void {
@@ -938,6 +950,7 @@ export class Session {
             if (!this.behind.length) this.warned = false;
         }
         this.tools.clear();
+        this.undecided = [];
         this.may.clear();
         this.asks = this.asks.filter((a) => a.ask.kind !== "tool");
         const trouble = r.is === "failed" ? this.doors.trouble?.() : null;
@@ -1050,6 +1063,8 @@ export class Session {
             return this.doors.changed();
         }
         if (r.is === "read") this.receives(r.text);
+        // (no hook tells that when it's a rule that has said no)
+        if (r.is === "tool-over" && this.tools.has(r.id)) { this.finished([r.id]); this.doors.changed(); void this.pump(); }
         if (r.is === "stopped") this.halted ??= "there";
         // (it may try again by itself, and then it goes on)
         if (r.is === "failed") this.wrong = r;
@@ -1094,6 +1109,8 @@ export class Session {
     }
     private drop(ask: Ask): void {
         this.asks = this.asks.filter((x) => x.ask !== ask);
+        // (there may be one more, about something else that was begun with that)
+        this.undecided = this.undecided.map((u) => ({ ...u, at: Date.now() }));
         this.doors.changed();
         void this.pump();
     }

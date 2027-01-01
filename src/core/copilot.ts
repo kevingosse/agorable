@@ -294,6 +294,7 @@ export const copilot: Harness = {
         at: (body, env) => (body.agentId || !str(body.sessionId) ? null : path.join(env.COPILOT_HOME || path.join(os.homedir(), ".copilot"), "session-state", str(body.sessionId), "events.jsonl")),
         means(line) {
             const d = (line.data ?? {}) as Json, tools = Array.isArray(d.toolRequests) ? d.toolRequests.length : 0;
+            if (line.type === "tool.execution_complete") return [{ is: "tool-over", id: str(d.toolCallId) }];
             if (line.agentId) return [];
             switch (line.type) {
                 // (it also writes down what it was told by something else than the user)

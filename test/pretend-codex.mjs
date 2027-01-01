@@ -131,7 +131,8 @@ const make = () => pretend({
         if (["done", "failed", "stopped"].includes(what) && others.length) got(others.shift(), true);
         return [];
     },
-    wrote({ user, text, half, title }) {
+    wrote({ user, text, half, title, denied }) {
+        if (denied) item(true, tool(denied, "declined"));
         if (user !== undefined) {
             if (!named && first) naming = setTimeout(() => tell("thread/name/updated", { threadName: user.split("\n")[0] }), 50);
             first = false;

@@ -9,6 +9,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { agora, until } from "./help.ts";
+import { linesOf } from "./others.ts";
+import { claude } from "../src/core/claude.ts";
+import { copilot } from "../src/core/copilot.ts";
+import { grok } from "../src/core/grok.ts";
 import { pace } from "../src/core/session.ts";
 
 suite("delivery", { concurrency: 4 }, () => {
@@ -100,6 +104,42 @@ test("what it has left going in the background ends when it goes to sleep, and i
     assert.match(t.entries("Boo").findLast((e) => e.tool === "sleep")!.text!, /^Not yet: .* \(Counting the cakes\)\. If that's all right, call sleep again\.$/);
     t.a.write(boo, "!tool sleep {}");
     await until(() => t.a.live(boo).status === "asleep");
+});
+
+test("no program has a hook for the end of what a rule has stopped: something else says it", () => {
+    for (const h of [claude, copilot, grok]) {
+        const open = new Map<string, string>(), stopped = new Set<string>();
+        for (const { event, body } of linesOf<{ event: string; body: Record<string, unknown> }>(h.info.id, "hooks-denied")) {
+            const r = h.report(event, body);
+            if (r.is === "tool") open.set(r.id, r.by ?? "");
+            if (r.is === "tool-over") open.delete(r.id);
+            // (what helps it has its own)
+            if (r.is === "tools-over") for (const [id, by] of open) if (by === (r.by ?? "")) { stopped.add(id); open.delete(id); }
+        }
+        if (h.log) for (const r of linesOf(h.info.id, "log-denied").flatMap((l) => h.log!.means(l))) if (r.is === "tool-over" && open.delete(r.id)) stopped.add(r.id);
+        assert.deepEqual([h.info.id, open.size, stopped.size], [h.info.id, 0, h === copilot ? 1 : 2]);
+    }
+});
+
+// (alone: those delays are for all the sessions there are)
+test("what a rule says no to doesn't hold back what the user writes after that, also when nothing says that it's over", async () => {
+    const was = { ...pace };
+    Object.assign(pace, { look: 250, decided: 1500 });
+    try {
+        // (one of before 2.1.118 doesn't tell that)
+        for (const [is, soon] of [["9.9.9", true], ["2.1.100", false]] as const) {
+            process.env.PRETEND_IS = is;
+            await using t = await agora();
+            const boo = t.a.hatch({ name: "Boo" });
+            t.a.write(boo, "!denied cat secret\n!thinks 4000\n!say one");
+            await until(() => t.entries("Boo").some((e) => e.got));
+            const began = Date.now();
+            t.a.write(boo, "!say two");
+            assert.ok((await until(() => t.entries("Boo").find((e) => e.comes === "!say two"))).during, "before the end of its turn");
+            assert.equal(Date.now() - began < 1400, soon);
+            await until(() => t.lines(boo).some((l) => l.text === "two"));
+        }
+    } finally { delete process.env.PRETEND_IS; Object.assign(pace, was); }
 });
 
 // (alone: those delays are for all the sessions there are)

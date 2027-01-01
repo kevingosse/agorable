@@ -91,7 +91,8 @@ const make = () => pretend({
         if (what === "stopped") { text("agent_message_chunk", "Info: Operation cancelled by user"); over({ result: { stopReason: "cancelled" } }); }
         return [];
     },
-    wrote({ user, text: words, half, title: name }) {
+    wrote({ user, text: words, half, title: name, denied }) {
+        if (denied) update({ sessionUpdate: "tool_call_update", toolCallId: denied.id, status: "failed" });
         if (user !== undefined && !title) title = setTimeout(() => update({ sessionUpdate: "session_info_update", title: user.split("\n")[0] }), 30);
         // (that's what it's called from then on, and not what it was told first)
         if (name !== undefined) { clearTimeout(title); update({ sessionUpdate: "session_info_update", title: name }); }

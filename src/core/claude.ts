@@ -19,7 +19,9 @@ import { HANDS } from "./words.ts";
 import { A_DAY, A_WHILE, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, paste, piped, printed, repository, settingsIn, setupIn, short, signsIn, since, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
-const HOOKS = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "Stop", "StopFailure", "Interrupt", "SessionEnd"];
+/** What it's asked to tell, and since when there is that. (Each time that it starts, one that doesn't know such a name says so, and
+ *  waits for the user) */
+const HOOKS = { UserPromptSubmit: "", PreToolUse: "", PostToolUse: "", PostToolUseFailure: "", PermissionRequest: "", Stop: "", SessionEnd: "", StopFailure: "2.1.78", PermissionDenied: "2.1.89", PostToolBatch: "2.1.118", MessageDisplay: "2.1.152", PostModelSwitch: "2.1.251", Interrupt: "2.1.335" };
 
 let program: string | null = null, version: string | null = null;
 
@@ -249,7 +251,7 @@ export const claude: Harness = {
         const settings = path.join(run, "settings.json"), mcp = path.join(run, "mcp.json"), told = path.join(run, "instructions.md");
         writeJson(settings, {
             // (it waits for an answer before it shows a line of what it writes: nobody else needs to be told about those)
-            hooks: { SessionStart: [{ hooks: [{ type: "command", ...hello }] }], ...Object.fromEntries([...HOOKS, ...(chat ? ["MessageDisplay"] : []), ...(since(version, "2.1.251") ? ["PostModelSwitch"] : [])].map((e) => [e, web(e)])) },
+            hooks: { SessionStart: [{ hooks: [{ type: "command", ...hello }] }], ...Object.fromEntries(Object.entries(HOOKS).filter(([e, from]) => (chat || e !== "MessageDisplay") && (!from || since(version, from))).map(([e]) => [e, web(e)])) },
             crossSessionInbound: "accept",
             // (what it remembers is in its own folder, whatever it runs on. One that came with a way of its own keeps it)
             ...(ownMemory ? {} : { autoMemoryEnabled: false }),
@@ -310,14 +312,16 @@ export const claude: Harness = {
 
     push,
     report(event, body): Report {
-        const tool = str(body.tool_name), input = (body.tool_input ?? {}) as Record<string, unknown>;
+        const tool = str(body.tool_name), input = (body.tool_input ?? {}) as Record<string, unknown>, by = body.agent_id ? { by: str(body.agent_id) } : {};
         switch (event) {
             case "SessionStart": return { is: "ready", inbox: body.inbox && body.token ? { at: str(body.inbox), token: str(body.token) } : null };
             // (without the marks around what was pasted, and with those that somebody has typed as they were)
             case "UserPromptSubmit": return { is: "read", text: str(body.prompt).replace(/<\/?pasted_content\b[^>\n]*>/g, "").replace(/<\\(?=\/?pasted_content\b)/g, "<"), refuse: { continue: false, stopReason: "That only came a second time, by itself. It has been read, and there's nothing to do about it." } };
             // (what a helper of its own does isn't its own doing)
-            case "PreToolUse": return { is: "tool", id: str(body.tool_use_id), what: body.agent_id ? null : doing(act(tool, input)) };
+            case "PreToolUse": return { is: "tool", id: str(body.tool_use_id), what: body.agent_id ? null : doing(act(tool, input)), ...by };
+            // (neither comes for one that a rule said no to, Agorable's or the user's own)
             case "PostToolUse": case "PostToolUseFailure": return { is: "tool-over", id: str(body.tool_use_id) };
+            case "PostToolBatch": return { is: "tools-over", ...by };
             case "PermissionRequest": {
                 const rules = (Array.isArray(body.permission_suggestions) ? body.permission_suggestions : []) as unknown[];
                 return {

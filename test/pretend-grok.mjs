@@ -54,6 +54,7 @@ fs.writeFileSync(its("summary.json"), JSON.stringify({ info: { id, cwd: process.
 fs.writeFileSync(its("system_prompt.txt"), text(option("--system-prompt-file")) || (resumed ? text(its("system_prompt.txt")) : `You are Grok.\n\n${body}`));
 const write = (update) => fs.appendFileSync(its("updates.jsonl"), `${JSON.stringify({ timestamp: Date.now(), method: "session/update", params: { sessionId: id, update, _meta: { eventId: randomUUID() } } })}\n`);
 
+const ends = (toolCallId, status) => write({ sessionUpdate: "tool_call_update", toolCallId, status });
 const asked = option("--permission-mode"), leaks = asked === "default" && process.env.PRETEND_MODE === "auto", permissionMode = leaks ? "auto" : asked, makesItAsk = new Set();
 const tell = (event, more = {}) => call(hooks[event], { hookEventName: event, sessionId: id, cwd: process.cwd(), permissionMode, ...(event === "SessionStart" ? {} : { transcriptPath: its("updates.jsonl") }), ...more });
 const tool = (x) => (x.ours ? { toolName: `agorable__${x.name}`, toolInput: { tool_name: `agorable__${x.name}`, tool_input: x.input } } : x.run !== undefined ? { toolName: "run_terminal_command", toolInput: { command: x.run, description: "Run something" } } : { toolName: "write", toolInput: { file_path: x.write, content: x.text } });
@@ -75,9 +76,10 @@ await pretend({
         if (what === "start") await tell("SessionStart", { source: resumed ? "resume" : "new" });
         if (what === "message") await tell("UserPromptSubmit", { prompt: x.text });
         if (what === "tool") { const r = await tell("PreToolUse", { toolUseId: x.id, ...tool(x) }); if (r.hookSpecificOutput?.permissionDecision === "ask") makesItAsk.add(x.id); }
-        if (what === "tool-refused") await tell("PermissionDenied", { toolUseId: x.id, ...tool(x) });
+        if (what === "tool-refused") { await tell("PermissionDenied", { toolUseId: x.id, ...tool(x) }); ends(x.id, "failed"); }
         if (what === "tool-over") {
             const more = (await tell("PostToolUse", { toolUseId: x.id, ...tool(x), toolResult: { type: "Text" } })).hookSpecificOutput?.additionalContext;
+            ends(x.id, "completed");
             if (more?.length > 10_000) { journal({ cut: more.length }); return []; }
             return more ? [more] : [];
         }
@@ -87,7 +89,8 @@ await pretend({
         if (what === "done") await tell("Stop", { reason: "end_turn", lastAssistantMessage: x.last, backgroundTasks: x.left.map((l) => ({ id: l.id, type: "shell", status: "running", command: l.run })), sessionCrons: [] });
         return [];
     },
-    wrote({ user, text: words }) {
+    wrote({ user, text: words, denied }) {
+        if (denied) ends(denied.id, "failed");
         if (user !== undefined) write({ sessionUpdate: "user_message_chunk", content: { type: "text", text: user } });
         if (words !== undefined) write({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: words } });
     },

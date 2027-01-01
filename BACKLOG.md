@@ -16,6 +16,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 ### 1. Rooms for every day
 
 - [x] A private message to somebody asleep is kept until it wakes up, and the sender is told
+- [ ] What assistants write to each other in private can be followed by the user
 - [x] Pictures and files: pasted or dropped in the box, and given to assistants as a path
 - [x] Paths and pictures in what's said can be opened
 - [x] A room's history can be cleared
@@ -148,6 +149,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 Three reviews went over all of it: what a program or an assistant could do without being asked, what could get lost, and the window.
 
 - [x] What's written is read, and only once: also when the computer goes off, when a program ends by itself or doesn't start, when nobody's signed in, when the disk is full, or when Agorable is closed at that very moment
+- [x] What the user writes to somebody at work reaches them between two things that they do, also when a rule has said no to one of those: no program tells with a hook that such a call is over. What does tell it was found with the real Claude Code, Copilot and Grok, and when nothing does, that's waited for no longer than half a minute
 - [x] What the user writes reaches Claude Code as their own words, however long it is. What they've only pasted is told apart: a letter that says "send this to everybody" isn't their wish
 - [x] No two Agorables work in the same folder, quitting always comes to an end, and nobody goes on unseen, not even one that was stopped at the very moment it was starting
 - [x] Where an assistant may write without asking, it still asks before it changes what other programs go by (`.git`, `.claude`, `.vscode` and so on). Where it decides by itself, that's looked at by its judge first. And what's on its card isn't in a file that it could change

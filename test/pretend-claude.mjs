@@ -9,6 +9,8 @@
 //   !run <command>          asks for permission, on its screen and with the hook, whichever is answered first
 //   !write <file> <text>    the same, for a file
 //   !block <command>        what auto mode says no to by itself
+//   !denied <command>       what a rule says no to: it tells no end of that one, only of all that were asked for with it
+//   !thinks <ms>            does nothing for that long
 //   !hurry <command>        asks too, and says no by itself after 3 s unless an arrow key comes
 //   !deaf                   the next message comes to nothing, as it sometimes does with the real one
 //   !busy <ms>              a tool that takes that long
@@ -116,7 +118,7 @@ const transcript = `${process.env.PRETEND_JOURNAL}.${session}.jsonl`;
 // ---------- hooks ----------
 async function hook(event, body = {}, signal) {
     const out = [];
-    if (event === "PostToolUse") ran = Date.now();
+    if (/^PostTool/.test(event)) ran = Date.now();
     for (const { hooks } of settings.hooks[event] ?? []) for (const x of hooks) {
         const input = JSON.stringify({ hook_event_name: event, session_id: session, transcript_path: transcript, permission_mode: mode, model: now.model, ...(/Tool|Stop/.test(event) ? { context_window: { context_window_size: 1_000_000 } } : {}), ...(now.effort && /Tool|Stop/.test(event) ? { effort: { level: now.effort } } : {}), ...body });
         if (x.type === "command") await new Promise((done) => { const p = spawn(x.command, x.args, { env: { ...process.env, CLAUDE_CODE_MESSAGING_SOCKET: inbox, CLAUDE_CODE_MESSAGING_TOKEN: token }, stdio: ["pipe", "ignore", "ignore"] }); p.on("close", done).on("error", done); p.stdin.end(input); });
@@ -196,7 +198,7 @@ async function login() {
 const queue = [];
 let turn = null;
 let deaf = false, menu = null;
-function got(text) { if (text === "/login") { void login().then(() => { if (!signed) print("Not logged in · run /login"); }); return; } if (deaf) { deaf = false; journal({ lost: text }); return; } queue.push(text); if (!turn) void run(); }
+function got(text) { if (text === "/login") { void login().then(() => { if (!signed) print("Not logged in · run /login"); }); return; } if (deaf) { deaf = false; journal({ lost: text }); return; } journal({ comes: text, during: !!turn }); queue.push(text); if (!turn) void run(); }
 let calls = 0;
 async function mcp(name, input) {
     const r = await fetch(server.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: known(server.headers.Authorization) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: input } }) });
@@ -208,7 +210,10 @@ async function tool(name, input, act) {
     await hook("PreToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
     await act();
     await hook("PostToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
+    await over(id, name, input);
 }
+/** All that it had asked for is over, however that ended. */
+const over = (tool_use_id, tool_name, tool_input) => hook("PostToolBatch", { tool_calls: [{ tool_name, tool_input, tool_use_id, tool_response: "" }] });
 /** What it writes is told as it's written: a line at a time, and which of them is the last one. on: a tool follows. */
 async function writes(text, { whole = true, on = false } = {}) {
     await told;
@@ -219,7 +224,7 @@ async function writes(text, { whole = true, on = false } = {}) {
     print(text);
 }
 const left = [], timers = [];
-const TOOLS = ["say", "post", "tool", "sh", "busy", "block", "run", "write", "hurry"];
+const TOOLS = ["say", "post", "tool", "sh", "busy", "block", "denied", "run", "write", "hurry"];
 async function run() {
     turn = {};
     let last = chat ? "" : ".", read = 0;
@@ -268,7 +273,14 @@ async function run() {
                 const about = { tool_name: "Bash", tool_input: { command: rest }, tool_use_id: randomUUID() };
                 await hook("PreToolUse", about);
                 await hook("PermissionDenied", { ...about, reason: "[Something Risky]" });
+                await over(about.tool_use_id, "Bash", about.tool_input);
             }
+            if (order === "denied") {
+                const id = randomUUID();
+                await hook("PreToolUse", { tool_name: "Bash", tool_input: { command: rest }, tool_use_id: id });
+                await over(id, "Bash", { command: rest });
+            }
+            if (order === "thinks") for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50);
             if (["run", "write", "hurry"].includes(order)) {
                 const name = order === "write" ? "Write" : "Bash", input = order !== "write" ? { command: rest } : { file_path: a, content: [b, ...more].join(" ") }, id = randomUUID(), gone = new AbortController();
                 await hook("PreToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
@@ -281,6 +293,7 @@ async function run() {
                 gone.abort();
                 journal({ ran: rest, ...said });
                 if (said.behavior === "allow") await hook("PostToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
+                await over(id, name, input);
             }
             if (order === "menu") menu = rest.split(",");
             if (order === "ask") {

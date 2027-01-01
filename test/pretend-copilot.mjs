@@ -88,15 +88,18 @@ await pretend({
         if (what === "tool") await tell("preToolUse", { toolCallId: x.id, ...its(x) });
         if (what === "tool-over") {
             const { additionalContext: more } = await tell("postToolUse", { toolCallId: x.id, ...its(x), toolResult: { resultType: "success", textResultForLlm: "" } });
+            write("tool.execution_complete", { toolCallId: x.id, success: true });
             if (more && Buffer.byteLength(more) > 10_240) { journal({ cut: Buffer.byteLength(more) }); return []; }
             return more ? [more] : [];
         }
+        if (what === "tool-refused") write("tool.execution_complete", { toolCallId: x.id, success: false });
         if (what === "stopped" || what === "refused") write("abort", { reason: "user_initiated" });
         if (what === "failed") write("session.error", { errorType: "query", message: x.why });
         if (what === "done") await tell("agentStop", { transcriptPath: log, stopReason: "end_turn" });
         return [];
     },
-    wrote({ user, text, more }) {
+    wrote({ user, text, more, denied }) {
+        if (denied) write("tool.execution_complete", { toolCallId: denied.id, success: false, error: { message: "Permission to run this tool was denied due to the following rules: …" } });
         if (user !== undefined) write("user.message", { content: user, delivery: "idle" });
         // (its last line may only be there once its hook has been answered)
         if (text !== undefined) setTimeout(() => write("assistant.message", { messageId: randomUUID(), content: text, toolRequests: more ? [{ toolCallId: "1", name: "powershell" }] : [] }), 120);
