@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The few forms: somebody new, or another name and body; a room and its settings; letting somebody go; and the settings.
+// The few forms: somebody new, or another name and body; a room and its settings; and letting somebody go.
 
 import { ahead, arrows, fill, h, icon, list, menu, paint, redraws, under } from "./dom.ts";
 import type { Items } from "./dom.ts";
-import { effortChip, modelChip, permissionsChip, runChips } from "./chips.ts";
+import { runChips } from "./chips.ts";
 import * as easel from "./easel.ts";
 import * as extensions from "./extensions.ts";
 import { around } from "./frames.ts";
@@ -15,17 +15,12 @@ import { close as closePicture } from "./large.ts";
 import { TONES, ideas as unused, ideaTile } from "./ideas.ts";
 import type { Idea } from "./ideas.ts";
 import { freshColor } from "../shared/looks.ts";
-import { OWLS } from "../shared/owl.ts";
-import { accentOf, anyBody, brought as places, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
-import { providersSheet } from "./providers.ts";
-import { ailing, serversSheet } from "./servers.ts";
-import { canRun, emblem, keepUsual, programOf, usual, without } from "./runs.ts";
-import type { Run } from "./runs.ts";
+import { accentOf, anyBody, brought as places, choices, know, scenes, standing, still, tile, view } from "./look.ts";
+import { canRun, programOf, usual, without } from "./runs.ts";
 import { undress } from "./slot.ts";
-import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, servers, settings, sources } from "./state.ts";
+import { ask, awake, bridge, harnesses, mac, on, people, rooms } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, Brought, Chapter, Chat, ExtensionInfo, RoomInfo, Settings, Time } from "../shared/types.ts";
-import { pressed, written } from "../shared/keys.ts";
+import type { Assistant, Brought, Chapter, Chat, ExtensionInfo, RoomInfo, Time } from "../shared/types.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
 import { chapterKey, lentOf, roomKey } from "../shared/types.ts";
@@ -44,8 +39,35 @@ export function leave(): void {
     sheet = null;
 }
 function ends(): void { const was = sheet; sheet = null; was?.off?.(); was?.wrap.remove(); }
-export function open(title: string, body: HTMLElement, buttons: (HTMLElement | null)[], { width = 560, cls = "" } = {}): HTMLElement {
+
+/** A page where one goes a step further in the page itself, and back: the settings. name: what one goes back to. */
+export interface Stage { name(): string; shows(step: HTMLElement | null): void }
+let stage: Stage | null = null, step: { el: HTMLElement; from: Element | null; off?: () => void } | null = null;
+const inPage = (): boolean => !!stage && !sheet && !left;
+/** That page is there; or none is. */
+export function onStage(on: Stage | null): void { stepBack(); stage = on; }
+function stepBack(): void {
+    if (!step) return;
+    const { el, from, off } = step;
+    step = null;
+    off?.();
+    el.remove();
+    stage?.shows(null);
+    if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
+}
+/** steps: what's in there belongs to the settings. So it's a step further in them when that's where it's asked for. */
+export function open(title: string, body: HTMLElement, buttons: (HTMLElement | null)[], { width = 560, cls = "", steps = false } = {}): HTMLElement {
     closePicture();
+    if (steps && inPage()) {
+        const from = step ? step.from : document.activeElement;
+        step?.off?.();
+        step?.el.remove();
+        const el = h("section.sheet.step", { class: cls, "aria-label": title }, h("button.step-back", { type: "button", onclick: close }, icon("left", 14), stage!.name()), h("h2", title), body, h("footer.sheet-foot", buttons));
+        step = { el, from };
+        stage!.shows(el);
+        begins(el);
+        return el;
+    }
     const from = sheet ? sheet.from : document.activeElement;
     ends();
     const el = h("div.sheet", { class: cls, role: "dialog", "aria-modal": "true", "aria-label": title, style: { width: `${width}px` } }, h("h2", title), body, h("footer.sheet-foot", buttons));
@@ -56,19 +78,22 @@ export function open(title: string, body: HTMLElement, buttons: (HTMLElement | n
     document.body.append(wrap);
     // (Tab stays in the dialog)
     document.querySelector<HTMLElement>(".window")!.inert = true;
+    begins(el);
+    return el;
+}
+function begins(el: HTMLElement): void {
     const first = el.querySelector<HTMLElement>("[data-first]") ?? el.querySelector<HTMLElement>("input");
     first?.focus({ preventScroll: true });
     if (first instanceof HTMLInputElement) first.select();
-    return el;
 }
 /** Does that once the one that's open is closed. */
-export const whenClosed = (fn: () => void): void => { sheet!.off = fn; };
+export const whenClosed = (fn: () => void): void => { (sheet ?? step)!.off = fn; };
 export const isOpen = (): boolean => !!sheet;
 const behind = new Set<() => void>();
 /** Does that each time that there's none left in front of the page, until what it gives is called. */
 export function whenClear(fn: () => void): () => void { behind.add(fn); return () => { behind.delete(fn); }; }
 export function close(): void {
-    if (!sheet) return;
+    if (!sheet) return stepBack();
     const { from } = sheet;
     ends();
     if (left) {
@@ -86,10 +111,10 @@ export function close(): void {
     for (const fn of [...behind]) fn();
 }
 /** What comes now is somewhere else in the window. */
-export function closeAll(): void { left?.sheet.off?.(); left = null; close(); }
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } });
+export function closeAll(): void { left?.sheet.off?.(); left = null; if (sheet) close(); stepBack(); }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (sheet || step)) { e.stopPropagation(); close(); } });
 
-const field = (label: string, ...inside: (HTMLElement | null)[]): HTMLElement => h("div.field", h("span.field-label", label), inside);
+export const field = (label: string, ...inside: (HTMLElement | null)[]): HTMLElement => h("div.field", h("span.field-label", label), inside);
 /** Where it says why something can't be made like that. It goes away with the next change. */
 class Why {
     readonly el = h("p.wrong", { role: "alert" });
@@ -98,7 +123,7 @@ class Why {
 }
 const cancel = (): HTMLElement => h("button.btn.cancels", { onclick: close }, "Cancel");
 /** One of a few. */
-function choice<T>(options: [T, string][], value: T, change: (v: T) => void): HTMLElement {
+export function choice<T>(options: [T, string][], value: T, change: (v: T) => void): HTMLElement {
     const all = options.map(([v, name]) => h("button", { type: "button", role: "radio", onclick: () => take(v) }, name));
     const mark = (): void => { const at = options.findIndex(([v]) => v === value); all.forEach((b, i) => { b.classList.toggle("on", i === at); b.setAttribute("aria-checked", String(i === at)); b.tabIndex = i === Math.max(at, 0) ? 0 : -1; }); };
     const take = (v: T): void => { value = v; mark(); change(v); };
@@ -107,11 +132,13 @@ function choice<T>(options: [T, string][], value: T, change: (v: T) => void): HT
 }
 
 /** On or off. */
-const toggle = (name: string, is: boolean, change: (is: boolean) => void): HTMLElement => h("button.switch", { type: "button", role: "switch", "aria-checked": String(is), "aria-label": name, onclick: () => change(!is) }, h("i"));
+export const toggle = (name: string, is: boolean, change: (is: boolean) => void): HTMLElement => h("button.switch", { type: "button", role: "switch", "aria-checked": String(is), "aria-label": name, onclick: () => change(!is) }, h("i"));
 export const BIN = mac ? "Trash" : "recycle bin";
 /** Something that's gone after that. back: where that was asked for, when it's a sheet too. */
 export function sure(title: string, words: string, yes: string, act: () => void, back: () => void = close): void {
-    open(title, h("p", words), [h("button.btn", { onclick: back, data: { first: "" } }, "Cancel"), h("button.btn.danger", { onclick: () => { close(); act(); if (back !== close) back(); } }, yes)], { width: 400 });
+    // (over a page, what's behind it stays there. In front of everything there's only one at a time: the next one takes its place)
+    const over = inPage() || back === close;
+    open(title, h("p", words), [h("button.btn", { onclick: over ? close : back, data: { first: "" } }, "Cancel"), h("button.btn.danger", { onclick: () => { if (over) close(); act(); if (back !== close) back(); } }, yes)], { width: 400 });
 }
 
 /** A path that fits on one line: how it begins, and above all how it ends. */
@@ -310,7 +337,7 @@ function remove(r: RoomInfo): void {
 export function turnOn(x: ExtensionInfo, back?: () => void): void {
     if (x.wrong) { ask.againExtension(x.id); return; }
     const over = back ?? close;
-    open(`Turn on ${x.name}?`, extensions.agrees(x), [h("button.btn", { onclick: over }, back ? "Back" : "Cancel"), h("button.btn", { onclick: () => bridge.openFolder("extension", x.id) }, "Files"), h("button.btn.main", { data: { first: "" }, onclick: () => { ask.turnExtension(x.id, true, x.wants); over(); } }, "Turn on")], { width: 460 });
+    open(`Turn on ${x.name}?`, extensions.agrees(x), [h("button.btn", { onclick: over }, back ? "Back" : "Cancel"), h("button.btn", { onclick: () => bridge.openFolder("extension", x.id) }, "Files"), h("button.btn.main", { data: { first: "" }, onclick: () => { ask.turnExtension(x.id, true, x.wants); over(); } }, "Turn on")], { width: 460, steps: true });
     undress(turnOn, true);
     whenClosed(() => undress(turnOn, false));
 }
@@ -340,89 +367,4 @@ export function atTime(p: Person, was: Time | null = null): void {
     check();
     open(`${p.name}: schedule`, h("div", field("Task", what), h("div.time-line", field("Time", at), field("Days", row)), said),
         [was ? h("button.btn.take-away", { onclick: () => { ask.change(p.id, { times: others }); close(); } }, "Delete") : null, cancel(), go], { width: 480 });
-}
-
-// ---------- the settings ----------
-
-/** Another one next to this one; or another name and owl for this one. */
-function agorable(self: boolean): void {
-    let coat = self ? settings.owl : Object.keys(OWLS).find((c) => c !== settings.owl)!;
-    const name = h("input", { type: "text", maxlength: "24", spellcheck: "false", placeholder: self ? "Agorable" : "Work", value: self ? settings.title : "", data: { first: "" }, oninput: () => { go.disabled = !self && !name.value.trim(); wrong.textContent = ""; }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && !go.disabled) go.click(); } }) as HTMLInputElement;
-    const wrong = h("p.wrong", { role: "alert" }), row = h("div.dress-row"), draw = (): void => fill(row, Object.keys(OWLS).map((c) => h("button.dress.of-owl", { type: "button", class: c === coat ? "on" : "", title: c, "aria-label": c, "aria-pressed": String(c === coat), onclick: () => { coat = c; draw(); } }, owl(c))));
-    const go = h("button.btn.main", { disabled: !self, onclick: async () => {
-        if (self) { ask.set({ title: name.value.trim(), owl: coat }); return settingsSheet(); }
-        const no = await bridge.another(name.value.trim(), coat);
-        if (no) wrong.textContent = no; else settingsSheet();
-    } }, self ? "Save" : "Create") as HTMLButtonElement;
-    draw();
-    open(self ? "This Agorable" : "New Agorable", h("div", field("Name", name), field("Owl", row), wrong), [h("button.btn", { onclick: settingsSheet }, "Back"), go], { width: 440 });
-}
-
-/** The keys that ask something from any program: what they are, and others. */
-let bound: "none" | "ours" | "taken" = "ours";
-function keysField(): HTMLElement {
-    const { askKeys } = settings, el = h("button.btn.small.keys", { type: "button", onclick: () => record() }, askKeys ? written(askKeys, mac) : "None") as HTMLButtonElement;
-    function record(): void {
-        el.classList.add("on");
-        fill(el, "Press keys, or Del for none");
-        void bridge.keys(true);
-        const over = (keys?: string): void => {
-            window.removeEventListener("keydown", press, true);
-            el.removeEventListener("blur", none);
-            el.classList.remove("on");
-            void bridge.keys(false);
-            if (keys !== undefined && keys !== askKeys) ask.set({ askKeys: keys }); else fill(el, askKeys ? written(askKeys, mac) : "None");
-        };
-        const none = (): void => over(), press = (e: KeyboardEvent): void => {
-            e.preventDefault();
-            e.stopPropagation();
-            const alone = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey, keys = pressed(e);
-            if (alone && e.key === "Escape") over(); else if (alone && ["Delete", "Backspace"].includes(e.key)) over(""); else if (keys) over(keys);
-        };
-        window.addEventListener("keydown", press, true);
-        el.addEventListener("blur", none);
-        el.focus();
-    }
-    return el;
-}
-
-declare const VERSION: string, HOMEPAGE: string;   // (see build.mjs)
-let next: { home: string; title: string; owl: string }[] = [];
-let starts: boolean | null = null, within: boolean | null = null;
-/** note: only what's wrong, or what can't be seen otherwise. */
-type Row = (name: string, end: Node | null, note?: string | null) => HTMLElement;
-export function settingsSheet(): void {
-    const body = h("div.set-main"), row: Row = (name, end, note = null) => h("div.set-row", { data: { id: name } }, h("span", h("b", name), note ? h("small", note) : null), end), switched = (name: string, is: boolean, change: (is: boolean) => void): HTMLElement => row(name, toggle(name, is, change));
-    const chats = (x: Partial<Run>): void => keepUsual({ ...usual()!, ...x });
-    const draw = (): void => redraws(body, () => fill(body,
-        row("Look", choice<Settings["look"]>([["system", "System"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
-        row("Providers", h("div.chips", harnesses.filter((x) => x.used).map((x) => h("span.prov-small", { title: x.program }, emblem(x.id, 17))), sources.map((s) => h("span.prov-small", { title: s.name }, emblem(s, 17))), h("button.btn.small", { onclick: () => providersSheet(settingsSheet) }, "Manage…"))),
-        row("MCP servers", h("div.chips", servers.filter(ailing).map((s) => h("span.prov-small.ails", { title: `${s.name}: ${ailing(s)}` }, icon("warn", 15))).slice(0, 1), h("button.btn.small", { onclick: () => serversSheet(settingsSheet) }, servers.length ? "Manage…" : "Add…"))),
-        sources.some((s) => s.here && !s.added && s.models.length) ? row("Context of local models", choice<number>([[16_384, "16k"], [32_768, "32k"], [65_536, "64k"], [131_072, "128k"]], settings.room, (room) => ask.set({ room }))) : null,
-        usual() ? row("New chats", h("div.chips", modelChip(usual()!, chats, { follows: true }), effortChip(usual()!, chats, { follows: true }))) : null,
-        row("Permissions", permissionsChip({ harness: "", model: "", permissions: settings.permissions }, ({ permissions }) => ask.set({ permissions: permissions ?? "auto" }))),
-        switched("Chats offer to become assistants", settings.offers, (offers) => ask.set({ offers })),
-        row("Notifications", choice<Settings["tell"]>([["mine", "For me"], ["all", "All"], ["nothing", "None"]], settings.tell, (tell) => ask.set({ tell }))),
-        settings.tell === "nothing" ? null : row("Shown by", choice<boolean>([[false, "The system"], [true, "The mascots"]], settings.visits, (visits) => ask.set({ visits }))),
-        settings.tell === "nothing" ? null : switched("Sound", settings.sound, (sound) => ask.set({ sound })),
-        row("Quick question", keysField(), bound === "taken" ? "Another program has those keys" : null),
-        row("Mascots on the desktop", choice<number>([[2, "Small"], [3, "Medium"], [4, "Big"]], settings.size, (size) => ask.set({ size }))),
-        row("Mascot in the conversation", choice<Settings["perch"]>([["up", "Standing"], ["peeks", "Peeking"], ["off", "Hidden"]], settings.perch, (perch) => ask.set({ perch }))),
-        switched("Keep running when closed", settings.stays, (stays) => ask.set({ stays })),
-        starts === null ? null : switched("Start with the computer", starts, (is) => { starts = is; void bridge.starts(is); draw(); }),
-        within === null ? null : switched("“agorable” command", within, (yes) => { within = yes; draw(); bridge.within(yes).catch(() => { within = !yes; draw(); }); }),
-        row("Data folder", h("button.btn.small", { title: root, onclick: () => bridge.openFolder("home") }, icon("folder", 14), "Open")),
-        row("Other Agorables", h("div.chips", next.map((o) => h("button.btn.small.other", { title: o.home, onclick: () => void bridge.openOther(o.home) }, owl(o.owl), o.title || "Agorable")), h("button.btn.small", { onclick: () => agorable(false) }, icon("plus", 13), "New…"))),
-        settings.title || next.length ? row("This Agorable", h("button.btn.small", { onclick: () => agorable(true) }, owl(), settings.title || "Agorable")) : null,
-        ...extensions.rows(),
-        h("p.version", `Agorable ${VERSION} · `, h("a", { href: HOMEPAGE, target: "_blank" }, "Source code"))));
-    draw();
-    void ask.lookAround().catch(() => {});
-    void bridge.starts().then((is) => { starts = is; draw(); });
-    void bridge.others().then((all) => { next = all; draw(); });
-    void bridge.within().then((is) => { within = is; draw(); }, () => {});
-    const bind = (): void => void bridge.keys().then((is) => { if (is !== bound) { bound = is; draw(); } });
-    bind();
-    open("Settings", body, [h("button.btn.main", { onclick: close, data: { first: "" } }, "Done")], { width: 560 });
-    sheet!.off = on("cast extensions", (what) => { if (!what) { draw(); bind(); } });
 }

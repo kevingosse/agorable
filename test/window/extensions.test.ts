@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { suite, test } from "node:test";
 import type { FrameLocator, Page } from "playwright-core";
 import { extension, fromGuide } from "../help.ts";
-import { start } from "./help.ts";
+import { leave, toSettings, start } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof start>>;
 const list = async (t: T, id: string) => (await t.call("snapshot")).extensions.find((x: { id: string }) => x.id === id);
@@ -277,12 +277,12 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await p.waitForSelector('.talk[data-mode="chat"]');
             assert.deepEqual([await p.locator(".talk-shown").count(), await ways()], [0, ["Chat", "Place"]]);
             // from the settings too: they give way to that room
-            await p.click("text=Settings");
+            await toSettings(p, "extensions");
             await p.click('[aria-label="More about Maps"]');
             await p.click(".menus >> text=Show in rooms");
             await p.click(".menus >> text=The pier");
             await beside.locator("#is", { hasText: "view room:the-pier" }).waitFor();
-            assert.equal(await p.locator(".sheet-wrap").count(), 0);
+            assert.equal(await p.locator(".settings").count(), 0);
             assert.deepEqual(t.errors, []);
         } finally { await t.close(); }
     });
@@ -378,7 +378,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
     test("the places where something can be added: the user points at one, and says what", async () => {
         const t = await start(), { page: p } = t;
         const marks = () => p.locator(".map-place").evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.place!));
-        const opens = async (): Promise<void> => { await p.click(".side-foot >> text=Settings"); await p.click('.set-row:has-text("New extension") .btn'); await p.waitForSelector(".map-about b"); };
+        const opens = async (): Promise<void> => { await toSettings(p, "extensions"); await p.click('.set-row:has-text("New extension") .btn'); await p.waitForSelector(".map-about b"); };
         try {
             // with nobody there and nothing said yet, it's for a new chat
             await opens();
@@ -406,6 +406,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await p.waitForSelector('.row.here[data-id="pip"]');
             assert.equal(await p.locator(".pane textarea").inputValue(), "Next to the clock, also when the window is closed, show me ");
             await opens();
+            await p.hover('.map-place[data-place="page"]');
             await p.click(".map-about .btn.main");
             await p.click(".menus >> text=New chat");
             await p.waitForFunction(() => /I'd like a page in Agorable/.test(document.querySelector<HTMLTextAreaElement>(".pane .begin textarea")?.value ?? ""));
@@ -682,7 +683,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             extension(t.home, "tool", { "extension.json": { name: "Tool", program: ["node", "program.js"] }, ...program });
             await there(t, "tool");
             // from the settings
-            await w.click(".side-foot .side-link");
+            await toSettings(w, "extensions");
             await w.click('.set-row.ext[data-ext="tool"] .switch');
             const sheet = w.locator(".sheet", { hasText: "Turn on Tool?" });
             await sheet.waitFor();
@@ -695,7 +696,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             assert.deepEqual([await shown(".sheet"), await sheet.evaluate((el) => getComputedStyle(el).opacity)], [{ wants: [ALL], over: "none" }, "1"]);
             await sheet.locator("button", { hasText: "Back" }).click();
             await w.waitForFunction((is) => getComputedStyle(document.querySelector(".side")!).backgroundColor === is, BLUE);
-            await w.click('.sheet button:text("Done")');
+            await leave(w);
             // from a conversation, where somebody offers it
             await t.call("wake", "boo");
             await t.idle("boo");
@@ -729,11 +730,11 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await t.call("hatch", { name: "Boo" });
             extension(t.home, "look", { "extension.json": { name: "Look", style: "look.css", glance: "glance.html" }, "look.css": ".side { background: rgb(1, 2, 3); }", "glance.html": `${HEAD}<button id="b">More</button><script type="module">await agorable.ready; const b = document.getElementById("b"); b.onclick = () => agorable.popover("more.html", { width: 300 }); b.dataset.on = "";</script>`, "more.html": `${HEAD}<p>All of it</p><a href="https://example.com" target="_blank">There</a>` });
             await there(t, "look");
-            await t.page.click(".side-foot .side-link");
+            await toSettings(t.page, "extensions");
             await t.page.click('.set-row.ext[data-ext="look"] .switch');
             await t.page.locator(".sheet", { hasText: "Change how everything looks" }).locator("button", { hasText: "Turn on" }).click();
             await t.page.waitForFunction(() => getComputedStyle(document.querySelector(".side")!).backgroundColor === "rgb(1, 2, 3)");
-            await t.page.click('.sheet button:text("Done")');
+            await leave(t.page);
             const more = t.page.frameLocator(".x-glance iframe").locator("#b[data-on]"), popover = t.page.locator(".x-bubble.fits");
             // (it moves for as long as its page finds out how large it is)
             await t.page.waitForFunction(() => { const w = window as any, at = document.querySelector(".x-glance.fits")?.getBoundingClientRect().left; if (at !== w.wasAt) { w.wasAt = at; w.since = Date.now(); } return at !== undefined && Date.now() - w.since > 200; });

@@ -12,11 +12,11 @@ import { suite, test } from "node:test";
 import type { Page } from "playwright-core";
 import { serves } from "../pretend-mcp.ts";
 import { inFiles } from "../help.ts";
-import { start } from "./help.ts";
+import { leave, toSettings, start } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof start>>;
 const ALONE = path.join(import.meta.dirname, "..", "pretend-mcp.ts"), RUNS = `"${process.execPath}" "${ALONE}"`, BOX = 'textarea[aria-label="Another server"]';
-const library = async (page: Page): Promise<void> => { await page.click("text=Settings"); await page.click('.set-row[data-id="MCP servers"] button'); await page.waitForSelector('h2:text-is("MCP servers")'); };
+const library = async (page: Page): Promise<void> => { await toSettings(page, "servers"); };
 const row = (id: string): string => `.prov[data-id="${id}"]`;
 const on = (page: Page, inside: string): Promise<string[]> => page.locator(`${inside} .chip.on`).allInnerTexts();
 /** As when it's pasted, without touching what's on the clipboard of whoever runs this. */
@@ -56,8 +56,7 @@ test("an address is pasted, the user says who it's for and signs in, and it's us
         assert.match(await (await fetch(at)).text(), /Agorable/);
         await page.waitForSelector(`${row("linear")} .prov-is.fine:text-is("Signed in")`);
         assert.equal(await page.getAttribute(`${row("linear")} .prov-is`, "title"), "echo, slow, env, count");
-        await page.click('.sheet-foot >> text="Done"');
-        await page.click('.sheet-foot >> text="Done"');
+        await leave(page);
         // (Boo has it, and on their page it's switched on)
         await page.click('.row[data-id="boo"]');
         await page.click(".head >> text=About");
@@ -127,8 +126,7 @@ test("a piece of settings, with a key that's locked up, and one that's still to 
         const all = inFiles(t.home), all64 = Buffer.from("Bearer s3cret-of-the-shop").toString("base64");
         for (const secret of ["s3cret-of-the-shop", all64]) assert.ok(!all.includes(secret) && !JSON.stringify(await t.call("snapshot")).includes(secret));
         // what's said to it has the key
-        await page.click('.sheet-foot >> text="Done"');
-        await page.click('.sheet-foot >> text="Done"');
+        await leave(page);
         await page.click('.row[data-id="boo"]');
         await t.write(`!use shop echo ${JSON.stringify({ text: "Two cakes." })}`);
         assert.equal((await t.until(() => t.entries().find((e) => e.used)))!.text, "Echo: Two cakes.");

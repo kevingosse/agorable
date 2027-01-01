@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { bodies, BODIES, PLACES } from "../../src/shared/looks.ts";
-import { start } from "./help.ts";
+import { leave, pictured, toSettings, start } from "./help.ts";
 
 suite("app", { concurrency: 3 }, () => {
 
@@ -109,9 +109,9 @@ test("closing the window leaves everybody at work, and quitting asks first", asy
         const back = await next;
         await back.click('.row[data-id="boo"]');
         await back.waitForSelector(".msg.it >> text=Done.");
-        await back.click("text=Settings");
-        await back.click(".sheet .set-row[data-id='Keep running when closed'] .switch");
-        await back.click(".sheet >> text=Done");
+        await toSettings(back);
+        await back.click(pictured("When the window is closed", false));
+        await leave(back);
         // Somebody is at work, and the user would rather stay: they're asked once, and the window is still there.
         await back.fill(".composer textarea", "!busy 900");
         await back.press(".composer textarea", "Enter");
@@ -179,10 +179,9 @@ test("what somebody is started with, and another config folder for their program
         await page.click(".sheet >> text=Save");
         await page.waitForSelector(".card .chip.started >> text=Options, 2 variables");
         // where that program has its settings is for all that run on it
-        const row = page.locator('.sheet .prov[data-id="claude"]'), picks = async (item: string): Promise<void> => { await row.locator('[aria-label="More about Claude Code"]').click(); await page.click('.menu-item:has-text("Config folder")'); await page.click(`.menu-item:has-text("${item}")`); };
+        const row = page.locator('.settings .prov[data-id="claude"]'), picks = async (item: string): Promise<void> => { await row.locator('[aria-label="More about Claude Code"]').click(); await page.click('.menu-item:has-text("Config folder")'); await page.click(`.menu-item:has-text("${item}")`); };
         await t.app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [x] })) as never; }, work);
-        await page.click(".side-foot >> text=Settings");
-        await page.click('.sheet .set-row[data-id="Providers"] button');
+        await toSettings(page, "providers");
         assert.equal(await row.locator("small").innerText(), "9.9.9");
         await picks("Another folder…");
         await row.locator("small", { hasText: /^9\.9\.9, .*work$/ }).waitFor();
@@ -190,8 +189,7 @@ test("what somebody is started with, and another config folder for their program
         await row.locator('small:text-is("9.9.9")').waitFor();
         await picks("Another folder…");
         await row.locator("small", { hasText: /work$/ }).waitFor();
-        await page.click(".sheet >> text=Done");
-        await page.click(".sheet:has-text('Settings') >> text=Done");
+        await leave(page);
         await t.write("!say Here.");
         await page.waitForSelector(".msg.it >> text=Here.");
         const with_ = t.entries("Boo").find((e) => e.args)!;
@@ -269,10 +267,9 @@ test("two at the same time, each with its own folder; and look and list are kept
         await a.call("hatch", { name: "Obol" });
         await a.page.waitForSelector('.row[data-id="obol"]');
         assert.equal(await b.page.locator(".row.agent").count(), 0);
-        await a.page.click("text=Settings");
-        await a.page.click(".sheet >> text=Dark");
+        await toSettings(a.page);
+        await a.page.click(pictured("Look", "dark"));
         await a.page.waitForSelector('html[data-look="dark"]');
-        await a.page.click("text=Done");
         await a.page.keyboard.press("Control+b");
         await a.page.waitForSelector(".side.rail");
         assert.deepEqual([...a.errors, ...b.errors], []);

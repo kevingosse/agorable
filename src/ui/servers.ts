@@ -29,18 +29,18 @@ function place(s: Pick<McpInfo, "at" | "runs">): string {
 const mark = (s: Pick<McpInfo, "at">): HTMLElement => h("span.mcp-mark", icon(s.at ? "globe" : "prompt", 18));
 const small = (name: string, act: () => void, main = false): HTMLElement => h("button.btn.small", { class: main ? "main" : "", onclick: act }, name);
 
-/** from: where it was asked for, when that's a sheet too. whose: the one that it was asked for, on their page: another one is for them. at: the
- *  one that it's about. */
-export function serversSheet(from: () => void = close, whose: string | null = null, at: string | null = null): void {
-    const back = (at: string | null = null): void => serversSheet(from, whose, at), edit = (s: McpInfo): void => serverSheet(s, null, whose, back);
+/** All of them. back: how one comes back to them from one. whose: the one that it was asked for, on their page: another one is for them. busy:
+ *  there's something in the box that they haven't gone on with. */
+export function library(back: (at?: string | null) => void, whose: string | null = null, busy: (is: boolean) => void = () => {}): { el: HTMLElement; box: HTMLElement; points(at: string): void; dispose(): void } {
+    const edit = (s: McpInfo): void => serverSheet(s, null, whose, back);
     const rows = h("div.provs"), title = h("h3.prov-title", "Add"), found = h("div.prov-add"), wrong = h("p.wrong", { role: "alert" });
-    const box = h("textarea.code.mcp-box", { rows: "2", spellcheck: "false", "aria-label": "Another server", placeholder: "An address, a command, or the piece of settings from its website", ...(at ? {} : { data: { first: "" } }),
+    const box = h("textarea.code.mcp-box", { rows: "2", spellcheck: "false", "aria-label": "Another server", placeholder: "An address, a command, or the piece of settings from its website",
         oninput: () => { wrong.textContent = ""; fill(found); next(!!box.value.trim()); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); take(); } },
         // (there's nothing else to do with what was pasted)
         onpaste: () => { if (!box.value.trim()) setTimeout(() => { if (box.value.trim()) take(); }); } }) as HTMLTextAreaElement;
-    const go = h("button.btn.small.main", { hidden: true, onclick: () => take() }, "Next"), done = h("button.btn.main", { onclick: from, ...(at ? { data: { first: "" } } : {}) }, "Done");
+    const go = h("button.btn.small.main", { hidden: true, onclick: () => take() }, "Next");
     /** (what comes next is one thing at a time) */
-    const next = (is: boolean): void => { go.hidden = !is; done.classList.toggle("main", !is); };
+    const next = (is: boolean): void => { go.hidden = !is; busy(is); };
     function take(): void {
         wrong.textContent = "";
         try {
@@ -66,10 +66,24 @@ export function serversSheet(from: () => void = close, whose: string | null = nu
     }
     const draw = (): void => redraws(rows, () => { fill(rows, servers.map(row)); title.hidden = !servers.length; });
     draw();
-    const el = open("MCP servers", h("div.providers.mcp", rows, title, box, h("div.mcp-go", wrong, go), found), [done], { width: 620 });
-    whenClosed(on("cast", draw));
-    const its = at && el.querySelector<HTMLElement>(`[data-id="${CSS.escape(at)}"]`);
-    if (its) { its.scrollIntoView({ block: "nearest" }); its.querySelector<HTMLElement>(".btn.main")?.focus({ preventScroll: true }); }
+    const off = on("cast", draw);
+    return { el: h("div.providers.mcp", rows, title, box, h("div.mcp-go", wrong, go), found), box, dispose: off, points: (at) => {
+        // (what was in the box is there now)
+        box.value = "";
+        fill(found);
+        next(false);
+        const its = rows.querySelector<HTMLElement>(`[data-id="${CSS.escape(at)}"]`);
+        its?.scrollIntoView({ block: "nearest" });
+        its?.querySelector<HTMLElement>(".btn.main")?.focus({ preventScroll: true });
+    } };
+}
+/** The same in front of whatever is there. from: where it was asked for, when that's a sheet too. at: the one that it's about. */
+export function serversSheet(from: () => void = close, whose: string | null = null, at: string | null = null): void {
+    const done = h("button.btn.main", { onclick: from }, "Done"), all = library((at = null) => serversSheet(from, whose, at), whose, (is) => done.classList.toggle("main", !is));
+    (at ? done : all.box).dataset.first = "";
+    open("MCP servers", all.el, [done], { width: 620 });
+    whenClosed(all.dispose);
+    if (at) all.points(at);
 }
 
 function remove(s: McpInfo, back: () => void): void {
@@ -145,7 +159,7 @@ function serverSheet(s: McpInfo | null, said: Said | null, whose: string | null,
         // (those are the words that one finds there)
         app ? [h("p.dim.mcp-app", "It only lets in apps that it knows. Make one there, with this redirect URL. Or add a key, if it gives you one."), h("div.field.mcp-back", h("span.field-label", "Redirect URL"), h("div", h("code", BACK), round("Copy", "copy", () => void navigator.clipboard.writeText(BACK)))), field("Client ID", mine.id), field("Client secret", mine.secret)] : null,
         field("Keys", keys), field("For", those), wrong),
-        [s ? h("button.btn.quiet-danger", { onclick: () => remove(s, back) }, icon("trash", 14), "Remove") : null, h("span.grow"), h("button.btn.cancels", { onclick: () => back(s?.id) }, "Cancel"), go], { width: 560 });
+        [s ? h("button.btn.quiet-danger", { onclick: () => remove(s, back) }, icon("trash", 14), "Remove") : null, h("span.grow"), h("button.btn.cancels", { onclick: () => back(s?.id) }, "Cancel"), go], { width: 560, steps: true });
     fit();
     mark_();
     // (what it's waiting for comes first)

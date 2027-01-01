@@ -75,8 +75,8 @@ where no terminal takes part of it for a command: `git log -1 --format=%s | agor
 
 ## Add something to it
 
-Ask one of your assistants, or in a chat, in your own words: they know how it's done. "Show me where…", in the settings, has
-all the places where something can go. An extension is a folder in `extensions`, in
+Ask one of your assistants, or in a chat, in your own words: they know how it's done. "New extension", in the
+settings under "Extensions", shows all the places where something can go. An extension is a folder in `extensions`, in
 Agorable's own folder, with a small file that says what it adds and what it needs. It's loaded as soon as it's saved. Its
 pages run apart from the window and from each other, and can only do what you agreed to; its program, if it has one, runs as
 you do, and that's said too. [The guide](resources/extension/GUIDE.md) has everything, and [another one](resources/extension/MASCOTS.md)

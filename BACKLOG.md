@@ -197,6 +197,10 @@ Three reviews went over all of it: what a program or an assistant could do witho
 - [x] What's written on somebody's page begins a new conversation, and the earlier ones are listed below. One that's clicked there really goes on, and whoever it's with knows all that was said in it
 - [x] "New conversation" instead of "Clear". The one before is in that list then, and it's only deleted by who deletes it there
 
+### 16. Settings that show what they do
+- [x] A page with a few tabs instead of a dialog, and one step further in the same page where there were dialogs out of dialogs. Only a question is asked in front of it
+- [x] What can be seen isn't described: each choice is a small scene with the user's own mascots, which plays with the mouse on it. With less motion wanted by the system, it's one picture
+
 ## Animations
 
 - [ ] A mascot that's petted purrs, instead of the hearts

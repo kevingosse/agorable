@@ -15,6 +15,7 @@ import { find } from "./find.ts";
 import { start } from "./hatch.ts";
 import * as home from "./home.ts";
 import { peeks } from "./peek.ts";
+import { SETTINGS } from "./settings.ts";
 import * as sheets from "./sheets.ts";
 import { get } from "./slot.ts";
 import { agora, ask, awake, chatAt, chats, cmd, extensions, on, out, people, read, roomAt, rooms, settings, toRead, unread } from "./state.ts";
@@ -43,13 +44,13 @@ export const fold = (): void => ask.set({ side: settings.side === "rail" ? "wide
 export function dress(): void { redraws(side, draw); }
 function draw(): void {
     tidy();
-    const rail = settings.side === "rail", at = list?.scrollTop ?? 0, arrow = button(`${rail ? "Unfold" : "Fold"} the list (${cmd("B")})`, "sidebar", fold, "fold");
+    const rail = settings.side === "rail", here = home.view() === SETTINGS, at = list?.scrollTop ?? 0, arrow = button(`${rail ? "Unfold" : "Fold"} the list (${cmd("B")})`, "sidebar", fold, "fold");
     side.classList.toggle("rail", rail);
     fill(side,
         h("header.side-top", { data: { drag: "" } }, h("div.app-mark", owl(), h("b", settings.title || "Agorable")), rail ? null : arrow),
         h("div.starters", rail ? [arrow, button(`Search or ask (${cmd("K")})`, "search", () => find())] : h("button.box", { onclick: () => find() }, icon("search", 15), h("span", "Search or ask"), h("kbd", cmd("K")))),
         list = h("div.side-list", sections()),
-        h("footer.side-foot", rail ? button("Settings", "gear", () => sheets.settingsSheet()) : h("button.side-link", { onclick: () => sheets.settingsSheet() }, icon("gear"), "Settings")));
+        h("footer.side-foot", rail ? button("Settings", "gear", () => home.setUp(), here ? "here" : "") : h("button.side-link", { class: here ? "here" : "", onclick: () => home.setUp() }, icon("gear"), "Settings")));
     list.scrollTop = at;
 }
 

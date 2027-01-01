@@ -10,7 +10,7 @@ import { suite, test } from "node:test";
 import type { Page } from "playwright-core";
 import { extension, folder } from "../help.ts";
 import { standIn } from "../others.ts";
-import { chips, choices, labels, pick, shelves, start } from "./help.ts";
+import { chips, choices, labels, leave, pick, shelves, start } from "./help.ts";
 
 /** Far more than anybody would want to scroll through, the way pi names them: some with who makes them before the name, some after it. */
 const MANY = [["anthropic/claude-opus-7", "anthropic/Claude Opus 7"], ...[1, 2, 3, 4, 5, 6].map((n) => [`anthropic/claude-haiku-${n}`, `anthropic/Claude Haiku ${n}`]), ...Array.from({ length: 30 }, (_, i) => [`openai/gpt-${i}`, `GPT ${i} (openai)`]), ...Array.from({ length: 20 }, (_, i) => [`vertex/gemini-${i}`, `vertex/Gemini ${i}`])];
@@ -132,7 +132,7 @@ test("with the keyboard alone, from one provider to the other and into its model
 });
 
 test("one that's removed isn't in the menu any more, and whoever ran on it can be put on something else, or it's set up again right there", async () => {
-    const t = await start({ on: ["claude", "codex", "copilot"], providers: ["claude", "codex"] }), { page } = t, sheet = page.locator(".sheet"), row = (id: string) => sheet.locator(`.prov[data-id="${id}"]`), removes = async (id: string): Promise<void> => { await row(id).locator('[aria-label^="More about"]').click(); await page.click('.menu-item:has-text("Remove")'); };
+    const t = await start({ on: ["claude", "codex", "copilot"], providers: ["claude", "codex"] }), { page } = t, sheet = page.locator(".settings, .sheet-wrap .sheet"), row = (id: string) => sheet.locator(`.prov[data-id="${id}"]`), removes = async (id: string): Promise<void> => { await row(id).locator('[aria-label^="More about"]').click(); await page.click('.menu-item:has-text("Remove")'); };
     try {
         const boo = await t.call<string>("hatch", { name: "Boo", harness: "codex" });
         await t.call("hatch", { name: "Inky", harness: "codex" });
@@ -144,7 +144,7 @@ test("one that's removed isn't in the menu any more, and whoever ran on it can b
         // It's asked when somebody needs it, and one can still change one's mind.
         await removes("codex");
         await sheet.locator('h2:text-is("Remove Codex?")').waitFor();
-        assert.equal(await sheet.locator("p").innerText(), "Boo and Inky run on it, and sleep until you pick something else.");
+        assert.equal(await page.locator(".sheet-wrap p").innerText(), "Boo and Inky run on it, and sleep until you pick something else.");
         await sheet.locator('button:has-text("Cancel")').click();
         await row("codex").waitFor();
         await removes("codex");
@@ -155,7 +155,7 @@ test("one that's removed isn't in the menu any more, and whoever ran on it can b
         await row("copilot").waitFor();
         await removes("copilot");
         await sheet.locator('.prov-new[data-id="copilot"]').waitFor();
-        await sheet.locator('button:has-text("Done")').click();
+        await leave(page);
         assert.deepEqual((await t.call("snapshot")).settings.providers, ["claude"]);
         // Where that matters, it says so, and what can be done about it.
         await page.click(`.row[data-id="${boo}"]`);
@@ -217,7 +217,7 @@ test("in the small windows on the desktop, that menu is all on the screen too", 
         await t.app.evaluate(() => (globalThis as any).desktop.ask());
         await w.click(".ask-line .chip.runs-with");
         await w.click('.picker >> text="Providers…"');
-        await page.waitForSelector('.sheet h2:text-is("Providers")');
+        await page.waitForSelector('.tab[aria-selected="true"]:text-is("Providers")');
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

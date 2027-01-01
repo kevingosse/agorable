@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { suite, test } from "node:test";
 import type { Page } from "playwright-core";
 import { before, folder } from "../help.ts";
-import { start } from "./help.ts";
+import { toSettings, start } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof start>>;
 const BOX = ".composer textarea", DAY = 86_400_000;
@@ -171,8 +171,8 @@ test("other alphabets: from the right where it's read from the right, and the ke
 test("choices with the arrow keys, and what was typed in a form isn't thrown away by a click beside it", async () => {
     const t = await start(), { page } = t;
     try {
-        await page.click("text=Settings");
-        const look = page.locator('.sheet [role="radiogroup"]').first(), on = async (): Promise<[string, string]> => [await look.locator('[aria-checked="true"]').innerText(), await page.evaluate(() => document.activeElement?.textContent ?? "")];
+        await toSettings(page);
+        const look = page.locator('.settings [role="radiogroup"]').first(), on = async (): Promise<[string, string]> => [await look.locator('[aria-checked="true"]').innerText(), await page.evaluate(() => document.activeElement?.textContent ?? "")];
         await look.locator('[aria-checked="true"]').focus();
         const was = await on();
         assert.equal(was[0], was[1]);

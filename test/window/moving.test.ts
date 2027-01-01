@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { folder } from "../help.ts";
-import { start } from "./help.ts";
+import { toSettings, start } from "./help.ts";
 
 suite("Moving in", { concurrency: 3 }, () => {
     test("an assistant that had a folder before moves in as it is", async () => {
@@ -67,14 +67,14 @@ suite("Moving in", { concurrency: 3 }, () => {
             await t.call("hatch", { name: "Boo" });
             assert.equal(await title(), "Agorable");
             const next = async (name: string): Promise<void> => { await page.locator(".set-row", { hasText: "Other Agorables" }).locator("button", { hasText: "New" }).click(); await page.fill(".sheet input", name); await page.click('.sheet [aria-label="violet"]'); await page.click(".sheet >> text=Create"); };
-            await page.click(".side-foot .side-link");
+            await toSettings(page);
             await next("Work");
             await page.waitForSelector(".set-row .other:has-text('Work')");
             const kept = JSON.parse(fs.readFileSync(path.join(t.home, "agorable-work/agorable.json"), "utf8"));
             assert.deepEqual([kept.title, kept.owl], ["Work", "violet"]);
             await next("work");
             await page.locator(".sheet .wrong", { hasText: "There's a folder for that name already" }).waitFor();
-            await page.click(".sheet >> text=Back");
+            await page.click(".sheet >> text=Cancel");
             await page.locator(".set-row", { hasText: "This Agorable" }).locator("button").click();
             await page.fill(".sheet input", "Home");
             await page.click('.sheet [aria-label="blue"]');

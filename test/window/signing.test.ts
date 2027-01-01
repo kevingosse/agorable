@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { suite, test } from "node:test";
 import type { Locator, Page } from "playwright-core";
 import { pretendList } from "../pretend-list.ts";
-import { comesBack, start } from "./help.ts";
+import { comesBack, leave, toSettings, start } from "./help.ts";
 
 const WRONG = "That code is too old, or it's for somebody else. Sign in once more, and paste the one that you're given then.";
 /** The row of one of them, what's on its terminal, and what can be done there. */
@@ -29,10 +29,7 @@ const listens = (page: Page): Promise<unknown> => page.waitForFunction(() => !!d
 const types = async (page: Page, what: string): Promise<void> => { await listens(page); await page.keyboard.type(what); };
 const seen = (el: Locator): Promise<boolean> => el.evaluate((x) => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
 async function providers(page: Page): Promise<Locator> {
-    await page.click("text=Settings");
-    await page.click('.sheet .set-row[data-id="Providers"] button');
-    await page.waitForSelector('.sheet h2:text-is("Providers")');
-    return page.locator(".sheet");
+    return toSettings(page, "providers");
 }
 
 suite("signing in", { concurrency: 3 }, () => {
@@ -84,13 +81,14 @@ test("the very first time, it can be left for later, and what's added next takes
         await page.click('.welcome .prov-new[data-id="claude"]');
         await shows("Paste the code here");
         // They look at something else in the middle of it, and it's in there too: it's still the same one afterwards.
-        const over = await providers(page), typed = (inside: string, what: string): Promise<void> => page.locator(`${inside} .prov-shell .xterm-rows >> text=${what}`).first().waitFor();
-        await typed(".sheet", "Paste the code here");
-        await page.click(".sheet .prov-shell .xterm-screen");
+        await providers(page);
+        const typed = (inside: string, what: string): Promise<void> => page.locator(`${inside} .prov-shell .xterm-rows >> text=${what}`).first().waitFor();
+        await typed(".settings", "Paste the code here");
+        await page.click(".settings .prov-shell .xterm-screen");
         await page.keyboard.type("12");
-        for (const inside of [".sheet", ".welcome"]) await typed(inside, "12");
-        await over.locator('.sheet-foot >> text="Done"').click();
-        await page.keyboard.press("Escape");
+        await typed(".settings", "12");
+        await leave(page);
+        await typed(".welcome", "12");
         await page.click(".welcome .prov-shell .xterm-screen");
         await page.keyboard.type("3");
         await typed(".welcome", "123");
@@ -111,7 +109,7 @@ test("the very first time, it can be left for later, and what's added next takes
         const sheet = await providers(page);
         await sheet.locator('.prov-new[data-id="codex"]').click();
         await rowOf(page, "codex").says("Signed in");
-        await sheet.locator('.sheet-foot >> text="Done"').click();
+        await leave(page);
         await page.waitForSelector('.chip.runs-with[title^="Codex"]');
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
@@ -120,7 +118,7 @@ test("the very first time, it can be left for later, and what's added next takes
 test("on the screen with all of them: each on its own, and none is lost when that's closed", async () => {
     const t = await start({ on: ["claude", "codex", "copilot"], providers: ["claude", "codex"], env: { PRETEND_SIGNED: "out" } }), { page } = t, [claude, codex, copilot] = ["claude", "codex", "copilot"].map((id) => rowOf(page, id)) as [ReturnType<typeof rowOf>, ReturnType<typeof rowOf>, ReturnType<typeof rowOf>];
     try {
-        const sheet = await providers(page);
+        await providers(page);
         for (const x of [claude, codex]) await x.says("Not signed in", "Sign in");
         await codex.click("Sign in");
         await codex.shows("sign in to ChatGPT");
@@ -134,8 +132,8 @@ test("on the screen with all of them: each on its own, and none is lost when tha
         await page.keyboard.type("3");
         await codex.shows("123");
         // It goes on without that screen.
-        await sheet.locator('.sheet-foot >> text="Done"').click();
-        await sheet.locator('.set-row[data-id="Providers"] button').click();
+        await leave(page);
+        await providers(page);
         await codex.shows("123");
         await types(page, "4");
         await page.keyboard.press("Enter");

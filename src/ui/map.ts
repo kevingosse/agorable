@@ -8,6 +8,7 @@
 import { closeMenus, fill, h, icon, low } from "./dom.ts";
 import type { Icon } from "./dom.ts";
 import * as home from "./home.ts";
+import { SETTINGS } from "./settings.ts";
 import * as sheets from "./sheets.ts";
 import { tell } from "./slot.ts";
 import { mac, roomAt, rooms } from "./state.ts";
@@ -50,7 +51,7 @@ export async function show(): Promise<void> {
     closeMenus();
     sheets.closeAll();
     const all = [...rooms.values()], r = roomAt(home.view()) ?? all.find((x) => x.view === "chat") ?? all[0];
-    if (r) home.show(roomKey(r.id)); else home.tab(null);
+    if (r) home.show(roomKey(r.id)); else { home.tab(null); if (home.view() === SETTINGS) home.leaves(); }
     home.whole(true);
     await new Promise((done) => setTimeout(done, 90));
     draw();

@@ -59,6 +59,8 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
     }
     /** One that they've just added: there's nothing else to do with it before somebody's signed in. */
     const first = (id: string): void => { if (harnesses.find((x) => x.id === id && x.used)?.signed === false) ask.signsIn(id); };
+    /** One out of the public list is there, or another version of it. */
+    const gotten = (id: string): void => { newer = newer.filter((n) => n.id !== id); back(); if (el.isConnected) again(); };
     /** goes: what else becomes of it. */
     const remove = (name: string, id: string, does: () => void, goes = ""): void => { const says = [without(id), goes].filter(Boolean).join(" "); if (says) sure(`Remove ${name}?`, says, "Remove", does, back); else does(); };
 
@@ -104,7 +106,7 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
         el!.querySelector(".prov-is")!.textContent = soFar(is);
     };
     /** Another version of one from the public list, if there is one. */
-    function updates(id: string): (() => void) | null { const to = newer.find((n) => n.id === id); return to ? () => listedSheet(() => { newer = newer.filter((n) => n !== to); back(); }, back, to) : null; }
+    function updates(id: string): (() => void) | null { const to = newer.find((n) => n.id === id); return to ? () => listedSheet(gotten, back, to) : null; }
     function program(x: HarnessInfo): HTMLElement {
         const e = extensions.find((y) => y.id === x.id), at = settings.configs[x.id], here = x.version !== null;
         const others: Items = here && x.signed === false ? (x.accounts ?? []).map((name, i) => ({ label: `Sign in with ${name}`, icon: "key", act: () => ask.signsIn(x.id, i + 1) })) : [];
@@ -163,7 +165,7 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
             settle(rows, [...own.filter((x) => x.used || x.getting).map(program), ...added.map(program), ...rest.map(off), ...locals, ...sources.filter((s) => s.added).map(source)]);
             title.hidden = !rows.firstChild;
             fill(cards, own.filter((x) => !x.used && !x.getting).map(one), LOCALS.filter((id) => !settings.providers.includes(id)).map(local),
-                card("listed", sign("list", 20), "Another program…", more ? `${more} more, over ACP` : "Over ACP", "right", () => listedSheet((id) => { first(id); back(); }, back)),
+                card("listed", sign("list", 20), "Another program…", more ? `${more} more, over ACP` : "Over ACP", "right", () => listedSheet((id) => { first(id); gotten(id); }, back)),
                 card("service", sign("key", 20), "A service…", "OpenRouter, or any with a key", "right", () => sourceSheet(null, back)));
         });
         terminals();

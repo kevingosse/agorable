@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { _electron } from "playwright-core";
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import { harnesses, saysWhere } from "../../src/core/harnesses.ts";
 import { folder, remove, runs, setUp, until } from "../help.ts";
 import type { Entry } from "../help.ts";
@@ -107,6 +107,12 @@ export async function pick(page: Page, model: string, from = "", inside = ".comp
     await page.click(`.picker [role="option"]:has(.menu-label:text-is("${model}"))`);
 }
 /** The user comes back to the window, after something was done elsewhere. */
+export const SETTINGS = ".settings";
+/** The settings, at one of their tabs; and back to what was there before. */
+export async function toSettings(page: Page, tab = "general"): Promise<Locator> { await page.click(".side-foot :is(.side-link, .icon-btn)"); await page.click(`.tab[data-id="${tab}"]`); return page.locator(SETTINGS); }
+export const leave = async (page: Page): Promise<void> => { await page.click('.head .btn:text-is("Done")'); await page.waitForSelector(SETTINGS, { state: "detached" }); };
+/** One of a few that are shown as pictures. */
+export const pictured = (part: string, is: string | number | boolean): string => `[data-part="${part}"] .pic[data-is="${is}"]`;
 export const comesBack = (page: Page): Promise<unknown> => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
 /** For page.evaluate: what of those who move can't be seen, because it's past the edge of what it's drawn on, of something around it, or of the window. */

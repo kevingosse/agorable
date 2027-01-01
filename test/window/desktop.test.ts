@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import type { Page } from "playwright-core";
-import { chips, cut, pick, start } from "./help.ts";
+import { chips, cut, leave, pick, pictured, toSettings, start } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof start>>;
 interface Area { x: number; y: number; width: number; height: number }
@@ -279,10 +279,10 @@ test("whoever has something to say comes out for that, if that's how the user wa
         const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" }), pip = await t.call("hatch", { name: "Pip" }), den = await t.call("open", { name: "Den", members: [boo, pip] });
         await t.page.click(".starters .box");
         await t.page.keyboard.press("Escape");
-        await t.page.click(".side-foot >> text=Settings");
-        await t.page.click(".set-row[data-id='Shown by'] >> text=The mascots");
+        await toSettings(t.page, "notifications");
+        await t.page.click(pictured("Shown by", true));
         await t.has((s) => s.settings.visits === true);
-        await t.page.click(".sheet .btn.main");
+        await leave(t.page);
 
         await t.call("write", boo, "!say The **basil** needs water.");
         const b = await d.stands(boo), at = (await d.out())[boo] as { x: number; y: number; visit?: true };
@@ -813,7 +813,7 @@ test("other keys, or none, and another size", async () => {
         const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal" });
         await t.call("takeOut", boo);
         const b = await d.stands(boo), wide = () => b.evaluate(() => document.querySelector(".body-grab")!.getBoundingClientRect().width), was = await wide();
-        await page.click(".side-link >> text=Settings");
+        await toSettings(page);
         const keys = page.locator(".btn.keys");
         assert.equal(await keys.textContent(), "Ctrl Space");
         await keys.click();
@@ -827,7 +827,8 @@ test("other keys, or none, and another size", async () => {
         await page.keyboard.press("Delete");
         await page.waitForSelector(".btn.keys >> text=None");
         assert.equal((await t.call("snapshot")).settings.askKeys, "");
-        await page.click(".set-row >> text=Big");
+        await toSettings(page, "mascots");
+        await page.click(pictured("On the desktop", 4));
         await d.eventually(async () => (await wide()) > was * 1.25, "it's bigger");
         assert.deepEqual(await b.evaluate(cut), []);
         assert.deepEqual(t.errors, []);

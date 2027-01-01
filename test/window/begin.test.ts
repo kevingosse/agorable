@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { suite, test } from "node:test";
 import { LOCAL } from "../../src/shared/runs.ts";
 import { folder, until } from "../help.ts";
-import { chips, choices, comesBack, labels, nowhere, pretend, shelves, start } from "./help.ts";
+import { chips, choices, comesBack, labels, leave, nowhere, pictured, pretend, toSettings, shelves, start } from "./help.ts";
 
 suite("begin", { concurrency: 3 }, () => {
 
@@ -95,9 +95,9 @@ test("with more than one, there's all of them to pick from, and what was picked 
         assert.deepEqual([await shelves(page), await choices(page)], [["Antigravity CLI"], ["Gemini Neon", "Gemini Hydrogen"]]);
         assert.deepEqual(await page.locator('.picker [aria-selected="true"] .menu-label').allInnerTexts(), ["Antigravity CLI", "Gemini Neon"]);
         await page.click('.picker >> text="Providers…"');
-        await page.click('.sheet .prov-new[data-id="claude"]');
-        await page.waitForSelector('.sheet .prov[data-id="claude"] small:text-is("9.9.9")');
-        await page.click(".sheet >> text=Done");
+        await page.click('.settings .prov-new[data-id="claude"]');
+        await page.waitForSelector('.settings .prov[data-id="claude"] small:text-is("9.9.9")');
+        await leave(page);
         await chips(page, "Google AI Gemini Neon", "High", "Auto");
         await page.click(".chip.effort");
         assert.deepEqual(await labels(page), ["Low", "High"]);
@@ -121,9 +121,10 @@ test("with more than one, there's all of them to pick from, and what was picked 
         assert.deepEqual((await choices(page)).slice(0, 2), ["Default (Opus 7)", "Opus 7"]);
         await page.keyboard.press("Escape");
         await page.click(".sheet >> text=Cancel");
-        await page.click("text=Settings");
-        assert.deepEqual(await page.locator('.sheet .set-row[data-id="Providers"] .prov-small').evaluateAll((all) => all.map((x) => x.getAttribute("title"))), ["Claude Code", "Antigravity CLI"]);
-        assert.deepEqual(await page.locator(".sheet .set-row:has-text('New chats') .chip").allInnerTexts(), ["Claude Sonnet 7", "Extra high"]);
+        await toSettings(page, "providers");
+        assert.deepEqual(await page.locator(".settings .prov b").allInnerTexts(), ["Claude Code", "Antigravity CLI"]);
+        await toSettings(page, "assistants");
+        assert.deepEqual(await page.locator(".set-row:has-text('New chats') .chip").allInnerTexts(), ["Claude Sonnet 7", "Extra high"]);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(true); }
     const again = await start({ home, on, env });
@@ -171,8 +172,8 @@ test("on one that has no terminal but to sign in: that nobody is gets found out 
         assert.equal(await page.inputValue(".composer textarea"), "Hello");
         await page.press(".composer textarea", "Enter");
         await page.waitForSelector(".msg.it >> text=You said: Hello");
-        await page.click("text=Settings");
-        await page.waitForSelector('.sheet .set-row[data-id="Providers"] [title="GitHub Copilot CLI"]');
+        await toSettings(page, "providers");
+        await page.waitForSelector('.prov[data-id="copilot"]');
         assert.deepEqual(fs.readFileSync(path.join(t.home, "journal.jsonl"), "utf8").split("\n").filter(Boolean).flatMap((l) => (JSON.parse(l) as { comes?: string }).comes ?? []), ["Hello"], "it's told that once, and not before");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
@@ -218,10 +219,9 @@ test("the card: what's changed there is in its folder", async () => {
         assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t.home, "allowed.json"), "utf8")).boo.wakes, ["inky"]);
         assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t.home, "rooms", "garden", "room.json"), "utf8")).members, ["boo"]);
         // how much it asks: as in the settings, until it has its own
-        await page.click("text=Settings");
-        await page.click(".sheet .permissions");
-        await page.click(".menu-item:has-text('Ask first')");
-        await page.click(".sheet >> text=Done");
+        await toSettings(page, "assistants");
+        await page.click(pictured("Permissions", "ask"));
+        await leave(page);
         await page.waitForSelector(".card .permissions:has-text('Ask first')");
         await page.click(".card .permissions");
         await page.click(".menu-item:has-text('Accept edits')");

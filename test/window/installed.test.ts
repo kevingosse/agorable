@@ -10,7 +10,7 @@ import { suite, test } from "node:test";
 import type { Locator, Page } from "playwright-core";
 import { pretendNpm } from "../pretend-npm.ts";
 import { models } from "../pretend-models.ts";
-import { labels, shelves, start } from "./help.ts";
+import { labels, leave, toSettings, shelves, start } from "./help.ts";
 
 const LOADS = "Downloads it, for Agorable only";
 /** Everything about one of them: its card as long as it isn't set up, and its row. */
@@ -24,10 +24,7 @@ function its(page: Page, id: string, within = "") {
     };
 }
 const providers = async (page: Page): Promise<Locator> => {
-    await page.click("text=Settings");
-    await page.click('.sheet .set-row[data-id="Providers"] button');
-    await page.waitForSelector('.sheet h2:text-is("Providers")');
-    return page.locator(".sheet");
+    return toSettings(page, "providers");
 };
 
 suite("programs that Agorable gets", { concurrency: 3 }, () => {
@@ -72,9 +69,9 @@ test("several come at once, and whoever has something to run on already doesn't 
         await claude.says("Signed in");
         await page.click(".welcome-on >> text=Done");
         await page.waitForSelector(".welcome", { state: "detached" });
-        const sheet = await providers(page), its_ = its(page, "codex", ".sheet");
+        const sheet = await providers(page), its_ = its(page, "codex", ".settings");
         await its_.row.locator(".coming").waitFor();
-        await its(page, "grok", ".sheet").click("Cancel");
+        await its(page, "grok", ".settings").click("Cancel");
         // (it goes on without that page, and nothing opens by itself when it's there)
         await t.has((s) => s.harnesses.find((h: { id: string }) => h.id === "codex").getting?.is === "comes" && !s.harnesses.find((h: { id: string }) => h.id === "grok").getting);
         assert.deepEqual(await sheet.locator(".prov b").allInnerTexts(), ["Claude Code", "Codex"]);
@@ -83,7 +80,7 @@ test("several come at once, and whoever has something to run on already doesn't 
 });
 
 test("when it goes wrong, that's said where it was, and it's tried again there or forgotten", async () => {
-    const npm = await pretendNpm(), t = await start({ on: ["claude"], providers: ["claude"], env: { AGORABLE_NPM_AT: npm.at } }), { page } = t, codex = its(page, "codex", ".sheet"), more = codex.row.locator('[aria-label="More about Codex"]');
+    const npm = await pretendNpm(), t = await start({ on: ["claude"], providers: ["claude"], env: { AGORABLE_NPM_AT: npm.at } }), { page } = t, codex = its(page, "codex", ".settings"), more = codex.row.locator('[aria-label="More about Codex"]');
     try {
         const sheet = await providers(page), why = codex.row.locator(".wrong");
         await sheet.locator(`.prov-new[data-id="codex"][title="${LOADS}"]`).waitFor();
@@ -105,9 +102,9 @@ test("when it goes wrong, that's said where it was, and it's tried again there o
         await more.click();
         assert.deepEqual(await labels(page), ["Config folder", "Remove"]);
         await page.click('.menu-item:has-text("Remove")');
-        await sheet.locator('h2:text-is("Remove Codex?")').waitFor();
-        assert.match(await sheet.locator("p").innerText(), /^The program is deleted, and its settings go to the (recycle bin|Trash)\.$/);
-        await sheet.locator('.btn.danger:text-is("Remove")').click();
+        await page.locator('.sheet-wrap h2:text-is("Remove Codex?")').waitFor();
+        assert.match(await page.locator(".sheet-wrap p").innerText(), /^The program is deleted, and its settings go to the (recycle bin|Trash)\.$/);
+        await page.click('.sheet-wrap .danger');
         await sheet.locator(`.prov-new[data-id="codex"][title="${LOADS}"]`).waitFor();
         assert.deepEqual(await sheet.locator(".prov b").allInnerTexts(), ["Claude Code"]);
         assert.deepEqual(t.errors, []);
@@ -115,7 +112,7 @@ test("when it goes wrong, that's said where it was, and it's tried again there o
 });
 
 test("one that they had set up and that's gone comes back the same way, also from the menu of models", async () => {
-    const npm = await pretendNpm(), t = await start({ on: ["claude"], providers: ["claude", "codex"], env: { AGORABLE_NPM_AT: npm.at } }), { page } = t, { says, click } = its(page, "codex", ".sheet");
+    const npm = await pretendNpm(), t = await start({ on: ["claude"], providers: ["claude", "codex"], env: { AGORABLE_NPM_AT: npm.at } }), { page } = t, { says, click } = its(page, "codex", ".settings");
     try {
         await t.call("hatch", { name: "Boo", harness: "codex" });
         await page.click('.row[data-id="boo"]');
@@ -123,11 +120,11 @@ test("one that they had set up and that's gone comes back the same way, also fro
         assert.equal((await shelves(page))[0], "Codex");
         assert.equal(await page.locator(".pick-why").innerText(), "Codex isn't on this computer.");
         await page.click('.picker >> text="Providers…"');
-        await page.waitForSelector('.sheet h2:text-is("Providers")');
+        await page.waitForSelector(".settings");
         await says("Not on this computer", "Download");
         await click("Download");
         await says("Signed in");
-        await page.click('.sheet >> text="Done"');
+        await leave(page);
         await t.write("!say I'm back.");
         await page.waitForSelector(".msg.it >> text=I'm back.");
         assert.deepEqual(t.errors, []);

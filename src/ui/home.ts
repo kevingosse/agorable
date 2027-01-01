@@ -23,6 +23,8 @@ import { sourceSheet } from "./source.ts";
 import { ailing, serversSheet } from "./servers.ts";
 import * as side from "./side.ts";
 import { providersSheet } from "./providers.ts";
+import { SETTINGS, SettingsPage } from "./settings.ts";
+import type { Tab } from "./settings.ts";
 import { get, looks, Slot } from "./slot.ts";
 import { agora, ask, awake, bridge, chatAt, cmd, extensions, guests, isThere, lines, mac, members, on, out, people, read, roomAt, servers, settings, sources, toRead, unread, whatIsRead } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
@@ -38,7 +40,7 @@ import { comesOver, isDropped, lifts } from "./drag.ts";
 export interface Page { el: HTMLElement; focus?(): void; refresh?(): void; dispose?(): void }
 
 let app: HTMLElement, main: HTMLElement, head: HTMLElement, bar: Bar;
-let at = "new", kind: "talk" | "whose" | "terminal" | "other" = "other", page: Page | null = null, about: Card | null = null, wantsCard = false;
+let at = "new", kind: "talk" | "whose" | "terminal" | "settings" | "other" = "other", page: Page | null = null, about: Card | null = null, wantsCard = false;
 /** Their page is there although they're awake: the user wants another conversation with them. */
 let anew = false;
 /** The tab that's in front, when it isn't Agorable itself; and the pages that have been opened, which go on out of sight. */
@@ -57,7 +59,8 @@ const room = () => roomAt(at);
 const chat = () => chatAt(at);
 
 export function build(root: HTMLElement): void {
-    const manage = (): void => { sheets.leave(); providersSheet(); };
+    // (what was begun in front of the page is there again after that)
+    const manage = (): void => { if (sheets.isOpen()) { sheets.leave(); providersSheet(); } else setUp("providers"); };
     there.is({ view, show, goTo, anew: (id) => open(id, "anew"), terminal, card, personMenu, lifts, large, room: sheets.room, dropCleared: sheets.dropCleared, source: (s) => { sheets.leave(); sourceSheet(s); }, providers: manage, turnsOn: (x) => { sheets.leave(); sheets.turnOn(x); }, asks: (title, says, buttons) => { sheets.open(title, says, buttons, { width: 430, cls: "decides" }); return sheets.close; }, offer: (id) => new Offer(id), drawn: (l, grows) => new Drawn(l, grows), above, brings, shown: asShown, end: (id, grows) => new hatch.End(id, grows) });
     head = h("header.head", { data: { drag: "" } });
     main = h("main.pane");
@@ -73,7 +76,7 @@ export function build(root: HTMLElement): void {
     on("chapters", (id) => { if (id === at && page instanceof Talk) void isGone(page); });
     on("cast", () => {
         // (whoever was shown may be gone)
-        if (!["new", "all", BETWEEN, AGORA].includes(at) && !isThere(at)) return open(first(), undefined, false);
+        if (!["new", "all", BETWEEN, AGORA, SETTINGS].includes(at) && !isThere(at)) return open(first(), undefined, false);
         dressHead();
         page?.refresh?.();
     });
@@ -91,15 +94,15 @@ export function build(root: HTMLElement): void {
     on("look", () => { if (kind === "whose" || kind === "other") open(at, anew ? "anew" : undefined, false); else dressHead(); });
     on("error", (text) => toast(text));
     // (an assistant has added it, and the key is between that service and the user)
-    on("wants-key", (id) => { const s = sources.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name} needs a key: Settings, Providers`); else sourceSheet(s); });
-    on("wants-server", (id) => { const s = servers.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name}: ${ailing(s) ?? "It needs you"}. Settings, MCP servers`); else serversSheet(undefined, null, id); });
+    on("wants-key", (id) => { const s = sources.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name} needs a key: Settings, Providers`); else { if (at === SETTINGS) setUp("providers"); sourceSheet(s); } });
+    on("wants-server", (id) => { const s = servers.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name}: ${ailing(s) ?? "It needs you"}. Settings, MCP servers`); else if (at === SETTINGS) setUp("servers"); else serversSheet(undefined, null, id); });
     on("day", () => page?.refresh?.());
     bridge.problem(toast);
     bridge.onDesk((what, data) => {
         if (what === "over") comesOver(data as Parameters<typeof comesOver>[0]);
         else if (what === "dropped") isDropped();
         else if (what === "picture") bridge.desk("picture", { who: data as string, at: pictureOf(data as string) });
-        else if (what === "settings") { tab(null); sheets.leave(); sheets.settingsSheet(); }
+        else if (what === "settings") setUp();
         else if (what === "providers") { tab(null); manage(); }
     });
     bridge.go((where, begun) => {
@@ -109,6 +112,8 @@ export function build(root: HTMLElement): void {
     const keys: Record<string, () => void> = { b: side.fold, n: () => show("new"), k: () => find(), f: () => { if (!isOpen()) find(front ? null : at); } };
     around.key = (key) => keys[key]?.();
     window.addEventListener("keydown", (e) => { const act = keys[letter(e)]; if (act && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal" && !document.querySelector(".sheet-wrap")) { e.preventDefault(); closePicture(); act(); } });
+    // (a menu, a question, a step further in there and a button that waits for keys have it first; and what's being written isn't left by mistake)
+    window.addEventListener("keydown", (e) => { const in_ = e.target; if (e.key === "Escape" && at === SETTINGS && !front && !e.defaultPrevented && !e.isComposing && !document.querySelector(".sheet-wrap") && !((in_ instanceof HTMLInputElement || in_ instanceof HTMLTextAreaElement) && in_.value)) leaves(); });
     tidy(isThere);
     const last = localStorage.getItem("at") ?? "";
     open(isThere(last) || last === "new" || (last === BETWEEN && wrote()) || (last === AGORA && people.size > 1) ? last : first());
@@ -180,6 +185,18 @@ export function show(where: string): void {
     const is = known(where), asks = is !== where;
     if (kind === "talk" ? is !== conversation() : where !== at || asks || anew) open(is, asks ? "talk" : undefined); else page?.focus?.();
 }
+/** The settings, there or where they were left. */
+let setting: Tab | undefined, before = "new";
+export function setUp(to?: Tab): void {
+    if (front) tab(null);
+    closeMenus();
+    sheets.closeAll();
+    setting = to;
+    if (at !== SETTINGS) before = at;
+    if (!(page instanceof SettingsPage)) open(SETTINGS); else if (to) page.goes(to);
+}
+/** Back to what was there before them. */
+export const leaves = (): void => open(isThere(before) || ["new", "all", BETWEEN, AGORA].includes(before) ? before : first());
 /** To what was said then, in that conversation. */
 export function goTo(where: string, then: number): void { show(where); if (page instanceof Talk) page.at(then); }
 /** Somebody was clicked in the list: that leads to what they've said and nobody has read, also when they're in another conversation by now.
@@ -226,7 +243,7 @@ function open(where: string, as?: "talk" | "terminal" | "write" | "anew", mine =
     page?.dispose?.();
     at = id;
     // (the window opens again where it was: anywhere else, something would be marked as read that nobody looked at)
-    localStorage.setItem("at", id);
+    if (id !== SETTINGS) localStorage.setItem("at", id);
     const p = person(), c = chat(), r = room(), one = p ?? c;
     if (one && !as && one.live.needs === "terminal") { as = "terminal"; shown = id; }
     anew = as === "anew" && !!p && awake(p);
@@ -234,11 +251,12 @@ function open(where: string, as?: "talk" | "terminal" | "write" | "anew", mine =
     else if (p && chapter === undefined && as !== "talk" && (anew || (!awake(p) && (as !== undefined || !unread.has(id))))) kind = "whose";
     else if (one || r || at === BETWEEN || at === AGORA) kind = "talk";
     else if (at === "all" || at === "new") kind = "other";
+    else if (at === SETTINGS) kind = "settings";
     else return open(first());
     // (what was begun on their page goes along, when it's they who have woken up)
     if (gives && kind === "talk") moves(id, boxOf(id));
     const shell = kind === "terminal" ? new Shell(id) : null;
-    page = shell ?? (kind === "talk" ? new Talk(id, chapter) : kind === "whose" ? whose(p!, all) : at === "all" ? everybody() : beginning());
+    page = shell ?? (kind === "talk" ? new Talk(id, chapter) : kind === "whose" ? whose(p!, all) : kind === "settings" ? new SettingsPage(setting) : at === "all" ? everybody() : beginning());
     dressHead();
     fill(main, head, shell && one!.live.needs === "terminal" ? h("p.shell-why", h("b", `${programOf(one!.harness)} needs an answer`)) : null, page.el);
     shell?.begin();
@@ -312,7 +330,7 @@ function drawHead(): void {
             h("button.chip.to", { type: "button", title: "Show", onclick: (e: MouseEvent) => menu([{ label: "Everyone", icon: "everyone", check: !who, act: sees(null) }, "-", ...those.map((x) => ({ label: x.name, face: face(x, 20, awake(x) ? "idle" : "asleep"), check: x === who, act: sees(x.id) }))], near(e, { right: true })) },
                 who ? [face(who, 18), h("span", who.name)] : [icon("everyone", 15), h("span", "Everyone")], icon("down", 12)),
             button("More", "dots", (e) => menu(betweenMenu(), near(e, { right: true }))));
-    } else fill(head, at === "all" ? h("b.title", "Assistants") : null);
+    } else fill(head, at === "all" ? h("b.title", "Assistants") : at === SETTINGS ? [h("b.title", "Settings"), h("span.grow"), h("button.btn.small", { title: "Back to where you were (Esc)", onclick: leaves }, "Done")] : null);
 }
 
 /** Whether they have written to each other in private; or whether that one has, or was written to. */

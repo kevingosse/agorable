@@ -79,7 +79,7 @@ export function sourceSheet(s: SourceInfo | null = null, then: () => void = clos
     fill(after, field("Name", name), field("Models", filter, rows));
     draw();
     const el = open(s ? s.name : "New service", h("div.source",
-        field("Address", at, quick), field("Key", key), wrong, after), [], { width: 520 });
+        field("Address", at, quick), field("Key", key), wrong, after), [], { width: 520, steps: true });
     el.querySelector(".sheet-foot")!.replaceWith(foot);
     if (s?.speaks.length) void look();
 }

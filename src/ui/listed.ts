@@ -66,7 +66,7 @@ export function listedSheet(then: (id: string) => void = close, back: () => void
         fill(foot, h("button.btn", { onclick: () => { if (busy) { stopped = true; ask.stopListed(x.id); } else again(); } }, busy ? "Stop" : "Back"), gets ? h("a.btn.main", { href: gets.site, target: "_blank" }, `Get ${gets.name}`) : h("button.btn.main", { disabled: busy, onclick: () => void add(x) }, x.newer ? (busy ? "Updating…" : "Update") : busy ? "Adding…" : "Add"));
         foot.querySelector<HTMLElement>(".main:not(:disabled)")?.focus();
     }
-    const el = open("Add a program", body, [], { width: 460 });
+    const el = open("Add a program", body, [], { width: 460, steps: true });
     el.querySelector(".sheet-foot")!.replaceWith(foot);
     const off = on("coming", (id) => { if (busy && id === one?.id) { share = coming.get(id) ?? null; const el = body.querySelector(".coming"); if (el) fills(el, share); } });
     const came = (): void => { if (one && !busy && (one.needs || one.how === "site")) void load(); };

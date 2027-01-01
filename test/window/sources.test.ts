@@ -11,7 +11,7 @@ import { suite, test } from "node:test";
 import type { Page } from "playwright-core";
 import { folder } from "../help.ts";
 import { models } from "../pretend-models.ts";
-import { comesBack, nowhere, pick, pretend, shelves, start } from "./help.ts";
+import { comesBack, leave, nowhere, pick, pretend, toSettings, shelves, start } from "./help.ts";
 
 const KEY = "sk-secret-1234567890";
 const CAKES = () => ({ "cake:8b": { room: 262_144 }, "tiny:1b": { tools: false } });
@@ -38,10 +38,10 @@ test("a chat runs on a model of this computer, and so does whoever's hatched aft
         await page.click('[aria-label^="New chat"]');
         await chosen(page, "cake:8b, on this computer");
         // What it keeps in mind is in the settings, and what's there is counted.
-        await page.click("text=Settings");
+        await toSettings(page, "assistants");
         await page.click('.set-row:has-text("Context of local models") button:has-text("64k")');
         await t.has((s) => s.settings.room === 65_536);
-        await page.click('.set-row[data-id="Providers"] button');
+        await toSettings(page, "providers");
         await page.waitForSelector('.prov[data-id="@ollama"] small:text-is("1 model")');
         await page.keyboard.press("Escape");
         // An assistant that's hatched now has the same.
@@ -88,7 +88,7 @@ test("a service with a key is added, and the key can't be read anywhere", async 
         await page.fill('input[aria-label="Name"]', "Sweets");
         await page.click('.sheet-foot >> text="Add"');
         await page.waitForSelector('.prov[data-id="@sweets"] small:text-is("1 model")');
-        await page.click('.sheet-foot >> text="Done"');
+        await leave(page);
         await pick(page, "Sweet: Cake 4", "Sweets");
         // (who makes it is only said where it's picked)
         await chosen(page, "Cake 4, on this computer");
@@ -109,15 +109,14 @@ test("a service with a key is added, and the key can't be read anywhere", async 
         await again.page.waitForSelector(".talk .msg.it");
         await again.write("!ask And now?");
         await again.page.waitForSelector(".msg.it >> text=You said: And now?");
-        await again.page.click("text=Settings");
-        await again.page.click('.set-row[data-id="Providers"] button');
+        await toSettings(again.page, "providers");
         await again.page.click('[aria-label="More about Sweets"]');
         await again.page.click('.menu-item:has-text("Edit…")');
         await again.page.waitForSelector(".its-model >> nth=2");
         assert.equal(await again.page.locator('.its-model:has-text("Cake 4") input').isChecked(), true);
         assert.equal(await again.page.inputValue('input[aria-label="Key"]'), "");
         await again.page.click(".sheet-foot >> text=Remove");
-        await again.page.waitForSelector('h2:text-is("Providers")');
+        await again.page.waitForSelector(".step", { state: "detached" });
         assert.ok(!(await again.page.locator(".prov b").allInnerTexts()).includes("Sweets"));
         assert.equal(fs.readFileSync(path.join(t.home, "keys.json"), "utf8").trim(), "{}");
         assert.deepEqual([...t.errors, ...again.errors], []);

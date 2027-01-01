@@ -12,14 +12,14 @@ import { suite, test } from "node:test";
 import type { Listed } from "../../src/shared/types.ts";
 import { until } from "../help.ts";
 import { pretendList } from "../pretend-list.ts";
-import { chips, labels, pick, shelves, start } from "./help.ts";
+import { chips, labels, leave, pick, toSettings, shelves, start } from "./help.ts";
 
 suite("the list of programs", { concurrency: 4 }, () => {
 
 test("one is looked for, seen and added, a chat runs on it, and it's removed again", async () => {
     const list = await pretendList({ slow: 1500 }), { its, one, binary } = list;
     its.agents = [...its.agents, one("zed", "Zed", { npx: { package: "zed", args: [] } }), one("lost", "Lost", binary({ sha256: "" }))];
-    const t = await start({ env: { AGORABLE_LIST_AT: list.at } }), { page } = t, sheet = page.locator(".sheet"), row = (id: string) => sheet.locator(`.its-model[data-id="${id}"]`);
+    const t = await start({ env: { AGORABLE_LIST_AT: list.at } }), { page } = t, sheet = page.locator(".settings, .sheet-wrap .sheet"), row = (id: string) => sheet.locator(`.its-model[data-id="${id}"]`);
     try {
         await page.click('[aria-label^="New chat"]');
         await page.click(".chip.runs-with");
@@ -41,18 +41,18 @@ test("one is looked for, seen and added, a chat runs on it, and it's removed aga
         await sheet.locator('button:has-text("Back")').click();
 
         await row("stella").click();
-        assert.match(await sheet.innerText(), /^Stella\n[\s\S]*Stella does it all[\s\S]*Stella & Co, MIT[\s\S]*Run stella(\.cmd)? --acp, which can do anything you can[\s\S]*Downloads it from 127\.0\.0\.1/);
+        assert.match(await sheet.locator(".step").innerText(), /^Providers\nStella\n[\s\S]*Stella does it all[\s\S]*Stella & Co, MIT[\s\S]*Run stella(\.cmd)? --acp, which can do anything you can[\s\S]*Downloads it from 127\.0\.0\.1/);
         // stopped halfway, and then not
         await sheet.locator('.main:has-text("Add")').click();
         await sheet.locator(".coming").waitFor();
         await sheet.locator('button:has-text("Stop")').click();
         await sheet.locator('button:has-text("Back")').waitFor();
-        assert.equal(await sheet.locator(".wrong").innerText(), "", "that's what they wanted");
+        assert.equal(await sheet.locator(".step .wrong").innerText(), "", "that's what they wanted");
         await sheet.locator('.main:has-text("Add"):enabled').click();
         // It's there with the others now.
         const its_ = sheet.locator('.prov[data-id="stella"]');
         await its_.locator("small:text-is('7.1.0')").waitFor();
-        await sheet.locator('button:has-text("Done")').click();
+        await leave(page);
         await t.has((s) => s.harnesses.some((h: { id: string; models: unknown[] }) => h.id === "stella" && h.models.length > 1));
         await pick(page, "Nova 2", "Stella");
         await chips(page, "Stella Nova 2", null, "Accept edits");
@@ -66,13 +66,11 @@ test("one is looked for, seen and added, a chat runs on it, and it's removed aga
         await its_.locator('[aria-label="More about Stella"]').click();
         await page.click('.menu-item:has-text("Remove")');
         await sheet.locator('h2:text-is("Remove Stella?")').waitFor();
-        assert.match(await sheet.locator("p").innerText(), /^Boo runs on it, and sleeps until you pick something else\. Its folder goes to the (recycle bin|Trash)\.$/);
+        assert.match(await page.locator(".sheet-wrap p").innerText(), /^Boo runs on it, and sleeps until you pick something else\. Its folder goes to the (recycle bin|Trash)\.$/);
         await sheet.locator('.danger:has-text("Remove")').click();
-        await sheet.locator('h2:text-is("Providers")').waitFor();
         await its_.waitFor({ state: "detached" }).catch((err: Error) => { throw new Error([err.message, ...t.errors].join("\n")); });
         await t.has((s) => !s.extensions.length && !s.harnesses.some((h: { id: string }) => h.id === "stella"));
         assert.ok(!fs.existsSync(path.join(t.home, "extensions", "stella")));
-        await sheet.locator('button:has-text("Done")').click();
         await page.click(`.row[data-id="${boo}"]`);
         await page.waitForSelector(".begin.asleep .chip.runs-with[title$=\"isn't there any more\"]");
         assert.deepEqual(t.errors, []);
@@ -89,9 +87,7 @@ async function older(env: Record<string, string> = {}, meanwhile = (_: string): 
     meanwhile(path.join(was.home, "extensions", "stella"));
     list.next();
     list.its.slow = 1000;
-    const t = await start({ home: was.home, env: its }), sheet = t.page.locator(".sheet");
-    await t.page.click(".side-foot >> text=Settings");
-    await sheet.locator('.set-row[data-id="Providers"] button').click();
+    const t = await start({ home: was.home, env: its }), sheet = await toSettings(t.page, "providers");
     return { ...t, list, sheet, row: sheet.locator('.prov[data-id="stella"]') };
 }
 
@@ -99,7 +95,7 @@ test("another version of one takes its place, where they're added and removed", 
     const t = await older(), { list, sheet, row, page } = t, programs = (): string[] => fs.readdirSync(path.join(t.home, "extensions", "stella")).filter((f) => f.startsWith(".")), [old] = programs();
     try {
         await row.locator('button:text-is("Update")').click();
-        assert.match(await sheet.innerText(), /^Update Stella\n[\s\S]*Stella & Co, MIT, 1\.1\.0[\s\S]*Run stella(\.cmd)? --acp, which can do anything you can[\s\S]*Downloads it from 127\.0\.0\.1/);
+        assert.match(await sheet.locator(".step").innerText(), /^Providers\nUpdate Stella\n[\s\S]*Stella & Co, MIT, 1\.1\.0[\s\S]*Run stella(\.cmd)? --acp, which can do anything you can[\s\S]*Downloads it from 127\.0\.0\.1/);
         // back, and stopped halfway: it's as it was
         await sheet.locator('button:text-is("Back")').click();
         await row.locator('button:text-is("Update")').click();
@@ -118,7 +114,6 @@ test("another version of one takes its place, where they're added and removed", 
         await sheet.locator('.prov-new[data-id="listed"]').click();
         assert.ok(await sheet.locator('.its-model[data-id="stella"]:has-text("Added")').isDisabled());
         await sheet.locator('button:has-text("Cancel")').click();
-        await sheet.locator('button:has-text("Done")').click();
         await page.keyboard.press("Escape");
         await page.click('[aria-label^="New chat"]');
         await pick(page, "Nova 2", "Stella");
@@ -169,20 +164,16 @@ test("signing in comes first, and then it's in the menu", async () => {
 });
 
 test("from the settings, and back to them; and what isn't there is asked of an assistant", async () => {
-    const list = await pretendList(), t = await start({ env: { AGORABLE_LIST_AT: list.at } }), { page } = t, sheet = page.locator(".sheet"), opens = async (): Promise<void> => { await sheet.locator('.prov-new[data-id="listed"]').click(); await sheet.locator('.its-model[data-id="stella"]').waitFor(); };
+    const list = await pretendList(), t = await start({ env: { AGORABLE_LIST_AT: list.at } }), { page } = t, sheet = page.locator(".settings, .sheet-wrap .sheet"), opens = async (): Promise<void> => { await sheet.locator('.prov-new[data-id="listed"]').click(); await sheet.locator('.its-model[data-id="stella"]').waitFor(); };
     try {
         await t.call("hatch", { name: "Boo" });
-        await page.click(".side-foot >> text=Settings");
-        await sheet.locator('.set-row[data-id="Providers"] button').click();
+        await toSettings(page, "providers");
         await opens();
         await sheet.locator('button:has-text("Cancel")').click();
         await opens();
         await sheet.locator('.its-model[data-id="stella"]').click();
         await sheet.locator('.main:has-text("Add")').click();
         await sheet.locator('.prov[data-id="stella"]').waitFor();
-        await sheet.locator('button:has-text("Done")').click();
-        await sheet.locator('.set-row[data-id="Providers"] [title="Stella"]').waitFor();
-        await sheet.locator('.set-row[data-id="Providers"] button').click();
         await opens();
         assert.ok(await sheet.locator('.its-model[data-id="stella"]').isDisabled());
         await sheet.locator('button:has-text("Something else…")').click();

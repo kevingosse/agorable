@@ -296,9 +296,8 @@ export class Drawn {
 
 export function rows(): HTMLElement[] {
     return [
-        h("h3.set-title", "Extensions"),
         ...extensions.map((x) => h("div.set-row.ext", { data: { ext: x.id } }, h("span.x-mark", mark(x)), h("span", { title: x.what }, h("b", x.name), ails(x) || (x.on && x.runsOn && !x.runsOn.there) ? h("small.bad", x.wrong ? "Stopped working" : x.more.length ? "Wants more" : "Not installed") : null),
-            h("button.switch", { role: "switch", "aria-checked": String(x.on), "aria-label": x.name, onclick: () => (x.on ? ask.turnExtension(x.id, false) : sheets.turnOn(x, sheets.settingsSheet)) }, h("i")),
+            h("button.switch", { role: "switch", "aria-checked": String(x.on), "aria-label": x.name, onclick: () => (x.on ? ask.turnExtension(x.id, false) : sheets.turnOn(x, sheets.close)) }, h("i")),
             h("button.icon-btn", { "aria-label": `More about ${x.name}`, onclick: (e: MouseEvent) => menu(its(x), near(e, { right: true })) }, icon("dots", 16)))),
         h("div.set-row", h("span", h("b", "New extension")), h("button.btn.small", { onclick: () => void map.show() }, icon("plus", 13), "Add…")),
     ];
