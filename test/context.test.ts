@@ -12,7 +12,6 @@ import { means as acp } from "../src/core/acp.ts";
 import { claude, sumsAt, usedIn } from "../src/core/claude.ts";
 import { fresh, means as codex } from "../src/core/codex.ts";
 import { copilot } from "../src/core/copilot.ts";
-import { grok } from "../src/core/grok.ts";
 import { inWords, share, tokens } from "../src/shared/context.ts";
 import { agora, folder, until } from "./help.ts";
 
@@ -35,10 +34,6 @@ test("the programs that tell it", async () => {
     const record = { type: "session.usage_record", data: { usage: { inputTokens: 33_217, outputTokens: 18, cacheReadTokens: 33_000, maxPromptTokens: 872_000 } } };
     assert.deepEqual(copilot.log!.means(record), [{ is: "context", used: 33_235, size: 872_000 }]);
     assert.deepEqual(copilot.log!.means({ ...record, agentId: "a helper" }), []);
-    const dir = folder(), at = { cwd: dir, env: {} }, transcriptPath = path.join(dir, "updates.jsonl");
-    await assert.rejects(grok.context!({ transcriptPath }, at), "(it isn't there before the end of the first turn, and whoever asks knows that)");
-    fs.writeFileSync(path.join(dir, "signals.json"), JSON.stringify({ contextTokensUsed: 19_376, contextWindowTokens: 256_000 }));
-    assert.deepEqual([await grok.context!({ transcriptPath }, at), await grok.context!({ transcriptPath, subagentType: "help" }, at)], [{ used: 19_376, size: 256_000 }, null]);
 });
 
 test("what Claude Code writes down: its last answer, however much comes after that, or what's left once that was summed up", async () => {

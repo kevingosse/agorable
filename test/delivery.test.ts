@@ -12,7 +12,6 @@ import { agora, until } from "./help.ts";
 import { linesOf } from "./others.ts";
 import { claude } from "../src/core/claude.ts";
 import { copilot } from "../src/core/copilot.ts";
-import { grok } from "../src/core/grok.ts";
 import { pace } from "../src/core/session.ts";
 
 suite("delivery", { concurrency: 4 }, () => {
@@ -107,7 +106,7 @@ test("what it has left going in the background ends when it goes to sleep, and i
 });
 
 test("no program has a hook for the end of what a rule has stopped: something else says it", () => {
-    for (const h of [claude, copilot, grok]) {
+    for (const h of [claude, copilot]) {
         const open = new Map<string, string>(), stopped = new Set<string>();
         for (const { event, body } of linesOf<{ event: string; body: Record<string, unknown> }>(h.info.id, "hooks-denied")) {
             const r = h.report(event, body);

@@ -34,6 +34,7 @@ suite("Extensions", { concurrency: 4 }, () => {
         assert.equal(reason(["Traceback (most recent call last):", '  File "p.py", line 2', "KeyError: 'minutes'"]), "KeyError: 'minutes'");
         assert.equal(reason(["port 80 is taken"]), "port 80 is taken");
         assert.equal(reason([]), "");
+        assert.equal(reason(["2027-01-01T01:22:51.055981Z  WARN it's late", "2027-01-01T01:22:52.1Z ERROR port 80 is taken"]), "port 80 is taken", "a log also says when that was, and what isn't that bad");
     });
 
     test("the example of the guide works: a list, a number on its tab, and a tool for assistants", async () => {

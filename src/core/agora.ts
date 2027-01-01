@@ -261,7 +261,7 @@ export class Agora {
         this.like = mine?.like ?? null;
         for (const [id, note] of Object.entries(notes)) if (id !== OWN) {
             const x = read<Stayed>(note), h = this.runners.find((r) => r.info.id === x?.harness);
-            if (x?.as === STAYED && x.is?.key === id && h && (!x.is.joined || h.again) && (this.all.has(x.where) || isChat(x.where) && this.chats.has(x.where.slice(5))) && !all.has(x.where)) all.set(x.where, x); else terminals.note(id, null);
+            if (x?.as === STAYED && x.is?.key === id && h && !!x.is.joined === !!h.again && (this.all.has(x.where) || isChat(x.where) && this.chats.has(x.where.slice(5))) && !all.has(x.where)) all.set(x.where, x); else terminals.note(id, null);
         }
         this.keepOwn();
         const theirs = new Set([...all.values()].flatMap(({ is: { key, joined } }) => (joined ? `${key}:server` : key)));

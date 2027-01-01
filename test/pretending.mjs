@@ -98,12 +98,14 @@ export async function call(hook, body) {
  * its.paste(text)     what becomes of something that's pasted there
  * its.open            when a tool that it leaves going is over: true, only at its end. Otherwise as soon as it runs
  * its.deafened        nobody tells it when that has ended
- * its.joins           what was typed while it works is read as soon as there's a moment for it. "told": its hook about that says so
+ * its.joins           what was typed while it works is read before its turn is over. "told": its hook about that says so. "between": as soon
+ *                     as there's a moment for it, before it does the next thing
  * its.stopKey         what stops it, and its.refusing: whether its turn is over when it isn't allowed to do something
  * its.asks(question)  for one that has no screen and no keyboard: asks that somewhere else, and resolves to what was chosen
  * its.calls(name, x)  for one that doesn't reach its tools at an address: uses one, and resolves to the whole answer
+ * its.orders          orders of its own, by their names: what's done with the rest of the line
  *
- * What comes back is for that one: got(text) gives it a message, and stop() stops it.
+ * What comes back is for that one: got(text) gives it a message, stop() stops it, and s is what's going on.
  */
 export async function pretend(its) {
     const s = { said: [], typed: "", list: false, busy: false, waiting: [], question: null, page: null, left: [] };
@@ -208,7 +210,7 @@ export async function pretend(its) {
         let last = "", failed = null;
         const over = () => turn.stop || turn.refused || failed;
         while (!over()) {
-            if (!turn.orders.length) {
+            if (!turn.orders.length || its.joins === "between" && s.waiting.length) {
                 // (what was typed in the meantime is read as soon as there's a moment for it)
                 if (!s.waiting.length || !its.joins) break;
                 const text = s.waiting.shift();
@@ -251,6 +253,7 @@ export async function pretend(its) {
             if (order === "calm") { s.busy = false; draw(); for (let t = +a; t > 0 && !turn.stop; t -= 50) await wait(50); s.busy = true; }
             if (order === "title") { if (its.asks) its.wrote({ title: rest }); else title(its.title(rest)); }
             if (order === "ask") { const r = await model({ ...its.model(), words: rest }); journal({ asked: rest, ...r }); if (r.wrong) failed = r.wrong; else { last = r.text; s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); } }
+            if (its.orders?.[order]) await its.orders[order](rest);
             if (order === "fail") failed = rest;
             if (order === "die") process.exit(3);
             if (!over()) take(await its.hook("step"));
@@ -267,7 +270,7 @@ export async function pretend(its) {
     }
 
     // ---------- the beginning ----------
-    if (its.asks) return { got, stop() { if (turn) turn.stop = true; } };
+    if (its.asks) return { s, got, stop() { if (turn) turn.stop = true; } };
     await its.begin?.({ page, choose, journal });
     title(its.title(""));
     journal({ args, cwd: process.cwd(), started: true, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|COPILOT_|GROK_|CODEX_|AGORABLE_|AGY_|PRETEND_IS$)/.test(k))) });

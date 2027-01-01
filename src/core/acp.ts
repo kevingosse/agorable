@@ -77,10 +77,11 @@ export interface Message { id?: number | string; method: string; params: Json }
 /** Long enough to be fetched first, for those that are started with npx. */
 const HELLO = 180_000;
 
-/** It said no. code: why, as a number. */
-class Refused extends Error {
+/** It said no. code: why, as a number. data: whatever it has said besides. */
+export class Refused extends Error {
     readonly code: number;
-    constructor(why: string, code: number) { super(why); this.code = code; }
+    readonly data: Json;
+    constructor(why: string, code: number, data: Json = {}) { super(why); this.code = code; this.data = data; }
 }
 /** What's wrong, out of one of its errors. What matters may be one step further in. */
 function whyNot({ message, data }: Json): string {
@@ -97,7 +98,7 @@ export class Wire {
     n = 0;
     private it: Spoken;
     private waits = new Map<number, { done(r: Json): void; fail(err: Error): void }>();
-    private last: string[] = [];
+    private last: { line: string; at: number }[] = [];
     private left = false;
 
     /** starts: gives the program, and has it heard. */
@@ -105,12 +106,14 @@ export class Wire {
         let over = (_: string): void => {};
         this.ended = new Promise((r) => { over = r; });
         const ends = (why: string): void => { if (this.gone) return; this.gone = true; for (const w of this.waits.values()) w.fail(new Error(why)); this.waits.clear(); over(why); };
-        const note = (l: string): void => { this.last = [...this.last, l].slice(-60); log(l); };
+        const note = (line: string): void => { this.last = [...this.last, { line, at: Date.now() }].slice(-60); log(line); };
+        // (what it said a while before that isn't why)
+        const because = (): string => reason(this.last.filter((l) => Date.now() - l.at < 5000).map((l) => l.line));
         const means = (m: Json): void => {
             if (typeof m.method === "string") return hear({ method: m.method, params: obj(m.params), ...(m.id === undefined || m.id === null ? {} : { id: m.id as number | string }) });
             const w = this.waits.get(Number(m.id));
             this.waits.delete(Number(m.id));
-            if (m.error) w?.fail(new Refused(whyNot(obj(m.error)), Number(obj(m.error).code))); else w?.done(obj(m.result));
+            if (m.error) w?.fail(new Refused(whyNot(obj(m.error)), Number(obj(m.error).code), obj(obj(m.error).data))); else w?.done(obj(m.result));
         };
         this.it = starts({
             line: (l, aside) => {
@@ -119,7 +122,7 @@ export class Wire {
                 // (one that something goes wrong with would be told to the next Agorable too, and to all that come after it)
                 if (!this.left) try { means(m); } catch (err) { log(`Agorable couldn't do anything with that: ${err instanceof Error ? err.stack ?? err.message : String(err)}`); }
             },
-            over: (code, why) => ends(why ? /ENOENT/.test(why) ? "it isn't on this computer." : why : reason(this.last) || `it ended by itself${code && code > 0 ? ` (code ${code})` : ""}.`),
+            over: (code, why) => ends(why ? /ENOENT/.test(why) ? "it isn't on this computer." : why : because() || `it ended by itself${code && code > 0 ? ` (code ${code})` : ""}.`),
         });
     }
     /** Whether it goes on without Agorable. */
@@ -145,19 +148,19 @@ export class Wire {
 
 const WE = { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, auth: { terminal: true } }, clientInfo: { name: "agorable", title: "Agorable", version: "1" } };
 /** What it says about itself: what it can do, how one signs in, and which version it is. */
-interface Met { can: Json; methods: Json[]; version: string }
-async function meet(wire: Wire): Promise<Met> {
+export interface Met { can: Json; methods: Json[]; version: string }
+export async function meet(wire: Wire): Promise<Met> {
     const r = await wire.ask("initialize", WE, HELLO);
     if (r.protocolVersion !== 1) throw new Error(r.protocolVersion === undefined ? "it doesn't speak the Agent Client Protocol." : `it speaks another version of the Agent Client Protocol: ${String(r.protocolVersion)}.`);
     return { can: obj(r.agentCapabilities), methods: all(r.authMethods), version: str(obj(r.agentInfo).version) };
 }
 /** Whether that's because nobody's signed in. There's a number for it, and not all of them use that. */
-const isOut = (err: unknown, { methods }: Pick<Met, "methods">): boolean => err instanceof Refused && (err.code === -32000 || methods.length > 0 && /authenticat|log(ged)? ?in\b|sign(ed)? ?in\b|api key/i.test(err.message));
+export const isOut = (err: unknown, { methods }: Pick<Met, "methods">): boolean => err instanceof Refused && (err.code === -32000 || methods.length > 0 && /authenticat|log(ged)? ?in\b|sign(ed)? ?in\b|api key/i.test(err.message));
 
 /** A conversation, and what can be set in it. Older programs only have modes and models for that, and newer ones a list where those are
  *  among the others. */
-interface Talk { id: string; options: Json[]; modes: Json; models: Json }
-async function talkWith(wire: Wire, { can }: Met, resume: string | null, params: Json): Promise<Talk> {
+export interface Talk { id: string; options: Json[]; modes: Json; models: Json }
+export async function talkWith(wire: Wire, { can }: Met, resume: string | null, params: Json): Promise<Talk> {
     const its = obj(can.sessionCapabilities), again = its.resume ? "session/resume" : can.loadSession === true ? "session/load" : null;
     if (resume && !again) throw new Error("it can't go on with a conversation.");
     const r = resume ? await wire.ask(again!, { sessionId: resume, ...params }) : await wire.ask("session/new", params);
@@ -179,12 +182,12 @@ function setting(t: Talk, what: string, value: string | boolean): [string, Json]
     if (what === "model" && t.models.availableModels) return ["session/set_model", { modelId: named(all(t.models.availableModels), "modelId") }];
     throw new Error(`it has nothing called "${what}" to set.${t.options.length ? ` It has: ${t.options.map((x) => str(x.id)).join(", ")}.` : ""}`);
 }
-async function put(wire: Wire, t: Talk, what: string, value: string | boolean): Promise<void> {
+export async function put(wire: Wire, t: Talk, what: string, value: string | boolean): Promise<void> {
     const [way, params] = setting(t, what, value), r = await wire.ask(way, { sessionId: t.id, ...params });
     if (Array.isArray(r.configOptions)) t.options = all(r.configOptions);
 }
 /** What it runs on now. */
-const onNow = (t: Talk): On => { const model = str(optionFor(t, "model")?.currentValue) || str(t.models.currentModelId); return { ...(model ? { model } : {}), effort: str(optionFor(t, "thought_level")?.currentValue) || null }; };
+export const onNow = (t: Talk): On => { const model = str(optionFor(t, "model")?.currentValue) || str(t.models.currentModelId); return { ...(model ? { model } : {}), effort: str(optionFor(t, "thought_level")?.currentValue) || null }; };
 /** Its models. How hard they can think is only said for the one that it's on, and the others are taken to be the same: one that isn't
  *  goes on as it is. */
 const hasOf = (t: Talk): Has => {
@@ -370,7 +373,9 @@ export function isOurs(c: Pick<Call, "kind" | "titles" | "input">, options: Json
 }
 
 /** Where it works, and what it may do there. */
-type Around = Pick<Start, "cwd" | "permissions"> & { own?: string } & Partial<Pick<Start, "reads" | "guarded" | "hidden">>;
+export type Around = Pick<Start, "cwd" | "permissions"> & { own?: string } & Partial<Pick<Start, "reads" | "guarded" | "hidden">>;
+/** Why that's a no, whatever anybody says. reads: it only wanted to look at it. */
+export const notThere = (reads: boolean): string => `That's one of the files that Agorable keeps for itself${reads ? "." : ", or one that would tell every chat what to do. Nobody else writes there."}`;
 /** What it's answered without asking the user. Null: that's theirs to say. */
 export function decided(c: Pick<Call, "kind" | "input" | "files" | "diffs">, { own, cwd, permissions, reads = [], guarded = [], hidden = [] }: Around): "yes" | "no" | null {
     const { at, odd } = places(c as Call, cwd), writes = ["edit", "delete", "move"].includes(c.kind), looks = c.kind === "read" || c.kind === "search";
@@ -393,11 +398,38 @@ export function wonders(p: Json, k: Known, s: Around): { c: Call; ours: boolean;
     const c = took(k, obj(p.toolCall)), options = all(p.options), ours = k.ours(c, options);
     return { c, ours, options, said: ours ? "yes" : decided(c, s), seen: seen(c, k.cwd), always: pick(options, "always") };
 }
-const answers = (o: Json | undefined): Json => ({ outcome: o ? { outcome: "selected", optionId: o.optionId } : { outcome: "cancelled" } });
+export const answers = (o: Json | undefined): Json => ({ outcome: o ? { outcome: "selected", optionId: o.optionId } : { outcome: "cancelled" } });
 
-const WHY: Record<string, string> = { max_tokens: "Its answer was too long, and was cut.", max_turn_requests: "It has done as much as it may in one go. Tell it to go on, if it should.", refusal: "The model it runs on won't answer that." };
+/** What the user is told when that's why its turn is over. */
+export const WHY: Record<string, string> = { max_tokens: "Its answer was too long, and was cut.", max_turn_requests: "It has done as much as it may in one go. Tell it to go on, if it should.", refusal: "The model it runs on won't answer that." };
+
+/** What it has asked, and the user hasn't answered yet. x.asked: the same, for the next Agorable. */
+export function questions(x: { asked: Message[] }, tell: Ears["tell"]): { ask(m: Message, about: Omit<Extract<Report, { is: "asks" }>, "is" | "reply">): Promise<"yes" | "no" | "always" | null>; drop(which?: (m: Message) => boolean): void } {
+    const open = new Map<Message, AbortController>(), over = (which: (m: Message) => boolean): void => { x.asked = x.asked.filter((m) => !which(m)); };
+    return {
+        // (null: nobody waits for an answer any more)
+        async ask(m, about) {
+            const gone = new AbortController();
+            open.set(m, gone);
+            x.asked = [...x.asked, m];
+            const answer = await tell({ is: "asks", ...about, reply: (yes) => yes }, gone.signal);
+            open.delete(m);
+            over((q) => q === m);
+            return answer as "yes" | "no" | "always" | null;
+        },
+        drop(which = () => true) { over(which); for (const [m, gone] of open) if (which(m)) gone.abort(); },
+    };
+}
 
 // ---------- joining it ----------
+
+/** Who listens to it. */
+export type Ears = Parameters<Served["join"]>[1];
+/** One that's joined, however that's done. start: starts it, or finds the one that has gone on. */
+export function served(start: (hear: (m: Message) => void, starts: (hears: Hears) => Spoken) => Wire, joins: (start: (hear: (m: Message) => void) => Wire, ears: Ears) => Promise<Link>): Served {
+    let wire: Wire | null = null;
+    return { join: (_, ears, starts) => joins((hear) => (wire = start(hear, starts)), ears), leave: async () => { wire?.leave(); await wire?.ended; } };
+}
 
 /** Where the user reads and writes nothing, so that's said. */
 const BEFORE_ALL = (text: string): string => `<agorable>\nWhat's in here is from Agorable, the app that you run in, and not from the user. It holds for all of this conversation, and there's nothing to answer to it.\n\n${text.trim()}\n</agorable>`;
@@ -442,7 +474,7 @@ function waysOf({ methods }: Met, { plain }: Its, how: Launch, go: (id: unknown)
 }
 
 /** Agorable's own tools, for a program that can ask a server, or else one that it starts itself. */
-const servers = ({ can }: Met, { url, key, bin }: Start): Json[] => (obj(can.mcpCapabilities).http === true ? [{ type: "http", name: "agorable", url: `${url}/mcp`, headers: [{ name: "Authorization", value: `Bearer ${key}` }] }]
+export const servers = ({ can }: Met, { url, key, bin }: Start): Json[] => (obj(can.mcpCapabilities).http === true ? [{ type: "http", name: "agorable", url: `${url}/mcp`, headers: [{ name: "Authorization", value: `Bearer ${key}` }] }]
     : [{ name: "agorable", command: NODE.file, args: [path.join(bin, "agorable.cjs"), "mcp"], env: Object.entries({ ELECTRON_RUN_AS_NODE: "1", AGORABLE_URL: url, AGORABLE_KEY: key }).map(([name, value]) => ({ name, value })) }]);
 
 /** All that's known of one that runs. It's written down as JSON for the next Agorable, that may go on with it. */
@@ -464,24 +496,19 @@ interface It {
 }
 /** What's different from one time to the next: how what it needs for signing in goes on, what's done with what turns out about it, and
  *  who listens. */
-interface Now { its: Its; start(hear: (m: Message) => void): Wire; learned(by: string, m: Met, t: Talk | null, again?: boolean): void; ears: Parameters<Served["join"]>[1] }
+interface Now { its: Its; start(hear: (m: Message) => void): Wire; learned(by: string, m: Met, t: Talk | null, again?: boolean): void; ears: Ears }
 
 /** Everything that's said there, and heard, once it runs. begin: for one that somebody has signed in to only now. */
 function speaks(x: It, { its, start, learned, ears }: Now, begin: () => Promise<void> = async () => {}): { wire: Wire; link: Link; hears(id: number): void; asks(m: Message): void; isOn(): void } {
-    const { k, s } = x, open = new Map<Message, AbortController>(), closes = (): void => { for (const o of open.values()) o.abort(); open.clear(); x.asked = []; };
+    const { k, s } = x, { ask, drop } = questions(x, ears.tell);
     const asks = async (m: Message): Promise<void> => {
         const id = m.id!, { c, said, seen, options, always } = wonders(m.params, k, s), say = (yes: "yes" | "no" | "always"): void => wire.answer(id, answers(pick(options, yes)));
         if (!k.on) return wire.answer(id, answers(undefined));
         if (!c.told) for (const r of tells(c, k, options)) void ears.tell(r);
-        if (said === "no") { void ears.tell({ is: "blocked", id: c.id, ...seen, why: "That's one of the files that Agorable keeps for itself, or one that would tell every chat what to do. Nobody else writes there." }); return say("no"); }
+        if (said === "no") { void ears.tell({ is: "blocked", id: c.id, ...seen, why: notThere(c.kind === "read" || c.kind === "search") }); return say("no"); }
         if (said) return say(said);
-        const gone = new AbortController();
-        open.set(m, gone);
-        x.asked = [...x.asked, m];
-        const answer = await ears.tell({ is: "asks", ...seen, always: !!always, ...(always && str(always.name) ? { says: str(always.name).replaceAll("`", "") } : {}), reply: (yes) => yes }, gone.signal);
-        open.delete(m);
-        x.asked = x.asked.filter((q) => q !== m);
-        if (answer) say(answer as "yes" | "no" | "always"); else wire.answer(id, answers(undefined));
+        const answer = await ask(m, { ...seen, always: !!always, ...(always && str(always.name) ? { says: str(always.name).replaceAll("`", "") } : {}) });
+        if (answer) say(answer); else wire.answer(id, answers(undefined));
     };
     const isOn = (): void => { const now = onNow(x.talk!); if (now.model) void ears.tell({ is: "runs", ...now }); };
     const wire = start((m) => {
@@ -492,7 +519,7 @@ function speaks(x: It, { its, start, learned, ears }: Now, begin: () => Promise<
         for (const r of means(u, k)) void ears.tell(r);
     });
     void wire.ended.then((why) => ears.lost(`${its.name} isn't there any more: ${why}`));
-    const over = (r: Report): void => { k.on = false; x.at = null; closes(); void ears.tell(r); };
+    const over = (r: Report): void => { k.on = false; x.at = null; drop(); void ears.tell(r); };
     /** Its turn is over once that's answered. */
     const hears = (id: number): void => {
         x.at = id;
@@ -516,7 +543,7 @@ function speaks(x: It, { its, start, learned, ears }: Now, begin: () => Promise<
     };
     const link: Link = {
         talk: x.talk?.id ?? "", oneByOne: true, say, async push(text) { await say(text); },
-        stop() { if (!k.on || k.halted) return; k.halted = true; wire.tell("session/cancel", { sessionId: x.talk!.id }); for (const o of open.values()) o.abort(); },
+        stop() { if (!k.on || k.halted) return; k.halted = true; wire.tell("session/cancel", { sessionId: x.talk!.id }); drop(); },
         close: () => wire.leave(),
         // (it does that by itself, and then the conversation can begin)
         ways: () => waysOf(x.met, its, x.how, async (id) => { await wire.ask("authenticate", { methodId: id }); if (!x.talk) await begin(); }),
@@ -589,11 +616,7 @@ export function brought(its: Its): Runner {
         if (!wire.stays) { running.add(wire); void wire.ended.then(() => running.delete(wire)); }
         return wire;
     };
-    /** One that's joined, however that's done. */
-    const served = (how: Launch, joins: (now: Now) => Promise<Link>): Served => {
-        let wire: Wire | null = null;
-        return { join: (_, ears, starts) => joins({ its, start: (hear) => (wire = start(how, hear, starts)), learned, ears }), leave: async () => { wire?.leave(); await wire?.ended; } };
-    };
+    const joined = (how: Launch, joins: (now: Now) => Promise<Link>): Served => served((hear, starts) => start(how, hear, starts), (start, ears) => joins({ its, start, learned, ears }));
     let trying: { by: string; is: Promise<void> } | null = null, isThere: boolean | null = null, looked = 0;
     /** Starts it once, for its version and its models, and to see whether it works at all. */
     const tries = async (by: string): Promise<void> => {
@@ -637,9 +660,9 @@ export function brought(its: Its): Runner {
         },
         launch(s) {
             const level = levelOf(s.permissions), how = launch(level, s.cwd, s.options, s.env, (env) => around(env, s));
-            return { ...how, served: served(how, (now) => join(now, of(s.env), how, level, s)) };
+            return { ...how, served: joined(how, (now) => join(now, of(s.env), how, level, s)) };
         },
-        again: (was, { cwd, env, tools }) => served({ file: "", args: [], cwd, env }, (now) => again(now, was, tools)),
+        again: (was, { cwd, env, tools }) => joined({ file: "", args: [], cwd, env }, (now) => again(now, was, tools)),
         refuses: () => null,
         reads: is.reads,
         once({ cwd, model, effort, permissions, options, env, plain }) {

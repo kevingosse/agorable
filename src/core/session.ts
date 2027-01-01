@@ -28,7 +28,7 @@ import type { Runs } from "../shared/runs.ts";
 import type { Answer, Ask, Context, Live, Permissions, Saying } from "../shared/types.ts";
 import type { Behind, Gate, Harness, Inbox, Joined, Launch, Link, On, Report, Seen, Served, Way } from "./harness.ts";
 import type { Up } from "./home.ts";
-import { paste, plain, short, typing } from "./running.ts";
+import { inShort, paste, plain, short, typing } from "./running.ts";
 import type { Heard, Hears, Spoken } from "./running.ts";
 import type { Tool } from "./server.ts";
 import type { Ears, Terminal, Terminals } from "./terminals.ts";
@@ -114,7 +114,7 @@ const THINKS = 300;
 export const isDot = (text: string): boolean => /^[.\s]*$/.test(text);
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** What begins with "!" is run in the program's own shell, as in its terminal: without a question, and without a receipt. So it's
- *  never typed a second time. */
+ *  never typed a second time. (Where nothing is typed, those are words like any others) */
 const forShell = (l: Letter): boolean => l.how === "type" && l.text.startsWith("!");
 /** On a screen, a long line is cut anywhere, and what has no form isn't there. */
 const squash = (s: string): string => s.replace(/[\s\p{C}]+/gu, "");
@@ -205,7 +205,7 @@ export class Session {
     /** What it has left going when its last turn was over. */
     private behind: Behind[] = [];
     private batch: { at: number; did: number } | null = null;
-    private asks: { ask: Ask; answer: (a: Answer | number) => void; again?: Again | undefined }[] = [];
+    private asks: { ask: Ask; answer: (a: Answer | number) => void; again?: Again | undefined; by?: string | undefined }[] = [];
     /** How many of its hooks wait for the user now. */
     holds = 0;
     /** What it's writing now, and the last thing it wrote before that. */
@@ -349,8 +349,11 @@ export class Session {
     private get stuck(): boolean {
         if (this.asked || this.setting || this.elsewhere || this.frozen || this.ended) return false;
         if (!this.ready) return Date.now() - this.began > pace.start;
-        return this.halfTyped ? this.letters.length > 0 : !this.tools.size && this.sent.some((l) => !forShell(l) && Date.now() - l.sent > pace.late);
+        // (one that's joined has it, and reads it as soon as it can)
+        if (this.link && this.busy) return false;
+        return this.halfTyped ? this.letters.length > 0 : !this.tools.size && this.sent.some((l) => !this.shells(l) && Date.now() - l.sent > pace.late);
     }
+    private shells(l: Letter): boolean { return !this.served && forShell(l); }
 
     // ---------- the beginning ----------
 
@@ -517,7 +520,7 @@ export class Session {
         if (said >= 0) await this.pick(g, [yes, no, always][said]!);
         // (nothing may come any more about what it wasn't allowed to do)
         if (said !== 1) return;
-        this.refused = `${seen.what}: ${seen.detail.length > 600 ? `${seen.detail.slice(0, 600)}…` : seen.detail}`;
+        this.refused = inShort(seen);
         if (id) this.finished([id]);
     }
     /** What it's asking about now. */
@@ -645,8 +648,8 @@ export class Session {
     /** What should have arrived is sent again. (Also over something that seems to be half typed: whoever asks for that has looked) */
     again(): void {
         this.half = "";
-        this.letters.unshift(...this.sent.filter((l) => !forShell(l)).map(({ sent: _, ...l }) => l));
-        this.sent = this.sent.filter(forShell);
+        this.letters.unshift(...this.sent.filter((l) => !this.shells(l)).map(({ sent: _, ...l }) => l));
+        this.sent = this.sent.filter((l) => this.shells(l));
         this.doors.changed();
         void this.pump();
     }
@@ -878,17 +881,20 @@ export class Session {
                 const calm = setInterval(() => { if (this.ended) { clearInterval(calm); return; } void this.terminal.look().then((s) => { if (this.asked && this.harness.hurries(s)) this.terminal.write(this.harness.keys.down + this.harness.keys.up); }); }, pace.calm);
                 if (!this.link) this.holds++;
                 const said = await new Promise<Answer | number | null>((done) => {
-                    const one = this.ask({ kind: "tool", what: r.what, detail: r.detail, always: r.always, ...(r.says ? { says: r.says } : {}), ...(r.change ? { change: r.change } : {}) }, done);
+                    const one = this.ask({ kind: "tool", what: r.what, detail: r.detail, always: r.always, ...(r.says ? { says: r.says } : {}), ...(r.change ? { change: r.change } : {}) }, done, undefined, r.by);
                     // (answered in the terminal: nobody waits for an answer from here any more)
                     gone.addEventListener("abort", () => { this.drop(one); done(null); }, { once: true });
                 });
                 clearInterval(calm);
                 if (!this.link) this.holds--;
-                if (said === "no") { this.tools.clear(); this.undecided = []; }
+                // (whoever helps it stops there, and it would never hear why)
+                if (said === "no" && r.by) this.doors.refused?.(inShort(r)); else if (said === "no") { this.tools.clear(); this.undecided = []; }
                 return said === null ? null : r.reply(typeof said === "number" ? "yes" : said);
             }
             case "done": case "failed": case "stopped":
-                if (r.is === "done" && r.last === null) this.ends(r); else this.over(r);
+                if (r.is === "done" && r.last === null) this.ends(r);
+                // (nobody has stopped it: it waits to hear how to go on without that)
+                else if (r.is === "stopped" && r.refused) { this.over({ is: "done", last: "", behind: r.behind ?? this.behind }); this.doors.refused?.(r.refused); } else this.over(r);
                 break;
         }
         this.doors.changed();
@@ -944,7 +950,7 @@ export class Session {
         this.owed = false;
         const { turn } = this;
         this.turn = [];
-        if (r.is === "done") {
+        if (r.is === "done" || r.behind) {
             const open = [...this.tools].flatMap(([id, what]) => (what ? [{ id, what: what.replace(/^Running (?=`)/, "") }] : []));
             this.behind = r.behind !== "open" ? r.behind ?? [] : open.length ? open : [{ id: "", what: "" }];
             if (!this.behind.length) this.warned = false;
@@ -952,7 +958,9 @@ export class Session {
         this.tools.clear();
         this.undecided = [];
         this.may.clear();
-        this.asks = this.asks.filter((a) => a.ask.kind !== "tool");
+        // (whoever helps it goes on, and so does what they ask)
+        this.asks = this.asks.filter((a) => a.ask.kind !== "tool" || a.by);
+        if (r.is === "stopped" && r.unread) this.letters.unshift(...this.sent.splice(0).map(({ sent: _, ...l }) => l));
         const trouble = r.is === "failed" ? this.doors.trouble?.() : null;
         if (r.is === "failed") {
             const lost = turn.map((l) => ({ ...l, twice: false }));
@@ -1093,10 +1101,10 @@ export class Session {
 
     // ---------- questions ----------
 
-    /** again: for something that it has asked for in Agorable. */
-    ask(what: Omit<Ask, "id">, answer: (a: Answer | number) => void, again?: Again): Ask {
+    /** again: for something that it has asked for in Agorable. by: for somebody who helps it. */
+    ask(what: Omit<Ask, "id">, answer: (a: Answer | number) => void, again?: Again, by?: string): Ask {
         const ask = { id: randomUUID(), ...what };
-        this.asks.push({ ask, answer, again });
+        this.asks.push({ ask, answer, again, by });
         this.doors.changed();
         return ask;
     }
@@ -1158,6 +1166,6 @@ export class Session {
         this.asks = [];
         this.settle(false);
         this.keepNow();
-        this.doors.over(this.stopping ? null : why, [...this.missed, ...this.unheard, ...this.sent.filter((l) => !forShell(l)).map(({ sent: _, ...l }) => l), ...this.letters], this.resumes, this.back);
+        this.doors.over(this.stopping ? null : why, [...this.missed, ...this.unheard, ...this.sent.filter((l) => !this.shells(l)).map(({ sent: _, ...l }) => l), ...this.letters], this.resumes, this.back);
     }
 }

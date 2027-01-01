@@ -123,9 +123,11 @@ export function byLine(from: NodeJS.ReadableStream, each: (line: string) => void
     from.setEncoding("utf8");
     from.on("data", (d: string) => { text += d; const all = text.split("\n"); text = all.pop()!; for (const l of all) if (l.trim()) each(l.trimEnd()); }).on("end", () => { if (text.trim()) each(text.trimEnd()); });
 }
+/** What a line of a log begins with: when that was, and how bad it is. */
+const LOGGED = /^\s*\d{4}-\d\d-\d\dT[\d:.]+Z?\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+/;
 /** What went wrong, out of the last lines that a program printed: the error itself, and where, without what's around it. */
 export function reason(lines: string[]): string {
-    const mine = lines.filter((l) => !/^Node\.js v|\((node:|.*[\\/]node_modules[\\/])|^\s+at node:|^\s*$/.test(l)), at = mine.findLastIndex((l) => /^\s*(Uncaught )?[\w.]*(Error|Exception)\b/.test(l));
+    const mine = lines.filter((l) => (LOGGED.exec(l)?.[1] ?? "ERROR") === "ERROR" && !/^Node\.js v|\((node:|.*[\\/]node_modules[\\/])|^\s+at node:|^\s*$/.test(l)).map((l) => l.replace(LOGGED, "")), at = mine.findLastIndex((l) => /^\s*(Uncaught )?[\w.]*(Error|Exception)\b/.test(l));
     return (at < 0 ? mine.slice(-6) : mine.slice(at, at + 5)).join("\n").trim();
 }
 /** Once a program has ended, and all that it wrote is here. (One that has left something running in the background never closes its
@@ -252,6 +254,9 @@ export function asking(a: Act): Seen {
         case "nothing": return { what: "Use a tool of Agorable's", detail: "" };
     }
 }
+
+/** The same in one piece, for the one who has wanted that and is told that it was a no. */
+export const inShort = ({ what, detail }: Seen): string => `${what}: ${detail.length > 600 ? `${detail.slice(0, 600)}…` : detail}`;
 
 // ---------- a patch ----------
 

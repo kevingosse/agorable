@@ -105,8 +105,9 @@ type Told =
     | { is: "tool-over"; id: string }
     /** So is all that it had begun, however each of them ended: also those that nothing else is told about, because a rule said no. */
     | { is: "tools-over"; by?: string }
-    /** It asks for permission. The answer goes back to it. says: what its own answer for "always" is called (see Ask). */
-    | { is: "asks"; what: string; detail: string; always: boolean; says?: string; change?: Ask["change"]; reply: (yes: "yes" | "no" | "always") => unknown }
+    /** It asks for permission. The answer goes back to it. says: what its own answer for "always" is called (see Ask). by: who that is,
+     *  when it's somebody who helps it. That one may ask while it does nothing itself, and it's the last to hear that this was a no. */
+    | { is: "asks"; what: string; detail: string; always: boolean; says?: string; change?: Ask["change"]; by?: string; reply: (yes: "yes" | "no" | "always") => unknown }
     /** It wanted to do that, and the program blocked it without asking anybody. */
     | { is: "blocked"; id: string; what: string; detail: string; why: string }
     /** It's writing. text: what comes after the piece before. Another id is another message. more: it goes on after that, with a
@@ -115,11 +116,12 @@ type Told =
     /** Its turn is over. last: what it wrote at the end. Null: that's in what it writes down (see log). behind: what it has left
      *  going in the background. "open": whatever hasn't come to its end yet. */
     | { is: "done"; last: string | null; behind?: Behind[] | "open" }
-    /** out: because nobody's signed in. */
-    | { is: "failed"; why: string; out?: boolean }
+    /** out: because nobody's signed in. behind: as above. (Left out: as it was) */
+    | { is: "failed"; why: string; out?: boolean; behind?: Behind[] }
     /** In what it writes down (see log): something was cancelled, and its turn is over once it's at rest. (The same goes for one
-     *  that failed, when that's only told there) */
-    | { is: "stopped" }
+     *  that failed, when that's only told there) refused: it has only stopped because the user said no to that. unread: what was
+     *  written to it, and what it hadn't read yet, is lost with that. */
+    | { is: "stopped"; behind?: Behind[]; refused?: string; unread?: true }
     /** Somebody has signed in, or nobody's signed in any more (out). */
     | { is: "account"; out: boolean }
     /** It found words for what this is about. */

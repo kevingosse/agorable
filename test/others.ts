@@ -53,7 +53,8 @@ test("what others wrote is framed: typed when it does nothing, and given to it w
     t.a.write(boo, "!busy 900\n!busy 100\n!say done");
     await until(() => t.a.live(boo).status === "working");
     t.a.note(boo, "The oven is on.");
-    const given = await until(() => t.all().find((e) => /The oven is on/.test(String(e.given ?? (waits && e.got) ?? ""))));
+    // (some get it along with what a tool says, and some read it as if it was typed)
+    const given = await until(() => t.all().find((e) => /The oven is on/.test(String(e.given ?? ((waits || e.joined) && e.got) ?? ""))));
     assert.match(String(given.given ?? given.got), /from Agorable, the app you live in, NOT the user.*\(([0-9a-f]{8})\)[\s\S]*The oven is on\.[\s\S]*\(\1\)/);
     assert.equal(t.lines(boo).some((l) => l.text === "done"), waits, "it doesn't have to wait for the end of the turn, if it can take it before");
     await t.idle(boo);
@@ -142,7 +143,7 @@ test("two questions that look the same are two questions, and two at once each s
     assert.deepEqual(seen, ["echo same", "echo same", "ls first", "ls second"]);
 });
 
-test("when Agorable is replaced, it goes on, and what it did or asked meanwhile is known then", { skip: !screen && "Agorable is the only one that it talks to, and it ends with that" }, async () => {
+test("when Agorable is replaced, it goes on, and what it did or asked meanwhile is known then", async () => {
     const t = await start(on), boo = t.hatch({ permissions: "ask" }), pip = t.hatch({ name: "Pip" }), chat = t.chat("!busy 900\n!text One.");
     t.a.write(boo, "!say Here.\n!busy 900\n!run echo one\n!say Baked.");
     t.a.write(pip, "!say Here.");

@@ -148,8 +148,9 @@ export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: 
         idle: (id: string) => until(() => a.live(id).status === "idle" && !a.live(id).waiting.length),
         /** Closed as when the app quits, and opened again in the same folder. */
         async again(more: { env?: Record<string, string> } = {}) { await a.close(); return agora({ ...o, ...more, home }); },
-        /** As when there's a newer version of it: whoever's awake goes on by themselves. between: until the next one is there. */
-        async next(between: () => unknown = () => {}, by: string | null = null) { await a.handOver(by); await between(); return agora({ ...o, home }); },
+        /** As when there's a newer version of it: whoever's awake goes on by themselves. between: until the next one is there. more: in what
+         *  that one is different. */
+        async next(between: () => unknown = () => {}, by: string | null = null, more: { on?: Harness[] } = {}) { await a.handOver(by); await between(); return agora({ ...o, ...more, home }); },
         /** The process that they all run in. */
         keeper: () => doorIn(path.join(home, "keeper.json"))?.pid ?? 0,
         async [Symbol.asyncDispose]() { await a.close(); await remove(home); },
