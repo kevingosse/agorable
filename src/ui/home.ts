@@ -297,7 +297,7 @@ function drawHead(): void {
     if (r) {
         const views: View[] = [...VIEWS, ...ways(r).map((x): View => [partOf(x.id), x.name, (hasIcon(x.icon) ? x.icon : "puzzle") as Icon])], as = views.some(([v]) => v === r.view) ? r.view : "chat";
         const there = members(r), up = there.filter(awake).length, listening = guests.filter((g) => g.rooms === "all" || g.rooms.includes(r.id));
-        fill(head, h("button.title", { title: "Settings", onclick: () => sheets.room(r) }, stamp(r.scene, r.color, 30), r.name), h("span.dim.about", r.about), h("span.grow"),
+        fill(head, h("button.title", { title: "Settings", onclick: () => sheets.room(r) }, stamp(r.scene, r.color, 30), r.name), h("span.dim.about", h("small", r.about)), h("span.grow"),
             h("button.who", { title: `${up} of ${there.length} awake`, onclick: () => sheets.room(r) }, h("span.faces", there.slice(0, 7).map((x) => h("span", { title: `${x.name}${awake(x) ? "" : ", asleep"}`, class: awake(x) ? "" : "is-asleep" }, tile(x, 24, awake(x) ? "idle" : "asleep")))), there.length > 7 ? `+${there.length - 7}` : null, listening.length ? h("span.guests", { title: `${list(listening.map((g) => g.name))} ${listening.length > 1 ? "are" : "is"} listening` }, icon("prompt", 13), String(listening.length)) : null),
             shownAs(views, as, (view) => ask.changeRoom(r.id, { view })), panels,
             button("Settings", "gear", () => sheets.room(r)));
@@ -308,7 +308,7 @@ function drawHead(): void {
             kind === "terminal" ? h("button.btn.small.main", { onclick: () => terminal(at, false) }, icon("chat", 14), h("span.label", "Conversation")) : null, outOrBack(at),
             button("More", "dots", (e) => menu(chatMenu(c), near(e, { right: true }))));
     } else if (p) {
-        const its = h("button.whose", { title: "About", onclick: () => card() }, tile(p, 30, awake(p) ? "idle" : "asleep"), h("b", p.name), h("span.dim", p.job));
+        const its = h("button.whose", { title: "About", onclick: () => card() }, tile(p, 30, awake(p) ? "idle" : "asleep"), h("b", p.name), h("span.dim", h("small", p.job)));
         lifts(its, p.id, () => people.get(p.id) ?? p);
         fill(head, kind === "whose" ? null : its, h("span.grow"),
             kind === "terminal" ? h("button.btn.small.main", { onclick: () => terminal(p.id, false) }, icon("chat", 14), h("span.label", "Conversation")) : null,

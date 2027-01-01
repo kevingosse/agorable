@@ -50,7 +50,7 @@ body:has(.sheet-wrap, .large, .peek, .menus:not(:empty)) [data-drag] { -webkit-a
 .row-name { font-weight: 500; }
 .row-line { flex: 1; min-width: 0; font-size: 12px; color: var(--t3); }
 .row-name, .row-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row.agent .row-name { flex: none; max-width: 70%; }
+.row.agent .row-name { flex: none; max-width: 70%; } .row.agent .row-name:has(+ .row-line:empty) { max-width: 100%; }
 .row.news .row-name { font-weight: 700; }
 .row[data-is="asking"] .row-line { color: #9A6408; }
 [data-look="dark"] .row[data-is="asking"] .row-line { color: #F2C766; }
@@ -132,6 +132,8 @@ body:has(.sheet-wrap, .large, .peek, .menus:not(:empty)) [data-drag] { -webkit-a
 .head button.title:hover, .whose:hover { background: var(--hover); }
 .whose { display: flex; align-items: center; gap: 9px; min-width: 0; height: 36px; padding: 0 9px 0 4px; }
 .whose .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (smaller than the name, and on the same line as it) */
+.head .about, .whose .dim { font-size: 14.5px; } .head .about small, .whose .dim small { font-size: 13.5px; }
 .head input.title { width: 320px; max-width: 50%; height: 28px; padding: 0 7px; margin-left: -8px; border: 0; border-radius: 6px; background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--a-line); }
 .head input.title:focus-visible { outline: none; }
 .head .about { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

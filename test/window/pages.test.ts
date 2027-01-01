@@ -232,8 +232,7 @@ test("somebody new needs a name and nothing else", async () => {
         await tone("None").click();
         assert.deepEqual([await own.inputValue(), await tone("Blunt").getAttribute("aria-pressed")], ["", "false"]);
         await makes.click();
-        const row = page.locator('.row[data-id="clover"]');
-        await row.locator(".row-line:text-is('Asleep')").waitFor();
+        await page.waitForSelector('.row[data-id="clover"][data-is="asleep"]');
         const is = (await t.call("snapshot") as { assistants: Record<string, string>[] }).assistants.find((a) => a.id === "clover")!;
         assert.deepEqual([is.job, is.role, is.personality], ["", "", ""]);
         await t.write("!say It's me.");

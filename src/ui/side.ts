@@ -140,10 +140,10 @@ const tidy = (): void => { for (const [id, body] of busy) if (!atWork(people.get
 function personRow(p: Person): HTMLElement {
     const items = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
     const el = row(p.id, "agent", () => home.meet(p.id), items,
-        h("span.row-pic", portrait(p)), h("span.row-words", h("b.row-name", { dir: "auto" }, p.name), h("span.row-line", { dir: "auto" }, awake(p) ? uncoded(p.live.line) : p.job || p.live.line)),
+        h("span.row-pic", portrait(p)), h("span.row-words", h("b.row-name", { dir: "auto" }, p.name), h("span.row-line", { dir: "auto" }, awake(p) ? uncoded(p.live.line) : null)),
         h("span.row-end", outside(p.id), count(p.id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = p.live.status;
-    el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? uncoded(p.live.line) : p.job}` : toRead(p.id) ? "" : p.job;
+    el.title = settings.side === "rail" ? `${p.name}: ${uncoded(p.live.line)}` : toRead(p.id) ? "" : p.job;
     paint(el, accentOf(p.species, p.coat));
     lifts(el, p.id, () => people.get(p.id) ?? p);
     return el;
