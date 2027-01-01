@@ -582,7 +582,7 @@ test("turned off or taken away: whoever runs on it goes to sleep, and is told wh
     t.a.write(boo, "!say three");
     await says(t, boo, "three");
     await t.a.removeExtension("nova");
-    await until(() => !t.a.awake.size);
+    assert.equal(t.a.awake.size, 0, "(what still runs can't be moved)");
     t.a.wake(boo);
     await until(() => t.lines(boo).some((l) => l.text === "The extension “nova” is gone."));
 });

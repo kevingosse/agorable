@@ -183,7 +183,12 @@ export class Agora {
     /** Whether it's any good to know if that one is there: they use it, or it could do the work for a model from somewhere else. */
     private matters({ info, asks }: Harness): boolean { return this.uses(info.id) || !!asks && (this.kept.sources.length > 0 || LOCALS.some((id) => this.kept.providers.includes(id))); }
     /** That one isn't there any more: whoever runs on it goes to sleep. */
-    without(program: string): void { this.signing.stop(program); for (const s of this.awake.values()) if (s.on === program) s.stop(); }
+    without(program: string): Promise<void> {
+        const those = [...this.awake].filter(([, s]) => s.on === program);
+        this.signing.stop(program);
+        for (const [, s] of those) s.stop();
+        return this.allOver(those.map(([id]) => id));
+    }
     /** The pictures of all that assistants can run on, or could. */
     private get marks(): Record<string, string> { return this.list.marks([...this.o.harnesses.map((h) => h.info.id), ...this.extensions.list().filter((x) => x.runsOn).map((x) => x.id)]); }
     /** What Agorable's own server has for an assistant, or for a chat. */
@@ -881,11 +886,9 @@ export class Agora {
     forget(where: string): void { this.logs.delete(where); delete this.seen[where]; this.waits.over(where); this.fell.delete(where); this.callBack(where); }
     /** Puts something where it can still be found. */
     async discard(what: string): Promise<void> {
-        if (!fs.existsSync(what)) return;
-        if (this.o.discard) return this.o.discard(what);
-        const to = path.join(this.home.root, "gone");
-        fs.mkdirSync(to, { recursive: true });
-        fs.renameSync(what, path.join(to, `${path.basename(what)}-${Date.now()}`));
+        const away = this.o.discard ?? ((what: string): void => { const to = path.join(this.home.root, "gone"); fs.mkdirSync(to, { recursive: true }); fs.renameSync(what, path.join(to, `${path.basename(what)}-${Date.now()}`)); });
+        // (something may hold it for a moment: a scanner that looks at all that's new, or what has just ended there)
+        for (let left = 5; fs.existsSync(what); left--) try { return await away(what); } catch (err) { if (!left) throw err; await wait(400); }
     }
 
     // ---------- out on the desktop ----------

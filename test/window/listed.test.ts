@@ -69,7 +69,7 @@ test("one is looked for, seen and added, a chat runs on it, and it's removed aga
         assert.match(await sheet.locator("p").innerText(), /^Boo runs on it, and sleeps until you pick something else\. Its folder goes to the (recycle bin|Trash)\.$/);
         await sheet.locator('.danger:has-text("Remove")').click();
         await sheet.locator('h2:text-is("Providers")').waitFor();
-        await its_.waitFor({ state: "detached" });
+        await its_.waitFor({ state: "detached" }).catch((err: Error) => { throw new Error([err.message, ...t.errors].join("\n")); });
         await t.has((s) => !s.extensions.length && !s.harnesses.some((h: { id: string }) => h.id === "stella"));
         assert.ok(!fs.existsSync(path.join(t.home, "extensions", "stella")));
         await sheet.locator('button:has-text("Done")').click();

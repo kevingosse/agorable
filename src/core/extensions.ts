@@ -233,7 +233,7 @@ export class Extensions {
         const dir = path.join(this.dir, id), was = this.all.get(id);
         if (!fs.existsSync(path.join(dir, "extension.json"))) {
             // (begun, and without its first file yet; or gone)
-            if (was) { void this.end(was); this.all.delete(id); this.a.without(id); this.changed(); }
+            if (was) { void this.end(was); this.all.delete(id); void this.a.without(id); this.changed(); }
             return;
         }
         const now = Date.now(), x: One = { id, is: null, looks: { mascots: [], places: [] }, name: was?.name ?? id, wrong: null, version: (was?.version ?? 0) + 1, saved: saved(dir), count: 0, rows: [], found: [], shows: null, busy: null, program: null, brings: null, loads: [...(was?.loads ?? []).filter((t) => now - t < 20_000), now], fell: 0 };
@@ -330,7 +330,7 @@ export class Extensions {
         if (!x || (on && !x.is)) return;
         if (on && !wants(x.is!).every((w) => seen.includes(w))) throw new Error(`${x.name} wants more now than what you were shown. Have another look at it.`);
         this.keep(id, { on, no: !on, ...(on ? { agreed: wants(x.is!) } : {}) });
-        if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.rows = []; x.shows = null; x.busy = null; this.a.without(id); }
+        if (on) { if (x.wrong && !this.closing) return this.load(id); this.run(x); } else { void this.end(x); x.count = 0; x.rows = []; x.shows = null; x.busy = null; void this.a.without(id); }
         this.changed();
     }
     /** Its page: in a window of its own, or back among the tabs. */
@@ -401,8 +401,8 @@ export class Extensions {
     async remove(id: string, discard: (dir: string) => Promise<void>): Promise<void> {
         const x = this.all.get(id);
         if (!x) return;
-        this.a.without(id);
-        await this.end(x);
+        // (what still runs can't be moved)
+        await Promise.all([this.a.without(id), this.end(x)]);
         await discard(path.join(this.dir, id));
         await discard(this.dataOf(id));
         this.all.delete(id);
