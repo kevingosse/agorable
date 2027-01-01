@@ -81,8 +81,9 @@ export async function manyEnds(make: () => Port): Promise<void> {
 
 const folders: string[] = [];
 export function folder(): string { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agorable-test-")); folders.push(dir); return dir; }
-// (what whoever runs these tests has set up is nobody's business)
-process.env.HOME = process.env.USERPROFILE = folder();
+// (what whoever runs these tests has set up is nobody's business. And one that's started by a test, to crash, has the same: it
+// wouldn't get to clear away its own)
+process.env.HOME = process.env.USERPROFILE = process.env.TESTS_HOME ??= folder();
 // (nothing stays behind, also of a test that failed half-way)
 process.on("exit", () => { for (const dir of folders) try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }); } catch { /* somebody's still in there */ } });
 /** Windows keeps a folder for a moment after the last program that was in there has ended. */

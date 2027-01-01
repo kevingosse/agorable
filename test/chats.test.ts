@@ -30,7 +30,7 @@ test("what the user asks goes to a program as it is, and what it writes is the a
     assert.ok(!start!.args!.includes("--name"), "it finds its own words for what this is about");
     assert.equal(start!.alwaysLoad, false, "it only looks at the tools when it needs them");
     assert.match(start!.instructions!, /^You're in a chat in Agorable/);
-    assert.ok(start!.instructions!.length < 1500, "every chat pays for that");
+    assert.ok(start!.instructions!.replaceAll(t.home, "~").length < 1450, "every chat pays for that");
     assert.deepEqual(t.entries("chat").filter((e) => e.got).map((e) => e.got), ["why is the sea salty?"]);
     // (they all work in that folder: none of them can write there what the others would go by)
     const run = path.join(t.home, "run"), { permissions } = JSON.parse(fs.readFileSync(path.join(run, fs.readdirSync(run).find((d) => d.startsWith("chat."))!, "settings.json"), "utf8")) as { permissions: { deny: string[] } };
