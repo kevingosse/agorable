@@ -88,6 +88,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] A box to ask anything. What will answer is started with the first letter, and what it writes is read while it's written
 - [x] It can be stopped, and what was there stays. It goes on after a restart, and after a night
 - [x] It's in the list for the day, or for as long as it's pinned. Then it's found again where a new one begins
+- [x] In the list it's the egg that it is, with its own colours, and not only a title. One that's at work moves, as assistants do: so there are no dots any more under the menu of a row
 - [x] A title that it finds by itself, or yours; what it runs on; its terminal
 - [x] What an assistant can do for you, a chat does too, and it says so when that takes somebody who stays
 

@@ -117,8 +117,8 @@ const count = (id: string): HTMLElement => h("i.unread", unread.has(id) ? String
 
 /** Those who are at work, and it shows: they move. They're kept, as a row is made anew each time something about it changes. */
 const busy = new Map<string, Body>();
-const atWork = (p?: Person): boolean => p?.live.status === "working" || p?.live.status === "thinking";
-function portrait(p: Person): HTMLElement {
+const atWork = (p?: Pick<Person, "live"> | null): boolean => p?.live.status === "working" || p?.live.status === "thinking";
+function portrait(p: Pick<Person, "id" | "species" | "coat" | "live">): HTMLElement {
     const el = tile(p, 26, p.live.status);
     if (!atWork(p)) return el;
     // (folded, each has a little more room, and is as large)
@@ -132,7 +132,7 @@ function portrait(p: Person): HTMLElement {
     return el;
 }
 /** Nobody is kept who has nothing to do any more, or who's gone. */
-const tidy = (): void => { for (const [id, body] of busy) if (!atWork(people.get(id))) { body.leave(); busy.delete(id); } };
+const tidy = (): void => { for (const [id, body] of busy) if (!atWork(people.get(id) ?? chatAt(id))) { body.leave(); busy.delete(id); } };
 
 function personRow(p: Person): HTMLElement {
     const items = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
@@ -146,12 +146,14 @@ function personRow(p: Person): HTMLElement {
     return el;
 }
 function chatRow(c: Asked): HTMLElement {
-    const id = chatKey(c.id), { status, line } = c.live, busy = ["thinking", "working", "starting"].includes(status), items = (e: MouseEvent): void => menu(home.chatMenu(c), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
+    const id = chatKey(c.id), { status, line } = c.live, egg = { species: "egg", coat: c.shell }, items = (e: MouseEvent): void => menu(home.chatMenu(c), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
+    // (one whose program has ended only needs to be written to: it isn't shown asleep)
     const el = row(id, "chat", () => home.show(id), items,
-        h("b.row-name", { dir: "auto" }, c.title), status === "asking" ? h("span.row-line", { dir: "auto" }, line) : busy ? h("i.dots3", { title: line }) : null, h("span.row-end", outside(id), c.pinned ? icon("pin", 12) : null, count(id)), h("span.row-more", button("More", "dots", items)));
+        h("span.row-pic", portrait({ ...egg, id, live: { ...c.live, status: status === "asleep" ? "idle" : status } })), h("b.row-name", { dir: "auto" }, c.title), status === "asking" ? h("span.row-line", { dir: "auto" }, line) : null, h("span.row-end", outside(id), c.pinned ? icon("pin", 12) : null, count(id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = status;
-    el.title = c.title;
-    lifts(el, id, () => ({ species: "egg", coat: c.shell }));
+    el.title = settings.side === "rail" && status === "asking" ? `${c.title}: ${line}` : c.title;
+    paint(el, accentOf(egg.species, egg.coat));
+    lifts(el, id, () => egg);
     return el;
 }
 /** One that an extension has there. It leads to a conversation, or to its own page. */

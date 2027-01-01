@@ -58,6 +58,37 @@ test("a chat begins with what's typed, and what's answered is seen while it's wr
     } finally { await t.close(); }
 });
 
+test("in the list a chat is the egg that it is, and it moves while it works", async () => {
+    const t = await start(), { page } = t;
+    try {
+        await t.write("Hello");
+        await page.waitForSelector('.msg.it:has-text("You said: Hello")');
+        const row = page.locator(".row.chat"), moves = row.locator(".tile.moves canvas"), { chats: [c] } = await t.call("snapshot") as { chats: { id: string; shell: string }[] };
+        await row.locator(".tile .face").waitFor();
+        assert.equal(await moves.count(), 0);
+        await t.write("!busy 20000");
+        await moves.waitFor();
+        const seen = (): Promise<string> => moves.evaluate((c: HTMLCanvasElement) => c.toDataURL()), one = await seen();
+        await t.until(async () => await seen() !== one);
+        // With the mouse on it there's its menu, and nothing else in that place.
+        await row.hover();
+        const under = await row.evaluate((el) => {
+            const at = el.querySelector(".row-more")!.getBoundingClientRect(), all = [...el.querySelectorAll("*")].filter((x) => !x.closest(".row-more") && !x.children.length && getComputedStyle(x).visibility !== "hidden").map((x) => [x.className.toString(), x.getBoundingClientRect()] as const);
+            return all.filter(([, r]) => r.width && r.height && r.right > at.left + 1 && r.left < at.right).map(([name]) => name);
+        });
+        assert.deepEqual(under.filter((x) => !/row-name/.test(x)), []);
+        // Folded, that's all there is of it.
+        await t.call("set", { side: "rail" });
+        await page.waitForSelector(".side.rail .row.chat .tile.moves canvas");
+        assert.equal(await row.getAttribute("title"), "Hello");
+        await page.click(".now-line >> text=Stop");
+        await moves.waitFor({ state: "detached" });
+        await row.locator(".tile .face").waitFor();
+        assert.ok(c!.shell);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("the list has the chats of the day; the others are found again where a new one begins", async () => {
     const t = await start(), { page } = t;
     try {
