@@ -14,7 +14,7 @@ import { stamp, tile } from "./look.ts";
 import { askNew } from "./pages.ts";
 import { ask, awake, chatAt, chats, cmd, extensions, failed, isThere, nameOf, people, roomAt, rooms } from "./state.ts";
 import { pieces, query, rank } from "../shared/find.ts";
-import { chatKey, roomKey } from "../shared/types.ts";
+import { BETWEEN, chatKey, roomKey } from "../shared/types.ts";
 import type { Hit } from "../shared/types.ts";
 
 interface Row { kind: "agent" | "channel" | "chat" | "page" | "ask" | "theirs" | "said" | "more"; pic: Node | null; name: string | HTMLElement; what?: string | HTMLElement; end?: string; where?: string; /** What's written above those that go together. */ under?: string; act: () => void }
@@ -29,11 +29,11 @@ export function close(): void {
 }
 
 /** How a conversation is called, in the middle of a sentence. */
-const placed = (where: string): string => { const r = roomAt(where), c = chatAt(where); return r ? r.name : c ? `“${c.title}”` : nameOf(where); };
+const placed = (where: string): string => { const r = roomAt(where), c = chatAt(where); return r ? r.name : c ? `“${c.title}”` : where === BETWEEN ? "the private messages" : nameOf(where); };
 
 export function find(where: string | null = null, text = ""): void {
     close();
-    let only = where && isThere(where) ? where : null, i = 0, rows: Row[] = [], named: Row[] = [], theirs: Row[] = [], hits: Hit[] = [], more = false, asked = 0, looked = 0, who: string | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+    let only = where && (isThere(where) || where === BETWEEN) ? where : null, i = 0, rows: Row[] = [], named: Row[] = [], theirs: Row[] = [], hits: Hit[] = [], more = false, asked = 0, looked = 0, who: string | null = null, timer: ReturnType<typeof setTimeout> | undefined;
     const input = h("input", { type: "text", "aria-label": "Search or ask", spellcheck: "false", value: text }) as HTMLInputElement, scope = h("span.find-in"), list = h("div.find-list", { role: "listbox" });
     const mine = wrap = h("div.find-wrap", { onpointerdown: (e: PointerEvent) => { if (e.target === mine) close(); } }, h("div.find", { role: "dialog", "aria-label": "Search" }, h("label.find-line", icon("search", 16), scope, input), list));
     const typed = (): string => input.value.trim(), everywhere = (): void => { only = null; look(); input.focus(); }, go = (id: string) => () => { close(); home.show(id); };

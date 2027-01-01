@@ -15,6 +15,7 @@
 //              log.jsonl             what was said there
 //   chats/<id>/chat.json             its title, and what it runs on
 //              talk.jsonl            what was said in it
+//   between.jsonl                    what they wrote to each other in private, for the user to follow
 //   scratch/                         where chats work: what they make is there, unless they're told to put it somewhere else
 //   files/                           pictures and files that were pasted in the window
 //   awake.json                       who was awake, and in which session, to go on after a restart
@@ -96,6 +97,7 @@ export class Home {
     talkOf(id: string): string { return path.join(this.folderOf(id), "talk.jsonl"); }
     roomOf(id: string): string { return path.join(this.root, "rooms", id); }
     chatOf(id: string): string { return path.join(this.root, "chats", id); }
+    get between(): string { return path.join(this.root, "between.jsonl"); }
     get scratch(): string { return path.join(this.root, "scratch"); }
 
     /** What no assistant may read: what others are started with, the way in for programs, and the folder with what each one's program

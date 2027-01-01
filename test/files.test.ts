@@ -14,6 +14,7 @@ import { notices } from "../src/app/notices.ts";
 import type { Notice } from "../src/app/notices.ts";
 import { Agora } from "../src/core/agora.ts";
 import type { Terminals } from "../src/core/terminals.ts";
+import { BETWEEN } from "../src/shared/types.ts";
 import type { Ask, Assistant, Chat, Line, Live, News, RoomInfo, Settings } from "../src/shared/types.ts";
 import { isSlug, slug } from "../src/core/files.ts";
 import { Home, NOTHING, parts } from "../src/core/home.ts";
@@ -176,6 +177,7 @@ test("what's worth telling the user when they're elsewhere", () => {
     assert.equal(worth(line("room:kitchen", { text: "x" })), null);
     settings.tell = "all";
     assert.deepEqual(worth(line("room:kitchen", { text: "Hello" })), { where: "room:kitchen", title: "Kitchen", body: "Boo: Hello", mine: false });
+    assert.equal(worth(line(BETWEEN, { to: "pip", whom: "Pip", text: "Hello" })), null, "what they write to each other isn't for the user");
     const ask: Ask = { id: "1", kind: "tool", what: "Run a command", detail: "npm test", always: false };
     assert.equal(worth({ type: "assistant", assistant: live(ask) })?.title, "Boo needs your OK");
     const needs = (n: Live["needs"]): string | undefined => { const a = live(null); return worth({ type: "assistant", assistant: { ...a, live: { ...a.live, needs: n } } })?.title; };

@@ -20,6 +20,7 @@ import { ails, dressed, get, itsMenu, lacking, mark, Slot, tell, undressed, want
 import { ask, bridge, extensions, isThere, looks, mac, on, people, settings, unread } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
 import { isPath } from "../shared/md.ts";
+import { toRead } from "../shared/types.ts";
 import type { ExtensionInfo, Line, RoomInfo, Row, Spot } from "../shared/types.ts";
 
 const WIDE = 320;
@@ -109,7 +110,7 @@ export class Bar {
         if (!shown) this.was = "";
         this.glances.refresh();
         if (!shown) return;
-        const n = [...unread.values()].reduce((a, b) => a + b, 0), at = this.at(), is = JSON.stringify([at, n, settings.title, settings.owl, all.map((x) => [x.id, x.name, x.icon, x.count, x.apart, ails(x)])]);
+        const n = toRead(unread), at = this.at(), is = JSON.stringify([at, n, settings.title, settings.owl, all.map((x) => [x.id, x.name, x.icon, x.count, x.apart, ails(x)])]);
         // (drawn again only if it isn't the same: a click that began on a tab still ends on it)
         if (is === this.was) return;
         this.was = is;

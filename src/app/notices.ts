@@ -5,7 +5,7 @@
 // What the user is told about when they're looking at something else.
 
 import type { Assistant, Chat, Line, Live, News, RoomInfo, Settings } from "../shared/types.ts";
-import { chatKey, isNews } from "../shared/types.ts";
+import { BETWEEN, chatKey, isNews } from "../shared/types.ts";
 
 export interface Notice {
     /** The conversation it's about, and where a click on it goes. */
@@ -53,7 +53,8 @@ export function notices(known: () => Known): (n: News) => Notice[] {
         // (the user has seen it meanwhile, or it isn't there any more)
         if (n.type === "read" || n.type === "cleared") for (const all of later.values()) all.delete(n.where);
         if (n.type === "assistant-gone") later.delete(n.id);
-        if (n.type !== "line" || tell === "nothing" || !isNews(n.where, n.line)) return [];
+        // (what they write to each other is there for whoever wants to look: it isn't for the user)
+        if (n.type !== "line" || n.where === BETWEEN || tell === "nothing" || !isNews(n.where, n.line)) return [];
         const { line, where } = n, text = short(plain(line.text) || (line.files?.length ? "A file" : "")), room = where.startsWith("room:"), who = line.from === "it" ? where : line.from;
         if (room && tell !== "all") return [];
         const is: Notice = room ? { where, title: k.room(where.slice(5))?.name ?? "A room", body: `${line.name ?? "Somebody"}: ${text}`, mine: false, line }

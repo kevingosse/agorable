@@ -20,7 +20,7 @@ import type { Asked, Person } from "./state.ts";
 import { uncoded } from "../shared/md.ts";
 import { arranged, partOf } from "../shared/parts.ts";
 import type { ExtensionInfo, RoomInfo, Row } from "../shared/types.ts";
-import { chatKey, isRecent, roomKey } from "../shared/types.ts";
+import { BETWEEN, chatKey, isRecent, roomKey } from "../shared/types.ts";
 
 let side: HTMLElement, list: HTMLElement;
 
@@ -61,7 +61,7 @@ function sections(): HTMLElement[] {
     const title = (name: string, add: string, i: Icon, act: () => void): HTMLElement => h("h3", h("span", { title: MOVES }, name), button(add, settings.side === "rail" ? "plus" : i, act));
     const parts: Record<string, HTMLElement> = {}, added = theirs(), mine = [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name));
     // (always there, even with nobody to put in one yet: how else would anybody know that there are rooms?)
-    parts.rooms = h("section.sec", { data: { sec: "channels" } }, title("Rooms", "New room", "plus", () => sheets.room()), mine.map(roomRow));
+    parts.rooms = h("section.sec", { data: { sec: "channels" } }, title("Rooms", "New room", "plus", () => sheets.room()), mine.map(roomRow), home.wrote() || home.view() === BETWEEN ? betweenRow() : null);
     parts.assistants = h("section.sec", { data: { sec: "agents" } }, title("Assistants", "New assistant", "plus", () => sheets.ideas()),
         pinned.map(personRow), pinned.length && up.length ? h("hr") : null, up.map(personRow),
         rest ? h("button.row.others", { class: home.view() === "all" ? "here" : "", title: "All assistants", onclick: () => home.show("all") }, icon("moon", 14), h("span", settings.side === "rail" ? String(rest) : `${rest} asleep`)) : null);
@@ -139,6 +139,13 @@ function addedRow(ext: string, r: Row): HTMLElement {
     const el = row(`${partOf(ext)}/${r.id}`, "added", act, (e) => menu(its(x), { x: e.clientX, y: e.clientY }),
         h("span.row-mark", icon((hasIcon(r.icon) ? r.icon : hasIcon(x.icon) ? x.icon : "puzzle") as Icon, 16)), h("span.row-words", h("b.row-name", { dir: "auto" }, r.text), h("span.row-line", { dir: "auto" }, r.note)), h("span.row-end", r.busy ? h("i.dots3") : null, h("i.unread", r.count ? String(r.count) : "")));
     el.title = settings.side === "rail" && r.note ? `${r.text}: ${r.note}` : r.note || r.text;
+    return el;
+}
+/** What they write to each other in private. It's there once they do. */
+function betweenRow(): HTMLElement {
+    const el = row(BETWEEN, "channel", () => home.show(BETWEEN), (e) => menu(home.betweenMenu(), { x: e.clientX, y: e.clientY }), h("span.row-mark", icon("letter", 16)), h("b.row-name", "Private messages"), h("span.grow"), count(BETWEEN));
+    el.classList.add("letters");
+    el.title = settings.side === "rail" ? "Private messages" : "What assistants write to each other";
     return el;
 }
 function roomRow(r: RoomInfo): HTMLElement {

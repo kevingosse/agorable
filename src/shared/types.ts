@@ -158,8 +158,10 @@ export interface Line {
     files?: string[];
     /** How whoever said it feels about it: it's on their face. */
     mood?: Mood;
-    /** In a room: who it's for, when it's for one of them. */
+    /** In a room: who it's for, when it's for one of them. In what they write to each other (see BETWEEN): who got it, and what that one
+     *  was called then. */
     to?: string;
+    whom?: string;
     /** In an assistant's own conversation: somebody else wrote that to it. Their name. */
     letter?: string;
     /** In an assistant's own conversation, or in a chat: to find it again. */
@@ -577,6 +579,10 @@ export const roomKey = (id: string): string => `room:${id}`;
 export const chatKey = (id: string): string => `chat:${id}`;
 /** Where the one is that was started ahead, until something is asked. */
 export const AHEAD = chatKey("");
+/** All that they write to each other in private, in one place for the user to follow. (No assistant has an id with a colon in it) */
+export const BETWEEN = "between:all";
+/** How much there is for the user to read, all in all. What they write to each other isn't for them: it's only there if they want to look. */
+export const toRead = (unread: Iterable<[string, number]>): number => [...unread].reduce((all, [where, n]) => (where === BETWEEN ? all : all + n), 0);
 const HOUR = 3_600_000;
 /** Whether a chat is still in the list. Nobody goes back to the others, and they can be found. */
 export const isRecent = (c: Chat, now = Date.now()): boolean => c.pinned || now - c.at < 16 * HOUR;

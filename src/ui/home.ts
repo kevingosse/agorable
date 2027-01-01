@@ -7,7 +7,7 @@
 
 import { arrows, button, closeMenus, fill, h, hasIcon, icon, letter, list, menu, near, redraws } from "./dom.ts";
 import type { Icon, Items } from "./dom.ts";
-import { stamp, tile } from "./look.ts";
+import { face, stamp, tile } from "./look.ts";
 import { draft, tidy } from "./composer.ts";
 import { asleep, beginning, everybody } from "./pages.ts";
 import { Card } from "./card.ts";
@@ -24,7 +24,7 @@ import { get, looks, Slot } from "./slot.ts";
 import { ask, awake, bridge, chatAt, cmd, extensions, guests, isThere, lines, mac, members, on, out, people, read, roomAt, settings, sources, unread, whatIsRead } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
-import { chatKey } from "../shared/types.ts";
+import { BETWEEN, chatKey } from "../shared/types.ts";
 import type { Hit } from "../shared/types.ts";
 import { Talk } from "./talk.ts";
 import { Shell } from "./term.ts";
@@ -65,7 +65,7 @@ export function build(root: HTMLElement): void {
     window.addEventListener("focus", () => { if (kind === "talk" && !front) read(at); });
     on("cast", () => {
         // (whoever was shown may be gone)
-        if (at !== "new" && at !== "all" && !isThere(at)) return open(first(), undefined, false);
+        if (at !== "new" && at !== "all" && at !== BETWEEN && !isThere(at)) return open(first(), undefined, false);
         dressHead();
         page?.refresh?.();
     });
@@ -101,7 +101,7 @@ export function build(root: HTMLElement): void {
     window.addEventListener("keydown", (e) => { const act = keys[letter(e)]; if (act && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && kind !== "terminal" && !document.querySelector(".sheet-wrap")) { e.preventDefault(); act(); } });
     tidy(isThere);
     const last = localStorage.getItem("at") ?? "";
-    open(isThere(last) || last === "new" ? last : first());
+    open(isThere(last) || last === "new" || (last === BETWEEN && wrote()) ? last : first());
     follow();
     tab(localStorage.getItem("tab") || null);
 }
@@ -167,7 +167,7 @@ export function show(id: string): void {
 export function reach(hit: Hit, words: string): void {
     if (front) tab(null);
     if (hit.where !== at || kind !== "talk") open(hit.where, "talk");
-    if (page instanceof Talk) void page.reach(hit, words);
+    if (page instanceof Talk) { void page.reach(hit, words); dressHead(); }
 }
 /** What's shown, from the beginning. */
 export const again = (): void => open(at);
@@ -186,7 +186,7 @@ function open(id: string, as?: "talk" | "terminal" | "write", mine = true): void
     if (one && !as && one.live.needs === "terminal") { as = "terminal"; shown = id; }
     if (one && as === "terminal" && one.live.terminal) kind = "terminal";
     else if (p && as !== "talk" && !awake(p) && (as === "write" || !unread.has(id))) kind = "asleep";
-    else if (one || r) kind = "talk";
+    else if (one || r || at === BETWEEN) kind = "talk";
     else if (at === "all" || at === "new") kind = "other";
     else return open(first());
     const shell = kind === "terminal" ? new Shell(id) : null;
@@ -245,8 +245,30 @@ function drawHead(): void {
             panels, outOrBack(p.id),
             h("button.btn.small", { class: about ? "on" : "", "aria-pressed": String(!!about), title: "About", onclick: () => card() }, icon("card", 15), h("span.label", "About")),
             button("More", "dots", (e) => menu(personMenu(p), near(e, { right: true }))));
+    } else if (at === BETWEEN && page instanceof Talk) {
+        const { only } = page, who = only ? people.get(only) : null, sees = (id: string | null) => () => between(id);
+        // (all of them: what one of them wrote long ago may not be here yet)
+        const those = [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
+        fill(head, h("b.title", "Private messages"), h("span.grow"),
+            h("button.chip.to", { type: "button", title: "Show", onclick: (e: MouseEvent) => menu([{ label: "Everyone", icon: "everyone", check: !who, act: sees(null) }, "-", ...those.map((x) => ({ label: x.name, face: face(x, 20, awake(x) ? "idle" : "asleep"), check: x === who, act: sees(x.id) }))], near(e, { right: true })) },
+                who ? [face(who, 18), h("span", who.name)] : [icon("everyone", 15), h("span", "Everyone")], icon("down", 12)),
+            button("More", "dots", (e) => menu(betweenMenu(), near(e, { right: true }))));
     } else fill(head, at === "all" ? h("b.title", "Assistants") : null);
 }
+
+/** Whether they have written to each other in private; or whether that one has, or was written to. */
+export const wrote = (id?: string): boolean => !!lines.get(BETWEEN)?.some((l) => !l.cleared && (id === undefined || l.from === id || l.to === id));
+/** What they've written to each other, or only what one of them wrote and got. */
+export function between(only: string | null = null): void {
+    show(BETWEEN);
+    if (page instanceof Talk && page.only !== only) page.sees(only);
+    dressHead();
+}
+export const betweenMenu = (): Items => [
+    unread.has(BETWEEN) ? { label: "Mark as read", icon: "check", act: () => read(BETWEEN) } : null,
+    { label: "Find…", icon: "search", hint: at === BETWEEN ? cmd("F") : undefined, act: () => find(BETWEEN) },
+    { label: "Clear…", icon: "close", act: () => sheets.clear(BETWEEN, "the private messages") },
+];
 
 /** Out on the desktop, or back. */
 const outOrBack = (who: string): HTMLElement => (who in out ? button("Back to the window", "home", () => ask.callBack(who), "to-out on") : button("Put on the desktop", "out", () => ask.takeOut(who), "to-out"));
@@ -257,6 +279,7 @@ export function personMenu(p: Person): Items {
         here ? null : { label: "Open", icon: "chat", act: () => show(p.id) },
         { label: "About", icon: "card", act: () => { show(p.id); card(true); } },
         { label: "Open folder", icon: "folder", act: () => bridge.openFolder("assistant", p.id) },
+        wrote(p.id) ? { label: "Private messages", icon: "letter", act: () => between(p.id) } : null,
         p.live.terminal && !(here && kind === "terminal") ? { label: "Terminal", icon: "prompt", act: () => terminal(p.id) } : null,
         here && kind === "terminal" ? { label: "Conversation", icon: "chat", act: () => terminal(p.id, false) } : null,
         outItem(p.id),

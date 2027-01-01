@@ -19,7 +19,7 @@ import { copyNotes, filesIn, Memory } from "./memory.ts";
 import { partOf } from "../shared/parts.ts";
 import { checks, comesTo, exactly, isLocal, LOCAL, LOCALS, modelIn, usualOf, worksFor } from "../shared/runs.ts";
 import type { Runs, Used } from "../shared/runs.ts";
-import { chatKey, isNews, lentOf, roomKey } from "../shared/types.ts";
+import { BETWEEN, chatKey, isNews, lentOf, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
 import type { Answer, Assistant, Brought, Draft, Found, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
 import { Chats } from "./chats.ts";
@@ -48,7 +48,7 @@ import { SigningIn } from "./signing.ts";
 import { forNow, Shut, Sources } from "./sources.ts";
 import type { Keys } from "./sources.ts";
 import type { Hello, Terminals } from "./terminals.ts";
-import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
+import { CHAT_TOOLS, isPrivate, OFFER, TOOLS } from "./tools.ts";
 import { Waiting } from "./waiting.ts";
 import type { Waits } from "./waiting.ts";
 import { cutShort, frame, frameRoom, instructions, notice, onTime, refused, REST, split, toDo, waited, what, withFiles, written } from "./words.ts";
@@ -680,7 +680,7 @@ export class Agora {
     snapshot(): Snapshot {
         const lines: Record<string, Line[]> = {};
         for (const id of this.all.keys()) lines[id] = this.log(id).lines.slice(-SHOWN);
-        for (const where of [...[...this.rooms.keys()].map(roomKey), ...this.chats.recent()]) lines[where] = this.log(where).lines.slice(-SHOWN);
+        for (const where of [...[...this.rooms.keys()].map(roomKey), ...this.chats.recent(), BETWEEN]) lines[where] = this.log(where).lines.slice(-SHOWN);
         return { home: this.home.root, settings: this.kept, harnesses: this.found, sources: this.sources.every(), marks: this.marks, assistants: this.people(), rooms: [...this.rooms.values()], chats: this.chats.list(), lines, saying: Object.fromEntries(this.chats.saying), unread: this.unread(), guests: this.programs.guests, extensions: this.extensions.list(), looks: this.extensions.looks, out: this.outside };
     }
 
@@ -1026,7 +1026,7 @@ export class Agora {
         const to = Math.max(0, l.lines.length - have);
         return l.lines.slice(Math.max(0, to - SHOWN), to);
     }
-    private fileOf(where: string): string { return where.startsWith("room:") ? path.join(this.home.roomOf(where.slice(5)), "log.jsonl") : isChat(where) ? path.join(this.home.chatOf(where.slice(5)), "talk.jsonl") : this.home.talkOf(where); }
+    private fileOf(where: string): string { return where === BETWEEN ? this.home.between : where.startsWith("room:") ? path.join(this.home.roomOf(where.slice(5)), "log.jsonl") : isChat(where) ? path.join(this.home.chatOf(where.slice(5)), "talk.jsonl") : this.home.talkOf(where); }
 
     // ---------- finding it again ----------
 
@@ -1071,12 +1071,12 @@ export class Agora {
     }
     /** How many lines the user hasn't read, where there are any. */
     unread(): Record<string, number> {
-        const all = [...this.all.keys(), ...[...this.rooms.keys()].map(roomKey), ...this.chats.recent()].map((w) => [w, this.log(w).lines.filter((l) => l.at > (this.seen[w] ?? 0) && isNews(w, l)).length] as const);
+        const all = [...this.all.keys(), ...[...this.rooms.keys()].map(roomKey), ...this.chats.recent(), BETWEEN].map((w) => [w, this.log(w).lines.filter((l) => l.at > (this.seen[w] ?? 0) && isNews(w, l)).length] as const);
         return Object.fromEntries(all.filter(([, n]) => n));
     }
     /** Starts a conversation again from nothing. The numbers of a room go on: an assistant may remember the last one. */
     async clear(where: string): Promise<void> {
-        if (where.startsWith("room:")) this.room(where.slice(5)); else this.get(where);
+        if (where.startsWith("room:")) this.room(where.slice(5)); else if (where !== BETWEEN) this.get(where);
         const { file, last } = this.log(where), aside = `${file.replace(/\.jsonl$/, "")}-${Date.now()}.jsonl`;
         if (fs.existsSync(file)) fs.renameSync(file, aside);
         this.logs.delete(where);
@@ -1114,9 +1114,20 @@ export class Agora {
         const mail: Mail = { id: randomUUID(), at: Date.now(), ...m, text: plain(m.text) };
         this.home.saveMail(to, [...this.home.mail(to), mail]);
         this.add(to, { at: mail.at, from: "app", letter: m.name, text: mail.text, ...(m.files?.length ? { files: m.files } : {}) });
+        this.passed(mail, to, this.name(to));
         const s = this.awake.get(to);
         if (s) this.bring(s, mail);
         return mail.id;
+    }
+    /** What one of them has written to another one: the user can follow all of that in one place. */
+    private passed({ at, from, name, text, files }: Omit<Mail, "id">, to: string, whom: string): void {
+        this.add(BETWEEN, { at, n: this.log(BETWEEN).last + 1, from, name, to, whom, text, ...(files?.length ? { files } : {}) });
+    }
+    /** The same for one of them, when the user lets it read that. from: as for a room. */
+    exchanged(from?: unknown): string {
+        const log = this.log(BETWEEN), last = log.last, first = typeof from === "number" ? Math.max(1, Math.floor(from)) : Math.max(1, last - PAGE + 1), lines = log.from(first).slice(0, PAGE), to = lines.at(-1)?.n ?? last;
+        if (!lines.length) return log.lines.some((l) => l.n) ? `Nothing new: the last message is number ${last}.` : "There's nothing in there.";
+        return `${frame("What they wrote to each other in private", "those who are named there", lines.map((l) => `- ${l.n}. ${l.name} to ${l.whom}${written(l.at) || ", just now"}: ${withFiles(l.text, l.files)}`).join("\n")).text}\n\n${to < last ? `There are more, up to message ${last}: read on from ${to + 1}.` : `That's all: message ${last} is the last one.`}`;
     }
     private arrivals = new Map<string, () => void>();
     /** Whether that private message is read before long. */
@@ -1379,6 +1390,8 @@ export class Agora {
             }
             case "read_messages": {
                 const r = room();
+                // (what they write to each other is for the user, who's asked whether it may read that)
+                if (!r && isPrivate(args.room)) return this.deed(s, tool, args);
                 if (!r) return noRoom();
                 const log = this.log(roomKey(r.id)), last = log.last, from = typeof args.from === "number" ? Math.max(1, Math.floor(args.from)) : Math.max(1, last - PAGE + 1);
                 if (!last) return { text: "Nothing was ever said in that room. Its last_seen is 0." };
@@ -1400,7 +1413,7 @@ export class Agora {
             }
             case "send": {
                 const a = this.find(args.to), guest = a || (!text && !files.length) ? null : this.programs.write(String(args.to ?? ""), { id: me, name: this.name(me) }, text, files);
-                if (guest) { s.did.push(`Wrote to ${guest.name}: “${text}”`); return { text: `Sent. ${guest.name} is a program, and it's listening.` }; }
+                if (guest) { this.passed({ at: Date.now(), from: me, name: this.name(me), text: plain(text), files }, guest.id, guest.name); s.did.push(`Wrote to ${guest.name}: “${text}”`); return { text: `Sent. ${guest.name} is a program, and it's listening.` }; }
                 if (!a || a.id === me) return no(a ? "That's you." : `There's no assistant called "${String(args.to ?? "")}". Use people to see who's there.`);
                 if (!text && !files.length) return no("There's nothing to send in that.");
                 const to = this.awake.get(a.id), back = chat ? ` What it answers goes to the user, in their conversation with ${a.name}: it doesn't come back here.` : "";

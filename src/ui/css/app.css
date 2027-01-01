@@ -78,6 +78,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 .row.channel { height: 32px; }
 .row.channel small { color: var(--t3); }
 .stamp { border-radius: 7px; flex: none; }
+.row.letters .row-mark { color: var(--t3); } .row.letters.news .row-name { font-weight: 500; } .row.letters .unread { background: var(--press); color: var(--t2); }
 .row-mark { display: grid; place-items: center; width: 26px; flex: none; color: var(--a-text); }
 .row.added { height: 32px; } .row.added:hover .row-end { visibility: visible; } .row.added .row-name { flex: none; max-width: 75%; } .row.added .dots3 { color: var(--t3); }
 /* (a part that's being moved, by its title) */
@@ -348,6 +349,7 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
 .msg-who { display: flex; align-items: baseline; gap: 8px; line-height: 1.35; margin-bottom: 2px; }
 .msg-who time { font-size: 11.5px; color: var(--t3); }
 .msg-name { color: var(--a-text); font-size: 13.5px; }
+.msg-whom { display: inline-flex; align-items: baseline; gap: 6px; color: var(--t3); } .msg-whom .icon { align-self: center; } .msg-whom:not(:disabled):hover .msg-name { text-decoration: underline; } .msg-whom:disabled { cursor: default; }
 /* in a channel, a card each, in everybody's colour */
 .talk[data-kind="channel"] .talk-lines { gap: 11px; }
 .talk[data-kind="channel"] .msg.named .msg-main { justify-self: start; max-width: 100%; padding: 8px 14px 10px; border-radius: 4px 12px 12px 12px; background: var(--a-softer); box-shadow: inset 0 0 0 1px var(--a-soft); }

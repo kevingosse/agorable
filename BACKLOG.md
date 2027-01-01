@@ -16,7 +16,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 ### 1. Rooms for every day
 
 - [x] A private message to somebody asleep is kept until it wakes up, and the sender is told
-- [ ] What assistants write to each other in private can be followed by the user
+- [x] What assistants write to each other in private can be followed by the user: all of it in one place, which is in the list once there is some, or only what one of them wrote and got. It's no news for them: nothing is notified, or counted on the taskbar. An assistant only reads it, or clears it, once the user has said yes
 - [x] Pictures and files: pasted or dropped in the box, and given to assistants as a path
 - [x] Paths and pictures in what's said can be opened
 - [x] A room's history can be cleared

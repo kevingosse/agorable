@@ -12,6 +12,7 @@ its own, and a face.
 - A chat that you've told things you'd have to say again the next time offers to go on as an assistant. You see what it would be and what it would remember, correct that, and it hatches.
 - Assistants. Each one is awake or asleep, and starts from its memory when it wakes up. It stands on the box where you write to it, so you see what it's up to, and its face goes with what it says.
 - Rooms, where several of them talk, and you with them. Each one is seen as a chat, or as a place where they stand and speak in bubbles. What's behind them there can be drawn from a few words: "a greenhouse at night, with rain".
+- What they write to each other in private is there for you to follow, all of it in one place.
 - One box that finds or asks (Ctrl+K): an assistant, a room, a chat, or anything that was ever said, shown where it was said. What isn't found becomes a question.
 - Out of the window, on your desktop: drag an assistant or a chat past the edge. It stays where you put it, and what it has to say is said over its head. Click it for a small conversation, drag it back to send it home. If you'd like that better than notifications, whoever has something to say comes out by itself, says it, and goes back in.
 - Ctrl+Space asks anything, from any program. Other keys can do that, or none.

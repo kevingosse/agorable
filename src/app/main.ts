@@ -22,7 +22,7 @@ import { NODE } from "../core/running.ts";
 import { Terminals } from "../core/terminals.ts";
 import type { Port } from "../core/terminals.ts";
 import { PICTURE } from "../shared/pictures.ts";
-import { SPOTS } from "../shared/types.ts";
+import { SPOTS, toRead } from "../shared/types.ts";
 import type { ExtensionInfo, Spot } from "../shared/types.ts";
 import { Apart } from "./apart.ts";
 import { badge, SIZE } from "./badge.ts";
@@ -304,7 +304,7 @@ function unseen(): Tray {
 let trayWas = "";
 function dressTray(a: Agora): void {
     if (!tray) return;
-    const s = a.people().filter((p) => p.live.status !== "asleep"), asks = a.chats.list().filter((c) => c.live.ask), unread = Object.values(a.unread()).some(Boolean) || !!asks.length || s.some((p) => p.live.ask), looks = a.extensions.list().filter((x) => x.on && x.style), away = desktop?.items() ?? [], now = JSON.stringify([away.map((x) => x.label), desktop?.keys, a.settings.askKeys, s.map((p) => [p.id, p.name, p.live.line]), asks.map((c) => [c.id, c.title]), unread, looks.map((x) => x.name), a.settings.title, a.settings.owl]);
+    const s = a.people().filter((p) => p.live.status !== "asleep"), asks = a.chats.list().filter((c) => c.live.ask), unread = !!toRead(Object.entries(a.unread())) || !!asks.length || s.some((p) => p.live.ask), looks = a.extensions.list().filter((x) => x.on && x.style), away = desktop?.items() ?? [], now = JSON.stringify([away.map((x) => x.label), desktop?.keys, a.settings.askKeys, s.map((p) => [p.id, p.name, p.live.line]), asks.map((c) => [c.id, c.title]), unread, looks.map((x) => x.name), a.settings.title, a.settings.owl]);
     if (now === trayWas) return;
     trayWas = now;
     tray.setImage(owl(32, unread, a.settings.owl));
@@ -404,7 +404,7 @@ function tell(a: Agora, n: Notice, anyway = false): void {
 
 let counted = -1;
 function count(a: Agora): void {
-    const n = Object.values(a.unread()).reduce((x, y) => x + y, 0);
+    const n = toRead(Object.entries(a.unread()));
     if (n === counted) return;
     counted = n;
     if (process.platform === "win32") win?.setOverlayIcon(n ? nativeImage.createFromBitmap(badge(n), { width: SIZE, height: SIZE }) : null, n ? `${n} not read` : "");
