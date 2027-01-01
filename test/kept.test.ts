@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
+import { toRead } from "../src/shared/types.ts";
 import { agora, until } from "./help.ts";
 
 suite("kept", { concurrency: 4 }, () => {
@@ -48,7 +49,7 @@ test("a private message waits for whoever is asleep, even through a restart, and
     await until(() => first.entries("Boo").some((e) => e.tool === "send"));
     assert.ok(fs.existsSync(mail));
     assert.equal(first.lines(pip).find((l) => l.letter)?.letter, "Boo");
-    assert.deepEqual(first.a.unread(), {}, "it isn't for the user");
+    assert.equal(toRead(Object.entries(first.a.unread())), 0, "it isn't for the user");
     await first.a.close();
     await using t = await agora({ home: first.home });
     t.a.wake(pip);
