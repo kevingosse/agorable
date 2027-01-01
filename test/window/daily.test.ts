@@ -220,7 +220,7 @@ test("what's begun in the box stays there, what's unread too, and one is told ab
         await t.page.waitForSelector('.row[data-id="room:garden"] .unread:text("1")');
         await t.page.waitForSelector('.mail:has-text("A message from Obol")');
         await t.page.click(".mail button");
-        await t.page.waitForSelector('.msg.letter:has-text("wrote to it: psst")');
+        await t.page.waitForSelector('.talk .msg.named:has-text("psst")');
         const said = () => t.app.evaluate(() => (globalThis as any).said) as Promise<{ title: string; body: string }[]>;
         const told = async (...all: string[]): Promise<void> => { for (const end = Date.now() + 8000; Date.now() < end && (await said()).length < all.length;) await t.page.waitForTimeout(50); assert.deepEqual((await said()).map((n) => `${n.title}: ${n.body}`), all); };
         await t.until(() => t.entries("Obol").some((e) => e.tool === "send"));
@@ -239,8 +239,7 @@ test("what's begun in the box stays there, what's unread too, and one is told ab
         await t.page.click('.row[data-id="room:garden"]');
         await t.page.waitForSelector(".msg.it >> text=Three");
         await t.page.click('.row[data-id="room:garden"]', { button: "right" });
-        await t.page.click("text=Clear…");
-        await t.page.click(".sheet .btn:has-text('Clear')");
+        await t.page.click('.menu-item:has-text("Clear")');
         await t.page.waitForSelector(".talk >> text=Cleared");
         assert.equal(await t.page.locator(".msg.it").count(), 0);
         assert.deepEqual(t.errors, []);

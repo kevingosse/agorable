@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { harnesses } from "../src/core/harnesses.ts";
-import { chatKey } from "../src/shared/types.ts";
+import { chapterKey, chatKey } from "../src/shared/types.ts";
 import { agora, folder, until } from "./help.ts";
 import { standIn } from "./others.ts";
 
@@ -114,6 +114,31 @@ test("from its memory only, when the user wants that", async () => {
     assert.ok(heard(t, "Boo").at(-1)!.includes("And plums."));
 });
 
+test("while it's still at work, what's said to it is for the new conversation; and whoever goes back to this one goes on with it", async () => {
+    await using t = await all();
+    const boo = t.a.hatch({ name: "Boo", harness: "claude" });
+    t.a.write(boo, "!say Eggs.");
+    await until(() => said(t, boo).includes("Eggs."));
+    await t.idle(boo);
+    t.a.write(boo, "!busy 60000");
+    await until(() => t.a.live(boo).status === "working");
+    t.a.change(boo, { harness: "copilot" }, { anew: true });
+    t.a.write(boo, "!say And plums.");
+    await until(() => said(t, boo).includes("And plums."));
+    assert.ok(!said(t, boo).includes("Eggs.") && !heard(t).some((x) => x.includes(BEFORE)));
+    await t.idle(boo);
+    const plums = `${boo}/${t.a.live(boo).chapter!}`;
+    t.a.write(boo, "!busy 1500");
+    await until(() => t.a.live(boo).status === "working");
+    t.a.change(boo, { harness: "claude" }, { anew: true });
+    t.a.write(plums, "!say Pears.");
+    await until(() => t.a.awake.get(boo)?.on === "claude" && t.a.live(boo).status === "idle");
+    t.a.write(boo, "And then?\n!say So.");
+    await until(() => said(t, boo).includes("So."));
+    assert.equal(`${boo}/${t.a.live(boo).chapter!}`, plums);
+    assert.ok(["And plums.", "Pears."].every((x) => said(t, boo).includes(x) && heard(t, "Boo").at(-1)!.includes(x)));
+});
+
 test("no more of it is told than fits in half of what the model can keep in mind", async () => {
     await using t = await all();
     const boo = t.a.hatch({ name: "Boo", harness: "claude" }), room = (id: string, model: string): number | undefined => t.a.harnesses.find((h) => h.id === id)?.models.find((m) => m.id === model)?.room;
@@ -183,8 +208,42 @@ test("a chat does the same, and keeps its title", async () => {
     assert.equal(moves(t, chat).length, 2);
     t.a.write(chat, "And sugar?");
     await until(() => said(t, chat).includes("You said: And sugar?"));
-    const back = heard(t, "Cakes").at(-1)!;
+    const back = heard(t, "chat").at(-1)!;
     for (const words of ["What goes in a cake?", "And plums?"]) assert.ok(back.includes(words), words);
+});
+
+test("an earlier conversation that was with another program is told to the one that goes on with it", async () => {
+    await using t = await all();
+    const boo = t.a.hatch({ name: "Boo", harness: "claude" }), sleeps = async (): Promise<void> => { await t.idle(boo); t.a.stop(boo); await until(() => t.a.live(boo).status === "asleep"); }, now = (): string => chapterKey(boo, t.a.live(boo).chapter!);
+    t.a.write(boo, "What goes in a cake?\n!say Eggs.");
+    await until(() => said(t, boo).includes("Eggs."));
+    const cake = now();
+    await sleeps();
+    assert.equal(await t.a.handover(cake), null, "its own program just goes on with it");
+    t.a.change(boo, { harness: "codex" });
+    t.a.write(boo, "What time is it?\n!say Late.");
+    await until(() => said(t, boo).includes("Late."));
+    await sleeps();
+    assert.equal(heard(t).filter((x) => x.includes(BEFORE)).length, 0, "that's another one");
+    const { tokens } = (await t.a.handover(cake))!;
+    assert.ok(tokens > 200 && tokens < 900, String(tokens));
+    t.a.write(cake, "!say And plums.");
+    await until(() => said(t, boo).includes("And plums."));
+    assert.equal(now(), cake);
+    const [told, ...none] = heard(t).filter((x) => x.includes(BEFORE));
+    assert.ok(none.length === 0 && told!.includes("What goes in a cake?") && told!.includes("text: Eggs.") && !told!.includes("Late."));
+    // (from then on it's in a session of its own there, and not told again)
+    await sleeps();
+    assert.equal(await t.a.handover(cake), null);
+    t.a.write(cake, "!say And sugar.");
+    await until(() => said(t, boo).includes("And sugar."));
+    assert.equal(heard(t).filter((x) => x.includes(BEFORE)).length, 1);
+    // and back where it was: that has all of it, too
+    await sleeps();
+    t.a.change(boo, { harness: "claude" });
+    t.a.write(cake, "And then?\n!say So.");
+    await until(() => said(t, boo).includes("So."));
+    for (const words of ["What goes in a cake?", "And plums.", "And sugar.", "And then?", "(You were asleep, and the user has come back to this conversation"]) assert.ok(heard(t, "Boo").at(-1)!.includes(words), words);
 });
 
 test("closed before anybody has read it, it's still there the next time", async () => {
@@ -226,7 +285,7 @@ test("one whose program has ended can go on with another one, and one that doesn
 
 test("what's too long to be told is in a file, for as long as that's what it goes on with", async () => {
     await using t = await all();
-    const boo = t.a.hatch({ name: "Boo", harness: "claude" }), file = path.join(t.home, "assistants", boo, "before.txt");
+    const boo = t.a.hatch({ name: "Boo", harness: "claude" }), file = path.join(t.a.chapters.folder(boo), "before.txt");
     t.a.write(boo, "!sh node -e \"console.log('eggs'.repeat(3000))\"\n!say Eggs.");
     await until(() => said(t, boo).includes("Eggs."));
     await t.idle(boo);
@@ -249,7 +308,7 @@ test("what's too long to be told is in a file, for as long as that's what it goe
     t.a.stop(boo);
     await until(() => t.a.live(boo).status === "asleep");
     t.a.wake(boo);
-    assert.ok(!fs.existsSync(file), "it begins again from its memory");
+    assert.ok(path.dirname(file) !== t.a.chapters.folder(boo) && fs.existsSync(file), "it begins again from its memory, and that one stays as it is");
 });
 
 });

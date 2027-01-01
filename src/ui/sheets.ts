@@ -24,11 +24,11 @@ import type { Run } from "./runs.ts";
 import { undress } from "./slot.ts";
 import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, servers, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, Brought, Chat, ExtensionInfo, RoomInfo, Settings, Time } from "../shared/types.ts";
+import type { Assistant, Brought, Chapter, Chat, ExtensionInfo, RoomInfo, Settings, Time } from "../shared/types.ts";
 import { pressed, written } from "../shared/keys.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
-import { lentOf, roomKey } from "../shared/types.ts";
+import { chapterKey, lentOf, roomKey } from "../shared/types.ts";
 
 // ---------- a dialog ----------
 
@@ -289,8 +289,13 @@ export function room(r: RoomInfo | null = null): void {
         home.show(roomKey(id));
     }
 }
-export function clear(where: string, name: string): void {
-    sure(`Clear ${name}?`, `The conversation goes to the ${BIN}.`, "Clear", () => ask.clear(where));
+/** What was there before a room was cleared. */
+export function dropCleared(where: string): void {
+    sure("Delete what was cleared?", `It goes to the ${BIN}.`, "Delete", () => ask.dropCleared(where));
+}
+/** One of somebody's conversations. */
+export function dropChapter(who: string, c: Pick<Chapter, "id" | "title">): void {
+    sure("Delete this conversation?", `“${c.title}” goes to the ${BIN}. Restored from there, it's back in the list.`, "Delete", () => ask.dropChapter(chapterKey(who, c.id)));
 }
 export function dropChat(c: Chat): void {
     sure("Delete this chat?", `“${c.title}” goes to the ${BIN}.`, "Delete", () => ask.dropChat(c.id));

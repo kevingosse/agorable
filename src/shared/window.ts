@@ -40,10 +40,16 @@ export const WINDOW: Record<string, Way> = {
     changeChat: { by: "change" },
     dropChat: { by: "remove" },
     draft: { by: "hatch", tells: true },
+    // the conversations of somebody
+    chaptersOf: { by: "look_up", tells: true },
+    renameChapter: { by: "change" },
+    dropChapter: { by: "remove" },
     // what's said
     write: { only: "Those are the user's words. An assistant has its own: say, send." },
     speak: { only: "Those are the user's words. An assistant has its own: post." },
     clear: { by: "remove" },
+    bringBack: { by: "change" },
+    dropCleared: { by: "remove" },
     earlier: { by: "read_messages", tells: true },
     search: { by: "search", tells: true },
     part: { by: "search", tells: true },

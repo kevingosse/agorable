@@ -8,10 +8,14 @@
 import * as fs from "node:fs/promises";
 import { around, has, query } from "../shared/find.ts";
 import type { Query } from "../shared/find.ts";
+import { whoseIs } from "../shared/types.ts";
 import type { Assistant, Hit, Line } from "../shared/types.ts";
 
 const PIECE = 256 * 1024;
-export interface Place { where: string; file: string }
+/** How many files are open at once: there may be thousands of conversations. */
+const OPEN = 24;
+/** only: which of what's in there counts. */
+export interface Place { where: string; file: string; only?: (l: Line) => boolean }
 export interface Looking {
     many: number;
     /** Only what was said before that. */
@@ -25,7 +29,7 @@ export interface Looking {
 /** (what Agorable notes on the side isn't something that was said, but for what others wrote) */
 const said = (l: Line, letters: boolean): boolean => !!l.text && (l.from !== "app" || letters && !!l.letter);
 
-async function inside({ where, file }: Place, q: Query, { many, before = Infinity, over = () => false, reader = where }: Looking): Promise<Hit[]> {
+async function inside({ where, file, only = () => true }: Place, q: Query, { many, before = Infinity, over = () => false, reader = whoseIs(where) }: Looking): Promise<Hit[]> {
     const fd = await fs.open(file).catch(() => null), hits: Hit[] = [];
     if (!fd) return hits;
     try {
@@ -45,7 +49,7 @@ async function inside({ where, file }: Place, q: Query, { many, before = Infinit
                 if (!q.quick.test(line)) continue;
                 let l: Line;
                 try { l = JSON.parse(line) as Line; } catch { continue; }
-                if (l.at >= before || !said(l, reader === where) || !has(q, l.text)) continue;
+                if (l.at >= before || !said(l, reader === whoseIs(where)) || !only(l) || !has(q, l.text)) continue;
                 hits.push({ where, pos: from + at, at: l.at, from: l.from, ...(l.n ? { n: l.n } : {}), ...(l.letter ? { name: l.letter } : l.name ? { name: l.name } : {}), text: around(q, l.text) });
             }
         }
@@ -56,7 +60,8 @@ async function inside({ where, file }: Place, q: Query, { many, before = Infinit
 export async function find(places: Place[], text: string, o: Looking): Promise<Hit[]> {
     const q = query(text);
     if (!q) return [];
-    const all = (await Promise.all(places.map((p) => inside(p, q, o)))).flat();
+    const all: Hit[] = [], left = places.values();
+    await Promise.all(Array.from({ length: OPEN }, async () => { for (const p of left) all.push(...await inside(p, q, o)); }));
     return all.sort((a, b) => b.at - a.at).slice(0, o.many);
 }
 

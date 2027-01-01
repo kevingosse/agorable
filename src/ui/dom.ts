@@ -226,7 +226,7 @@ export function menu(items: Items, where: Where): void {
         if (!it) return null;
         if (it === "-") return h("hr");
         if ("title" in it) return h("div.menu-title", it.title);
-        return h("button.menu-item", { role: "menuitem", title: it.tip, class: `${it.danger ? "danger" : ""}${it.check ? " on" : ""}`, onclick: () => { closeMenus(); it.act?.(); } },
+        return h("button.menu-item", { ...(it.check === undefined ? { role: "menuitem" } : { role: "menuitemradio", "aria-checked": String(it.check) }), title: it.tip, class: `${it.danger ? "danger" : ""}${it.check ? " on" : ""}`, onclick: () => { closeMenus(); it.act?.(); } },
             h("span.menu-mark", it.face ?? (it.check !== undefined ? (it.check ? icon("check", 14) : "") : it.icon ? icon(it.icon, 15) : "")),
             h("span.menu-label", it.label), it.note ? h("small", it.note) : null, it.hint ? h("kbd", it.hint) : it.more ? h("span.menu-mark", icon("right", 12)) : null);
     })), where);

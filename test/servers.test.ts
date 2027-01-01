@@ -19,6 +19,7 @@ import { pace } from "../src/core/session.ts";
 import { forNow } from "../src/core/sources.ts";
 import { TOOLS as OURS } from "../src/core/tools.ts";
 import { joined } from "../src/shared/mcp.ts";
+import { chapterKey } from "../src/shared/types.ts";
 import type { McpInfo, McpServer } from "../src/shared/types.ts";
 import { crashing } from "./crashing.ts";
 import { agora, folder, inFiles, until } from "./help.ts";
@@ -793,7 +794,7 @@ test("nothing that a folder brings is started before it can be trusted, whatever
     await until(() => !t.a.awake.has(boo));
     t.a.write(boo, `${hi}two`);
     await says(t, boo, "two");
-    assert.equal(t.lines(boo).filter((l) => l.asked).length, 1, "and it's only asked once");
+    assert.deepEqual(t.a.chapters.ids(boo).map((c) => t.a.log(chapterKey(boo, c)).lines.filter((l) => l.asked).length), [1, 0], "and it's only asked once");
     // (no: then it isn't started there at all)
     const far = folder();
     brings(far, "its");

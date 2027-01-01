@@ -74,6 +74,6 @@ test("what's written to a name goes to whoever has it now", async () => {
     t.a.write(pip, '!tool send {"to":"Milo","text":"The surprise for Boo is at eight."}\n!post Garden 0 Only for the garden.');
     await until(() => t.lines(`room:${second}`).some((l) => /Only for the garden/.test(l.text)) || t.lines(`room:${garden}`).some((l) => /Only for the garden/.test(l.text)));
     await t.idle(pip);
-    assert.deepEqual([milo, first].map((id) => t.lines(id).filter((l) => /surprise/.test(l.text)).length), [1, 0]);
+    assert.deepEqual([milo, first].map((id) => t.a.live(id).letters), [["Pip"], undefined]);
     assert.deepEqual([second, garden].map((id) => t.lines(`room:${id}`).filter((l) => /Only for/.test(l.text)).length), [1, 0]);
 });

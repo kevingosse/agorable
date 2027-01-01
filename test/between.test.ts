@@ -26,8 +26,8 @@ test("all that they write to each other is there to be read, whoever it's from",
     assert.deepEqual(ours(t), [[1, "Boo", "Pip", "**Flour**, please"], [2, "Boo", "Kit", "Are you there?"]]);
     const [first] = t.lines(BETWEEN);
     assert.deepEqual([first!.from, first!.to, first!.files], [boo, pip, [file]]);
-    // (the one who got it has it too, as before)
-    assert.deepEqual(t.lines(pip).filter((l) => l.letter).map((l) => [l.letter, l.text]), [["Boo", "**Flour**, please"]]);
+    // (the one who got it is asleep: it's in the conversation in which it reads that)
+    assert.deepEqual([t.lines(pip), t.a.live(pip).letters], [[], ["Boo"]]);
     // a chat, and another program
     const chat = chatKey(t.a.begins('!tool send {"to":"Boo","text":"Six people on Saturday"}'));
     await until(() => ours(t).length === 3);
@@ -58,12 +58,14 @@ test("cleared, it begins again, and everybody keeps what they got", async () => 
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" });
     for (const text of ["one", "two"]) t.a.post(pip, { from: boo, name: "Boo", text });
-    await t.a.clear(BETWEEN);
+    t.a.clear(BETWEEN);
     assert.deepEqual([t.lines(BETWEEN).filter((l) => l.n), t.a.unread()], [[], {}]);
-    assert.ok(fs.readdirSync(path.join(t.home, "gone")).some((f) => f.startsWith("between-")), "it can still be found");
     t.a.post(pip, { from: boo, name: "Boo", text: "three" });
     assert.deepEqual(ours(t).filter(([n]) => n), [[3, "Boo", "Pip", "three"]]);
-    assert.deepEqual(t.lines(pip).filter((l) => l.letter).map((l) => l.text), ["one", "two", "three"]);
+    t.a.wake(pip);
+    assert.deepEqual([t.lines(pip).map((l) => l.letter ? l.text : l.turn), t.a.live(pip).letters], [["one", "two", "three", "up"], undefined]);
+    t.a.bringBack(BETWEEN);
+    assert.deepEqual(ours(t).map(([, , , text]) => text), ["one", "two", "three"]);
 });
 
 test("they aren't told that the user can follow it, and none of them gets at it", async () => {
@@ -98,6 +100,8 @@ test("looking everywhere finds it once: where it arrived", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" });
     t.a.post(pip, { from: boo, name: "Boo", text: "The tulips are blue" });
+    assert.deepEqual((await t.a.search("tulips")).map((h) => h.where), [BETWEEN], "nobody has read it yet");
+    t.a.wake(pip);
     assert.deepEqual((await t.a.search("tulips")).map((h) => h.where), [pip]);
     assert.deepEqual((await t.a.search("tulips", { where: BETWEEN })).map((h) => [h.where, h.from, h.name]), [[BETWEEN, boo, "Boo"]]);
 });

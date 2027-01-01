@@ -20,9 +20,10 @@ import { addNotes, filesIn, INDEX, Memory, pointTo, sweep } from "./memory.ts";
 import { partOf } from "../shared/parts.ts";
 import { checks, comesTo, exactly, isLocal, LOCAL, LOCALS, modelIn, usualOf, worksFor } from "../shared/runs.ts";
 import type { Runs, Used } from "../shared/runs.ts";
-import { AHEAD, BETWEEN, chatKey, isNews, lentOf, roomKey } from "../shared/types.ts";
+import { AHEAD, BETWEEN, chapterKey, chatKey, isNews, isSaid, lentOf, roomKey, whoseIs } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
-import type { Answer, Assistant, Brought, Draft, Found, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, McpInfo, McpServer, McpThere, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chapter, Draft, Found, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, McpInfo, McpServer, McpThere, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
+import { ASKED, Chapters, FOUND, NAMED } from "./chapters.ts";
 import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
@@ -55,10 +56,14 @@ import type { Hello, Terminals } from "./terminals.ts";
 import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
 import { Waiting } from "./waiting.ts";
 import type { Waits } from "./waiting.ts";
-import { cutShort, frame, frameRoom, instructions, newCode, notice, onTime, refused, REST, toDo, waited, what, withFiles, written } from "./words.ts";
+import { AWAY, cameBack, cutShort, frame, frameRoom, instructions, newCode, notice, onTime, refused, REST, toDo, waited, what, withFiles, written } from "./words.ts";
 
+/** What somebody else has written to it, as it's shown in its own conversation. */
+const letter = ({ at, name, text, files }: Mail): Line => ({ at, from: "app", letter: name, text, ...(files?.length ? { files } : {}) });
 const ASLEEP: Session["live"] = { status: "asleep", line: "Asleep", did: [], ask: null, waiting: [], stuck: false, behind: [], since: null, context: null, needs: null, terminal: false };
 const SHOWN = 200, PAGE = 20, MISSED = 10, LATE = 5 * 60_000;
+/** How long one may take to write down what matters when the user is waiting for it somewhere else. */
+const PUTS = 3 * 60_000;
 /** After how long one whose program has ended counts as fallen. */
 const FALLEN = 10_000;
 
@@ -74,6 +79,8 @@ const late = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, m
 
 const no = (text: string): Result => ({ text, failed: true });
 const isChat = (where: string): boolean => where.startsWith("chat:");
+/** Where what was cleared then is, next to what's said now. */
+const besides = (file: string, at: number): string => `${file.replace(/\.jsonl$/, "")}-${at}.jsonl`;
 /** What tells a program to have its settings and its sign-in in another folder than the usual one. */
 const elsewhere = (h: Pick<HarnessInfo, "config">, folder: string | null): Record<string, string> => (folder && h.config ? { [h.config]: folder } : {});
 /** Whether it runs on one of those programs, or on a model from one of those places. (For a model like that, its program only does the
@@ -119,6 +126,8 @@ export class Agora {
     readonly extensions: Extensions;
     private readonly list: List;
     readonly chats: Chats;
+    /** The conversations of each assistant. */
+    readonly chapters: Chapters;
     readonly sources: Sources;
     readonly servers: Servers;
     private models: Models;
@@ -156,11 +165,14 @@ export class Agora {
         this.kept = this.home.settings();
         this.done = this.home.done();
         for (const a of this.home.assistants()) this.all.set(a.id, a);
+        this.chapters = new Chapters((id) => this.home.chaptersOf(id));
+        const made = [...this.all.keys()].flatMap((id) => { try { return this.chapters.settle(id).map((c) => ({ id, c })); } catch (err) { console.error(err); return []; } });
         for (const r of this.home.rooms()) this.rooms.set(r.id, { ...r, members: r.members.filter((m) => this.all.has(m)) });
         this.models = new Models({ home: this.home, env: (h) => this.startedWith(h), lost: (h) => !!this.lost(h), runner: (id) => (this.found.some((f) => f.id === id && f.used && f.version !== null) ? this.runners.find((h) => h.info.id === id) : undefined), news: (id) => this.hasNow(id) });
         this.chats = new Chats(this);
         this.outside = Object.fromEntries(Object.entries(this.home.out()).filter(([who]) => this.isHere(who)));
         this.seen = this.home.seen() ?? Object.fromEntries([...this.all.keys(), ...[...this.rooms.keys()].map(roomKey)].map((w) => [w, this.log(w).lines.at(-1)?.at ?? 0]));
+        for (const { id, c } of made) this.unreadIn(id, c, this.seen[id] ?? 0);
         const keys = o.keys ?? forNow();
         this.sources = new Sources({ added: () => this.kept.sources, used: () => this.kept.providers, room: () => this.kept.room, keys, can: () => this.found.flatMap((f) => { const asks = f.version === null ? undefined : this.o.harnesses.find((h) => h.info.id === f.id)?.asks; return asks ? [{ id: f.id, asks }] : []; }) });
         this.servers = new Servers({
@@ -224,13 +236,14 @@ export class Agora {
         }
         await this.o.terminals.drop(() => false);
         for (const [id, { left, ...up }] of Object.entries(before)) if (this.all.has(id) && !this.awake.has(id)) {
-            if (this.get(id).resumes) this.fell.set(id, up);
+            // (the user had gone on to another one of its conversations, and it was only to put this one away)
+            if (this.get(id).resumes && (up.chapter ?? this.chapters.now(id)) === this.chapters.now(id)) this.fell.set(id, { ...up, chapter: this.chapters.now(id) });
             if (left) this.waits.add(id, left.map((l) => ({ ...l, proof: l.text, at: Date.now(), direct: true })));
         }
         for (const a of this.all.values()) {
             if (this.awake.has(a.id)) continue;
             const was = this.fell.get(a.id);
-            if (was && !was.down && (was.talk || !a.always)) this.rise(a.id, { was }); else if (a.always) this.rise(a.id, { begin: true });
+            if (was && !was.down && (was.talk || !a.always)) this.rise(a.id, { was }); else if (!was && before[a.id] && this.owes(a.id)) this.back(a.id); else if (a.always) this.rise(a.id, { begin: true });
             if (!this.awake.has(a.id)) this.unheard(a.id, "is asleep");
         }
         this.chats.start(before);
@@ -716,10 +729,19 @@ export class Agora {
     /** What the user has said, and that hasn't been read yet. */
     readonly waits: Waiting;
     /** Something from them, for an assistant or for a chat. If it's asleep, it's there when it wakes up. */
-    gives(who: string, { pasted = [], ...what }: Omit<Waits, "at" | "proof"> & { proof?: string }): void {
-        const w: Waits = { at: Date.now(), proof: what.text, ...what, ...(pasted.length ? { pasted } : {}) };
+    gives(who: string, { pasted = [], ...what }: Omit<Waits, "at" | "proof" | "chapter"> & { proof?: string }): void {
+        const s = this.awake.get(who), chapter = what.room !== undefined || isChat(who) ? undefined : this.chapters.now(who);
+        const w: Waits = { at: Date.now(), proof: what.text, ...what, ...(chapter === undefined ? {} : { chapter }), ...(pasted.length ? { pasted } : {}) };
         this.waits.add(who, [w]);
-        this.awake.get(who)?.deliver({ ...w, how: "type" });
+        // (while it puts another one away, it has to wait)
+        if (s && (chapter === undefined || s.who.chapter === chapter)) s.deliver({ ...w, text: this.backs(s, w), how: "type" });
+    }
+    /** Whoever the user comes back to knows how long that has been. (A command of its program's own stays as it is) */
+    private backs(s: Session, w: Waits, text = w.text): string {
+        const { slept } = s;
+        if (slept === null || !w.direct || /^[!/]/.test(text)) return text;
+        s.slept = null;
+        return cameBack(text, slept);
     }
     // (what was read lately, in case nothing comes of it: nobody's signed in, or nothing runs its model)
     private lately = { said: new Map<string, Waits>(), mail: new Map<string, Mail>() };
@@ -743,7 +765,7 @@ export class Agora {
         if (back.length) { const all = this.home.mail(who); this.home.saveMail(who, [...back.filter((m) => !all.some((x) => x.id === m.id)), ...all]); }
     }
     /** What has waited for it is given to one that has just begun. */
-    hands(who: string, s: Session): void { for (const w of this.waits.of(who)) if (!s.knows(w.id)) s.deliver({ ...w, text: waited(w.text, w.at), how: "type" }); }
+    hands(who: string, s: Session): void { for (const w of this.waits.in(who, s.who.chapter)) if (!s.knows(w.id)) s.deliver({ ...w, text: this.backs(s, w, waited(w.text, w.at)), how: "type" }); }
 
     /** Those who aren't awake although nobody put them to sleep: their program has ended, or couldn't start. Once they're awake again
      *  they go on where they were. at: when that was, if it was since Agorable is there. */
@@ -816,8 +838,10 @@ export class Agora {
     roomNamed(x: unknown, among = this.allRooms()): RoomInfo | null { return called(String(x ?? "").trim().replace(/^#/, ""), among); }
     snapshotRoom(id: string): RoomInfo | null { return this.rooms.get(id) ?? null; }
     live(id: string): Live {
-        const s = this.awake.get(id), k = this.choice(id);
-        return { ...(s?.live ?? { ...ASLEEP, waiting: this.waits.of(id).map((w) => w.id) }), ...(k ? this.runs(k, s) : { model: null, effort: null, permissions: this.kept.permissions }) };
+        const s = this.awake.get(id), k = this.choice(id), chapter = this.all.has(id) ? this.chapters.now(id) : undefined, waiting = (): string[] => this.waits.in(id, chapter).map((w) => w.id), letters = s || !chapter ? [] : this.home.mail(id).flatMap((m) => (m.late ? m.name : []));
+        // (one that still has to put another conversation away is only about to be here)
+        const now: Session["live"] = !s ? { ...ASLEEP, waiting: waiting() } : s.who.chapter === chapter ? s.live : { ...s.live, ...(s.live.ask ? {} : { status: "starting", line: "Puts the other conversation away", did: [] }), waiting: waiting(), stuck: false, context: null };
+        return { ...now, ...(chapter === undefined ? {} : { chapter }), ...(letters.length ? { letters } : {}), ...(k ? this.runs(k, s) : { model: null, effort: null, permissions: this.kept.permissions }) };
     }
     /** What was chosen for somebody, or for a chat. */
     private choice(id: string): Assistant | Runs | null { return isChat(id) ? this.chats.choice(id) : this.all.get(id) ?? null; }
@@ -872,8 +896,9 @@ export class Agora {
     private changed(id: string): void {
         this.noteUp();
         if (isChat(id)) return this.chats.changed(id.slice(5));
-        const a = this.all.get(id);
+        const a = this.all.get(id), s = this.awake.get(id);
         if (!a) return;
+        if (s && !s.working) this.keepsUp(s);
         const assistant = { ...a, live: this.live(id) }, now = JSON.stringify(assistant);
         if (this.told.get(id) === now) return;
         this.told.set(id, now);
@@ -992,9 +1017,9 @@ export class Agora {
     private async happened(where: string, { harness, talk, config, cwd, at }: From): Promise<Past[]> {
         const h = this.runners.find((h) => h.info.id === harness), its = talk && h?.past ? await h.past(talk, { cwd, env: this.startedWith(h.info, config && !fs.existsSync(config) ? undefined : config) }).catch((err) => { console.error(err); return null; }) : null;
         if (its?.length) return its;
-        // (what it hasn't read yet isn't part of that, and what an assistant said before it woke up isn't either)
-        const log = this.log(where), waits = new Set(this.waits.of(where).map((w) => w.id)), lines = log.page(log.size, 2000, true).lines.filter((l) => l.at <= at && !(l.id && waits.has(l.id)));
-        return fromLog(lines.slice(lines.findLastIndex((l) => l.turn === "up") + 1), isChat(where) ? "it" : where);
+        // (what it hasn't read yet isn't part of that)
+        const log = this.log(where), who = whoseIs(where), waits = new Set(this.waits.of(who).map((w) => w.id)), lines = log.page(log.size, 2000, true).lines.filter((l) => l.at <= at && !(l.id && waits.has(l.id)));
+        return fromLog(lines, isChat(where) ? "it" : who);
     }
     /** How much of that whoever goes on with it is told at most, in bytes: no more than half of what its model can keep in mind. size: of
      *  what it gets along with it. per: how many of those make a token there. */
@@ -1003,21 +1028,42 @@ export class Agora {
         const room = (lent ? this.sources.all().find((s) => s.id === lent.source)?.models.find((m) => m.id === lent.id) : modelIn(this.setUp(k)?.models ?? [], is?.id ?? model))?.room ?? (/gemini/i.test(its) ? 1_000_000 : 200_000);
         return { most: Math.max(4000, Math.min(room * per / 2, takes && !takes.parts ? takes.most - size : Infinity) - 2000), each: takes?.parts ? takes.most : undefined, per };
     }
+    /** All that happened in there while it was on another program, for the one that goes on with it. */
+    private beforeOf(where: string): string { return path.join(path.dirname(this.fileOf(where)), "before.txt"); }
     /** What whoever goes on with it is told. All that's missing there is in a file. */
     private async brings(where: string, from: From, on: Pick<Runs, "harness" | "model">, size: number): Promise<string[]> {
-        const all = await this.happened(where, from), code = newCode(), { most, each } = this.takes(on, size), t = retold(all, code, { most }), file = this.home.beforeOf(where);
+        const all = await this.happened(where, from), code = newCode(), { most, each } = this.takes(on, size), t = retold(all, code, { most }), file = this.beforeOf(where);
         if (!all.length) return [];
         // (what was in there when it came to that program is still part of it)
         if (t.cut || t.left) write(file, [all.some((p) => p.told) ? read(file)?.trim() : "", ...retold(all.filter((p) => !p.told), code, { whole: true }).parts].filter(Boolean).join("\n"));
         return handed(t, code, { each, file, behind: from.behind, same: from.harness === on.harness });
     }
     /** What that would be, before the user decides. Null: nothing was said yet, or it goes on as it is. */
-    async handover(id: string, to: Partial<Pick<Runs, "harness" | "model">>): Promise<Handover | null> {
-        const now = this.choice(id), s = this.awake.get(id), up = s?.up ?? (isChat(id) ? this.chats.up(id.slice(5)) : this.fell.get(id)), on = { harness: to.harness ?? now?.harness ?? "", model: to.model ?? "default" };
-        const from = up && goingOn(up, on.harness).from, all = from ? await this.happened(id, from) : [], code = newCode();
+    async handover(where: string, to: Partial<Pick<Runs, "harness" | "model">> = {}): Promise<Handover | null> {
+        const id = whoseIs(where), now = this.choice(id), on = { harness: to.harness ?? now?.harness ?? "", model: to.model ?? "default" }, up = this.upOf(where);
+        const from = up && goingOn(up, on.harness).from, all = from ? await this.happened(where, from) : [], code = newCode();
         if (!from || !all.length) return null;
-        const { most, each, per } = this.takes(on), t = retold(all, code, { most }), size = Buffer.byteLength(handed(t, code, { each, file: this.home.beforeOf(id) }).join(""));
-        return { tokens: Math.round(size / per), left: t.left, behind: (from.behind ?? []).filter(Boolean), busy: !!s?.working };
+        const { most, each, per } = this.takes(on), t = retold(all, code, { most }), size = Buffer.byteLength(handed(t, code, { each, file: this.beforeOf(where) }).join(""));
+        return { tokens: Math.round(size / per), left: t.left, behind: (from.behind ?? []).filter(Boolean), busy: !!up?.busy };
+    }
+    /** Where somebody was in there. Null: nobody has read anything in it yet, or the next thing that's said begins another one. */
+    private upOf(where: string): Up & { at?: number } | null {
+        const id = whoseIs(where), s = this.awake.get(id), fell = this.fell.get(id);
+        if (isChat(id)) return s?.up ?? this.chats.up(id.slice(5));
+        const { chapter } = this.at(where);
+        return s?.who.chapter === chapter ? s.up : fell?.chapter === chapter ? fell : where === id ? null : this.upIn(id, chapter);
+    }
+    /** The same for one that it isn't in any more. When nobody knows what its program calls it, there's still what was said. */
+    private upIn(id: string, chapter: string): Up | null {
+        const { woke, up } = this.chapters.get(id, chapter), on = this.get(id).harness, cwd = this.get(id).folder ?? this.home.folderOf(id);
+        return !woke ? null : up && (up.talk || up.from) ? { ...up, chapter } : this.retells({ on, talk: null, cwd, chapter, busy: false });
+    }
+    /** For one that its program can't go on with by itself: it's told what happened there, as far as anybody knows. */
+    private retells({ on, talk, config, cwd = "", from, ...up }: Up): Up { return { ...up, on, cwd, talk: null, from: { harness: on ?? "", talk: from ? null : talk, ...(config === undefined ? {} : { config }), cwd, at: Date.now() } }; }
+    /** What's needed to go on with it is kept, for as long as it's there. */
+    private keepsUp(s: Session): void {
+        const { id, chapter } = s.who, { on, talk, config, cwd, from } = s.up, { context } = s.live;
+        if (chapter !== undefined && talk) this.chapters.keep(id, chapter, { up: { on, talk, config, cwd, ...(from ? { from } : {}), busy: false }, ...(context ? { context } : {}) });
     }
 
     /** It leaves, and its folder goes where it can still be found. */
@@ -1030,13 +1076,21 @@ export class Agora {
         this.home.forget(id);
         this.written.forget(id);
         this.setTimes({ ...this.get(id), times: [] }, this.get(id).times);
-        this.all.delete(id);
         this.forget(id);
+        this.all.delete(id);
+        this.chapters.forget(id);
         this.told.delete(id);
         this.tell({ type: "assistant-gone", id });
     }
     /** That conversation isn't there any more. */
-    forget(where: string): void { this.logs.delete(where); delete this.seen[where]; this.waits.over(where); this.fell.delete(where); this.callBack(where); }
+    forget(where: string): void {
+        const dir = this.all.has(where) ? this.home.folderOf(where) : null;
+        for (const file of [...this.logs.keys()]) if (dir ? within(file, dir) : file === this.fileOf(where)) this.logs.delete(file);
+        for (const w of Object.keys(this.seen)) if (w === where || w.startsWith(`${where}/`)) delete this.seen[w];
+        this.waits.over(where);
+        this.fell.delete(where);
+        this.callBack(where);
+    }
     /** Puts something where it can still be found. */
     async discard(what: string): Promise<void> {
         const away = this.o.discard ?? ((what: string): void => { const to = path.join(this.home.root, "gone"); fs.mkdirSync(to, { recursive: true }); fs.renameSync(what, path.join(to, `${path.basename(what)}-${Date.now()}`)); });
@@ -1155,15 +1209,25 @@ export class Agora {
     // ---------- what's said ----------
 
     log(where: string): Log {
-        let l = this.logs.get(where);
-        if (!l) this.logs.set(where, l = new Log(this.fileOf(where)));
+        const file = this.fileOf(where);
+        let l = this.logs.get(file);
+        if (!l) this.logs.set(file, l = new Log(file));
         return l;
     }
+    /** Whose conversation that is, and which of them. (By its id alone, it's the one that an assistant is in) */
+    private at(where: string): { id: string; chapter: string } {
+        const id = whoseIs(where), chapter = where === id ? this.chapters.now(id) : where.slice(id.length + 1);
+        if (where !== id && !this.chapters.has(id, chapter)) throw new Error("That conversation isn't there any more.");
+        return { id, chapter };
+    }
+    /** What it's called for everybody else: that's only its id for the one that it's in. */
+    private called(where: string): string { const id = whoseIs(where); return where !== id && this.chapters.now(id) === where.slice(id.length + 1) ? id : where; }
     add(where: string, line: Line): Line {
-        const log = this.log(where), was = log.wrong;
+        const log = this.log(where), was = log.wrong, as = this.called(where);
         log.add(line);
-        this.tell({ type: "line", where, line });
-        if (log.wrong && !was) this.tell({ type: "line", where, line: { at: Date.now(), from: "app", text: `This couldn't be written down: ${log.wrong}. It's here until Agorable is closed, and it's tried again.` } });
+        if (!where.includes(":")) { const { id, chapter } = this.at(where); if (this.chapters.said(id, chapter, line)) this.tell({ type: "chapters", who: id }); }
+        this.tell({ type: "line", where: as, line });
+        if (log.wrong && !was) this.tell({ type: "line", where: as, line: { at: Date.now(), from: "app", text: `This couldn't be written down: ${log.wrong}. It's here until Agorable is closed, and it's tried again.` } });
         return line;
     }
     /** Something to see in an assistant's own conversation, or in a chat. False: that's neither. */
@@ -1179,19 +1243,98 @@ export class Agora {
         const to = Math.max(0, l.lines.length - have);
         return l.lines.slice(Math.max(0, to - SHOWN), to);
     }
-    private fileOf(where: string): string { return where === BETWEEN ? this.home.between : where.startsWith("room:") ? path.join(this.home.roomOf(where.slice(5)), "log.jsonl") : isChat(where) ? path.join(this.home.chatOf(where.slice(5)), "talk.jsonl") : this.home.talkOf(where); }
+    private fileOf(where: string): string { return where === BETWEEN ? this.home.between : where.startsWith("room:") ? path.join(this.home.roomOf(where.slice(5)), "log.jsonl") : isChat(where) ? path.join(this.home.chatOf(where.slice(5)), "talk.jsonl") : this.chapters.file(this.at(where).id, this.at(where).chapter); }
+
+    // ---------- the conversations of an assistant ----------
+
+    /** All of them, the last one first. */
+    chaptersOf(id: string): Promise<Chapter[]> { return this.chapters.list(this.get(id).id); }
+    /** What the user calls one. */
+    renameChapter(where: string, title: string): void {
+        const { id, chapter } = this.at(where);
+        if (title.trim() && this.chapters.keep(id, chapter, { title: title.trim(), worth: NAMED })) this.tell({ type: "chapters", who: id });
+    }
+    /** One of them goes where it can still be found. (By an assistant's id alone: all of them) */
+    async dropChapter(where: string): Promise<void> {
+        const id = this.get(whoseIs(where)).id, one = where === id ? null : this.at(where).chapter, folder = one === null ? this.home.chaptersOf(id) : this.chapters.folder(id, one), goes = (c?: string): boolean => c !== undefined && (one === null || c === one), here = goes(this.chapters.now(id)), s = this.awake.get(id);
+        this.waits.over(id, this.waits.of(id).filter((w) => goes(w.chapter)).map((w) => w.id));
+        if (s && goes(s.who.chapter)) { s.stop(); for (let left = 80; left && this.awake.get(id) === s; left--) await wait(50); }
+        if (goes(this.fell.get(id)?.chapter)) this.fell.delete(id);
+        for (const file of [...this.logs.keys()]) if (within(file, folder)) this.logs.delete(file);
+        for (const w of Object.keys(this.seen)) if (w === id ? here : one === null ? whoseIs(w) === id : w === where) delete this.seen[w];
+        this.home.saveSeen(this.seen);
+        if (fs.existsSync(folder)) await this.discard(folder);
+        if (one === null) this.chapters.forget(id); else this.chapters.drop(id, one);
+        if (here && !this.awake.has(id)) this.isIn(id);
+        this.tell({ type: "chapters", who: id });
+        this.changed(id);
+    }
+    /** It's in that one from now on. */
+    private enters(id: string, chapter: string): void {
+        const was = this.chapters.now(id), where = chapterKey(id, chapter);
+        if (was === chapter) return;
+        const { [id]: seen = 0, [where]: its = Date.now() - 1, ...others } = this.seen;
+        this.seen = { ...others, [id]: its };
+        this.chapters.goTo(id, chapter);
+        this.unreadIn(id, was, seen);
+        this.home.saveSeen(this.seen);
+        this.isIn(id);
+    }
+    private isIn(id: string): void { this.tell({ type: "chapter", who: id, chapter: this.chapters.now(id), lines: this.log(id).lines.slice(-SHOWN), unread: Object.fromEntries(Object.entries(this.unread()).filter(([w]) => whoseIs(w) === id)) }); }
+    /** It isn't in that one any more, and what the user hasn't read there is still unread. seen: until when they have. */
+    private unreadIn(id: string, chapter: string, seen: number): void {
+        const where = chapterKey(id, chapter);
+        if (chapter !== this.chapters.now(id) && this.chapters.get(id, chapter).at > seen && this.log(where).lines.some((l) => l.at > seen && isNews(id, l))) this.seen[where] = seen;
+    }
+    /** Goes on in one of them, or in the next one. say: what the user has to say there. Whoever's awake in another one puts that away first. */
+    private takesUp(id: string, chapter: string | null, say: () => void): void {
+        // (one that has just woken up with nothing to do yet is in a new one already)
+        const s = this.awake.get(id), now = this.chapters.now(id), to = chapter ?? (s?.who.chapter === now && !this.chapters.get(id).title ? now : this.chapters.next(id)), fell = this.fell.get(id);
+        this.enters(id, to);
+        if (!s) this.back(id, say, fell?.chapter === to ? fell : undefined);
+        else if (s.who.chapter !== to) { say(); this.putsAway(s); this.changed(id); }
+        else { s.remains(); say(); }
+    }
+    /** It wakes up in the one that it's in: where it was, and when nobody has been awake there yet, with its memory. */
+    private back(id: string, say: () => void = () => {}, was: Up & { at?: number } | null = this.upIn(id, this.chapters.now(id))): void {
+        const { woke, at } = this.chapters.get(id);
+        this.rise(id, { say, was, ...(woke && was?.at === undefined ? { since: at } : {}) });
+    }
+    /** Whether the user has said something in there that it hasn't read. */
+    private owes(id: string): boolean { return this.waits.of(id).some((w) => w.direct && w.chapter === this.chapters.now(id)); }
+    /** It writes down what matters, and ends. (With nothing said in it yet, there's nothing to write) */
+    private putsAway(s: Session): void {
+        const f = notice(AWAY);
+        setTimeout(() => { if (this.awake.get(s.who.id) === s && s.who.chapter !== this.chapters.now(s.who.id)) s.stop(); }, PUTS).unref();
+        if (!s.turns && !s.working) s.stop(); else s.parts({ id: `note:${f.code}`, text: f.text, how: "push", proof: f.code });
+    }
+    /** What was said last with somebody, in whichever of their conversations. most: of how many of those. */
+    lastOf(id: string, many: number, is: (l: Line) => boolean = isSaid, most = Infinity): Line[] {
+        const out: Line[] = [];
+        for (const chapter of this.chapters.ids(id).reverse().slice(0, most)) {
+            const log = this.log(chapterKey(id, chapter));
+            while (log.lines.filter(is).length < many && log.earlier()) { /* further back */ }
+            out.push(...log.lines.filter(is).slice(-many));
+            if (out.length >= many) break;
+        }
+        return out.sort((a, b) => a.at - b.at).slice(-many);
+    }
 
     // ---------- finding it again ----------
 
     private looked = 0;
     /** What was said with those words in it, what was said last first: everywhere, or in one conversation. */
     search(text: string, { where, before }: { where?: string; before?: number } = {}): Promise<Hit[]> {
-        // (for what's in the box now: whatever was looked for before that is dropped)
-        const mine = ++this.looked;
-        return find(this.places(where ? [where] : null), text, { many: 30, ...(before ? { before } : {}), over: () => this.looked !== mine });
+        // (for what's in the box now: whatever was looked for before that is dropped. And what one of them has written to somebody who's asleep
+        // isn't in any of their conversations yet)
+        const mine = ++this.looked, late = new Set(where ? [] : [...this.all.keys()].flatMap((id) => this.home.mail(id).flatMap((m) => (m.late ? `${m.at} ${id}` : []))));
+        return find([...this.places(where ? [where] : null), ...(late.size ? [{ where: BETWEEN, file: this.fileOf(BETWEEN), only: (l: Line) => late.has(`${l.at} ${l.to}`) }] : [])], text, { many: 30, ...(before ? { before } : {}), over: () => this.looked !== mine });
     }
     places(only: string[] | null = null): Place[] {
-        return (only ?? [...this.all.keys(), ...[...this.rooms.keys()].map(roomKey), ...this.chats.keys()]).map((where) => ({ where, file: this.fileOf(where) }));
+        return (only ?? [...this.all.keys(), ...[...this.rooms.keys()].map(roomKey), ...this.chats.keys()]).flatMap((at) => {
+            const id = whoseIs(at);
+            return this.all.has(id) ? this.chapters.ids(id).map((c) => ({ where: this.called(chapterKey(id, c)), file: this.chapters.file(id, c) })) : [{ where: at, file: this.fileOf(at) }];
+        });
     }
     /** What was said around a place in there: some of what comes before, and what follows. Or only one of both, to go on. */
     part(where: string, at: number, way: "around" | "before" | "after" = "around"): Part {
@@ -1201,13 +1344,13 @@ export class Agora {
     private knows: { at: number; all: Known[] } | null = null;
     /** Whose job that sounds like, if it's clearly somebody's. */
     suits(text: string): string | null {
-        if (!this.knows || Date.now() - this.knows.at > 60_000) this.knows = { at: Date.now(), all: [...this.all.values()].map((a) => ({ a, told: this.log(a.id).lines.filter((l) => l.from === "you").slice(-150).map((l) => l.text), notes: this.home.notes(a.id) })) };
+        if (!this.knows || Date.now() - this.knows.at > 60_000) this.knows = { at: Date.now(), all: [...this.all.values()].map((a) => ({ a, told: this.lastOf(a.id, 150, (l) => l.from === "you", 8).map((l) => l.text), notes: this.home.notes(a.id) })) };
         return suits(text, this.knows.all.flatMap(({ a, ...x }) => { const now = this.all.get(a.id); return now ? [{ a: now, ...x }] : []; }));
     }
     /** What was found, as an assistant is told: others wrote that, so it comes between two lines with a code. */
     private tells(me: string, words: string, hits: Hit[], many: number): string {
         if (!hits.length) return `Nothing was said there with “${words}” in it. Words are looked for from their beginning, and all of them have to be in the same message: try with fewer, or others.`;
-        const where = (h: Hit): string => (h.where === me ? (isChat(me) ? "here" : "in your conversation with the user") : h.where.startsWith("room:") ? `in the room "${h.where.slice(5)}", message ${h.n}` : isChat(h.where) ? `in the user's chat ${this.name(h.where)}` : `between the user and ${this.name(h.where)}`);
+        const where = (h: Hit): string => (h.where === me ? (isChat(me) ? "here" : "in your conversation with the user") : whoseIs(h.where) === me ? "in another conversation of yours with the user" : h.where.startsWith("room:") ? `in the room "${h.where.slice(5)}", message ${h.n}` : isChat(h.where) ? `in the user's chat ${this.name(h.where)}` : `between the user and ${this.name(whoseIs(h.where))}`);
         const who = (h: Hit): string => (h.from === "you" ? "The user" : h.from === me ? "You" : h.from === "it" ? "The AI" : h.name ?? this.name(h.from));
         return `${frame(`What was said with “${words}” in it, the last first`, "those who said it", hits.map((h) => `- ${who(h)}, ${where(h)}${written(h.at) || ", just now"}: ${h.text}`).join("\n")).text}${hits.length === many ? "\nThere's more, said before that: another word would narrow it down." : ""}`;
     }
@@ -1215,30 +1358,61 @@ export class Agora {
     async findFor(me: string, words: string, only: string[] | null = null): Promise<string> { return this.tells(me, words, await find(this.places(only), words, { many: 20, reader: me }), 20); }
 
     /** The user has read what's there. */
-    read(where: string): void {
-        const at = this.log(where).lines.at(-1)?.at ?? 0;
-        if ((this.seen[where] ?? 0) >= at) return;
-        this.seen[where] = at;
+    read(at: string): void {
+        const where = this.called(at), last = this.log(where).lines.at(-1)?.at ?? 0, earlier = whoseIs(where) !== where;
+        // (of those that somebody isn't in any more, only the ones with something unread are in there)
+        if (earlier ? !(where in this.seen) : (this.seen[where] ?? 0) >= last) return;
+        if (earlier) delete this.seen[where]; else this.seen[where] = last;
         this.home.saveSeen(this.seen);
         this.tell({ type: "read", where });
     }
     /** How many lines the user hasn't read, where there are any. */
     unread(): Record<string, number> {
-        const all = [...this.all.keys(), ...[...this.rooms.keys()].map(roomKey), ...this.chats.recent(), BETWEEN].map((w) => [w, this.log(w).lines.filter((l) => l.at > (this.seen[w] ?? 0) && isNews(w, l)).length] as const);
+        const earlier = Object.keys(this.seen).filter((w) => this.all.has(whoseIs(w)) && whoseIs(w) !== w && this.chapters.has(whoseIs(w), w.slice(whoseIs(w).length + 1)));
+        const all = [...this.all.keys(), ...earlier, ...[...this.rooms.keys()].map(roomKey), ...this.chats.recent(), BETWEEN].map((w) => [w, this.log(w).lines.filter((l) => l.at > (this.seen[w] ?? 0) && isNews(w, l)).length] as const);
         return Object.fromEntries(all.filter(([, n]) => n));
     }
-    /** Starts a conversation again from nothing. The numbers of a room go on: an assistant may remember the last one. */
-    async clear(where: string): Promise<void> {
-        if (where.startsWith("room:")) this.room(where.slice(5)); else if (where !== BETWEEN) this.get(where);
-        const { file, last } = this.log(where), aside = `${file.replace(/\.jsonl$/, "")}-${Date.now()}.jsonl`;
-        if (fs.existsSync(file)) fs.renameSync(file, aside);
-        this.logs.delete(where);
-        const line: Line = { at: Date.now(), from: "app", cleared: last, text: "Cleared" };
-        this.log(where).add(line);
-        this.tell({ type: "cleared", where, line });
+    /** Starts a room again from nothing, or what assistants wrote to each other. What was said is kept next to it, until the user wants it
+     *  back, or gone. The numbers of a room go on: an assistant may remember the last one. */
+    clear(where: string): void {
+        if (where !== BETWEEN) this.room(where.slice("room:".length));
+        const at = Date.now(), { file, last, lines } = this.log(where);
+        if (lines.every((l) => l.cleared !== undefined)) return;
+        fs.renameSync(file, besides(file, at));
+        this.logs.delete(file);
+        this.log(where).add({ at, from: "app", cleared: last, kept: true, text: "Cleared" });
+        this.isOther(where);
         this.read(where);
-        await this.discard(aside);
     }
+    /** What was cleared there is back, before all that was said since. */
+    bringBack(where: string): void {
+        const { file, line, since } = this.wasCleared(where), its = besides(file, line.at);
+        this.holds(where, [fs.readFileSync(its), since]);
+        fs.rmSync(its, { force: true });
+    }
+    /** Or nobody wants it any more. */
+    async dropCleared(where: string): Promise<void> {
+        const { file, line: { kept: _, ...line }, since } = this.wasCleared(where);
+        this.holds(where, [Buffer.from(`${JSON.stringify(line)}\n`), since]);
+        await this.discard(besides(file, line.at));
+    }
+    /** Whether there's something to bring back, and whether anything was said since. */
+    hasCleared(where: string): "only" | "since" | null { try { return this.wasCleared(where).since.length ? "since" : "only"; } catch { return null; } }
+    private wasCleared(where: string): { file: string; line: Line; since: Buffer } {
+        const log = this.log(where), { file } = log;
+        log.save();
+        if (log.wrong) throw new Error(log.wrong);
+        const all = fs.existsSync(file) ? fs.readFileSync(file) : Buffer.alloc(0), end = all.indexOf(10) + 1, line = end ? JSON.parse(all.toString("utf8", 0, end)) as Line : null;
+        if (!line?.kept || !fs.existsSync(besides(file, line.at))) throw new Error("There's nothing to bring back.");
+        return { file, line, since: all.subarray(end) };
+    }
+    private holds(where: string, all: Buffer[]): void {
+        const { file } = this.log(where);
+        write(file, Buffer.concat(all));
+        this.logs.delete(file);
+        this.isOther(where);
+    }
+    private isOther(where: string): void { this.tell({ type: "cleared", where, lines: this.log(where).lines.slice(-SHOWN) }); }
     /** Keeps something that the user pasted, so that it can be given as a file. */
     keepFile(name: string, bytes: Uint8Array): string { return this.home.keep(name, bytes); }
 
@@ -1252,24 +1426,30 @@ export class Agora {
     dropChat(id: string): Promise<void> { return this.chats.drop(id); }
 
     /** The user writes to an assistant, or in a chat. If it's asleep, that wakes it up. pasted: which parts of it they have from
-     *  somewhere else. */
-    write(id: string, text: string, files: string[] = [], pasted: string[] = []): void {
-        if (isChat(id)) return this.chats.write(id.slice(5), text, files, pasted);
+     *  somewhere else. In one of its conversations, it goes on with that one. Without one of those, whoever's awake is in the middle of one,
+     *  and whoever's asleep begins another. anew: it does that in any case. */
+    write(where: string, text: string, files: string[] = [], pasted: string[] = [], anew = false): void {
+        if (isChat(where)) return this.chats.write(where.slice(5), text, files, pasted);
+        const { id, chapter } = this.at(where), words = plain(text).trim();
         this.get(id);
-        const words = plain(text).trim();
         if (!words && !files.length) return;
-        const say = (): void => { const line = this.add(id, { at: Date.now(), from: "you", text: words, id: randomUUID(), ...(files.length ? { files } : {}) }); this.gives(id, { id: line.id!, text: withFiles(line.text, files), direct: true, pasted }); };
-        if (this.awake.has(id)) say(); else this.rise(id, { say });
+        // (somebody who's about to begin another one is as good as there. Unless the user has gone back to this one: then that isn't wanted
+        // any more)
+        const next = anew || where === id && (this.awake.has(id) ? this.anew.has(id) : !this.fell.has(id));
+        if (!next) this.anew.delete(id);
+        this.takesUp(id, next ? null : chapter, () => {
+            const line = this.add(id, { at: Date.now(), from: "you", text: words, id: randomUUID(), ...(files.length ? { files } : {}) });
+            this.gives(id, { id: line.id!, text: withFiles(line.text, files), direct: true, pasted });
+        });
     }
 
     /** Somebody else writes to an assistant, in private. That waits until it's awake, and wakes nobody up. */
     post(to: string, m: Omit<Mail, "id" | "at">): string {
-        const mail: Mail = { id: randomUUID(), at: Date.now(), ...m, text: plain(m.text) };
+        const s = this.awake.get(to), mail: Mail = { id: randomUUID(), at: Date.now(), ...m, text: plain(m.text), ...(s ? {} : { late: true }) };
         this.home.saveMail(to, [...this.home.mail(to), mail]);
-        this.add(to, { at: mail.at, from: "app", letter: m.name, text: mail.text, ...(m.files?.length ? { files: m.files } : {}) });
+        if (s) this.add(this.mine(s), letter(mail));
         this.passed(mail, to, this.name(to));
-        const s = this.awake.get(to);
-        if (s) this.bring(s, mail);
+        if (s) this.bring(s, mail); else this.changed(to);
         return mail.id;
     }
     /** What one of them has written to another one: the user can follow all of that in one place. (They aren't told, and can't get at it) */
@@ -1335,7 +1515,7 @@ export class Agora {
     private hasConfig({ info }: Harness, env: Record<string, string>): void { const dir = this.lost(info); if (dir && env[info.config!] === dir) throw new Error(`The config folder ${dir} is gone.`); }
     /** Starts a program in a terminal, for an assistant or for a chat. What's in the way of that is thrown. config: where it has its
      *  settings, for one that goes on with something that's only there. */
-    begin(where: string, still: Stayed | null, x: { called: string; folder: string | null; harness: string; config?: string | null | undefined; permissions: Permissions; falls?: number | undefined; start: Pick<Start, "name" | "model" | "effort" | "chat" | "options" | "env" | "ownMemory" | "own" | "run" | "resume" | "instructions"> & { from?: From | null } }, doors: Doors): Session {
+    begin(where: string, still: Stayed | null, x: { called: string; folder: string | null; harness: string; config?: string | null | undefined; permissions: Permissions; falls?: number | undefined; chapter?: string; start: Pick<Start, "name" | "model" | "effort" | "chat" | "options" | "env" | "ownMemory" | "own" | "run" | "resume" | "instructions"> & { from?: From | null } }, doors: Doors): Session {
         const harness = this.runners.find((h) => h.info.id === x.harness), cwd = x.folder ?? x.start.own;
         if (!harness) throw new Error(this.gone(x.harness));
         if (!still && !this.uses(x.harness) && !lentOf(x.start.model)) throw new Error(this.unused(x.harness));
@@ -1356,7 +1536,7 @@ export class Agora {
             const up: Up = { ...s.up, ...(x.falls ? { falls: x.falls } : {}) }, now = is && s.who.id !== chatKey("") ? JSON.stringify({ as: STAYED, where: s.who.id, harness: x.harness, lent: its, run: x.start.run, up, is } satisfies Stayed) : null;
             if (now !== noted) this.o.terminals.note(s.key, noted = now, is?.heard);
         };
-        const s: Session = new Session({ id: where, folder: x.folder }, harness, this.o.terminals, start, { chosen, servers: served(has), trusted: trusts(), trust: () => this.home.trust(cwd), tools: () => this.toolsOf(where), talk: x.start.resume, from: x.start.from ?? null, was: still?.is ?? null }, { brings: (from, size) => this.brings(where, from, { harness: x.harness, model: x.start.model }, size), ...!its ? hears : { ...doors, trouble: () => { const b = this.borrows.get(s.key); return b?.wrong ? { text: b.wrong, starts: b.starts ?? null } : null; }, over: (...how) => { this.borrows.delete(s.key); doors.over(...how); } }, keeps });
+        const s: Session = new Session({ id: where, folder: x.folder, ...(x.chapter === undefined ? {} : { chapter: x.chapter }) }, harness, this.o.terminals, start, { chosen, servers: served(has), trusted: trusts(), trust: () => this.home.trust(cwd), tools: () => this.toolsOf(where), talk: x.start.resume, from: x.start.from ?? null, was: still?.is ?? null }, { brings: (from, size) => this.brings(x.chapter === undefined ? where : chapterKey(where, x.chapter), from, { harness: x.harness, model: x.start.model }, size), ...!its ? hears : { ...doors, trouble: () => { const b = this.borrows.get(s.key); return b?.wrong ? { text: b.wrong, starts: b.starts ?? null } : null; }, over: (...how) => { this.borrows.delete(s.key); doors.over(...how); } }, keeps });
         if (its) this.borrows.set(s.key, { model: its, wrong: null });
         this.awake.set(where, s);
         return s;
@@ -1384,13 +1564,15 @@ export class Agora {
 
     /** Starts the program behind an assistant. Always something that somebody does: nothing else wakes one up. If it can't
      *  be started, that's said in its conversation, after what `say` has to add there. was: it goes on where it was. Null: it begins
-     *  from its memory. back: it was only gone for a second, which is nobody's business. tries: how many times that didn't work.
-     *  instead: it begins from its memory because it can't go on with that. still: it runs already, and nobody notices anything. */
-    rise(id: string, { say = () => {}, begin = false, still = null, was: its = still?.up ?? this.fell.get(id) ?? null, back = false, tries = 0, instead = null }: { say?: () => void; begin?: boolean; still?: Stayed | null; was?: Up & { at?: number } | null; back?: boolean; tries?: number; instead?: Up | null } = {}): Session | null {
+     *  from its memory, and that's another conversation. back: it was only gone for a second, which is nobody's business. tries: how many
+     *  times that didn't work. instead: it's told what was said, because its program can't go on with that. still: it runs already, and nobody
+     *  notices anything. since: it slept since then, and the user has come back to that conversation. */
+    rise(id: string, { say = () => {}, begin = false, still = null, was: its = still?.up ?? this.fell.get(id) ?? null, back = false, tries = 0, instead = null, since = null }: { say?: () => void; begin?: boolean; still?: Stayed | null; was?: Up & { at?: number } | null; back?: boolean; tries?: number; instead?: Up | null; since?: number | null } = {}): Session | null {
         const a = this.get(id), before = this.awake.get(id), was = its && !still ? goingOn(its, a.harness) : its, moved = was !== its, goes = !!(was?.talk || was?.from);
         if (before) return before;
-        // (what it could look up about a conversation is of no use in another one)
-        if (!goes) fs.rmSync(this.home.beforeOf(id), { force: true });
+        const chapter = its ? its.chapter ?? this.chapters.now(id) : this.chapters.next(id), where = chapterKey(id, chapter), { title, worth } = this.chapters.get(id, chapter);
+        // (one that has never stopped may still have to put another one away)
+        if (!still) this.enters(id, chapter);
         // (and nothing is moved around for somebody who's in the middle of something)
         if (!goes && !still) try { this.settles(id); } catch { /* the next time, then */ }
         const own = this.home.folderOf(id), run = path.join(this.home.run, id), others = [...this.all.values()].filter((o) => o.id !== id);
@@ -1398,18 +1580,20 @@ export class Agora {
         let s: Session;
         try {
             s = this.begin(id, still, {
-                called: a.name, folder: a.folder, harness: still?.harness ?? a.harness, config: was?.talk && (!was.config || fs.existsSync(was.config)) ? was.config : undefined, permissions: a.permissions ?? this.kept.permissions, falls: was?.falls,
-                start: { name: a.name, model: a.model, effort: a.effort, chat: false, own, options: split(a.options), env: a.env, ownMemory: a.ownMemory, run, resume: was?.talk ?? null, from: was?.from ?? null, instructions: words },
+                called: a.name, folder: a.folder, harness: still?.harness ?? a.harness, config: was?.talk && (!was.config || fs.existsSync(was.config)) ? was.config : undefined, permissions: a.permissions ?? this.kept.permissions, falls: was?.falls, chapter,
+                // (it finds its own words for what this is about. But not for what it's told of it, or when the user has)
+                start: { name: was?.from || worth === NAMED ? title : null, model: a.model, effort: a.effort, chat: false, own, options: split(a.options), env: a.env, ownMemory: a.ownMemory, run, resume: was?.talk ?? null, from: was?.from ?? null, instructions: words },
             }, {
                 changed: () => this.changed(id),
                 data: (d, whole) => this.shows(id, d, whole),
                 // The user wrote to it, and it only answered in its terminal. That happens, and shouldn't be lost.
-                done: (last, did, owed) => { if (owed && last.trim() && last.trim() !== ".") this.add(id, { at: Date.now(), from: id, name: this.name(id), text: last.trim(), quiet: true, ...(did.length ? { did } : {}) }); },
+                done: (last, did, owed) => { if (owed && last.trim() && last.trim() !== ".") this.add(where, { at: Date.now(), from: id, name: this.name(id), text: last.trim(), quiet: true, ...(did.length ? { did } : {}) }); },
                 got: (ids) => this.hasRead(id, ids),
                 missed: (letters) => this.hasMissed(id, letters),
-                failed: (why, starts) => { this.add(id, { at: Date.now(), from: "app", text: why, ...(starts ? { starts } : {}) }); },
+                titled: (title) => { if (this.chapters.get(id, chapter).worth <= FOUND && bare(title) !== bare(a.name) && this.chapters.keep(id, chapter, { title, worth: FOUND })) this.tell({ type: "chapters", who: id }); },
+                failed: (why, starts) => { this.add(where, { at: Date.now(), from: "app", text: why, ...(starts ? { starts } : {}) }); },
                 refused: (what) => this.note(id, refused(what)),
-                blocked: (what, detail, reason) => { this.add(id, { at: Date.now(), from: "app", text: reason, asked: { what, detail, answer: "blocked" } }); },
+                blocked: (what, detail, reason) => { this.add(where, { at: Date.now(), from: "app", text: reason, asked: { what, detail, answer: "blocked" } }); },
                 // (what's chosen in its terminal is on its card then)
                 runs: (on) => { if (!on.chosen || !on.model || lentOf(this.get(id).model)) return; const now = { model: this.startsAs({ ...this.get(id), model: on.model }), effort: on.effort ?? null }; s.chosen = { ...s.chosen, ...now }; this.change(id, now); },
                 over: (why, left, again, back) => {
@@ -1417,32 +1601,39 @@ export class Agora {
                     this.awake.delete(id);
                     fs.rmSync(run, { recursive: true, force: true });
                     if (!this.all.has(id)) return;
-                    const unread = this.waits.of(id).some((w) => w.direct), wakes = again && unread, anew = this.anew.delete(id);
-                    if (this.closing) { this.add(id, { at: Date.now(), from: "app", turn: "down", text: "Agorable was closed" }); return this.changed(id); }
+                    this.keepsUp(s);
+                    const anew = this.anew.delete(id), moved = this.chapters.now(id) !== chapter, waits = this.waits.in(id, chapter), unread = waits.some((w) => w.direct), wakes = again && unread && !anew;
+                    if (this.closing) { this.add(where, { at: Date.now(), from: "app", turn: "down", text: "Agorable was closed" }); return this.changed(id); }
+                    // (the user is in another one by now, and that's where it wakes up. What they have said in this one is still for it)
+                    if (moved) {
+                        this.add(where, { at: Date.now(), from: "app", turn: "down", text: unread ? "Went to sleep without reading your last message" : "Went to sleep" });
+                        if (this.owes(id)) this.back(id); else { this.unheard(id, "went to sleep"); this.changed(id); }
+                        return;
+                    }
                     // (one that never got as far as listening: what it was to go on with may be gone. But its program may also be in the
-                    // middle of an update, so it's tried a few times before it begins from its memory. And what it was at is only
+                    // middle of an update, so it's tried a few times before it's only told what was said. And what it was at is only
                     // forgotten when that works)
                     if (why && !s.listened && was?.talk && !anew) {
                         const later = isGone(why) ? undefined : ONCE_MORE[tries];
                         this.fell.set(id, was);
-                        if (later === undefined) this.rise(id, { begin: a.always, was: null, instead: was });
-                        else { this.changed(id); setTimeout(() => { if (!this.closing && this.all.has(id) && !this.awake.has(id)) this.rise(id, { begin, was, back: true, tries: tries + 1 }); }, later).unref(); }
+                        if (later === undefined) this.rise(id, { begin: a.always, was: this.retells({ ...was, chapter }), instead: was });
+                        else { this.changed(id); setTimeout(() => { if (!this.closing && this.all.has(id) && !this.awake.has(id) && this.chapters.now(id) === chapter) this.rise(id, { begin, was, back: true, tries: tries + 1, since }); }, later).unref(); }
                         return;
                     }
                     // (what it was at may be what ends it. But one that never listened hasn't been told yet where it was: another program
                     // can still go on with that)
                     if (why && !s.listened && instead) this.falls(id, instead);
-                    else if (why && !anew) { const { from, ...up } = s.up, falls = s.turns ? 1 : (was?.falls ?? 0) + 1, ends = falls > 1; this.falls(id, { ...up, busy: s.working, falls, ...(ends ? { talk: null } : {}), ...(from && !(ends && s.listened) ? { from } : {}) }); }
-                    if (!back) this.add(id, { at: Date.now(), from: "app", turn: "down", text: why ? `${why.replace(/[^.!?…”]$/, "$&.")}${unread ? " It hasn't read your last message." : ""}` : unread && !again ? "Went to sleep without reading your last message" : "Went to sleep" });
+                    else if (why && !anew) { const { from, ...up } = s.up, falls = s.turns ? 1 : (was?.falls ?? 0) + 1, ends = falls > 1; this.falls(id, { ...(falls === 2 && up.talk ? this.retells(up) : { ...up, ...(ends ? { talk: null } : {}), ...(from && !(ends && s.listened) ? { from } : {}) }), busy: s.working, falls }); }
+                    if (!back || anew) this.add(where, { at: Date.now(), from: "app", turn: "down", text: why ? `${why.replace(/[^.!?…”]$/, "$&.")}${unread ? " It hasn't read your last message." : ""}` : unread && !wakes && (anew || !back) ? "Went to sleep without reading your last message" : "Went to sleep" });
                     if (!back && !wakes) this.unheard(id, why ? "ended" : "went to sleep");
-                    // (whoever puts it to sleep doesn't want it to come back to that the next time)
-                    if (!back && !wakes && !why) this.waits.over(id);
+                    // (whoever puts it to sleep, or begins again, doesn't want it to come back to that the next time)
+                    if (!back && !wakes && !why) this.waits.over(id, waits.map((w) => w.id)); else if (anew) this.waits.over(id, waits.filter((w) => w.chapter).map((w) => w.id));
                     this.changed(id);
                     // (the user wrote to it while it was going to sleep: that's the same as waking it up)
                     if (!back && !wakes) return;
                     // (one that's only started again has heard nothing yet: all that was on its way is still for it, and it goes on with
                     // what it was to go on with. On another program it's told what happened, unless the user wants it to begin from its memory)
-                    const { behind: ended = [], ...up } = s.up, next = this.rise(id, back && !anew ? { was: { ...up, busy: false, ...(s.on === this.get(id).harness ? {} : { behind: ended }) }, back } : { was: null });
+                    const { behind: ended = [], ...up } = s.up, next = this.rise(id, anew ? { was: null } : { was: { ...up, busy: false, ...(s.on === this.get(id).harness ? {} : { behind: ended }) }, back });
                     if (back) for (const l of left) if (l.how === "push" && !l.id.startsWith("mail:")) next?.deliver(l);
                 },
             });
@@ -1450,19 +1641,27 @@ export class Agora {
             // (it isn't lost: there may be another program that can go on with it)
             if (was && goes) this.falls(id, was);
             say();
-            this.add(id, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) });
+            this.add(where, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) });
             this.changed(id);
             return null;
         }
         const first = begin && !goes && a.first.trim();
         this.fell.delete(id);
-        if (!back && !still) this.add(id, { at: Date.now(), from: "app", turn: "up", text: !goes && instead ? "Woke up without its last conversation" : first ? `Woke up: ${first}` : "Woke up" });
-        if (back && moved) this.add(id, { at: Date.now(), from: "app", text: `Goes on with ${this.modelOf(a)}` });
+        // (what came while it slept is a part of the conversation in which it reads it)
+        const mail = this.home.mail(id);
+        for (const m of mail) if (m.late) this.add(where, letter(m));
+        if (mail.some((m) => m.late)) this.home.saveMail(id, mail.map(({ late: _, ...m }) => m));
+        // (that it woke up is there already when it has to be told)
+        if (!back && !still) this.add(where, { at: Date.now(), from: "app", ...(instead ? { text: `${s.program} couldn't go on with this by itself, so it's told what was said` } : { turn: "up", text: first ? `Woke up: ${first}` : "Woke up" }) });
+        if (back && moved) this.add(where, { at: Date.now(), from: "app", text: `Goes on with ${this.modelOf(a)}` });
         for (const m of this.home.mail(id)) if (!s.knows(`mail:${m.id}`)) this.bring(s, m);
         if (first) this.waits.over(id, this.waits.of(id).filter((w) => w.id.startsWith("first:")).map((w) => w.id));
+        s.slept = still ? s.slept : since;
         this.hands(id, s);
         say();
-        const cut = !still && goes && was && !this.waits.of(id).length && cutShort(was.at === undefined ? "Agorable was restarted" : "Your program ended", was);
+        // (an Agorable from before has left it on its way to another one)
+        if (still && chapter !== this.chapters.now(id)) this.putsAway(s);
+        const cut = !still && goes && was && since === null && !this.waits.in(id, chapter).length && cutShort(was.at === undefined ? "Agorable was restarted" : "Your program ended", was);
         if (cut) this.note(id, cut);
         if (first) this.gives(id, { id: `first:${s.key}`, text: toDo(first), proof: first });
         this.changed(id);
@@ -1481,7 +1680,7 @@ export class Agora {
     answer(id: string, ask: string, a: Answer | number): void {
         const q = this.awake.get(id)?.answer(ask, a);
         if (!q || q.kind === "wake" || !this.isHere(id)) return;
-        this.add(id, { at: Date.now(), from: "app", text: "", asked: { ...told(q), ...(typeof a === "number" ? { answer: "yes", chose: q.options?.[a]?.split("\n")[0] ?? "" } : { answer: a }) } });
+        this.add(this.awake.has(id) ? this.mine(this.awake.get(id)!) : id, { at: Date.now(), from: "app", text: "", asked: { ...told(q), ...(typeof a === "number" ? { answer: "yes", chose: q.options?.[a]?.split("\n")[0] ?? "" } : { answer: a }) } });
     }
 
     /** How much it wrote down, and when it last did. */
@@ -1508,6 +1707,8 @@ export class Agora {
 
     // ---------- what assistants do ----------
 
+    /** The conversation that its program is in. */
+    private mine(s: Session): string { return s.who.chapter === undefined ? s.who.id : chapterKey(s.who.id, s.who.chapter); }
     private call(s: Session, tool: string, args: Record<string, unknown>): Result | Promise<Result> {
         const me = s.who.id, chat = isChat(me), text = typeof args.text === "string" ? args.text.trim() : "", files = Array.isArray(args.files) ? args.files.map(String) : [], more = files.length ? { files } : {};
         // (one that isn't there is no reason not to say it)
@@ -1522,9 +1723,9 @@ export class Agora {
         switch (tool) {
             case "say": {
                 if (!text && !files.length) return no("There's nothing to say in that.");
-                if (again(this.log(me).lines.at(-1))) return { text: "You've just said that, and they have it. It isn't said a second time." };
+                if (again(this.log(this.mine(s)).lines.at(-1))) return { text: "You've just said that, and they have it. It isn't said a second time." };
                 const did = s.spoke();
-                this.add(me, { at: Date.now(), from: me, name: this.name(me), text, ...more, ...felt, ...(did.length ? { did } : {}) });
+                this.add(this.mine(s), { at: Date.now(), from: me, name: this.name(me), text, ...more, ...felt, ...(did.length ? { did } : {}) });
                 return { text: `Said.${faceless}` };
             }
             case "post": {
@@ -1618,12 +1819,12 @@ export class Agora {
         if (d === null || typeof d === "string") return { text: d ?? "" };
         if (d.free || s.free) {
             const text = await d.act();
-            if (this.isHere(me)) this.add(me, { at: Date.now(), from: "app", text: "", asked: { ...told(d), answer: "unasked" } });
+            if (this.isHere(me)) this.add(this.mine(s), { at: Date.now(), from: "app", text: "", asked: { ...told(d), answer: "unasked" } });
             return { text };
         }
         s.ask({ kind: "change", what: d.what, detail: d.detail, ...(d.change ? { change: d.change } : {}), always: false }, (said) => {
             if (said === "no") return this.note(me, `The user said no to this: ${d.what}. Nothing was changed.`);
-            void (async () => d.act())().then((text) => this.note(me, `The user agreed to this: ${d.what}. ${text}`), (err) => { this.add(me, { at: Date.now(), from: "app", text: `That couldn't be done: ${wrong(err)}` }); this.note(me, `The user agreed to this: ${d.what}. But it couldn't be done: ${wrong(err)}`); });
+            void (async () => d.act())().then((text) => this.note(me, `The user agreed to this: ${d.what}. ${text}`), (err) => { this.add(this.mine(s), { at: Date.now(), from: "app", text: `That couldn't be done: ${wrong(err)}` }); this.note(me, `The user agreed to this: ${d.what}. But it couldn't be done: ${wrong(err)}`); });
         }, { tool, args });
         return { text: "The user now sees that as a question, word for word, with a button to agree. You'll be told what they say: don't wait for it in this turn, and don't ask them the same thing with say." };
     }

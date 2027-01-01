@@ -40,8 +40,7 @@ test("the first assistant: from an idea to its first answer, to sleep, and back 
     const again = await start({ home: t.home });
     try {
         await again.page.waitForSelector(".begin.asleep");
-        assert.match(await again.page.textContent(".times button") ?? "", /Good night/);
-        await again.page.click(".times button");
+        await again.page.click(".talked-row button:has-text('on the 15th')");
         await again.page.waitForSelector(".talk .msg.it >> nth=1");
         assert.deepEqual(again.errors, []);
     } finally { await again.close(); }

@@ -5,7 +5,7 @@
 // What the user is told about when they're looking at something else.
 
 import type { Assistant, Chat, Line, Live, News, RoomInfo, Settings } from "../shared/types.ts";
-import { BETWEEN, chatKey, isNews } from "../shared/types.ts";
+import { BETWEEN, chatKey, isNews, whoseIs } from "../shared/types.ts";
 
 export interface Notice {
     /** The conversation it's about, and where a click on it goes. */
@@ -58,7 +58,7 @@ export function notices(known: () => Known): (n: News) => Notice[] {
         const { line, where } = n, text = short(plain(line.text) || (line.files?.length ? "A file" : "")), room = where.startsWith("room:"), who = line.from === "it" ? where : line.from;
         if (room && tell !== "all") return [];
         const is: Notice = room ? { where, title: k.room(where.slice(5))?.name ?? "A room", body: `${line.name ?? "Somebody"}: ${text}`, mine: false, line }
-            : { where, title: (where.startsWith("chat:") ? k.chat(where.slice(5))?.title : k.assistant(where)?.name) ?? "Agorable", body: text, mine: true, line };
+            : { where, title: (where.startsWith("chat:") ? k.chat(where.slice(5))?.title : k.assistant(whoseIs(where))?.name) ?? "Agorable", body: text, mine: true, line };
         if (!k.busy(who)) return [is];
         const all = later.get(who) ?? new Map<string, Notice>();
         // (what was said last is told last)

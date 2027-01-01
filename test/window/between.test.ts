@@ -58,12 +58,17 @@ test("what they write to each other is in the list once they do, and the user ca
         await page.keyboard.press("Enter");
         await page.locator('.talk .msg.reached:has-text("Any mail?")').waitFor();
         assert.equal(await page.locator(".head .chip.to").innerText(), "Everyone", "(that one wasn't Pip's)");
-        // cleared, and it's out of the list as soon as the user goes somewhere else
-        await page.click('.head button[aria-label="More"]');
-        await page.click('.menu-item:has-text("Clear")');
-        await page.click(".sheet .btn.danger");
-        await page.locator('.talk .msg.note:has-text("Cleared")').waitFor();
+        // cleared, and back
+        const many = await said.count(), clears = async (): Promise<void> => { await page.click('.head button[aria-label="More"]'); await page.click('.menu-item:has-text("Clear")'); await page.locator('.talk .msg.note:has-text("Cleared")').waitFor(); };
+        await clears();
         assert.equal(await said.count(), 0);
+        await page.click('.talk .msg.note button:has-text("Bring it back")');
+        await said.nth(many - 1).waitFor();
+        // cleared and gone, and it's out of the list as soon as the user goes somewhere else
+        await clears();
+        await page.click('.talk .msg.note button:has-text("Delete")');
+        await page.click(".sheet .btn.danger");
+        await page.locator('.talk .msg.note button:has-text("Bring it back")').waitFor({ state: "detached" });
         await page.click('.side .row:has-text("Boo")');
         await row.waitFor({ state: "detached" });
         assert.ok(await page.locator('.side .row:has-text("Boo")').count());

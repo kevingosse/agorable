@@ -10,7 +10,8 @@ import "./css/base.css";
 import "./css/app.css";
 import "./css/desktop.css";
 import { Body, caretOf } from "./bodies.ts";
-import { button, fill, h, icon, menusFit, paint } from "./dom.ts";
+import { chapters } from "./chapters.ts";
+import { button, fill, h, icon, menusFit, near as nextTo, paint } from "./dom.ts";
 import { Tray } from "./files.ts";
 import { close as closePicture, large, place as placePicture } from "./large.ts";
 import { accentOf, face, stamp } from "./look.ts";
@@ -19,17 +20,18 @@ import { keepUsual, usual } from "./runs.ts";
 import type { Reach } from "./large.ts";
 import { ask, awake, begin, bridge, chatAt, chats, mac, on, people, read, rooms, settings, whatIsRead } from "./state.ts";
 import type { Person } from "./state.ts";
+import { NEW } from "./switching.ts";
 import { Talk } from "./talk.ts";
 import { is } from "./there.ts";
 import { written } from "../shared/keys.ts";
 import { freshShell } from "../shared/looks.ts";
-import { chatKey, roomKey } from "../shared/types.ts";
+import { chapterKey, chatKey, roomKey, whoseIs } from "../shared/types.ts";
 import type { RoomInfo } from "../shared/types.ts";
 
 const desk = bridge.desk;
 /** What's shown now. */
-let shown: { where: string | null; focus(): void; dispose(): void; near?(n: object): void; large?(file: string, all: string[]): void } | null = null;
-is({ view: () => shown?.where ?? "", show: (where) => desk("show", { where }), terminal: (where) => desk("show", { where }), providers: () => desk("providers"), large: (file, all) => { if (shown?.large) shown.large(file, all); else bridge.openPath(file); } });
+let shown: { readonly where: string | null; focus(): void; dispose(): void; anew?(): void; near?(n: object): void; large?(file: string, all: string[]): void } | null = null;
+is({ view: () => whoseIs(shown?.where ?? ""), anew: () => shown?.anew?.(), show: (where) => desk("show", { where }), terminal: (where) => desk("show", { where }), providers: () => desk("providers"), large: (file, all) => { if (shown?.large) shown.large(file, all); else bridge.openPath(file); } });
 whatIsRead((where) => where === shown?.where);
 /** What of this window is on the screen. */
 let room: Edges | null = null;
@@ -105,7 +107,7 @@ function line(): void {
         if (sent || (!words && !files.length)) return;
         sent = true;
         if (to && isRoom(to)) { ask.speak(to.id, words, null, files); return out(roomKey(to.id)); }
-        if (to) { ask.write(to.id, words, files); return out(to.id); }
+        if (to) { void ask.write(to.id, words, files); return out(to.id); }
         try { out(chatKey(await ask.begins(words, files, { shell, ...run }))); } catch (err) { sent = false; tell(err instanceof Error ? err.message : String(err), true); }
     }
     function tell(words: string, wrong: boolean, more: HTMLElement | null = null): void { why.hidden = false; why.classList.toggle("wrong", wrong); fill(why, words, more); }
@@ -149,11 +151,15 @@ interface Opened extends Near { where: string; files?: string[]; least: { width:
 const clamp = (v: number, from: number, to: number): number => Math.max(from, Math.min(v, to));
 
 function talk({ where, files = [], least, widest, ...near }: Opened): void {
-    const t = new Talk(where), title = h("b"), job = h("span.dim"), chat = !!chatAt(where);
+    let t = new Talk(where);
+    const title = h("b"), job = h("span.dim"), chat = !!chatAt(where);
     const dress = (): void => { const p = people.get(where), c = chatAt(where); if (!p && !c) return desk("shut"); fill(title, p?.name ?? c!.title); fill(job, p?.job ?? ""); if (p) paint(el, accentOf(p.species, p.coat)); };
+    /** Another one of those they've had, or the next one. */
+    const turns = (to: string): void => { const was = t; t = new Talk(where, to); was.el.replaceWith(t.el); was.dispose(); t.bottom(); t.focus(); read(t.where); };
     const el = h("section.small-talk", h("header.small-head", title, job, h("span.grow"),
         h("button.btn.small", { onclick: () => desk("home", { where }) }, chat ? "Done" : "Back to the window"),
-        button("Open in Agorable", "sidebar", () => desk("show", { where })), button("Close", "close", () => desk("shut"))), t.el);
+        chat ? null : button("Conversations", "clock", (e) => chapters(where, nextTo(e, { right: true }), t.chapter, (c) => turns(c ?? NEW), Infinity)),
+        button("Open in Agorable", "sidebar", () => desk("show", { where: t.where === chapterKey(where, NEW) ? where : t.where })), button("Close", "close", () => desk("shut"))), t.el);
     const place = (): void => {
         const { box: { x, y, width, height }, grows, fixed } = near;
         Object.assign(el.style, { left: `${x}px`, width: `${width}px`, height: fixed ? `${height}px` : "", maxHeight: `${height}px`, ...(grows === "up" ? { top: "auto", bottom: `calc(100% - ${y + height}px)` } : { top: `${y}px`, bottom: "auto" }) });
@@ -192,7 +198,7 @@ function talk({ where, files = [], least, widest, ...near }: Opened): void {
     // (twice: as big as it was at first)
     for (const x of ["", "left", "right"]) for (const y of ["", "top", "bottom"]) { const sides = [y, x].filter(Boolean) as (keyof Edges)[]; if (sides.length) el.append(h("div.small-edge", { class: sides.join(" "), onpointerdown: (e: PointerEvent) => pull(e, sides), ondblclick: () => desk("usual") })); }
     const off = on("cast person", (id) => { if (id === where) dress(); }), grown = new ResizeObserver(() => hot());
-    shown = { where, focus: () => t.focus(), dispose: () => { off(); closePicture(); grown.disconnect(); t.dispose(); }, near: (n) => { Object.assign(near, n); place(); placePicture(); }, large: (file, all) => large(file, all, across) };
+    shown = { get where() { return t.where; }, anew: () => turns(NEW), focus: () => t.focus(), dispose: () => { off(); closePicture(); grown.disconnect(); t.dispose(); }, near: (n) => { Object.assign(near, n); place(); placePicture(); }, large: (file, all) => large(file, all, across) };
     place();
     dress();
     fill(document.body, el);

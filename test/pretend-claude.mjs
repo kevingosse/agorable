@@ -105,7 +105,9 @@ if (args.includes("--print")) {
 
 const settings = JSON.parse(fs.readFileSync(option("--settings"), "utf8")), { mcpServers } = JSON.parse(fs.readFileSync(option("--mcp-config"), "utf8")), server = mcpServers.agorable;
 const chat = !!settings.hooks.MessageDisplay;
-const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: args.includes("--name") ? option("--name") : "chat", ...what })}\n`); };
+/** Who it is, by what it's told about that. */
+const about = ["--append-system-prompt-file", "--system-prompt-file"].find((o) => args.includes(o)), who = /^You are (.+?), an assistant in Agorable/m.exec(about ? fs.readFileSync(option(about), "utf8") : "")?.[1] ?? "chat";
+const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who, ...what })}\n`); };
 const mode = option("--permission-mode");
 const talks = `${process.env.PRETEND_JOURNAL}.sessions`, resumed = args.includes("--resume") ? option("--resume") : null, session = resumed ?? randomUUID();
 if (resumed && !(fs.existsSync(talks) && fs.readFileSync(talks, "utf8").includes(resumed))) { console.log(`No conversation found with session ID: ${resumed}`); process.exit(1); }

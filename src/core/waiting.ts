@@ -7,9 +7,9 @@
 
 import { note, readJson } from "./files.ts";
 
-/** Something that's typed to a program. at: when it was said. room: where, if it wasn't only for that one. pasted:
- *  what in there isn't in their own words. */
-export interface Waits { id: string; text: string; proof: string; at: number; direct?: boolean; room?: string; pasted?: string[] }
+/** Something that's typed to a program. at: when it was said. room: where, if it wasn't only for that one. chapter: in which of its
+ *  conversations it was. pasted: what in there isn't in their own words. */
+export interface Waits { id: string; text: string; proof: string; at: number; direct?: boolean; room?: string; chapter?: string; pasted?: string[] }
 
 export class Waiting {
     private file: string;
@@ -22,6 +22,8 @@ export class Waiting {
 
     /** What's there for an assistant, or for a chat: what was said first comes first. */
     of(who: string): Waits[] { return this.all[who] ?? []; }
+    /** What it's given in that conversation: what was said there, and what was said anywhere else than in its own. */
+    in(who: string, chapter: string | undefined): Waits[] { return this.of(who).filter((w) => !w.chapter || w.chapter === chapter); }
     add(who: string, more: Waits[]): void {
         const was = this.of(who), now = more.filter((l) => !was.some((x) => x.id === l.id));
         if (now.length) this.keep(who, [...was, ...now].sort((a, b) => a.at - b.at));

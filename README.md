@@ -13,6 +13,7 @@ its own, and a face.
 - Chats, for what you ask in passing: a box, and what's answered is read while it's written (on Antigravity, a message at a time). They're in the list for the day, and found again after that.
 - A chat that you've told things you'd have to say again the next time offers to go on as an assistant. You see what it would be and what it would remember, correct that, and it hatches.
 - Assistants. Each one is awake or asleep, and starts from its memory when it wakes up. It stands on the box where you write to it, so you see what it's up to, and its face goes with what it says.
+- Every conversation you've had with one is on its page. Click it and go on, also weeks later: it knows all that was said there. What you write on the page itself begins a new one.
 - Rooms, where several of them talk, and you with them. Each one is seen as a chat, or as a place where they stand and speak in bubbles. What's behind them there can be drawn from a few words: "a greenhouse at night, with rain".
 - What they write to each other in private is there for you to follow, all of it in one place.
 - One box that finds or asks (Ctrl+K): an assistant, a room, a chat, or anything that was ever said, shown where it was said. What isn't found becomes a question.

@@ -48,7 +48,7 @@ test("a private message waits for whoever is asleep, even through a restart, and
     first.a.write(boo, `!tool send {"to":"pip","text":"the key is under the pot","files":["${mail.replaceAll("\\", "/").replace("mail.json", "assistant.json")}"]}`);
     await until(() => first.entries("Boo").some((e) => e.tool === "send"));
     assert.ok(fs.existsSync(mail));
-    assert.equal(first.lines(pip).find((l) => l.letter)?.letter, "Boo");
+    assert.deepEqual([first.lines(pip), first.a.live(pip).letters], [[], ["Boo"]], "it's a part of the conversation in which it reads that");
     assert.equal(toRead(Object.entries(first.a.unread())), 0, "it isn't for the user");
     await first.a.close();
     await using t = await agora({ home: first.home });
@@ -82,12 +82,35 @@ test("cleared, a room starts from nothing, and its numbers go on", async () => {
     const first = await agora();
     first.a.open({ name: "kitchen", members: [] });
     for (let i = 0; i < 3; i++) first.a.speak("kitchen", `day one, ${i}`);
-    await first.a.clear("room:kitchen");
+    first.a.clear("room:kitchen");
     assert.deepEqual(first.lines("room:kitchen").map((l) => l.text), ["Cleared"]);
     await first.a.close();
     await using t = await agora({ home: first.home });
     t.a.speak("kitchen", "day two");
     assert.deepEqual(t.lines("room:kitchen").map((l) => l.n), [undefined, 4]);
+});
+
+test("what was cleared in a room can be brought back, or deleted", async () => {
+    await using t = await agora();
+    const where = "room:kitchen", said = (): string[] => t.lines(where).map((l) => l.text);
+    t.a.open({ name: "kitchen", members: [] });
+    for (const text of ["one", "two"]) t.a.speak("kitchen", text);
+    // (twice, and there's nothing more to clear)
+    t.a.clear(where);
+    t.a.clear(where);
+    t.a.speak("kitchen", "three");
+    t.a.clear(where);
+    t.a.speak("kitchen", "four");
+    assert.deepEqual([said(), t.a.hasCleared(where)], [["Cleared", "four"], "since"]);
+    t.a.bringBack(where);
+    assert.deepEqual(said(), ["Cleared", "three", "four"]);
+    t.a.bringBack(where);
+    assert.deepEqual([said(), t.lines(where).map((l) => l.n)], [["one", "two", "three", "four"], [1, 2, 3, 4]]);
+    assert.throws(() => t.a.bringBack(where), /nothing to bring back/);
+    t.a.clear(where);
+    await t.a.dropCleared(where);
+    t.a.speak("kitchen", "five");
+    assert.deepEqual([said(), t.lines(where).at(-1)!.n, t.a.hasCleared(where)], [["Cleared", "five"], 5, null]);
     assert.equal(fs.readdirSync(path.join(t.home, "gone")).length, 1);
 });
 

@@ -16,7 +16,7 @@ import { start } from "./hatch.ts";
 import * as home from "./home.ts";
 import * as sheets from "./sheets.ts";
 import { get } from "./slot.ts";
-import { ask, awake, chatAt, chats, cmd, extensions, on, out, people, read, roomAt, rooms, settings, unread } from "./state.ts";
+import { ask, awake, chatAt, chats, cmd, extensions, on, out, people, read, roomAt, rooms, settings, toRead, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { uncoded } from "../shared/md.ts";
 import { arranged, partOf } from "../shared/parts.ts";
@@ -102,7 +102,7 @@ function moves(sec: HTMLElement, order: string[], at: number): void {
 }
 
 function row(id: string, cls: string, act: () => void, more: (e: MouseEvent) => void, ...inside: Parameters<typeof h>[2][]): HTMLElement {
-    const el = h(`div.row.${cls}`, { role: "button", tabindex: "0", class: `${home.view() === id ? "here" : ""}${unread.has(id) ? " news" : ""}`, data: { id }, onclick: act, oncontextmenu: (e: MouseEvent) => { e.preventDefault(); more(e); } }, inside);
+    const el = h(`div.row.${cls}`, { role: "button", tabindex: "0", class: `${home.view() === id ? "here" : ""}${toRead(id) ? " news" : ""}`, data: { id }, onclick: act, oncontextmenu: (e: MouseEvent) => { e.preventDefault(); more(e); } }, inside);
     el.addEventListener("keydown", (e) => { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act(); } });
     return el;
 }
@@ -113,7 +113,7 @@ takes((what, at) => {
     return p && el && r ? r.members.includes(p.id) ? { el: null, says: `Already in ${r.name}`, act: () => {} } : { el, says: `Joins ${r.name}`, act: () => ask.join(r.id, p.id) } : null;
 });
 const outside = (id: string): SVGSVGElement | null => { if (!(id in out)) return null; const i = icon("out", 12); i.classList.add("is-out"); return i; };
-const count = (id: string): HTMLElement => h("i.unread", unread.has(id) ? String(unread.get(id)) : "");
+const count = (id: string): HTMLElement => h("i.unread", toRead(id) ? String(toRead(id)) : "");
 
 /** Those who are at work, and it shows: they move. They're kept, as a row is made anew each time something about it changes. */
 const busy = new Map<string, Body>();
@@ -136,7 +136,7 @@ const tidy = (): void => { for (const [id, body] of busy) if (!atWork(people.get
 
 function personRow(p: Person): HTMLElement {
     const items = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
-    const el = row(p.id, "agent", () => home.show(p.id), items,
+    const el = row(p.id, "agent", () => home.meet(p.id), items,
         h("span.row-pic", portrait(p)), h("span.row-words", h("b.row-name", { dir: "auto" }, p.name), h("span.row-line", { dir: "auto" }, awake(p) ? uncoded(p.live.line) : p.job || p.live.line)),
         h("span.row-end", outside(p.id), count(p.id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = p.live.status;
@@ -172,7 +172,7 @@ function betweenRow(): HTMLElement {
     return el;
 }
 function roomRow(r: RoomInfo): HTMLElement {
-    const id = roomKey(r.id), el = row(id, "channel", () => home.show(id), (e) => menu([{ label: "Settings…", icon: "gear", act: () => sheets.room(r) }, unread.has(id) ? { label: "Mark as read", icon: "check", act: () => read(id) } : null, { label: "Find…", icon: "search", act: () => find(id) }, { label: "Clear…", icon: "close", act: () => sheets.clear(id, r.name) }], { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(r.scene, r.color)), h("b.row-name", { dir: "auto" }, r.name), h("span.grow"), count(id));
+    const id = roomKey(r.id), el = row(id, "channel", () => home.show(id), (e) => menu([{ label: "Settings…", icon: "gear", act: () => sheets.room(r) }, unread.has(id) ? { label: "Mark as read", icon: "check", act: () => read(id) } : null, { label: "Find…", icon: "search", act: () => find(id) }, { label: "Clear", icon: "close", act: () => ask.clear(id) }], { x: e.clientX, y: e.clientY }), h("span.row-mark", stamp(r.scene, r.color)), h("b.row-name", { dir: "auto" }, r.name), h("span.grow"), count(id));
     el.title = settings.side === "rail" ? r.name : r.about;
     paint(el, r.color);
     return el;

@@ -100,7 +100,7 @@ test("what others are started with, and the keys they speak with, are nothing to
     const { permissions } = JSON.parse(fs.readFileSync(path.join(t.home, "run", boo, "settings.json"), "utf8")) as { permissions: { deny: string[] } };
     for (const what of ["allowed.json", "door.json", "run/**"]) assert.ok(permissions.deny.some((r) => r.startsWith("Read(//") && r.endsWith(`/${what})`)), what);
     // (nor can it write who it is, or what was said to it)
-    for (const what of ["allowed.json", "boo/assistant.json", "boo/talk.jsonl", "boo/mail.json"]) assert.ok(permissions.deny.some((r) => r.startsWith("Edit(//") && r.endsWith(`/${what})`)), what);
+    for (const what of ["allowed.json", "boo/assistant.json", "boo/chapters/**", "boo/mail.json"]) assert.ok(permissions.deny.some((r) => r.startsWith("Edit(//") && r.endsWith(`/${what})`)), what);
 });
 
 test("a permission is asked in the window, and answered from there", async () => {

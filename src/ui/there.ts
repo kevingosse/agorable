@@ -20,11 +20,15 @@ export interface There {
     show(where: string): void;
     terminal(id: string): void;
     card?(): void;
+    /** Another conversation with somebody: it begins once something's written there. */
+    anew?(id: string): void;
     personMenu?(p: Person): Items;
     /** Its picture can be picked up there: see drag.ts. */
     lifts?(el: HTMLElement, what: string, who: () => Who, shown?: () => Body, own?: Own): void;
     /** What a room is, and who's in it. */
     room?(r: RoomInfo): void;
+    /** What was there before it was cleared isn't wanted any more. The user is asked first. */
+    dropCleared?(where: string): void;
     /** All that there is to run on, to add more, or to remove some. */
     providers(): void;
     /** Somewhere else that models come from, to be changed. */

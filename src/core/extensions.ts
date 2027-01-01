@@ -17,7 +17,7 @@ import type { ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { bare, isMeant } from "../shared/names.ts";
-import { isSaid, SPOTS } from "../shared/types.ts";
+import { isSaid, SPOTS, whoseIs } from "../shared/types.ts";
 import type { ExtensionInfo, Found, Looks, Row, Shows, Spot } from "../shared/types.ts";
 import type { Bodies } from "../shared/looks.ts";
 import type { Drawing } from "../shared/scene.ts";
@@ -155,7 +155,7 @@ export class Extensions {
         a.on((n) => {
             if (n.type === "line" && n.line.n && n.where.startsWith("room:")) this.hears("read", "message", () => programs.message(n.where.slice(5), n.line), n.line.from);
             // (what's said in a chat isn't said to an assistant: nobody agreed to that)
-            if (n.type === "line" && !n.where.includes(":") && isSaid(n.line)) this.hears("talks", "said", () => programs.told(n.where, n.line));
+            if (n.type === "line" && !n.where.includes(":") && isSaid(n.line)) this.hears("talks", "said", () => programs.told(whoseIs(n.where), n.line));
             if (n.type === "assistant") { const { id, name, live } = n.assistant; this.hears("people", "assistant", () => ({ id, name, status: live.status, line: live.line })); }
         });
     }

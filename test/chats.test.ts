@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { IDLE, QUIET, titleOf } from "../src/core/chats.ts";
+import { IDLE, QUIET } from "../src/core/chats.ts";
+import { titleOf } from "../src/core/words.ts";
 import { claude } from "../src/core/claude.ts";
 import { chatKey, inOrder } from "../src/shared/types.ts";
 import { agora, until } from "./help.ts";
@@ -181,7 +182,7 @@ test("after a restart it's still there, and is told what was said if its session
     u.a.write(where, "two");
     await until(() => u.lines(where).at(-1)?.text === "You said: two");
     assert.deepEqual(u.lines(where).map((l) => l.from), ["you", "it", "you", "it"]);
-    const told = u.entries("One").findLast((e) => e.got)!.got!, [before, now] = told.split(/\n--- End of the message \([0-9a-f]{8}\) ---\n/);
+    const told = u.entries("chat").findLast((e) => e.got)!.got!, [before, now] = told.split(/\n--- End of the message \([0-9a-f]{8}\) ---\n/);
     assert.match(before!, /--- What happened before, from Agorable[^\n]+\nYour program couldn't go on with this conversation[^\n]+\n\n\[([0-9a-f]{8})\] The user:\none\n\[\1\] You:\nYou said: one$/);
     assert.equal(now!.replace(/<[^>]+>/g, "").trim(), "two", "what's new isn't part of it");
 });

@@ -4,10 +4,10 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, McpInfo, McpServer, McpThere, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chapter, Chat, Draft, ExtensionInfo, Found, Guest, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, McpInfo, McpServer, McpThere, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
 import type { Runs } from "../shared/runs.ts";
 import type { Drawing } from "../shared/scene.ts";
-import { chatKey, isNews, roomKey } from "../shared/types.ts";
+import { chapterKey, chatKey, isNews, roomKey, whoseIs } from "../shared/types.ts";
 import { pasted } from "./pasted.ts";
 
 /** What the window may ask for. The names are those of Agora's methods. */
@@ -79,8 +79,10 @@ export let ahead: { harness: string; live: Live } | null = null;
 export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
-/** Whether there's such a conversation: an assistant's, a room's, or a chat. */
-export const isThere = (where: string): boolean => people.has(where) || !!roomAt(where) || !!chatAt(where);
+/** Whether there's such a conversation: an assistant's (any of those they've had), a room's, or a chat. */
+export const isThere = (where: string): boolean => people.has(whoseIs(where)) || !!roomAt(where) || !!chatAt(where);
+/** How much there is to read there. By an assistant's id, that's in all of their conversations. */
+export const toRead = (where: string): number => [...unread].reduce((n, [at, many]) => n + (at === where || whoseIs(at) === where ? many : 0), 0);
 /** For a window that shows nothing but one of them. */
 export const only = (s: Snapshot): void => { ({ extensions, looks } = s); emit("looks", ""); };
 /** What the programs of extensions tell their pages, and what those pages may hear. */
@@ -89,15 +91,22 @@ export const says = new Set<(id: string, what: string, data: unknown) => void>()
 export const failed = (err: unknown): void => { console.error(err); emit("error", err instanceof Error ? err.message : String(err)); };
 const call = (method: string) => (...args: unknown[]): void => { bridge.call(method, ...args).catch(failed); };
 export const ask = {
-    write: (id: string, text: string, files: string[]): void => call("write")(id, text, files, pasted(text)),
+    /** anew: that begins another conversation, also with somebody who's in the middle of one. Over once all that has come of it is known here. */
+    write: (where: string, text: string, files: string[], anew = false): Promise<void> => bridge.call("write", where, text, files, pasted(text), anew).then(() => {}, failed),
+    /** Those that somebody has had, the last one first. */
+    chaptersOf: (id: string) => bridge.call("chaptersOf", id) as Promise<Chapter[]>,
+    renameChapter: call("renameChapter") as (where: string, title: string) => void,
+    dropChapter: call("dropChapter") as (where: string) => void,
     speak: (room: string, text: string, to: string | null, files: string[]): void => call("speak")(room, text, to, files, pasted(text)),
     clear: call("clear") as (where: string) => void,
+    bringBack: call("bringBack") as (where: string) => void,
+    dropCleared: call("dropCleared") as (where: string) => void,
     read: call("read") as (where: string) => void,
     keepFile: (name: string, bytes: Uint8Array) => bridge.call("keepFile", name, bytes) as Promise<string>,
     /** anew: on another program, it begins again from its memory. */
     change: call("change") as (id: string, patch: Partial<Assistant>, how?: { anew: boolean }) => void,
     /** What that program would be told of the conversation, before it's the one. Null: there's nothing to tell. */
-    handover: (where: string, to: Pick<Runs, "harness" | "model">) => bridge.call("handover", where, to) as Promise<Handover | null>,
+    handover: (where: string, to: Partial<Pick<Runs, "harness" | "model">> = {}) => bridge.call("handover", where, to) as Promise<Handover | null>,
     letGo: call("letGo") as (id: string) => void,
     wake: call("wake") as (id: string) => void,
     rest: call("rest") as (id: string) => void,
@@ -186,9 +195,10 @@ export const ask = {
 // ---------- what changes ----------
 // extensions: one was added, changed, or turned on or off. looks: and that's something for assistants or rooms to look like.
 // line: something was said (where). saying: a chat goes on writing (where). person: somebody, or a chat, is up to something else
-// (where). cast: somebody, a room or a chat came, went or changed. look. ahead: what will answer the next question is up to
+// (where). chapter: somebody's in another conversation now. chapters: what's known of those they've had has changed. cast: somebody, a
+// room or a chat came, went or changed. look. ahead: what will answer the next question is up to
 // something else, or it ended (and why).
-type Kind = "coming" | "line" | "saying" | "cleared" | "person" | "cast" | "look" | "day" | "unread" | "error" | "extensions" | "looks" | "ahead" | "wants-key" | "wants-server";
+type Kind = "coming" | "line" | "saying" | "cleared" | "chapter" | "chapters" | "person" | "cast" | "look" | "day" | "unread" | "error" | "extensions" | "looks" | "ahead" | "wants-key" | "wants-server";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -230,7 +240,22 @@ export async function begin(): Promise<void> {
     const hear = (n: News): void => {
         switch (n.type) {
             case "assistant": { const was = people.get(n.assistant.id); people.set(n.assistant.id, n.assistant); if (!lines.has(n.assistant.id)) lines.set(n.assistant.id, []); emit("person", n.assistant.id); if (!was || JSON.stringify({ ...was, live: awake(was) }) !== JSON.stringify({ ...n.assistant, live: awake(n.assistant) })) emit("cast", n.assistant.id); break; }
-            case "assistant-gone": people.delete(n.id); lines.delete(n.id); unread.delete(n.id); emit("cast", n.id); break;
+            case "assistant-gone": people.delete(n.id); for (const all of [lines, unread]) for (const where of [...all.keys()]) if (whoseIs(where) === n.id) all.delete(where); emit("cast", n.id); break;
+            case "chapter": {
+                // By their id alone, it's the one they're in. What's here of any other is by its own name. (If that's this one, it goes
+                // further back than what comes along)
+                const p = people.get(n.who), was = p?.live.chapter, had = lines.get(n.who), its = chapterKey(n.who, n.chapter), now = lines.get(its) ?? n.lines;
+                if (had && was !== undefined && was !== n.chapter) lines.set(chapterKey(n.who, was), had);
+                lines.delete(its);
+                lines.set(n.who, now);
+                if (p) people.set(n.who, { ...p, live: { ...p.live, chapter: n.chapter } });
+                for (const where of [...unread.keys()]) if (whoseIs(where) === n.who) unread.delete(where);
+                for (const [where, many] of Object.entries(n.unread)) unread.set(where, many);
+                emit("chapter", n.who);
+                emit("unread", n.who);
+                break;
+            }
+            case "chapters": emit("chapters", n.who); break;
             case "room": rooms.set(n.room.id, n.room); if (!lines.has(roomKey(n.room.id))) lines.set(roomKey(n.room.id), []); emit("cast", roomKey(n.room.id)); break;
             case "room-gone": rooms.delete(n.id); lines.delete(roomKey(n.id)); unread.delete(roomKey(n.id)); emit("cast", roomKey(n.id)); break;
             case "chat": {
@@ -261,7 +286,7 @@ export async function begin(): Promise<void> {
                 emit("line", n.where, n.line);
                 break;
             }
-            case "cleared": lines.set(n.where, [n.line]); unread.delete(n.where); emit("cleared", n.where); emit("unread", n.where); break;
+            case "cleared": lines.set(n.where, n.lines); emit("cleared", n.where); break;
             case "guests": guests = n.guests; emit("cast", "guests"); break;
             case "extensions": extensions = n.extensions; emit("extensions", ""); break;
             case "coming": coming.set(n.id, n.share); emit("coming", n.id); break;

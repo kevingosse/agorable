@@ -6,6 +6,7 @@
 
 import assert from "node:assert/strict";
 import { suite, test } from "node:test";
+import { titleOf } from "../src/core/words.ts";
 import { isTime, lasted, lastDue, nextDue, which } from "../src/shared/times.ts";
 import type { Time } from "../src/shared/types.ts";
 import { agora, until } from "./help.ts";
@@ -57,6 +58,7 @@ test("somebody asleep wakes up for it, once, and it isn't the user who wrote", a
     assert.match(got(t, "Boo", "Nothing new")[0]!.got!, new RegExp(`\\(Set for ${x.at}, every day\\. Nobody wrote this just now`));
     assert.deepEqual(t.lines(boo).slice(0, 2).map((l) => [l.from, l.turn, l.time]), [["app", "up", undefined], ["app", undefined, x.at]]);
     assert.equal(t.a.snapshot().unread[boo], 1, "only the answer is news");
+    assert.deepEqual((await t.a.chaptersOf(boo)).map((c) => c.title), [titleOf(x.what)], "that's what it is about");
 });
 
 test("missed for days, it's done once when Agorable is back; and one after the other", async () => {

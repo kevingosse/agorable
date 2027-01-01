@@ -31,7 +31,7 @@ test("nothing runs out of the window, however long it is", async () => {
         for (const wide of [1180, 760]) {
             await app.evaluate(({ BrowserWindow }, w) => { BrowserWindow.getAllWindows()[0]!.setSize(w, 700); }, wide);
             await page.waitForFunction((w) => Math.abs(innerWidth - w) < 40, wide);
-            const out = await page.evaluate(() => { const at = (s: string): DOMRect => document.querySelector(s)!.getBoundingClientRect(), pane = at(".pane"); return [".begin .composer", ".begin .times button", ".begin .job"].filter((s) => at(s).left < pane.left || at(s).right > pane.right + 1); });
+            const out = await page.evaluate(() => { const at = (s: string): DOMRect => document.querySelector(s)!.getBoundingClientRect(), pane = at(".pane"); return [".begin .composer", ".begin .talked-row", ".begin .job"].filter((s) => at(s).left < pane.left || at(s).right > pane.right + 1); });
             assert.deepEqual(out, [], `in a window of ${wide}`);
             await page.keyboard.press("Control+k");
             await page.fill(".find input", "boo");
@@ -41,9 +41,9 @@ test("nothing runs out of the window, however long it is", async () => {
             await page.keyboard.press("Escape");
         }
 
-        // what was cleared isn't there as the last time either
-        await t.call("clear", "boo");
-        await page.waitForSelector(".times", { state: "hidden" });
+        // with the last of them deleted, there's nothing under the box
+        for (const { id } of await t.call<{ id: string }[]>("chaptersOf", "boo")) await t.call("dropChapter", `boo/${id}`);
+        await page.waitForSelector(".begin .talked", { state: "hidden" });
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
@@ -152,7 +152,7 @@ test("other alphabets: from the right where it's read from the right, and the ke
     const t = await start({ home }), { page } = t;
     try {
         await page.click('.row[data-id="boo"]');
-        await page.click(".times button");
+        await page.click(".talked-row button");
         await page.waitForSelector(".msg.it");
         const ways = await page.evaluate(() => [...document.querySelectorAll(".msg-text")].map((e) => [getComputedStyle(e).direction, ...[...e.querySelectorAll("pre")].map((x) => getComputedStyle(x).direction)]));
         assert.deepEqual(ways, [["rtl"], ["rtl", "ltr"], ["ltr"]]);

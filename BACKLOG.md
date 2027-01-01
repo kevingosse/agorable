@@ -20,7 +20,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] Pictures and files: pasted or dropped in the box, and given to assistants as a path
 - [x] Paths and pictures in what's said can be opened
 - [x] A picture opens right there in the window, as large as it fits, and from there in the program that's for it. In the small conversation on the desktop too
-- [x] A room's history can be cleared
+- [x] A room's history can be cleared, and brought back
 - [x] What's unread is still unread after a restart
 - [x] Notifications, with a sound, when somebody answers or needs an OK and the window isn't in front; a number on the app's icon
 - [x] One notification when somebody's turn is over, and not one for each thing said along the way. (On the desktop, a mascot still says all of it.) What needs an OK is told at once
@@ -194,8 +194,8 @@ Three reviews went over all of it: what a program or an assistant could do witho
 - [ ] A view with everybody who's awake, and all that they say to the user, as it comes. It looks like a room, but nobody is in one: they don't know of it, and don't hear each other
 
 ### 15. Conversations to come back to
-- [ ] What's written on somebody's page begins a new conversation, and the earlier ones are listed below. One that's clicked there really goes on, and whoever it's with knows all that was said in it
-- [ ] "New conversation" instead of "Clear". The one before is in that list then, and it's only deleted by who deletes it there
+- [x] What's written on somebody's page begins a new conversation, and the earlier ones are listed below. One that's clicked there really goes on, and whoever it's with knows all that was said in it
+- [x] "New conversation" instead of "Clear". The one before is in that list then, and it's only deleted by who deletes it there
 
 ## Animations
 

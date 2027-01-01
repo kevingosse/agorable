@@ -145,7 +145,7 @@ body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-regi
 .seg button:hover { color: var(--t1); }
 .seg .on { background: var(--raised); color: var(--t1); box-shadow: 0 1px 3px rgba(20, 12, 30, .18); }
 
-/* where something begins: a chat, or somebody who's asleep */
+/* where something begins: a chat, or a conversation with somebody */
 .begin { flex: 1; min-height: 0; overflow: hidden auto; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: safe center; padding: 0 28px 5%; }
 .begin-in { width: 100%; max-width: 640px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; }
 .nest { position: relative; width: 170px; height: 122px; flex: none; }
@@ -156,17 +156,27 @@ body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-regi
 .inline { color: var(--t2); text-decoration: underline; text-underline-offset: 3px; }
 .inline:hover { color: var(--t1); }
 .lately { width: 100%; margin-top: 10px; }
-.lately h3, .times h3 { padding: 0 12px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--t3); }
-.lately button, .times button { display: flex; align-items: baseline; gap: 14px; width: 100%; padding: 6px 12px; border-radius: 8px; text-align: left; color: var(--t2); }
-.lately button:hover, .times button:hover { background: var(--hover); color: var(--t1); }
-.lately span, .times span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lately time, .times time { color: var(--t3); font-size: 12px; white-space: nowrap; }
+.lately h3 { padding: 0 12px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--t3); }
+.lately button:not(.icon-btn) { display: flex; align-items: baseline; gap: 14px; width: 100%; padding: 6px 12px; border-radius: 8px; text-align: left; color: var(--t2); }
+.lately button:not(.icon-btn):hover, .talked-row:hover > button:not(.icon-btn) { background: var(--hover); color: var(--t1); }
+.lately span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lately time { color: var(--t3); font-size: 12px; white-space: nowrap; }
 .lately .more-of { color: var(--t3); }
-.begin.asleep h2 { margin: 10px 0 0; }
-.begin.asleep .nest .body-grab, .card-pic .body-grab { pointer-events: auto; cursor: grab; }
-.begin.asleep .nest { margin-top: 52px; }   /* (for what it says in its sleep) */
+.talked { margin-top: 22px; }
+/* (what can be done with one of them takes the place of when that was) */
+.talked-row { position: relative; }
+.talked-row > .icon-btn { position: absolute; right: 6px; top: 50%; width: 26px; height: 26px; margin-top: -13px; opacity: 0; }
+.talked-row:hover > .icon-btn, .talked-row > .icon-btn:focus-visible { opacity: 1; }
+.talked-row:hover time, .talked-row:has(.icon-btn:focus-visible) time { visibility: hidden; }
+.talked-row input.title { width: 100%; height: 31px; padding: 0 11px; border: 0; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--a-line); }
+.talked-row input.title:focus-visible { outline: none; }
+.is-new { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--a-text); }
+.talked-row .is-new { margin-right: -5px; }
+.to-chapters { position: relative; } .to-chapters.news::after { content: ""; position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--a-text); box-shadow: 0 0 0 2px var(--bg); }
+.begin.somebody h2 { margin: 10px 0 0; }
+.begin.somebody .nest .body-grab, .card-pic .body-grab { pointer-events: auto; cursor: grab; }
+.begin.somebody .nest { margin-top: 52px; }   /* (for what it says in its sleep) */
 .begin .job { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin: 3px 0 18px; color: var(--t2); }
-.times { width: 100%; margin-top: 22px; }
 .where em { font-style: normal; }
 .where.lost, .chip.lost { color: #9A6408; }
 .chip.lost span { text-decoration: line-through; }
@@ -406,6 +416,7 @@ pre:hover .copy, .copy:focus-visible { opacity: 1; }
 .now-line b, .now-what { font-weight: 500; color: var(--t1); }
 .now-what { min-width: 0; padding: 0; text-align: left; } .now-what:not(.whole), .now-one { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .now-what.whole { overflow-wrap: anywhere; } .now-what:disabled { cursor: default; }
 .now-line .dots3 { flex: none; color: var(--a-text); } .since { flex: none; color: var(--t3); font-variant-numeric: tabular-nums; }
+.now-cost { min-width: 0; }
 .now-behind { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .progress { width: 120px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--a-line) calc(var(--k) * 100%), var(--line2) 0); }
 .composer { border-radius: 13px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2), 0 2px 10px rgba(30, 20, 45, .05); padding: 11px 9px 8px 14px; cursor: text; transition: box-shadow .12s; }

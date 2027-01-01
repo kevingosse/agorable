@@ -11,7 +11,9 @@
 //                   instructions.md  its role and its personality
 //                   memory/          what it wrote down. It always has MEMORY.md, and how the rest is organized is its own business
 //                   learned.json     what it has had of what programs knew about a folder before it came there
-//                   talk.jsonl       what you and it said
+//                   chapters/<when>/   each of its conversations, and now.json says which one it's in
+//                     chapter.json     what that's called, and where its program can go on with it
+//                     talk.jsonl       what you and it said
 //                   mail.json        what others wrote to it, until it has read it
 //   rooms/<id>/room.json             its name, and who's in it
 //              log.jsonl             what was said there
@@ -51,7 +53,18 @@ import type { From } from "./handover.ts";
 import { isIndex } from "./memory.ts";
 
 /** Something that somebody wrote to one assistant, in private. */
-export interface Mail { id: string; at: number; from: string; name: string; text: string; files?: string[]; /** It was woken up for that. */ wake?: boolean }
+export interface Mail {
+    id: string;
+    at: number;
+    from: string;
+    name: string;
+    text: string;
+    files?: string[];
+    /** It was woken up for that. */
+    wake?: boolean;
+    /** It was asleep then. So that isn't in any of its conversations yet: it's a part of the one in which it reads it. */
+    late?: boolean;
+}
 
 /** Somebody who's awake, and in which session, to go on with that another time. on: the program that understands that one. (Until 0.8, that
  *  wasn't said: it's the one on the card.) cwd: where it was started. from: where the conversation was before that, as long as nobody has
@@ -61,6 +74,8 @@ export interface Up {
     talk: string | null;
     cwd?: string;
     from?: From;
+    /** Which of its conversations that was. (Until 0.11 there was only one) */
+    chapter?: string;
     /** Where its program had its settings then: that session is only there. Null: where it always does. (Until 0.3, that wasn't said) */
     config?: string | null;
     busy: boolean;
@@ -106,11 +121,9 @@ export class Home {
     /** What it has had of what programs knew about a folder: that's copied into its memory once, and it's its own from then on. */
     learned(id: string): unknown[] { const had = readJson<unknown>(path.join(this.folderOf(id), "learned.json")); return Array.isArray(had) ? had : []; }
     learns(id: string, what: string): void { const had = this.learned(id); if (!had.includes(what)) writeJson(path.join(this.folderOf(id), "learned.json"), [...had, what]); }
-    talkOf(id: string): string { return path.join(this.folderOf(id), "talk.jsonl"); }
+    chaptersOf(id: string): string { return path.join(this.folderOf(id), "chapters"); }
     roomOf(id: string): string { return path.join(this.root, "rooms", id); }
     chatOf(id: string): string { return path.join(this.root, "chats", id); }
-    /** All that happened in somebody's conversation while that was on another program, for the one that goes on with it. */
-    beforeOf(where: string): string { return path.join(where.startsWith("chat:") ? this.chatOf(where.slice(5)) : this.folderOf(where), "before.txt"); }
     get between(): string { return path.join(this.root, "between.jsonl"); }
     get scratch(): string { return path.join(this.root, "scratch"); }
 
@@ -124,7 +137,7 @@ export class Home {
     /** The files that no assistant may write in, wherever it works. */
     get guarded(): string[] { return ["agorable.json", "keys.json", "allowed.json", "seen.json", "looked.json", "models.json", "awake.json", "waiting.json", "door.json", "keeper.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
     /** What an assistant can't write in its own folder either: who it is, and what was said to it. */
-    recordsOf(id: string): string[] { return ["assistant.json", "talk.jsonl", "mail.json"].map((f) => path.join(this.folderOf(id), f)); }
+    recordsOf(id: string): string[] { return ["assistant.json", "chapters", "mail.json"].map((f) => path.join(this.folderOf(id), f)); }
     /** Until 0.3, each one had a config folder on its card: those that are still there, by assistant. */
     configs(): Record<string, string> { return Object.fromEntries(Object.entries(this.allowed()).flatMap(([id, a]) => { const { config } = a as { config?: unknown }; return typeof config === "string" && config ? [[id, config]] : []; })); }
     private allowed(): Record<string, Allowed & Partial<Runs>> { return readJson<Record<string, Allowed & Partial<Runs>>>(path.join(this.root, "allowed.json")) ?? {}; }

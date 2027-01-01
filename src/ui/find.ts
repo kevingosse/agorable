@@ -14,7 +14,7 @@ import { stamp, tile } from "./look.ts";
 import { askNew } from "./pages.ts";
 import { ask, awake, chatAt, chats, cmd, extensions, failed, isThere, nameOf, people, roomAt, rooms } from "./state.ts";
 import { pieces, query, rank } from "../shared/find.ts";
-import { BETWEEN, chatKey, roomKey } from "../shared/types.ts";
+import { BETWEEN, chapterKey, chatKey, roomKey, whoseIs } from "../shared/types.ts";
 import type { Hit } from "../shared/types.ts";
 
 interface Row { kind: "agent" | "channel" | "chat" | "page" | "ask" | "theirs" | "said" | "more"; pic: Node | null; name: string | HTMLElement; what?: string | HTMLElement; end?: string; where?: string; /** What's written above those that go together. */ under?: string; act: () => void }
@@ -29,7 +29,7 @@ export function close(): void {
 }
 
 /** How a conversation is called, in the middle of a sentence. */
-const placed = (where: string): string => { const r = roomAt(where), c = chatAt(where); return r ? r.name : c ? `“${c.title}”` : where === BETWEEN ? "the private messages" : nameOf(where); };
+const placed = (where: string): string => { const r = roomAt(where), c = chatAt(where); return r ? r.name : c ? `“${c.title}”` : where === BETWEEN ? "the private messages" : nameOf(whoseIs(where)); };
 
 export function find(where: string | null = null, text = ""): void {
     close();
@@ -61,16 +61,16 @@ export function find(where: string | null = null, text = ""): void {
         const p = who ? people.get(who) : null;
         return [
             { kind: "ask", pic: icon("pencil", 15), name: h("b", `Ask “${q}”`), act: () => { close(); askNew(q); } },
-            ...(p ? [{ kind: "ask" as const, pic: tile(p, 28, p.live.status), name: h("b", `Ask ${p.name}`), what: p.job, act: () => { close(); ask.write(p.id, q, []); home.show(p.id); } }] : []),
+            ...(p ? [{ kind: "ask" as const, pic: tile(p, 28, p.live.status), name: h("b", `Ask ${p.name}`), what: p.job, act: () => { close(); void ask.write(p.id, q, []).then(() => home.show(chapterKey(p.id, people.get(p.id)?.live.chapter ?? ""))); } }] : []),
         ];
     };
 
     // ---------- what was said ----------
     const said = (hit: Hit): Row => {
-        const p = people.get(hit.from), r = roomAt(hit.where), whom = hit.from === "you" ? "You" : hit.from === "it" ? "" : p?.name ?? hit.name ?? nameOf(hit.from), q = query(typed());
-        const there = only ? "" : r ? `in ${r.name}` : chatAt(hit.where) ? placed(hit.where) : hit.from === hit.where ? "" : `with ${placed(hit.where)}`;
+        const p = people.get(hit.from), r = roomAt(hit.where), whom = hit.from === "you" ? "You" : hit.from === "it" ? "" : p?.name ?? hit.name ?? nameOf(hit.from), q = query(typed()), its = hit.from === whoseIs(hit.where);
+        const there = only ? "" : r || hit.where === BETWEEN ? `in ${placed(hit.where)}` : chatAt(hit.where) ? placed(hit.where) : its ? "" : `with ${placed(hit.where)}`;
         return {
-            kind: "said", pic: p ? tile(p, 28) : hit.from === "you" ? null : icon(hit.from === "it" ? "chat" : hit.where === hit.from ? "chat" : "prompt", 15),
+            kind: "said", pic: p ? tile(p, 28) : hit.from === "you" ? null : icon(hit.from === "it" || its ? "chat" : "prompt", 15),
             name: h("span.said-in", whom ? h("b", whom) : null, whom && there ? " " : null, there ? h("span.dim", whom ? there : capital(there)) : null, h("small", when(hit.at))),
             what: h("span.said-words", q ? pieces(q, hit.text).map((x) => (x.found ? h("mark", x.text) : x.text)) : hit.text),
             act: () => { close(); home.reach(hit, typed()); },

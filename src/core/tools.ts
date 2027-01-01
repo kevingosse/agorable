@@ -34,12 +34,12 @@ export const TOOLS: Tool[] = [
     tool("send", "Write to one other assistant, in private. Not for what comes up in a room where you both are: that's asked and answered there, with post, so that the user and the others can follow. If it's asleep, it reads this when it wakes up.", { to: { ...text, description: "Its id or its name." }, text, files }, ["to", "text"]),
     tool("people", "Who's there: every assistant, whether it's awake, and which rooms you share."),
     tool("wake", "Wake another assistant up, with a first message that says what you need. If you aren't allowed to, the user is asked, and you're told what they said.", { who: { ...text, description: "Its id or its name." }, message: text }),
-    tool("sleep", "Go to sleep, once this turn is over. Write down what you'll need first: you'll only remember what's in your memory.", {
+    tool("sleep", "Go to sleep, once this turn is over. What the user writes after that begins another conversation. Write down what you'll need first: you'll only remember what's in your memory.", {
         who: { ...text, description: "Another assistant's id, to put that one to sleep instead. The user is asked." },
         now: { type: "boolean", description: "For another one: at once, whatever it's doing." },
     }, []),
     // (what the user could change in the window: see deeds.ts)
-    tool("look_up", "What can be changed in Agorable, and how it is now: an assistant's card (your own too), a room, an extension, or the settings. Without anything: what there is.", { what: { ...text, description: 'An id, "you", or "settings".' } }, []),
+    tool("look_up", "What can be changed in Agorable, and how it is now: an assistant's card (your own too), a room, an extension, the conversations you've had with the user (\"conversations\"), or the settings. Without anything: what there is.", { what: { ...text, description: 'An id, "you", "conversations", or "settings".' } }, []),
     tool("change", "Change a card (your own or another assistant's), a room, whether an extension is on, or Agorable's settings, when the user wants that. look_up says what each has, and which values.", {
         what: { ...text, description: 'An id, "you", or "settings".' },
         to: { type: "object", description: 'What changes, and into what. For instance {"personality": "Dry"}, {"out": true} to be out on the user\'s desktop, {"look": "dark"} or, for a room, {"add": ["boo"]}, or {"draw": "a beach at sunset"} to have a picture drawn behind it.', additionalProperties: true },
@@ -67,7 +67,7 @@ export const TOOLS: Tool[] = [
         name: text, about: { ...text, description: "What it's about, in a few words." }, members: { type: "array", items: text, description: "Their ids, yours too if you're in it." },
         more: { type: "object", description: "Its picture (scene, or draw to have one drawn from a few words), its colour, and how the user sees it (view): as a chat, as a place, or the way an extension shows it. look_up with a room's id has them all.", additionalProperties: true },
     }, ["name"]),
-    tool("remove", "Let an assistant go, delete a room, remove an extension, or clear what was said. The user can still find it in the recycle bin.", {
+    tool("remove", "Let an assistant go, delete a room or a conversation, remove an extension, or clear what was said. The user can still find it in the recycle bin.", {
         what: { ...text, description: "Its id." }, only_messages: { type: "boolean", description: "Only what was said there, and nothing else." },
     }, ["what"]),
 ];

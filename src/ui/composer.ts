@@ -38,6 +38,8 @@ function keep(id: string, b: Begun | null): void {
     // (there's no room for the longest ones: they're here for as long as the window is)
     try { if (b) localStorage.setItem(KEY + id, JSON.stringify(b)); else localStorage.removeItem(KEY + id); } catch { localStorage.removeItem(KEY + id); if (b) long.set(id, b); }
 }
+/** What was begun for one goes on in the other, if there's nothing in there yet. */
+export function moves(from: string, to: string): void { const b = begun(from); if (b && !begun(to)) { keep(to, b); keep(from, null); } }
 /** Whoever they were for may be gone. */
 export function tidy(isThere: (id: string) => boolean): void {
     for (const key of Object.keys(localStorage)) if (key.startsWith(KEY) && key !== `${KEY}new` && !isThere(key.slice(KEY.length))) localStorage.removeItem(key);

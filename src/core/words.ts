@@ -42,6 +42,13 @@ export function withFiles(text: string, files: string[] = []): string {
     return files.length ? `${text}${text ? "\n\n" : ""}${files.length > 1 ? "Files that go with it" : "A file that goes with it"}:\n${files.map((f) => `- ${nth(f)}${f}`).join("\n")}` : text;
 }
 
+/** What a conversation is called until its program finds something better: the beginning of what was asked. */
+export function titleOf(text: string, files: string[] = []): string {
+    const one = text.replace(/```[\s\S]*?(```|$)/g, " ").replace(/[`*#>]/g, "").replace(/\s+/g, " ").trim().replace(/[\s?.!:,;]+$/, "") || (files[0] ? path.basename(files[0]) : "") || "A question";
+    const cut = one.length > 44 ? `${one.slice(0, 44).replace(/\s+\S*$/, "")}…` : one;
+    return cut.charAt(0).toUpperCase() + cut.slice(1);
+}
+
 /** What somebody is who isn't the user. */
 export const what = (id: string): string => (id.startsWith("program:") ? "a program on this computer" : id.startsWith("chat:") ? "an AI that the user has a chat with, and that can't be written to" : "another assistant");
 
@@ -165,7 +172,7 @@ MEMORY.md is the one note that you always have when you wake up. Keep in it what
 ${memory(around.memory)}`,
         a.always ? "" : `# Sleep
 
-Going to sleep ends this conversation: next time, you only have what you wrote down. Once the user has written to you since you woke up, stay awake until they say that's all, however long nothing happens and whatever others ask you in the meantime: they may go on. If they haven't, and another assistant woke you up or it was time for something, go to sleep once that's done. Write down what you'll need first, then call sleep. You'll be woken up when you're needed again.`,
+Going to sleep ends this conversation. The next one begins with only what you wrote down, unless the user comes back to this one. Once the user has written to you since you woke up, stay awake until they say that's all, however long nothing happens and whatever others ask you in the meantime: they may go on. If they haven't, and another assistant woke you up or it was time for something, go to sleep once that's done. Write down what you'll need first, then call sleep. You'll be woken up when you're needed again.`,
     ].filter(Boolean).join("\n\n") + "\n";
 }
 
@@ -194,6 +201,11 @@ export function cutShort(how: string, { busy, behind = [] }: Pick<Up, "busy" | "
     return busy || behind.length ? `${how}${busy ? " while you were in the middle of something" : ""}. ${behind.length ? `What you had left going in the background has ended with it${behind.some(Boolean) ? `: ${behind.filter(Boolean).join(", ")}` : ""}. ` : ""}Go on with it if it still makes sense.` : null;
 }
 
+/** What the user writes to one that goes on with a conversation after it slept. at: when something was last said there. */
+export const cameBack = (text: string, at: number): string => `${text}\n\n(You were asleep, and the user has come back to this conversation${written(at).replace(", written", ": the last of it was")}. You may have had others since then: what you wrote down there is in your memory.)`;
+
+/** What's asked of it when the user goes on in another conversation with it. */
+export const AWAY = "The user goes on in another conversation with you, and can come back to this one later. Write in your memory what you'll need there, if there's anything new, then call the sleep tool. Don't say anything: they aren't here any more.";
 /** What's asked of it when the user says that's all for now. */
 export const REST = "The user says that's all for now. Write in your memory what you'll need next time, if there's anything new, then call the sleep tool. You don't need to say goodbye.";
 

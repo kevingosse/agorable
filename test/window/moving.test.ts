@@ -126,8 +126,7 @@ suite("Moving in", { concurrency: 3 }, () => {
             const all = (await page.locator(".msg.it .msg-text").allInnerTexts()).map((x) => Number(/^Message (\d+)/.exec(x)![1]));
             assert.ok(all.length > 900 && all.every((n, i) => !i || n === all[i - 1]! + 1), `${all.length} messages, from ${all[0]} to ${all.at(-1)}`);
             await page.click('.row[data-id="helper-3"]');
-            assert.match(await page.locator(".times button").innerText(), /helper 4: Letter 299/);
-            await page.click(".times button");
+            await page.click(".talked-row button:has-text('Long ago')");
             await page.locator(".talk-lines", { hasText: "Letter 299" }).waitFor();
             // a busy moment: everything that's said gets there, and the window still answers
             await page.click('.row[data-id="room:room-1"]');

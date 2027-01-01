@@ -151,6 +151,8 @@ export interface Line {
     n?: number;
     /** What was said before was cleared: the numbers go on from this one. */
     cleared?: number;
+    /** That's still there, and can be brought back. */
+    kept?: true;
     /** "you", "app", an assistant's id, "it" in a chat, or "program:" and the name of another program. */
     from: string;
     /** What it was called then. */
@@ -237,6 +239,21 @@ export interface Live {
     model: { id: string; name: string } | null;
     effort: string | null;
     permissions: Permissions;
+    /** Which of its conversations it's in, or was in last. (A chat is only one) */
+    chapter?: string;
+    /** Who has written to it in private since it fell asleep, by name: it reads that when it wakes up. */
+    letters?: string[];
+}
+
+/** One conversation with an assistant. It begins when that one wakes up with nothing but its memory, and it can be gone on with later. */
+export interface Chapter {
+    id: string;
+    title: string;
+    /** When something was first said in it, and when something was last said. */
+    began: number;
+    at: number;
+    /** How full its context was in the end, where that's known: about as much is read again when it's gone on with. */
+    context?: Context;
 }
 
 /** What goes along when somebody gets another program in the middle of a conversation: that one only knows what it's told. tokens: about how
@@ -600,8 +617,12 @@ export type News =
     | { type: "chat-gone"; id: string }
     | { type: "saying"; where: string; saying: Saying }
     | { type: "line"; where: string; line: Line }
+    /** Somebody's in another conversation from now on. lines: the end of that one. unread: how much there is to read in any of theirs. */
+    | { type: "chapter"; who: string; chapter: string; lines: Line[]; unread: Record<string, number> }
+    /** The list of their conversations isn't the same any more. */
+    | { type: "chapters"; who: string }
     /** That conversation starts again from nothing. */
-    | { type: "cleared"; where: string; line: Line }
+    | { type: "cleared"; where: string; lines: Line[] }
     | { type: "read"; where: string }
     | { type: "settings"; settings: Settings }
     /** One of the programs came or went, or has told which models it can run on. */
@@ -630,6 +651,10 @@ export type News =
 
 export const roomKey = (id: string): string => `room:${id}`;
 export const chatKey = (id: string): string => `chat:${id}`;
+/** One of the conversations of an assistant. (By its id alone, it's the one that it's in) */
+export const chapterKey = (who: string, chapter: string): string => `${who}/${chapter}`;
+/** Whose conversation that is: an assistant's id, whichever of its own it is. The others are what they are. */
+export const whoseIs = (where: string): string => (where.includes(":") ? where : where.split("/", 1)[0]!);
 /** Where the one is that was started ahead, until something is asked. */
 export const AHEAD = chatKey("");
 /** All that they write to each other in private, in one place for the user to follow. (No assistant has an id with a colon in it) */

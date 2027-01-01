@@ -22,20 +22,13 @@ import type { KeptChat, Up } from "./home.ts";
 import { plain } from "./running.ts";
 import { isGone, ONCE_MORE } from "./session.ts";
 import type { Session } from "./session.ts";
-import { chatting, cutShort, refused, withFiles } from "./words.ts";
+import { chatting, cutShort, refused, titleOf, withFiles } from "./words.ts";
 
 /** A program costs memory while it's there, and a chat finds its way back without it. So it's ended once nobody has written
  *  for that long (milliseconds), and there are never more than so many waiting. */
 export const QUIET = 20 * 60_000, IDLE = 4;
 /** One that was started ahead, and that nobody has used by then. */
 const UNUSED = 3 * 60_000;
-
-/** What a chat is called until the program finds something better: the beginning of what was asked. */
-export function titleOf(text: string, files: string[] = []): string {
-    const one = text.replace(/```[\s\S]*?(```|$)/g, " ").replace(/[`*#>]/g, "").replace(/\s+/g, " ").trim().replace(/[\s?.!:,;]+$/, "") || (files[0] ? path.basename(files[0]) : "") || "A question";
-    const cut = one.length > 44 ? `${one.slice(0, 44).replace(/\s+\S*$/, "")}…` : one;
-    return cut.charAt(0).toUpperCase() + cut.slice(1);
-}
 
 type On = Partial<Runs> & { shell?: string };
 /** Which chat a program is there for. Empty: for the next one, that nobody has begun yet. */

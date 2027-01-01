@@ -8,7 +8,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { bare, isMeant } from "../shared/names.ts";
-import { isSaid, roomKey, SPOTS } from "../shared/types.ts";
+import { roomKey, SPOTS } from "../shared/types.ts";
 import type { Guest, Line, RoomInfo } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
@@ -103,9 +103,8 @@ export class Programs {
             // (only for an extension that the user has said yes to: other programs have the rooms)
             case "talk": {
                 if (!as) throw new Error("Only an extension can read that, once it's allowed to.");
-                const p = this.assistant(args.who), log = a.log(p.id), many = Math.min(1000, Math.max(1, Number(args.last) || 20));
-                while (log.lines.filter(isSaid).length < many && log.earlier()) { /* further back */ }
-                return { text: "", data: { messages: log.lines.filter(isSaid).slice(-many).map((l) => this.told(p.id, l)) } };
+                const p = this.assistant(args.who), many = Math.min(1000, Math.max(1, Number(args.last) || 20));
+                return { text: "", data: { messages: a.lastOf(p.id, many).map((l) => this.told(p.id, l)) } };
             }
             case "post": {
                 const me = who(args.as), r = this.room(args.room), words = text(args.text), files = this.files(args.files), last = a.log(roomKey(r.id)).last;

@@ -13,6 +13,7 @@ import { QUIET } from "../src/core/chats.ts";
 import type { Harness, Report, Start } from "../src/core/harness.ts";
 import type { Hears } from "../src/core/running.ts";
 import { joined } from "../src/shared/mcp.ts";
+import { chapterKey } from "../src/shared/types.ts";
 import type { McpServer } from "../src/shared/types.ts";
 import { agora, folder, until } from "./help.ts";
 import { serves } from "./pretend-mcp.ts";
@@ -319,7 +320,7 @@ test("a folder of the user's is asked about once", async () => {
     t.a.write(boo, "!say two");
     await until(() => t.lines(boo).some((l) => l.text === "two" || l.asked === undefined && t.a.live(boo).ask));
     assert.ok(t.lines(boo).some((l) => l.text === "two"));
-    assert.equal(t.lines(boo).filter((l) => l.asked).length, 1);
+    assert.deepEqual(t.a.chapters.ids(boo).map((c) => t.a.log(chapterKey(boo, c)).lines.filter((l) => l.asked).length), [1, 0], "nor in the next conversation");
 });
 
 test("it has the servers that the user has given it, and those that come with its folder", async () => {

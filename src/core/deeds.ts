@@ -21,8 +21,8 @@ import { effortName, isLocal, LOCAL, LOCALS, modelIn } from "../shared/runs.ts";
 import type { Runs } from "../shared/runs.ts";
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
-import { roomKey } from "../shared/types.ts";
-import type { Assistant, Chat, McpServer, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
+import { chapterKey, roomKey } from "../shared/types.ts";
+import type { Assistant, Chapter, Chat, McpServer, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
 import { obj, unhidden } from "./running.ts";
@@ -200,6 +200,8 @@ const CHAT: Record<Exclude<keyof Chat, "id" | "named" | "shell" | "began" | "at"
     permissions: { about: "how much it asks before it does something. Empty: as in the settings", much: true, choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: level },
 };
 
+const TALK: Record<"title", Field<Chapter>> = { title: { about: "what it's called in the list", own: true, as: name(60) } };
+
 /** What the parts of the list are called: those that are always there, and those of extensions. */
 const parts = (a: Agora): Record<string, string> => ({ ...PARTS, ...Object.fromEntries(a.extensions.list().flatMap((x) => (x.on && x.rows ? [[partOf(x.id), x.rows.title]] : []))) });
 function inOrder(a: Agora, v: unknown): string[] {
@@ -339,6 +341,8 @@ const LATER = ["role", "personality", "name", "job", "folder", "options", "env",
 /** What it starts again for, once its turn is over. */
 const AGAIN = ["harness", "model", "effort", "permissions", "servers"];
 
+interface Meant { kind: "assistant" | "room" | "extension" | "provider" | "chat" | "settings"; id: string }
+
 export class Deeds {
     private a: Agora;
     private system: System | null;
@@ -367,8 +371,18 @@ export class Deeds {
 
     // ---------- what's meant ----------
 
-    /** What somebody calls something: an assistant, a room, an extension, a provider that's set up, a chat, or the settings. */
-    private meant(me: string, x: unknown): { kind: "assistant" | "room" | "extension" | "provider" | "chat" | "settings"; id: string } {
+    /** What somebody calls something: an assistant, a room, an extension, a provider that's set up, a chat, the settings, or one of an
+     *  assistant's conversations. */
+    private async meant(me: string, x: unknown): Promise<Meant | { kind: "conversation"; id: string; with: Assistant; is: Chapter }> {
+        const is = this.named(me, x);
+        if (is) return is;
+        // (what somebody's conversations are called is in files)
+        const { a } = this, s = String(x).trim(), [, whose, which = ""] = /^([^/]+)\/(.+)$/.exec(s) ?? [], p = whose === undefined ? null : a.find(whose), one = p && (await a.chaptersOf(p.id)).find((c) => c.id === which || c.title.toLowerCase() === which.toLowerCase());
+        if (one) return { kind: "conversation", id: chapterKey(p.id, one.id), with: p, is: one };
+        throw new Error(`There's nothing called "${s}". look_up without anything has all there is.`);
+    }
+    /** Null: nothing is called that. */
+    private named(me: string, x: unknown): Meant | null {
         const { a } = this, s = String(x ?? "").trim(), [, kind, rest] = /^(assistant|room|extension|provider|chat):(.+)$/i.exec(s) ?? [], low = s.toLowerCase();
         if (["you", "me", "myself", "yourself", "this chat"].includes(low)) return me.startsWith("chat:") ? { kind: "chat", id: me.slice(5) } : { kind: "assistant", id: me };
         const found = [
@@ -381,14 +395,13 @@ export class Deeds {
         if (["settings", "agorable"].includes(low)) return { kind: "settings", id: "" };
         // (titles are only words, so they come last)
         const said = (rest ?? s).toLowerCase(), chats = a.chats.list().filter((c) => c.id === said || c.title.toLowerCase() === said).sort((x, y) => y.at - x.at);
-        if (chats[0] && (!kind || kind.toLowerCase() === "chat")) return { kind: "chat", id: chats[0].id };
-        throw new Error(`There's nothing called "${s}". look_up without anything has all there is.`);
+        return chats[0] && (!kind || kind.toLowerCase() === "chat") ? { kind: "chat", id: chats[0].id } : null;
     }
     private someone(me: string, x: unknown): Assistant {
         if ((x === undefined || x === null || x === "") && me.startsWith("chat:")) throw new Error("You're a chat, and that's for an assistant. Say which one: people has who's there. If none of them is right for it, hatch one.");
         if (x === undefined || x === null || x === "") return this.a.get(me);
-        const m = this.meant(me, x);
-        if (m.kind !== "assistant") throw new Error(`"${String(x)}" isn't an assistant.`);
+        const m = this.named(me, x);
+        if (m?.kind !== "assistant") throw new Error(m ? `"${String(x)}" isn't an assistant.` : `There's nobody called "${String(x)}". people has who's there.`);
         return this.a.get(m.id);
     }
 
@@ -401,8 +414,10 @@ export class Deeds {
             return [ones("Assistants", a.people().map((p) => `${p.name} (${p.id})${p.id === me ? ", you" : ""}`)), ones("Rooms", a.allRooms().map((r) => `${r.name} (${r.id})`)), ones("Extensions", a.extensions.list().map((x) => `${x.name} (${x.id}), ${x.on ? "on" : "off"}`)), `Chats: ${a.chats.list().length || "none"}. look_up with "chats" says which.`, 'And "settings", for Agorable itself. look_up with one of them says all that can be changed there.'].join("\n");
         }
         if (/^chats$/i.test(String(args.what).trim())) return a.chats.list().sort((x, y) => y.at - x.at).slice(0, 60).map((c) => `- ${c.title} (chat:${c.id}), ${new Date(c.at).toISOString().slice(0, 10)}${`chat:${c.id}` === me ? ", you" : ""}`).join("\n") || "There are no chats.";
+        if (/^conversations$/i.test(String(args.what).trim())) return me.startsWith("chat:") ? "A chat is only one." : (await a.chaptersOf(me)).slice(0, 60).map((c) => `- ${c.title} (${chapterKey(me, c.id)}), ${new Date(c.at).toISOString().slice(0, 10)}${c.id === a.live(me).chapter ? ", this one" : ""}`).join("\n") || "There's only this one.";
         if (/^programs$/i.test(String(args.what).trim())) return this.more();
-        const m = this.meant(me, args.what);
+        const m = await this.meant(me, args.what);
+        if (m.kind === "conversation") return [`${m.is.title} (id: ${m.id}), a conversation between the user and ${m.with.id === me ? "you" : m.with.name}. With change:`, ...this.fields(TALK, m.is, false)].join("\n");
         if (m.kind === "chat") { const c = a.chats.get(m.id); return [`${c.title} (id: chat:${c.id}), a chat${`chat:${c.id}` === me ? ": that's you" : ""}. With change:`, ...this.fields(CHAT, c, false), ...this.fields(PLACE, this.isOut(`chat:${c.id}`), false)].join("\n"); }
         if (m.kind === "assistant") {
             const p = a.get(m.id);
@@ -412,7 +427,7 @@ export class Deeds {
         }
         if (m.kind === "room") {
             const r = a.room(m.id);
-            return [`${r.name} (id: ${r.id}). With change:`, ...this.fields(ROOM, r, false), "- draw (another picture behind it, that isn't there yet: what it should look like, or what should be different from the one it has, in the user's words. It's drawn in half a minute or so, and they see it before it goes there)", `- members (who's in it besides the user, as a list of ids; or add and remove, for some of them): ${JSON.stringify(r.members)}`].join("\n");
+            return [`${r.name} (id: ${r.id}). With change:`, ...this.fields(ROOM, r, false), "- draw (another picture behind it, that isn't there yet: what it should look like, or what should be different from the one it has, in the user's words. It's drawn in half a minute or so, and they see it before it goes there)", ...(a.hasCleared(roomKey(r.id)) ? ["- cleared (what was said there was cleared: false brings it back)"] : []), `- members (who's in it besides the user, as a list of ids; or add and remove, for some of them): ${JSON.stringify(r.members)}`].join("\n");
         }
         if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.page ? `\n- window (whether its page is in a window of its own, for another screen, and not among the tabs): ${x.apart}` : ""}${x.page && !x.view ? `\n- rooms (where its page is as well, next to Chat and Place, beside what's said there: a list of ids): ${JSON.stringify(x.rooms)}` : ""}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
         return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : []), '- program (one more to run on, by its name. look_up with "programs" has them. One that isn\'t in there takes an extension)'].join("\n");
@@ -472,7 +487,7 @@ export class Deeds {
         return !is ? "" : anew ? "A new conversation will be started: this one won't be carried over." : switching(is).join("\n");
     }
     private async change(me: string, args: Args): Promise<Deed | string> {
-        const { a } = this, m = this.meant(me, args.what ?? "you"), to = args.to, SAME = "That's how it is already: nothing to change.";
+        const { a } = this, m = await this.meant(me, args.what ?? "you"), to = args.to, SAME = "That's how it is already: nothing to change.";
         if (!to || typeof to !== "object" || Array.isArray(to)) throw new Error('Say in "to" what changes, and into what: {"name": "Pip"}. look_up has all there is.');
         if (m.kind === "assistant") {
             const p = a.get(m.id), { out, new_conversation: forgets, ...given } = { ...to as Args }, own = p.id === me, anew = forgets !== undefined && yes(forgets), o = this.patch(PLACE, this.isOut(p.id), out === undefined ? {} : { out }, own, "");
@@ -490,6 +505,7 @@ export class Deeds {
             };
         }
         if (m.kind === "room") {
+            if ((to as Args).cleared === false) return { what: `Bring back what was cleared in ${a.room(m.id).name}`, detail: "", free: true, act: () => { a.bringBack(roomKey(m.id)); return "It's back."; } };
             const r = a.room(m.id), { members, add, remove, draw, ...rest } = to as Args, asked = draw === undefined ? "" : drawn(draw, rest), c = this.patch(ROOM, r, rest, false, "A room (it also has draw, members, add and remove)"), who = (x: unknown): string[] => all(x).map((s) => this.someone(me, s).id);
             const next = [...new Set([...(members === undefined ? r.members : who(members)), ...who(add)])].filter((x) => !who(remove).includes(x)), come = next.filter((x) => !r.members.includes(x)), go = r.members.filter((x) => !next.includes(x)), there = (x: string[]): string => `Members: ${x.map(a.name).join(", ") || "nobody"}`;
             // (the user is asked about that one when there's something to see)
@@ -501,6 +517,10 @@ export class Deeds {
                 what: `Change the room ${r.name}`, detail: asked ? `New background: ${asked}` : "", change: { before: [c.before, moved ? there(r.members) : ""].filter(Boolean).join("\n"), after: [c.after, moved ? there(next) : ""].filter(Boolean).join("\n") }, free: c.free && !moved,
                 act: () => { if (Object.keys(c.patch).length) a.changeRoom(r.id, c.patch); for (const x of come) a.join(r.id, x); for (const x of go) a.leave(r.id, x); return `It's done. ${a.room(r.id).name} (id: ${r.id}) has ${a.room(r.id).members.map(a.name).join(", ") || "nobody"} in it, and the user.${asked ? ` As for its picture: ${draws()}` : ""}`; },
             };
+        }
+        if (m.kind === "conversation") {
+            const c = this.patch(TALK, m.is, to as Args, m.with.id === me, "A conversation");
+            return !c.after ? SAME : { what: `Rename a conversation with ${m.with.name}`, detail: "", change: { before: c.before, after: c.after }, free: c.free, act: () => { a.renameChapter(m.id, c.patch.title!); return "It's done."; } };
         }
         if (m.kind === "chat") {
             const was = a.chats.get(m.id), own = me === `chat:${was.id}`, { out, ...given } = { ...to as Args }, o = this.patch(PLACE, this.isOut(`chat:${was.id}`), out === undefined ? {} : { out }, own, "");
@@ -632,13 +652,16 @@ export class Deeds {
         return { what: `Create the room ${r.name}`, detail: [inside.length ? `Members: ${inside.map(a.name).join(", ")}` : "", r.about ? `Topic: ${r.about}` : "", asked ? `Background: ${asked}` : ""].filter(Boolean).join("\n"), free: false, act: () => { const { id: _, ...is } = r, id = a.open(is); if (asked) void a.drawFor(me, id, asked, true); return `The room ${r.name} is there (id: ${id}).${asked ? " Its picture is being drawn, and will be there in half a minute or so." : ""}`; } };
     }
 
-    private remove(me: string, args: Args): Deed {
-        const { a } = this, m = this.meant(me, args.what ?? "");
+    private async remove(me: string, args: Args): Promise<Deed> {
+        const { a } = this, m = await this.meant(me, args.what ?? "");
         if (args.only_messages) {
             if (m.kind !== "room" && m.kind !== "assistant") throw new Error("Only a room or an assistant has messages.");
-            const where = m.kind === "room" ? roomKey(m.id) : m.id;
-            return { what: m.kind === "room" ? `Clear ${a.room(m.id).name}` : `Clear your conversation with ${a.name(m.id)}`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.clear(where); return "It's cleared."; } };
+            // (once it's cleared, what's left of it is what was there before)
+            if (m.kind === "room" && a.hasCleared(roomKey(m.id)) === "only") return { what: `Delete what was cleared in ${a.room(m.id).name}`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.dropCleared(roomKey(m.id)); return "It's gone."; } };
+            if (m.kind === "room") return { what: `Clear ${a.room(m.id).name}`, detail: "It can be brought back", free: false, act: () => { a.clear(roomKey(m.id)); return "It's cleared."; } };
+            return { what: `Delete all conversations with ${a.name(m.id)}`, detail: "They go to the recycle bin", free: false, act: async () => { await a.dropChapter(m.id); return "They're gone."; } };
         }
+        if (m.kind === "conversation") return { what: `Delete the conversation “${m.is.title}” with ${m.with.name}`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.dropChapter(m.id); return "It's gone."; } };
         if (m.kind === "assistant") {
             const p = a.get(m.id);
             return { what: `Delete ${p.name}`, detail: "Its memory and conversation go to the recycle bin", free: false, act: async () => { await a.letGo(p.id); return `${p.name} is gone.`; } };

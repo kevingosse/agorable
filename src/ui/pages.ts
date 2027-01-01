@@ -2,11 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Where something begins: a box for something new; somebody who's asleep; and everybody there is.
+// Where something begins: a box for something new; somebody's own page; and everybody there is.
 
 import { Body, caretOf } from "./bodies.ts";
 import type { Doing, Who } from "./bodies.ts";
-import { ahead, button, fill, h, icon, list, menu, near, paint, plain, redraws, when } from "./dom.ts";
+import { ahead, button, fill, h, icon, list, menu, near, paint, redraws, when } from "./dom.ts";
+import { earlier } from "./chapters.ts";
 import { lifts } from "./drag.ts";
 import { composer, draft, drops } from "./composer.ts";
 import type { Box } from "./composer.ts";
@@ -17,9 +18,10 @@ import { accentOf, face, tile } from "./look.ts";
 import * as sheets from "./sheets.ts";
 import { runChips } from "./chips.ts";
 import { keepUsual, usual } from "./runs.ts";
-import { ask, awake, chats, failed, lines, on, out, people } from "./state.ts";
+import { ask, awake, chats, failed, on, out, people } from "./state.ts";
 import type { Person } from "./state.ts";
-import { picks } from "./switching.ts";
+import { NEW, picks } from "./switching.ts";
+import { busy, elsewhere } from "./talk.ts";
 import { asksFirst, justAnswered, needs, welcome } from "./welcome.ts";
 import { uncoded } from "../shared/md.ts";
 import { nextDue } from "../shared/times.ts";
@@ -62,7 +64,7 @@ export function beginning(): Page {
             const p = id ? people.get(id) : null;
             if ((p?.id ?? null) === known) return;
             known = p?.id ?? null;
-            fill(hint, p ? h("button", { type: "button", onclick: () => { const text = box.text.value.trim(), files = box.tray.take(); box.text.value = ""; box.text.dispatchEvent(new Event("input")); ask.write(p.id, text, files); home.show(p.id); } }, face(p, 22, p.live.status), h("b", `Ask ${p.name} instead`)) : null);
+            fill(hint, p ? h("button", { type: "button", onclick: () => { const text = box.text.value.trim(), files = box.tray.take(); box.text.value = ""; box.text.dispatchEvent(new Event("input")); void ask.write(p.id, text, files).then(() => home.talk(p.id, "new")); } }, face(p, 22, p.live.status), h("b", `Ask ${p.name} instead`)) : null);
         }).catch(() => {}), 150);
     };
     const box = composer({ id: "new", placeholder: "Ask anything", chips: [runs], send });
@@ -94,48 +96,44 @@ function comeDown(from: DOMRect): void {
     if (to?.width) box!.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.8,.3,1)" });
 }
 
-/** It wakes up when it's written to, and begins with its memory. */
-export function asleep(p: Person, { read }: { read: () => void }): Page {
-    // (or a letter, when so many came since that nothing else is at hand)
-    const id = p.id, name = h("h2"), job = h("p.job"), { stage, body, dress } = nest(p, "asleep");
-    const runs = h("span.runs-on"), box = composer({ id, placeholder: "", chips: [runs], send: (text, files) => { ask.write(id, text, files); read(); } });
-    const times = h("section.times"), before = (): void => {
-        const last = home.lastSaid(id) ?? lines.get(id)?.findLast((l) => l.letter) ?? null;
-        times.hidden = !last;
-        fill(times, last ? [h("h3", "Last time"), h("button", { onclick: read }, h("span", { dir: "auto" }, `${last.letter ? `${last.letter}: ` : last.from === "you" ? "You: " : ""}${plain(last.text)}`), h("time", when(last.at)))] : null);
-    };
-    const mail = h("p.dim.mail");
+/** Somebody's own page, for whoever's asleep and for a new conversation with those who aren't. What's written there begins one, with
+ *  nothing but their memory. The ones they've had before are under it. all: the user wants to see each of those. */
+export function whose(p: Person, all = false): Page {
+    const id = p.id, name = h("h2"), job = h("p.job"), { stage, body, dress } = nest(p, p.live.status);
+    const runs = h("span.runs-on"), box = composer({ id, placeholder: "", chips: [runs], send: (text, files) => void ask.write(id, text, files, true).then(() => home.talk(id)) });
+    const before = earlier(id, (c, rename) => (e) => menu([{ label: "Rename…", icon: "pencil", act: rename }, { label: "Delete…", icon: "trash", danger: true, act: () => sheets.dropChapter(id, c) }], e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e, { right: true })), all);
+    const under = h("p.dim.mail");
     lifts(body.grab, id, () => people.get(id) ?? p, () => body);
-    const el = h("div.begin.asleep", h("div.begin-in", stage, name, job, box.el, mail, times));
+    const el = h("div.begin.somebody", h("div.begin-in", stage, name, job, box.el, under, before.el));
     // One eye open while something's typed, and back to sleep if it isn't sent.
     let back: ReturnType<typeof setTimeout>;
+    const is = (): void => { const now = people.get(id); if (now) body.is(box.text.value ? "attentive" : now.live.status); };
     box.text.addEventListener("input", () => {
         clearTimeout(back);
-        back = setTimeout(() => { if (!box.text.value) body.is("asleep"); }, 1800);
-        if (box.text.value) { body.is("attentive"); reads(body, box); }
+        back = setTimeout(is, 1800);
+        if (box.text.value) { is(); reads(body, box); }
     });
-    // (what others wrote to it since it went to sleep)
-    const letters = (): void => {
-        const all = lines.get(id) ?? [], since = all.slice(all.findLastIndex((l) => l.turn) + 1).flatMap((l) => l.letter ?? []);
-        fill(mail, since.length ? [icon("letter", 14), " ", h("button.inline", { onclick: read }, `${since.length > 1 ? `${since.length} messages` : "A message"} from ${list([...new Set(since)])}`)] : null);
-    };
     const refresh = (): void => {
         const now = people.get(id);
         if (!now) return;
-        before();
+        const { letters = [] } = now.live;
+        el.classList.toggle("asleep", !awake(now));
+        is();
+        // (what others wrote to it since it went to sleep, and that it reads when it wakes up)
+        fill(under, letters.length ? [icon("letter", 14), " ", h("button.inline", { onclick: () => home.between(id) }, `${letters.length > 1 ? `${letters.length} messages` : "A message"} from ${list([...new Set(letters)])}`)] : busy(now) ? elsewhere(now) : null);
         paint(el, accentOf(now.species, now.coat));
         // (there's only one of it: it isn't here while it's out there)
         if (id in out) { body.leave(); fill(stage, h("p.is-away", "On your desktop", h("button.inline", { onclick: () => ask.callBack(id) }, "Back to the window"))); } else { stage.querySelector(".is-away")?.remove(); dress(now); }
         name.textContent = now.name;
-        redraws(runs, () => fill(runs, ...runChips(now, picks(id), { live: now.live, follows: true })));
+        redraws(runs, () => fill(runs, ...runChips(now, picks(id, NEW), { live: now.live, follows: true })));
         box.text.placeholder = box.text.ariaLabel = `Write to ${now.name}`;
         fill(job, now.job, now.folder ? h("span.where", { title: "Folder" }, icon("folder", 13), now.folder) : null,
             now.times.length ? h("span.where.when-next", { title: "Schedule" }, icon("clock", 13), `Wakes up ${ahead(Math.min(...now.times.map((t) => nextDue(t, Date.now()))))}`) : null);
     };
     drops(el, box.tray);
     refresh();
-    letters();
-    return { el, refresh, focus: box.focus, dispose: on("line cleared", (where) => { if (where === id) { letters(); before(); } }) };
+    const off = on("person", (x) => { if (x === id) refresh(); });
+    return { el, refresh: () => { refresh(); before.refresh(); }, focus: box.focus, dispose: () => { off(); before.dispose(); clearTimeout(back); } };
 }
 
 export function everybody(): Page {
