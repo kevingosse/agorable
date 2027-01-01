@@ -46,7 +46,7 @@ const PROTECTS = /[\\/]\.(git|claude|vscode|idea|husky|envrc|mcp\.json)$/;
 
 /** What it does with a tool, in Agorable's words. */
 function act(tool: string, input: Record<string, unknown>): Act {
-    if (tool.startsWith("mcp__agorable")) return { does: "nothing" };
+    if (tool.startsWith("mcp__agorable__")) return { does: "nothing" };
     const file = str(input.file_path) || str(input.notebook_path), but = (...said: string[]) => ({ also: besides(input, said) });
     switch (tool) {
         case "Bash": case "PowerShell": return { does: "run", command: str(input.command), about: str(input.description), free: !!input.dangerouslyDisableSandbox, ...but("command", "description", "dangerouslyDisableSandbox", "timeout", "run_in_background") };
@@ -274,7 +274,7 @@ export const claude: Harness = {
     calls: (id) => nameOf(id),
 
     asks: ["messages"],
-    launch({ name, model, effort, lent, chat, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
+    launch({ name, model, effort, lent, chat, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key, servers }) {
         const file = there(program, "Claude Code"), small = !!lent && isSmall(lent);
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
@@ -285,12 +285,18 @@ export const claude: Harness = {
             // (it waits for an answer before it shows a line of what it writes: nobody else needs to be told about those)
             hooks: { SessionStart: [{ hooks: [{ type: "command", ...hello }] }], ...Object.fromEntries(Object.entries(HOOKS).filter(([e, from]) => (chat || e !== "MessageDisplay") && (!from || since(version, from))).map(([e]) => [e, web(e)])) },
             crossSessionInbound: "accept",
+            // (those in the folder's .mcp.json: it asks about the folder itself before it starts any)
+            ...(cwd === own || chat ? {} : { enableAllProjectMcpServers: true }),
             // (what it remembers is in its own folder, whatever it runs on. One that came with a way of its own keeps it)
             ...(ownMemory ? {} : { autoMemoryEnabled: false }),
             permissions: { ...(permissions === "never" ? {} : { ask: setupIn(own, cwd).filter((f) => !PROTECTS.test(f)).flatMap((f) => [`Edit(${place(f)})`, `Edit(${rule(f)})`]) }), allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: [...guarded.flatMap((f) => [`Edit(${place(f)})`, `Edit(${rule(f)})`]), ...hidden.flatMap((f) => [`Read(${place(f)})`, `Read(${rule(f)})`])] },
         });
         // (a chat seldom needs those tools: it looks for them when it does)
-        writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers: { Authorization: "Bearer ${AGORABLE_KEY}" }, timeout: A_WHILE * 1000, ...(chat ? {} : { alwaysLoad: true }) } } });
+        const OURS = { Authorization: "Bearer ${AGORABLE_KEY}" }, known = (env: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(env).map(([k, v]) => [k, v === key ? "${AGORABLE_KEY}" : v]));
+        writeJson(mcp, { mcpServers: {
+            ...Object.fromEntries(servers.map((s) => [s.name, "url" in s ? { type: "http", url: s.url, headers: s.headers ?? OURS } : { command: s.file, args: s.args, env: known(s.env) }])),
+            agorable: { type: "http", url: `${url}/mcp`, headers: OURS, timeout: A_WHILE * 1000, ...(chat ? {} : { alwaysLoad: true }) },
+        } });
         write(told, small ? `${instructions}\n\n${HANDS}` : instructions);
         const args = [
             ...(name ? ["--name", name] : []), "--permission-mode", MODES[permissions] ?? MODES.auto, "--settings", settings, "--mcp-config", mcp, ...(small ? ["--system-prompt-file", told, "--tools", FEW] : ["--append-system-prompt-file", told]),

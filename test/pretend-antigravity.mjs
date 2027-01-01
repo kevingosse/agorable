@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { args, call, input, isSigned, journal, option, options, pretend, signedIn, signsIn, wait } from "./pretending.mjs";
+import { args, besides, call, input, isSigned, journal, option, options, pretend, signedIn, signsIn, wait } from "./pretending.mjs";
 
 if (args.includes("--version")) { console.log(process.env.PRETEND_IS ?? "1.6.5"); process.exit(0); }
 if (args[0] === "models") { console.log("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-4-hydrogen-low\tGemini Hydrogen (Low)"); process.exit(0); }
@@ -24,7 +24,7 @@ if (args.includes("--input-format")) {
     process.exit(0);
 }
 
-const dir = options("--add-dir").at(-1), { agorable: hooks } = JSON.parse(fs.readFileSync(path.join(dir, ".agents/hooks.json"), "utf8")), server = JSON.parse(fs.readFileSync(path.join(dir, ".agents/mcp_config.json"), "utf8")).mcpServers.agorable;
+const dir = options("--add-dir").at(-1), { agorable: hooks } = JSON.parse(fs.readFileSync(path.join(dir, ".agents/hooks.json"), "utf8")), { mcpServers } = JSON.parse(fs.readFileSync(path.join(dir, ".agents/mcp_config.json"), "utf8")), server = mcpServers.agorable;
 const id = option("--conversation") ?? randomUUID(), log = `${process.env.PRETEND_JOURNAL}.${id}.jsonl`;
 if (option("--conversation") && !fs.existsSync(log)) { console.log(`Error: conversation ${id} not found`); process.exit(1); }
 let steps = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").length : 0, invocation = 0, lastInput = "", connected = false, trusted = false;
@@ -34,7 +34,7 @@ const its = (x) => (x.ours ? { name: `mcp_agorable_${x.name}`, args: x.input } :
 const rule = "─".repeat(100), signed = () => process.env.PRETEND_SIGNED === "fresh" || isSigned();
 
 await pretend({
-    server: { url: server.serverUrl, headers: server.headers },
+    server: { url: server.serverUrl, headers: server.headers }, others: besides(mcpServers),
     chat: !Object.keys(server.tools ?? {}).length,
     connected: () => connected,
     joins: true, refusing: true, stopKey: "\x1b", open: true,

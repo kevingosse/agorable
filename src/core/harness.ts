@@ -27,6 +27,10 @@ export interface Launch {
     sized?: true;
 }
 
+/** A server with tools, for a program that asks it over HTTP, or that starts it. name: letters, digits, "-" and "_", as it's in the names of
+ *  its tools. headers: left out for those that Agorable passes on, and that want the same key as its own. */
+export type Given = { name: string } & ({ url: string; headers?: Record<string, string> } | { file: string; args: string[]; env: Record<string, string> });
+
 export interface Start {
     /** What it's called. Null: the program finds words of its own for what this is about. */
     name: string | null;
@@ -70,6 +74,10 @@ export interface Start {
     key: string;
     /** The tools that it finds there. */
     tools(): Tool[];
+    /** More of those, that the user has given it. */
+    servers: Given[];
+    /** And those that are in the files of its folder, once that can be trusted: for a program that doesn't look for them there by itself. */
+    there(): Given[];
 }
 
 /** Which model it is, as the program calls it, and how hard that one thinks. Null: it has only one way to. */

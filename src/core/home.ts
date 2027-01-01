@@ -5,7 +5,8 @@
 // Where Agorable keeps everything: plain files, in one folder.
 //
 //   agorable.json                    the settings
-//   allowed.json                     what each assistant may do without asking, whom it may wake up, where it works and what it's started with
+//   allowed.json                     what each assistant may do without asking, whom it may wake up, where it works, what it's started with,
+//                                    and which servers of the library it has
 //   assistants/<id>/assistant.json   its name, its body, what it runs on
 //                   instructions.md  its role and its personality
 //                   memory/          what it wrote down. How that's organized is its own business
@@ -74,11 +75,11 @@ export interface Up {
 /** What's kept of a chat, besides what's shown. talk: the program's own name for that session, to go on with it. from, left: as above. */
 export type KeptChat = Chat & { talk: string | null; from?: From; left?: { text: string; id: string }[] };
 
-type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "times" | "options" | "env">;
+type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "times" | "options" | "env" | "servers">;
 /** What's in both. */
 type Runs = Pick<Assistant, "harness" | "model" | "effort" | "folder" | "ownMemory" | "always">;
 const runs = ({ harness, model, effort, folder, ownMemory, always }: Runs): Runs => ({ harness, model, effort, folder, ownMemory, always });
-export const NOTHING: Allowed = { permissions: null, wakes: [], first: "", times: [], options: "", env: {} };
+export const NOTHING: Allowed = { permissions: null, wakes: [], first: "", times: [], options: "", env: {}, servers: [] };
 type Kept = Omit<Assistant, "id" | "role" | "personality" | keyof Allowed>;
 
 export class Home {
@@ -133,7 +134,7 @@ export class Home {
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
     settings(): Settings {
-        const s: Settings = { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) };
+        const s: Settings = { look: "system", side: "wide", order: Object.keys(PARTS), permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) };
         // (0.3.3 only knew whether it's there)
         return typeof s.perch === "boolean" ? { ...s, perch: s.perch ? "up" : "peeks" } : s;
     }
@@ -190,13 +191,13 @@ export class Home {
             return [a];
         });
     }
-    saveAssistant({ id, role, personality, wakes, permissions, first, times, options, env, ...kept }: Assistant): void {
+    saveAssistant({ id, role, personality, wakes, permissions, first, times, options, env, servers, ...kept }: Assistant): void {
         fs.mkdirSync(this.memoryOf(id), { recursive: true });
         const file = path.join(this.folderOf(id), "instructions.md"), before = parts(read(file) ?? "");
         // (it's a file that the user, or the assistant, may write in too: it's left alone unless one of those two changed)
         if (before.role !== role || before.personality !== personality || !fs.existsSync(file)) write(file, instructions(role, personality));
         writeJson(path.join(this.folderOf(id), "assistant.json"), kept);
-        this.allow(id, { wakes, permissions, first, times, options, env, ...runs(kept) });
+        this.allow(id, { wakes, permissions, first, times, options, env, servers, ...runs(kept) });
     }
 
     rooms(): RoomInfo[] {

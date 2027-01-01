@@ -13,11 +13,13 @@ import { accentOf, face } from "./look.ts";
 import * as memory from "./memory.ts";
 import { effortChip, modelChip, permissionsChip } from "./chips.ts";
 import { infoOf } from "./runs.ts";
+import { ailing, serversSheet } from "./servers.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, on, people, rooms, settings, sources } from "./state.ts";
+import { ask, awake, on, people, rooms, servers, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
 import { picks } from "./switching.ts";
 import { which } from "../shared/times.ts";
+import type { McpThere } from "../shared/types.ts";
 
 export class Card {
     /** Who it is; what extensions have about it; and how it's set. Those of the middle would begin again if they were drawn again. */
@@ -30,6 +32,8 @@ export class Card {
     private shown = "";
     private off: () => void;
     private memory = { files: 0, at: 0 };
+    /** The servers that come with its folder. */
+    private there: McpThere[] = [];
     private body: Body;
 
     constructor(id: string, close: () => void) {
@@ -46,13 +50,14 @@ export class Card {
     }
     dispose(): void { this.off(); this.theirs.dispose(); this.el.remove(); }
 
-    private async remember(): Promise<void> { this.memory = await ask.memory(this.id); this.refresh(); }
+    private async remember(): Promise<void> { [this.memory, this.there] = await Promise.all([ask.memory(this.id), this.comes()]); this.refresh(); }
+    private comes(): Promise<McpThere[]> { const { folder } = people.get(this.id) ?? {}; return folder ? ask.serversThere(folder).catch(() => []) : Promise.resolve([]); }
     // Only when something on it has changed, and not while somebody's writing in it.
     private refresh(): void {
         const p = people.get(this.id);
         if (!p) return;
         this.body.is(p.live.status);
-        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.model, p.live.effort, p.live.permissions] }, settings.permissions, sources, infoOf(p.harness) ?? null, this.memory, [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
+        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.model, p.live.effort, p.live.permissions] }, settings.permissions, sources, infoOf(p.harness) ?? null, this.memory, this.there, servers.map((s) => [s.id, s.name, ailing(s)]), [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
         if (is === this.shown || (at instanceof HTMLTextAreaElement && this.el.contains(at))) return;
         if (JSON.stringify(p.live.status) !== this.status) { this.status = JSON.stringify(p.live.status); void this.remember(); }
         this.shown = is;
@@ -102,11 +107,20 @@ export class Card {
                 h("div.chips", h("button.chip.add-time", { onclick: () => sheets.atTime(p) }, icon("plus", 12), "Add…"))),
             others.length ? this.wakes(p, others) : null,
             rooms.size ? h("section", h("h3", "Rooms"), h("div.chips", [...rooms.values()].map((r) => { const in_ = r.members.includes(p.id); return h("button.chip", { class: in_ ? "on" : "", "aria-pressed": String(in_), onclick: () => (in_ ? ask.leave : ask.join)(r.id, p.id) }, r.name); }))) : null,
-            h("section.card-line", h("h3", "Folder"), sheets.folderChip(p.folder, (folder) => set({ folder }), 22)),
+            this.has(p, set),
+            h("section.card-line", h("h3", "Folder"), sheets.folderChip(p.folder, (folder) => { set({ folder }); setTimeout(() => void this.remember(), 300); }, 22)),
             h("section.card-line", h("h3", "After a restart"), h("button.chip.resumes", { onclick: (e: MouseEvent) => menu([
                 { label: "Goes on", check: p.resumes, act: () => set({ resumes: true }) }, { label: "Begins again", check: !p.resumes, act: () => set({ resumes: false }) }], near(e, { up: true, right: true })) }, p.resumes ? "Goes on" : "Begins again", icon("down", 12))),
             h("section.card-line", h("h3", "In the list"), h("button.chip", { "aria-pressed": String(p.pinned), onclick: () => set({ pinned: !p.pinned }) }, icon("pin", 14), p.pinned ? "Always" : "When awake")),
             h("section.card-line", h("h3", "Launch options"), h("button.chip.started", { onclick: () => sheets.startedWith(p) }, own.length ? own.map((x, i) => (i ? x.charAt(0).toLowerCase() + x.slice(1) : x)).join(", ") : "None")));
+    }
+    /** The servers of the library, on or off, and those that come with its folder. */
+    private has(p: Person, set: (patch: Partial<Person>) => void): HTMLElement {
+        return h("section.its-servers", h("h3", "MCP servers"), h("div.chips", servers.map((s) => {
+            const is = p.servers.includes(s.id), ails = ailing(s);
+            return h("button.chip", { class: [is ? "on" : "", ails ? "ails" : ""].join(" "), title: ails ?? (s.at || s.runs), "aria-pressed": String(is), onclick: () => set({ servers: is ? p.servers.filter((x) => x !== s.id) : [...p.servers, s.id] }) }, ails ? icon("warn", 12) : null, s.name);
+        }), h("button.chip", { onclick: () => serversSheet(sheets.close, p.id) }, icon("plus", 12), "Add…")),
+            this.there.length ? h("span.chip.still", { title: `Comes with the folder:\n${this.there.map((x) => `${x.name}: ${x.at || x.runs}`).join("\n")}` }, icon("folder", 14), h("span", this.there.map((x) => x.name).join(", "))) : null);
     }
     private keeper(p: Person): HTMLElement {
         return h("button.chip.keeper", { onclick: (e: MouseEvent) => menu([

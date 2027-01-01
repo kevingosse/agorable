@@ -534,4 +534,4 @@ test("an older process that holds the programs, but none that says how long its 
     assert.deepEqual(asked(u.entries()), ["session.create", "session.resume"]);
 });
 
-void works(copilot, { goesOn: true, always: false, screen: false, start: () => begin(copilot, { env: { COPILOT_HOME: folder() } }) });
+void works(copilot, { goesOn: true, always: false, screen: false, looks: true, start: () => begin(copilot, { env: { COPILOT_HOME: folder() } }) });

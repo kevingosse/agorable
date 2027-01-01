@@ -19,10 +19,11 @@ import { close as closePicture, large } from "./large.ts";
 import { programOf } from "./runs.ts";
 import * as sheets from "./sheets.ts";
 import { sourceSheet } from "./source.ts";
+import { ailing, serversSheet } from "./servers.ts";
 import * as side from "./side.ts";
 import { providersSheet } from "./providers.ts";
 import { get, looks, Slot } from "./slot.ts";
-import { ask, awake, bridge, chatAt, cmd, extensions, guests, isThere, lines, mac, members, on, out, people, read, roomAt, settings, sources, unread, whatIsRead } from "./state.ts";
+import { ask, awake, bridge, chatAt, cmd, extensions, guests, isThere, lines, mac, members, on, out, people, read, roomAt, servers, settings, sources, unread, whatIsRead } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
 import { partOf } from "../shared/parts.ts";
 import { BETWEEN, chatKey } from "../shared/types.ts";
@@ -84,6 +85,7 @@ export function build(root: HTMLElement): void {
     on("error", (text) => toast(text));
     // (an assistant has added it, and the key is between that service and the user)
     on("wants-key", (id) => { const s = sources.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name} needs a key: Settings, Providers`); else sourceSheet(s); });
+    on("wants-server", (id) => { const s = servers.find((x) => x.id === id); if (!s) return; if (document.querySelector(".sheet-wrap")) toast(`${s.name}: ${ailing(s) ?? "It needs you"}. Settings, MCP servers`); else serversSheet(undefined, null, id); });
     on("day", () => page?.refresh?.());
     bridge.problem(toast);
     bridge.onDesk((what, data) => {

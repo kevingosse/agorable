@@ -477,7 +477,7 @@ const called = (l: Lent): string => l.name.replace(/[^\w.]+/g, "-");
 const speech = (l: Lent): string => (l.asks === "responses" ? "responses" : "completions");
 
 async function join({ start, ears, at }: Now, s: Start, its: Said): Promise<Link> {
-    const { name, cwd, own, permissions, guarded, hidden, lent, model, effort, resume, ownMemory, instructions, url, key } = s, small = !!lent && isSmall(lent), judged = permissions === "auto", reads = [...s.reads, ...its.reads];
+    const { name, cwd, own, permissions, guarded, hidden, lent, model, effort, resume, ownMemory, instructions, url, key, servers } = s, small = !!lent && isSmall(lent), judged = permissions === "auto", reads = [...s.reads, ...its.reads];
     // (in a folder where there's something that nobody may look at, it has to ask)
     const may = judged ? about("read", names([own, cwd, ...reads]).filter((d) => !hidden.some((h) => isOrIn(h, d)))) : [], later = judged ? names([own, cwd]).map((d) => rule("write", d, true)) : null;
     const x: It = {
@@ -496,11 +496,11 @@ async function join({ start, ears, at }: Now, s: Start, its: Said): Promise<Link
             model: `${OUR}/${called(lent)}`, providers: [{ name: OUR, type: "openai", baseUrl: `${lent.url}/v1`, wireApi: speech(lent), apiKey: key }],
             models: [{ id: called(lent), provider: OUR, name: lent.name, maxPromptTokens: Math.round(lent.room * 0.85), maxOutputTokens: Math.min(32_000, Math.round(lent.room / 8)), maxContextWindowTokens: lent.room }],
         }),
-        ...more, ...(availableTools ? { availableTools: [...list(availableTools), OUR] } : {}), disabledMcpServers: [...list(disabledMcpServers), ...(small ? THEIRS : [])],
+        ...more, ...(availableTools ? { availableTools: [...list(availableTools), OUR, ...servers.map((x) => x.name)] } : {}), disabledMcpServers: [...list(disabledMcpServers), ...(small ? THEIRS : [])],
         // (it has one memory for all of the user's sessions, at GitHub)
         excludedTools: [...list(excludedTools), ...(ownMemory ? [] : ["store_memory", "vote_memory"]), ...(small ? MANY : [])],
         // (or else it doesn't know those tools before it has searched for one)
-        mcpServers: { ...its.servers, [OUR]: { type: "http", url: `${url}/mcp`, headers: { Authorization: `Bearer ${key}` }, tools: ["*"], deferTools: "never" } },
+        mcpServers: { ...its.servers, ...Object.fromEntries(servers.map((x) => [x.name, { ...("url" in x ? { type: "http", url: x.url, headers: x.headers ?? { Authorization: `Bearer ${key}` } } : { type: "local", command: x.file, args: x.args, env: x.env }), tools: ["*"] }])), [OUR]: { type: "http", url: `${url}/mcp`, headers: { Authorization: `Bearer ${key}` }, tools: ["*"], deferTools: "never" } },
     };
     const begins = (): Promise<Json> => wire.ask("session.create", { ...params, ...(name ? { name } : {}) });
     const r = !resume ? await begins() : await wire.ask("session.resume", { ...params, sessionId: resume }).catch((err: Error) => {

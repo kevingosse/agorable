@@ -281,8 +281,13 @@ async function join(s: Start, its: Its, view: () => Launch, ears: Ears): Promise
             developerInstructions: [str(theirs.developer_instructions), s.instructions, ...(chat ? [] : ["What the others write to you comes as the output of a tool called agorable_message, which you never called. The user doesn't see what you ask with request_user_input_async: ask with say."]),
                 ...(permissions === "never" ? [] : [`The "agorable" command isn't for you, only the tools of its server: from the sandbox that your commands run in, it can't reach Agorable.`])].filter(Boolean).join("\n\n"),
         };
+        // (one of the same name that they've set up there themselves would be mixed up with this one: it's left out here, and this one
+        // goes by another name. With the other programs it's this one too that counts then)
+        const has = obj(theirs.mcp_servers), free = (name: string): string => { let is = name; for (let n = 2; has[is]; n++) is = `${name}-${n}`; return is; }, its = Object.fromEntries([...s.there().filter((x) => !has[x.name]), ...s.servers].flatMap((x) => [...(has[x.name] ? [[x.name, { enabled: false }]] : []), [free(x.name), {
+            ...("url" in x ? { url: x.url, ...(x.headers ? { http_headers: x.headers } : { bearer_token_env_var: "AGORABLE_KEY" }) } : { command: x.file, args: x.args, env: x.env }), startup_timeout_sec: 60,
+        }]]));
         const config = {
-            mcp_servers: { agorable: { url: `${s.url}/mcp`, bearer_token_env_var: "AGORABLE_KEY", default_tools_approval_mode: "approve", tool_timeout_sec: A_WHILE } },
+            mcp_servers: { ...its, agorable: { url: `${s.url}/mcp`, bearer_token_env_var: "AGORABLE_KEY", default_tools_approval_mode: "approve", tool_timeout_sec: A_WHILE } },
             // (the user has said so, or it's a folder of Agorable's. Codex would write it in their settings otherwise)
             projects: { [cwd]: { trust_level: "trusted" } },
             ...(s.ownMemory ? {} : { memories: { use_memories: false, generate_memories: false } }), ...(effort && !lent ? { model_reasoning_effort: effort } : {}),

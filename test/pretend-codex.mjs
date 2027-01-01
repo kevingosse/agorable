@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { args, input, isSigned as signed, journal, model, option, options, pretend, signedIn, signsIn, wait } from "./pretending.mjs";
+import { args, besides, input, isSigned as signed, journal, model, option, options, pretend, signedIn, signsIn, wait } from "./pretending.mjs";
 
 if (args.includes("--version")) { console.log(`codex-cli ${process.env.PRETEND_IS ?? "0.178.0"}`); process.exit(0); }
 if (args[0] === "features") { console.log("hooks                                    stable             true\nprefer_mxc                               under development  false\ngoals                                    stable             true\nplugins                                  stable             true\napps                                     stable             true"); process.exit(0); }
@@ -113,10 +113,11 @@ const item = (over, what) => tell(over ? "item/completed" : "item/started", { tu
 const both = (what) => { item(false, what); item(true, what); };
 const tool = (x, status) => (x.ours ? { type: "mcpToolCall", id: x.id, server: "agorable", tool: x.name, arguments: x.input, status } : x.run !== undefined ? { type: "commandExecution", id: x.id, command: `/bin/zsh -lc '${x.run}'`, cwd: process.cwd(), commandActions: [{ type: "unknown", command: x.run }], status } : { type: "fileChange", id: x.id, status, changes: [{ path: path.resolve(x.write), kind: { type: "add" }, diff: `${x.text}\n` }] });
 const over = (status, error = null) => { const id = turn; turn = null; tell("turn/completed", { turn: { id, status, error, items: [] } }); };
-let mcp = null, named = false, first = true, runsOn = null, naming;
+let mcp = null, given = {}, named = false, first = true, runsOn = null, naming;
 
 const make = () => pretend({
     get server() { return { url: mcp.url, headers: { Authorization: `Bearer ${process.env[mcp.bearer_token_env_var]}` } }; },
+    get others() { return Object.fromEntries(Object.entries(besides(given)).map(([name, s]) => [name, { ...s, headers: s.bearer_token_env_var ? { Authorization: `Bearer ${process.env[s.bearer_token_env_var]}` } : s.http_headers }])); },
     get chat() { return !named; },
     model: () => from(runsOn),
     joins: true, together: true, open: true, deafened: true,
@@ -164,7 +165,7 @@ async function answer(who, { id, method, params: p, result }) {
     if (id === undefined) return;
     const say = (result) => who.send({ id, result }), no = (message) => who.send({ id, error: { code: -32600, message } });
     if (method === "initialize") { who.in = true; who.deaf = p.capabilities?.optOutNotificationMethods ?? []; return say({ userAgent: "pretend" }); }
-    if (method === "config/read") return say({ config: { developer_instructions: process.env.PRETEND_TOLD ?? null, features: null } });
+    if (method === "config/read") return say({ config: { developer_instructions: process.env.PRETEND_TOLD ?? null, features: null, mcp_servers: JSON.parse(process.env.PRETEND_HAS ?? "{}") } });
     if (method === "account/read") return say(account());
     if (method === "account/login/start") { fs.writeFileSync(signedIn, ""); say({ type: "apiKey" }); tell("account/updated", { authMode: "apikey", planType: null }); return; }
     if (method === "thread/start" || method === "thread/resume" && thread !== p.threadId) {
@@ -172,6 +173,7 @@ async function answer(who, { id, method, params: p, result }) {
         if (method === "thread/resume" && !known(p.threadId)) return no(`no rollout found for thread id ${p.threadId}`);
         thread = p.threadId ?? randomUUID();
         mcp = p.config.mcp_servers.agorable;
+        given = p.config.mcp_servers;
         runsOn = p.model;
         named = !!known(thread)?.name;
         first = method === "thread/start";

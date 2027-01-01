@@ -124,7 +124,7 @@ export async function until<T>(what: () => T, ms = LONG): Promise<Truthy<Awaited
     throw new Error(`That never happened: ${what.toString()}`);
 }
 
-export interface Entry { who: string; pid?: number; comes?: string; during?: boolean; got?: string; given?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; wide?: number; odd?: string; refused?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; alwaysLoad?: boolean; cwd?: string; instructions?: string; config?: string | null; signed?: boolean; env?: Record<string, string> }
+export interface Entry { who: string; pid?: number; comes?: string; during?: boolean; got?: string; given?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; wide?: number; odd?: string; refused?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; alwaysLoad?: boolean; cwd?: string; instructions?: string; config?: string | null; signed?: boolean; env?: Record<string, string>; used?: string }
 
 /** What the user has set up to run on, unless something says so in there already: all that there is in a test. */
 export function setUp(home: string, providers: string[]): void {

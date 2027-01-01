@@ -55,10 +55,10 @@ const ROOM = 32_768, FAR = 128_000, OUR = "agorable/";
 /** The programs that can do the work, the best first. With small models, that made more of a difference than the model did. */
 const BEST = ["claude", "copilot", "codex"];
 
-const isHere = (at: string): boolean => { try { return /^(localhost|127(\.\d+){3}|\[::1\]|0\.0\.0\.0)$/i.test(new URL(at).hostname); } catch { return false; } };
+export const isHere = (at: string): boolean => { try { return /^(localhost|127(\.\d+){3}|\[::1\]|0\.0\.0\.0)$/i.test(new URL(at).hostname); } catch { return false; } };
 /** Where a key may go: nowhere else than where it was given for. */
-const origin = (at: string): string => { try { return new URL(at).origin; } catch { return ""; } };
-const outside = new https.Agent({ keepAlive: true, proxyEnv: process.env } as https.AgentOptions);
+export const origin = (at: string): string => { try { return new URL(at).origin; } catch { return ""; } };
+export const outside = new https.Agent({ keepAlive: true, proxyEnv: process.env } as https.AgentOptions);
 
 /** What's asked, and what comes back. Null: nobody answers there. */
 function ask(at: string, { body, key = null, ms = 4000 }: { body?: unknown; key?: string | null; ms?: number } = {}): Promise<Answer | null> {
@@ -304,10 +304,10 @@ function sent(at: string, body: Json, headers: Record<string, string>, gone: Abo
     return once();
 }
 const remove = (at: string, body: unknown): Promise<void> => new Promise((done) => { const said = JSON.stringify(body); http.request(at, { method: "DELETE", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(said) } }, (r) => { r.resume().on("end", () => done()).on("error", () => done()); }).on("error", () => done()).end(said); });
-const whole = (r: http.IncomingMessage): Promise<string> => new Promise((done) => { let out = ""; r.setEncoding("utf8").on("data", (d: string) => { if (out.length < 65_536) out += d; }).on("end", () => done(out)).on("error", () => done(out)); });
+export const whole = (r: http.IncomingMessage, most = 65_536): Promise<string> => new Promise((done) => { let out = ""; r.setEncoding("utf8").on("data", (d: string) => { if (out.length < most) out += d; }).on("end", () => done(out)).on("error", () => done(out)); });
 
 /** What it says is wrong. They all write that down in another way. */
-function reason(text: string): string {
+export function reason(text: string): string {
     let b: unknown;
     try { b = JSON.parse(text); } catch { return short(text.replace(/<[^>]*>/g, " "), 200); }
     const of = (x: unknown): string => (typeof x === "string" ? x : Array.isArray(x) ? of(x[0]) : x && typeof x === "object" ? of((x as Json).message ?? (x as Json).error ?? (x as Json).detail ?? "") : "");

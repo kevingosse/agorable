@@ -12,7 +12,10 @@ import { suite, test } from "node:test";
 import { QUIET } from "../src/core/chats.ts";
 import type { Harness, Report, Start } from "../src/core/harness.ts";
 import type { Hears } from "../src/core/running.ts";
+import { joined } from "../src/shared/mcp.ts";
+import type { McpServer } from "../src/shared/types.ts";
 import { agora, folder, until } from "./help.ts";
+import { serves } from "./pretend-mcp.ts";
 
 type Entry = Record<string, unknown>;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -33,6 +36,12 @@ export const standIn = (id: string): string => path.join(import.meta.dirname, `p
 /** Its terminal, once there's something in it: some only start it when somebody looks. */
 export async function shown(t: Awaited<ReturnType<typeof begin>>, id: string): Promise<void> { let there = false; t.a.watch(id, (d) => { there ||= /\w{3}/.test(d.replace(/\x1b(\[[\d;?]*[a-zA-Z]|\][^\x07]*\x07)/g, "")); }); await until(() => there); }
 
+/** A server that's started here, and what the user says of one that they add. */
+export const SERVER = path.join(import.meta.dirname, "pretend-mcp.ts"), RUNS = joined([process.execPath, SERVER]);
+export const adds = (name: string, o: Partial<McpServer>): Parameters<Awaited<ReturnType<typeof agora>>["a"]["keepServer"]>[0] => ({ id: null, name, at: "", runs: "", with: {}, fresh: false, chats: false, ...o });
+/** What the stand-ins heard from the servers that they were given. */
+export const used = (t: { entries(): object[] }): unknown[] => (t.entries() as Entry[]).filter((e) => e.used).map((e) => [e.used, e.text ?? e.wrong]);
+
 // ---------- one that's spoken with, and no program at all ----------
 
 export type Said = Record<string, any>;
@@ -49,7 +58,7 @@ export function linked(): { real: string; link: string } {
 export function starting(config: string, o: Partial<Start> = {}): Start {
     const dir = realFolder(), [home, cwd, own, run] = ["home", "cake", "own", "run"].map((d) => path.join(dir, d)) as [string, string, string, string];
     for (const d of [home, cwd, own, run]) fs.mkdirSync(d);
-    return { name: "Boo", model: "default", effort: null, chat: false, own, cwd, permissions: "ask", options: [], env: { [config]: home }, reads: [], ownMemory: false, guarded: [path.join(own, "allowed.json")], hidden: [path.join(own, "door.json")], run, trusted: true, keeps: path.join(dir, "keeps"), bin: path.join(dir, "bin"), resume: null, instructions: "Your name is Boo.", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [], ...o };
+    return { name: "Boo", model: "default", effort: null, chat: false, own, cwd, permissions: "ask", options: [], env: { [config]: home }, reads: [], ownMemory: false, guarded: [path.join(own, "allowed.json")], hidden: [path.join(own, "door.json")], run, trusted: true, keeps: path.join(dir, "keeps"), bin: path.join(dir, "bin"), resume: null, instructions: "Your name is Boo.", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [], servers: [], there: () => [], ...o };
 }
 /** wrote is what it was given, and hears has it say something. open: what it has asked, and nobody has answered yet. */
 export async function alone(on: Harness, start: Start) {
@@ -82,7 +91,7 @@ export function inShort(all: Report[]): unknown[] {
 /** goesOn: whether it goes on by itself when it isn't allowed to do something. Those that don't are told. always: whether a yes can
  *  be meant for all that comes until it goes to sleep. (With some, it could only be meant for good) screen: whether it has a terminal.
  *  waits: it takes nothing while it works. judges: its own judge decides alone, and leaves nothing to the user. leaves: it tells what goes on in the background when its turn is over. start: how Agorable begins with it, when that isn't with this one only. */
-export const works = (on: Pick<Harness, "info" | "keys">, { goesOn = false, always = true, screen = true, waits = false, judges = false, leaves = true, start = () => begin(on as Harness) }: { goesOn?: boolean; always?: boolean; screen?: boolean; waits?: boolean; judges?: boolean; leaves?: boolean; start?: (on: Pick<Harness, "info" | "keys">) => ReturnType<typeof begin> } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
+export const works = (on: Pick<Harness, "info" | "keys">, { goesOn = false, always = true, screen = true, waits = false, judges = false, leaves = true, looks = false, start = () => begin(on as Harness) }: { goesOn?: boolean; always?: boolean; screen?: boolean; waits?: boolean; judges?: boolean; leaves?: boolean; /** It looks for servers in its folder by itself. */ looks?: boolean; start?: (on: Pick<Harness, "info" | "keys">) => ReturnType<typeof begin> } = {}): Promise<void> => suite(on.info.program, { concurrency: 8 }, () => {
 
 test("an assistant gets the user's words as they are, and says something back in its first turn", async () => {
     await using t = await start(on);
@@ -311,6 +320,24 @@ test("a folder of the user's is asked about once", async () => {
     await until(() => t.lines(boo).some((l) => l.text === "two" || l.asked === undefined && t.a.live(boo).ask));
     assert.ok(t.lines(boo).some((l) => l.text === "two"));
     assert.equal(t.lines(boo).filter((l) => l.asked).length, 1);
+});
+
+test("it has the servers that the user has given it, and those that come with its folder", async () => {
+    const work = folder(), far = await serves({ key: "s3cret", session: true });
+    fs.writeFileSync(path.join(work, ".mcp.json"), JSON.stringify({ mcpServers: { its: { command: process.execPath, args: [SERVER] } } }));
+    try {
+        await using t = await start(on);
+        const shop = t.a.keepServer(adds("Shop", { at: far.at, with: { Authorization: null } }), { Authorization: "s3cret" }), files = t.a.keepServer(adds("My files", { runs: RUNS, with: { FILES_KEY: null } }), { FILES_KEY: "k3y" });
+        t.a.keepServer(adds("Other", { runs: RUNS }));
+        await until(() => t.a.snapshot().servers.every((s) => s.tools));
+        const boo = t.hatch({ folder: work, servers: [files, shop] });
+        t.a.write(boo, `!use shop echo {"text":"Hi"}\n!use my-files env {"name":"FILES_KEY"}\n!use other echo {"text":"Hi"}\n!use its echo {"text":"There"}\n!say done`);
+        t.a.answer(boo, (await until(() => t.a.live(boo).ask)).id, "yes");
+        await until(() => t.lines(boo).some((l) => l.text === "done"));
+        const none = "There's no such server";
+        assert.deepEqual(used(t), [["shop", "Echo: Hi"], ["my-files", "k3y"], ["other", none], ["its", looks ? none : "Echo: There"]]);
+        assert.ok(far.asked.every((a) => a.headers.authorization === "Bearer s3cret"), "it only ever hears its own key");
+    } finally { await far.close(); }
 });
 
 test("whatever it was woken up for waits until its folder can be trusted, and is read once", async () => {

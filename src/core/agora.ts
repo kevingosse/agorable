@@ -12,6 +12,7 @@ import { BODIES, freshBody } from "../shared/looks.ts";
 import type { Bodies } from "../shared/looks.ts";
 import { moodOf, MOODS } from "../shared/moods.ts";
 import { bare, called, isMeant } from "../shared/names.ts";
+import { fits, isAddress, nameOf, split } from "../shared/mcp.ts";
 import { kept, reads } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { isTime, lastDue } from "../shared/times.ts";
@@ -21,7 +22,7 @@ import { checks, comesTo, exactly, isLocal, LOCAL, LOCALS, modelIn, usualOf, wor
 import type { Runs, Used } from "../shared/runs.ts";
 import { AHEAD, BETWEEN, chatKey, isNews, lentOf, roomKey } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
-import type { Answer, Assistant, Brought, Draft, Found, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Draft, Found, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, McpInfo, McpServer, McpThere, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
 import { Chats } from "./chats.ts";
 import { Deeds } from "./deeds.ts";
 import type { Deed, System } from "./deeds.ts";
@@ -44,7 +45,8 @@ import { Programs } from "./programs.ts";
 import { endAll, piped, plain, setupIn, whenOver, within } from "./running.ts";
 import { Server } from "./server.ts";
 import type { Caller, Result, Tool } from "./server.ts";
-import { isGone, ONCE_MORE, Session } from "./session.ts";
+import { givenIn, idOf, served, Servers, thereIn } from "./servers.ts";
+import { isGone, ONCE_MORE, pace, Session } from "./session.ts";
 import type { Again, Doors, Kept, Letter } from "./session.ts";
 import { SigningIn } from "./signing.ts";
 import { forNow, Shut, Sources } from "./sources.ts";
@@ -53,7 +55,7 @@ import type { Hello, Terminals } from "./terminals.ts";
 import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
 import { Waiting } from "./waiting.ts";
 import type { Waits } from "./waiting.ts";
-import { cutShort, frame, frameRoom, instructions, newCode, notice, onTime, refused, REST, split, toDo, waited, what, withFiles, written } from "./words.ts";
+import { cutShort, frame, frameRoom, instructions, newCode, notice, onTime, refused, REST, toDo, waited, what, withFiles, written } from "./words.ts";
 
 const ASLEEP: Session["live"] = { status: "asleep", line: "Asleep", did: [], ask: null, waiting: [], stuck: false, behind: [], since: null, context: null, needs: null, terminal: false };
 const SHOWN = 200, PAGE = 20, MISSED = 10, LATE = 5 * 60_000;
@@ -96,6 +98,8 @@ export interface Options {
     system?: System;
     /** Where the keys of services are locked up. */
     keys?: Keys;
+    /** Shows a page in the user's browser. */
+    opens?: (url: string) => void;
     /** Takes a picture of an extension, and says where it is. */
     picture?: (o: Picture) => Promise<string>;
     /** Puts a folder where the user can still get it back. */
@@ -116,6 +120,7 @@ export class Agora {
     private readonly list: List;
     readonly chats: Chats;
     readonly sources: Sources;
+    readonly servers: Servers;
     private models: Models;
     private readonly signing: SigningIn;
     private readonly installed: Installed;
@@ -156,12 +161,17 @@ export class Agora {
         this.chats = new Chats(this);
         this.outside = Object.fromEntries(Object.entries(this.home.out()).filter(([who]) => this.isHere(who)));
         this.seen = this.home.seen() ?? Object.fromEntries([...this.all.keys(), ...[...this.rooms.keys()].map(roomKey)].map((w) => [w, this.log(w).lines.at(-1)?.at ?? 0]));
-        this.sources = new Sources({ added: () => this.kept.sources, used: () => this.kept.providers, room: () => this.kept.room, keys: o.keys ?? forNow(), can: () => this.found.flatMap((f) => { const asks = f.version === null ? undefined : this.o.harnesses.find((h) => h.info.id === f.id)?.asks; return asks ? [{ id: f.id, asks }] : []; }) });
+        const keys = o.keys ?? forNow();
+        this.sources = new Sources({ added: () => this.kept.sources, used: () => this.kept.providers, room: () => this.kept.room, keys, can: () => this.found.flatMap((f) => { const asks = f.version === null ? undefined : this.o.harnesses.find((h) => h.info.id === f.id)?.asks; return asks ? [{ id: f.id, asks }] : []; }) });
+        this.servers = new Servers({
+            all: () => this.kept.servers, keys, opens: (url) => this.o.opens?.(url), scratch: this.home.scratch, news: () => this.noteServers(),
+            learns: (id, is) => { this.set({ servers: this.kept.servers.map((s) => (s.id === id ? { ...s, ...is } : s)) }); },
+        });
         this.server = new Server((key) => {
             const from = this.borrows.get(key), asks: Caller["asks"] = from ? (way, body, headers, res) => this.sources.pass(from.model, way, body, headers, res, (why, starts) => { from.wrong = why; from.starts = starts; }) : undefined;
             if (key === this.key) return { tools: [], call: () => no("Programs have the agorable command."), do: (c, args) => this.programs.do(c, args), follow: (args, hear, gone) => this.programs.follow(args, hear, gone) };
             const s = [...this.awake.values()].find((x) => x.key === key);
-            return s ? { asks, tools: this.toolsOf(s.who.id), call: (t, args) => this.call(s, t, args), do: (c, args) => this.does(s, c, args), hook: (e, body, gone) => s.hook(e, body, gone) } : asks ? { asks, tools: [], call: () => no("There's nothing here for a task."), do: () => no("There's nothing here for a task.") } : null;
+            return s ? { asks, tools: this.toolsOf(s.who.id), call: (t, args) => this.call(s, t, args), do: (c, args) => this.does(s, c, args), hook: (e, body, gone) => s.hook(e, body, gone), ...this.passes(s) } : asks ? { asks, tools: [], call: () => no("There's nothing here for a task."), do: () => no("There's nothing here for a task.") } : null;
         });
         this.programs = new Programs(this);
         this.deeds = new Deeds(this, o.system ?? null);
@@ -205,6 +215,8 @@ export class Agora {
         // Those who were awake go on with what they were at. Whoever begins again from its memory does so if it's always there.
         const before = this.home.up();
         this.ready = true;
+        // (one that has never worked is in nobody's hands: it may have been out of reach, or Agorable was closed in the middle of it)
+        for (const s of this.kept.servers) if (!s.tools) void this.servers.ask(s.id);
         // Some have never stopped.
         for (const [where, was] of stayed) {
             const s = isChat(where) ? this.chats.stays(where.slice(5), was) : this.rise(where, { still: was });
@@ -419,6 +431,68 @@ export class Agora {
         this.sources.setKey(s, null);
         this.set({ sources: this.kept.sources.filter((o) => o !== s) });
     }
+
+    // ---------- servers with tools ----------
+
+    /** Those that somebody has, or that chats have. One that has never worked isn't among them yet: as soon as it does, it is. */
+    private serversOf(where: string): McpServer[] { const its = isChat(where) ? null : this.all.get(where)?.servers ?? []; return this.kept.servers.filter((s) => s.tools && (its ? its.includes(s.id) : s.chats)); }
+    private inOrder(ids: string[]): string[] { return this.kept.servers.map((s) => s.id).filter((id) => ids.includes(id)); }
+    private noteServers(): void {
+        if (!this.ready || this.closing) return;
+        this.tell({ type: "servers", servers: this.servers.list() });
+        for (const where of [...this.awake.keys()]) this.fits(where);
+    }
+    /** They may be switched on and off one after the other, and whoever has them starts again only once. */
+    private soon = new Map<string, NodeJS.Timeout>();
+    private serves(id: string): void {
+        this.soon.delete(id);
+        const s = this.awake.get(id), now = this.serversOf(id);
+        // (what's being looked at may be another one in a moment, and that's told then)
+        if (!s || this.closing || this.servers.list().some((x) => x.busy && (now.some((y) => y.id === x.id) || s.servers.split(" ").some((y) => y.startsWith(`${x.id}@`))))) return;
+        if (s.servers !== served(now)) s.renew(true);
+    }
+    /** What one that's awake asks the servers that it has. */
+    private passes(s: Session): Pick<Caller, "pass" | "helps"> {
+        const its = (id: string): string => { if (!this.serversOf(s.who.id).some((x) => x.id === id)) throw new Error("You don't have that server any more."); return id; };
+        return {
+            pass: (id, body, headers, res) => { let has = id; try { has = its(id); } catch { has = ""; } return this.servers.pass(has, body, headers, res); },
+            helps: (id, what, body) => {
+                if (what === "ended") return this.servers.ended(id, typeof body.code === "number" ? body.code : null, Array.isArray(body.last) ? body.last.map(String) : []);
+                try { return this.servers.starts(its(id), { cwd: s.up.cwd ?? this.home.scratch, env: this.all.get(s.who.id)?.env ?? {} }); } catch (err) { return { wrong: err instanceof Error ? err.message : String(err) }; }
+            },
+        };
+    }
+    /** One more, or another one than it was. typed: what it needs that nobody is to see, by name: only those that are new. mine: an app that
+     *  the user has made by hand at a service that wants that. */
+    keepServer({ id, name, at, runs, with: more, fresh, chats }: Pick<McpServer, "name" | "at" | "runs" | "with" | "fresh" | "chats"> & { id: string | null }, typed: Record<string, string> = {}, mine: { id: string; secret: string } | null = null): string {
+        const all = this.kept.servers, was = all.find((s) => s.id === id) ?? null, is = { at: at.trim(), runs: runs.trim() };
+        if (!is.at === !is.runs) throw new Error("A server has an address, or a command that starts it.");
+        if (is.at && !isAddress(is.at)) throw new Error("That isn't an address. It looks like https://mcp.linear.app/mcp.");
+        const with_ = Object.fromEntries(Object.entries(more).map(([k, v]) => { const fit = fits(k, v ?? "", !!is.at); return [k, v === null ? v : fit]; })), keys = Object.fromEntries(Object.entries(typed).map(([k, v]) => [k, fits(k, v, !!is.at)]));
+        const called = name.trim() || nameOf(is) || "Server", moved = !was || was.at !== is.at || was.runs !== is.runs, another = moved || !!mine || Object.values(keys).some((v) => v.trim()) || JSON.stringify(was.with) !== JSON.stringify(with_), keyed = Object.keys(with_).some((k) => /^authorization$/i.test(k));
+        const s: McpServer = { id: was?.id ?? idOf(called, all), name: called, ...is, with: with_, fresh, chats, tools: another ? null : was.tools, signs: !moved && !keyed && was.signs, since: another ? Date.now() : was.since };
+        this.servers.keep(s, keys, mine, was);
+        this.set({ servers: was ? all.map((o) => (o === was ? s : o)) : [...all, s] });
+        if (another) void this.servers.ask(s.id);
+        return s.id;
+    }
+    dropServer(id: string): void { this.set({ servers: this.kept.servers.filter((s) => s.id !== id) }); }
+    askServer(id: string): void { void this.servers.ask(id); }
+    /** An assistant has added those: they're tried, and whatever they want is between them and the user. What came of it, for that one. */
+    async triesServers(ids: string[]): Promise<string> {
+        const all = ids.map((id) => this.servers.ask(id)), is = (id: string): McpInfo | undefined => this.servers.list().find((s) => s.id === id);
+        const wants = (s: McpInfo): boolean => !!s.wrong?.key || s.signed === false;
+        // (some have to be downloaded first)
+        await Promise.race([Promise.all(all), late(25_000)]);
+        void Promise.all(all).then(() => { const id = ids.find((id) => { const s = is(id); return s && wants(s); }); if (id) this.tell({ type: "wants-key", id, server: true }); });
+        return ids.flatMap((id) => { const s = is(id); return s ? [`${s.name} ${s.busy ? "is still being tried: look_up says how that went" : s.wrong?.key ? `doesn't work yet: ${s.wrong.why} The user is shown where they give that` : s.signed === false ? "wants the user to sign in, and they're shown where they do that" : s.wrong ? `doesn't work: ${s.wrong.why}` : `works, and has ${s.tools?.length === 1 ? "one tool" : `${s.tools?.length || "no"} tools`}`}`.replace(/\.$/, "")] : []; }).join(". ");
+    }
+    signInServer(id: string): void { void this.servers.signIn(id); }
+    signOutServer(id: string): void { this.servers.signOut(id); }
+    stopServer(id: string): void { this.servers.stop(id); }
+    /** Those that come with a folder, for everybody who works there. */
+    serversThere(folder: string): McpThere[] { return thereIn(folder); }
+
     /** Of one that an assistant has added, what only that service can say. */
     private async learn(id: string): Promise<void> {
         try {
@@ -507,7 +581,8 @@ export class Agora {
         if (this.clockwork) clearInterval(this.clockwork);
         // (what's asked from now on waits for the next one. What was asked before is answered, unless that's for the user to do)
         terminals.serve(null);
-        for (const end = Date.now() + 3000; Date.now() < end && this.server.busy > [...this.awake.values()].reduce((n, s) => n + s.holds, 0);) await wait(50);
+        for (const end = Date.now() + 3000; Date.now() < end && (this.servers.passing || this.server.busy > [...this.awake.values()].reduce((n, s) => n + s.holds, 0));) await wait(50);
+        this.servers.close();
         for (const pid of [...this.tasks.keys(), ...this.leaving]) endAll(pid);
         await Promise.race([this.extensions.close(), late(12_000)]);
         await this.allOver((await Promise.all([...this.awake].map(async ([id, s]) => { if (await s.leave()) return []; s.stop(); return [id]; }))).flat());
@@ -516,6 +591,7 @@ export class Agora {
         this.ends();
     }
     private ends(): void {
+        this.servers.close();
         this.server.close();
         for (const l of this.logs.values()) l.save();
         noteAll();
@@ -683,7 +759,7 @@ export class Agora {
         const lines: Record<string, Line[]> = {};
         for (const id of this.all.keys()) lines[id] = this.log(id).lines.slice(-SHOWN);
         for (const where of [...[...this.rooms.keys()].map(roomKey), ...this.chats.recent(), BETWEEN]) lines[where] = this.log(where).lines.slice(-SHOWN);
-        return { home: this.home.root, settings: this.kept, harnesses: this.found, sources: this.sources.every(), marks: this.marks, assistants: this.people(), rooms: [...this.rooms.values()], chats: this.chats.list(), lines, saying: Object.fromEntries(this.chats.saying), unread: this.unread(), guests: this.programs.guests, extensions: this.extensions.list(), looks: this.extensions.looks, out: this.outside };
+        return { home: this.home.root, settings: this.kept, harnesses: this.found, sources: this.sources.every(), servers: this.servers.list(), marks: this.marks, assistants: this.people(), rooms: [...this.rooms.values()], chats: this.chats.list(), lines, saying: Object.fromEntries(this.chats.saying), unread: this.unread(), guests: this.programs.guests, extensions: this.extensions.list(), looks: this.extensions.looks, out: this.outside };
     }
 
     set(patch: Partial<Settings>): void {
@@ -704,6 +780,12 @@ export class Agora {
             this.noteSources();
             if (this.ready) this.looking = this.looksFor([]);
             for (const s of patch.sources) if (!s.speaks.length) void this.learn(s.id);
+        }
+        if (patch.servers) {
+            const gone = was.servers.map((s) => s.id).filter((id) => !this.kept.servers.some((s) => s.id === id));
+            for (const id of gone) this.servers.forget(id);
+            for (const a of this.all.values()) if (a.servers.some((id) => gone.includes(id))) this.change(a.id, { servers: a.servers });
+            this.noteServers();
         }
     }
 
@@ -763,6 +845,7 @@ export class Agora {
         const now = this.runs(k, s), is = this.comesTo(k), asks = this.asks(k);
         if (s.on !== k.harness || s.chosen.model !== k.model || s.chosen.effort !== k.effort || s.chosen.permissions !== asks
             || picked.model !== undefined && now.model?.id !== is.model?.id || picked.effort !== undefined && now.effort !== is.effort || picked.permissions !== undefined && now.permissions !== asks) s.renew();
+        else if (s.servers !== served(this.serversOf(id))) { clearTimeout(this.soon.get(id)); this.soon.set(id, setTimeout(() => this.serves(id), pace.soon).unref()); }
     }
     name = (id: string): string => (id === "you" ? "the user" : isChat(id) ? (this.chats.has(id.slice(5)) ? `“${this.chats.get(id.slice(5)).title}”` : "a chat that's gone") : this.all.get(id)?.name ?? "somebody who left");
     /** Whether that's somebody, or a chat, that's still there. */
@@ -794,11 +877,12 @@ export class Agora {
     /** With a model of this computer, or one that the user pays by the word, there may be no plan to fall back on: then somebody new
      *  has the same. */
     private get usualModel(): string { const { model = "" } = this.usually ?? {}; return lentOf(model) ? model : "default"; }
-    blank(): Assistant { return { id: "", name: "", job: "", role: "", personality: "", species: "mochi", coat: "ginger", harness: this.usual, model: this.usualModel, effort: null, folder: null, ownMemory: false, always: false, resumes: true, pinned: true, ...NOTHING }; }
+    blank(): Assistant { return { id: "", name: "", job: "", role: "", personality: "", species: "mochi", coat: "ginger", harness: this.usual, model: this.usualModel, effort: null, folder: null, ownMemory: false, always: false, resumes: true, pinned: true, ...NOTHING, servers: this.kept.servers.filter((s) => s.fresh).map((s) => s.id) }; }
     /** notes: what it knows from the start. chat: where those come from. */
     hatch(who: Partial<Omit<Assistant, "id">> & { name: string }, { notes = [], chat = null }: { notes?: string[]; chat?: string | null } = {}): string {
         const id = slug(who.name, (x) => this.all.has(x) || isMeant(x) || fs.existsSync(this.home.folderOf(x)));
         const a: Assistant = { ...this.blank(), ...who, name: who.name.trim() || "Nameless", id };
+        a.servers = this.inOrder(a.servers);
         this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);
@@ -851,6 +935,7 @@ export class Agora {
             if (![undefined, a.harness].includes(this.bodies[a.species]?.only)) Object.assign(a, freshBody(a.harness, [...this.all.values()].filter((o) => o.id !== id), this.bodies));
         }
         else if (patch.model !== undefined && patch.effort === undefined) a.effort = this.keeps(a);
+        if (patch.servers) a.servers = this.inOrder(patch.servers);
         this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);
@@ -1237,14 +1322,15 @@ export class Agora {
         const lent = still ? null : this.sources.lent(x.start.model, harness.asks ?? [], this.url), { model, effort } = x.start, permissions = this.asks({ ...x, model }), chosen = { harness: x.harness, model, effort, permissions }, trusted = !x.folder || this.home.trusts(x.folder);
         // (one that goes on where it was would stay on the model that it had then, whatever the program is set up for by now)
         const same = x.start.resume && model === "default" ? { ...this.choice(where), ...chosen } : null, on = same ? { model: this.startsAs(same), effort: effort ?? this.comesTo(same).effort } : { model, effort: this.strength(x.harness, chosen) };
-        const its = still ? still.lent : lent ? x.start.model : null, start = (key: string): ReturnType<Harness["launch"]> => harness.launch({ ...x.start, ...on, lent, trusted, env, permissions, reads: [this.home.files, this.extensions.dir, ...(isChat(where) && where !== AHEAD ? [this.home.chatOf(where.slice(5))] : [])], guarded: [...this.home.guarded, ...this.installed.guarded, ...(x.start.chat ? this.steers(cwd) : this.home.recordsOf(where))], hidden: [...this.home.hidden, ...this.installed.hidden], cwd, keeps: this.home.programOf(harness.info.id), bin: this.o.bin ?? path.join(this.o.resources, "bin"), url: this.url, key, tools: () => this.toolsOf(where) });
+        const has = this.serversOf(where), bin = this.o.bin ?? path.join(this.o.resources, "bin");
+        const its = still ? still.lent : lent ? x.start.model : null, start = (key: string): ReturnType<Harness["launch"]> => harness.launch({ ...x.start, ...on, lent, trusted, env, permissions, servers: this.servers.given(has, { url: this.url, key, bin }), there: () => (x.folder && this.home.trusts(x.folder) ? givenIn(cwd, env) : []), reads: [this.home.files, this.extensions.dir, ...(isChat(where) && where !== AHEAD ? [this.home.chatOf(where.slice(5))] : [])], guarded: [...this.home.guarded, ...this.installed.guarded, ...(x.start.chat ? this.steers(cwd) : this.home.recordsOf(where))], hidden: [...this.home.hidden, ...this.installed.hidden], cwd, keeps: this.home.programOf(harness.info.id), bin, url: this.url, key, tools: () => this.toolsOf(where) });
         const hears: Doors = { ...doors, signed: () => void this.models.ask(x.harness), runs: (on) => { if (on.model && x.start.model === "default" && !x.start.resume && !x.start.env[harness.info.config ?? ""]) this.models.learns(x.harness, { model: on.model, effort: on.effort ?? null }); doors.runs?.(on); } };
         let noted: string | null = null;
         const keeps = (is: Kept | null): void => {
             const up: Up = { ...s.up, ...(x.falls ? { falls: x.falls } : {}) }, now = is && s.who.id !== chatKey("") ? JSON.stringify({ as: STAYED, where: s.who.id, harness: x.harness, lent: its, run: x.start.run, up, is } satisfies Stayed) : null;
             if (now !== noted) this.o.terminals.note(s.key, noted = now, is?.heard);
         };
-        const s: Session = new Session({ id: where, folder: x.folder }, harness, this.o.terminals, start, { chosen, trusted, trust: () => this.home.trust(cwd), tools: () => this.toolsOf(where), talk: x.start.resume, from: x.start.from ?? null, was: still?.is ?? null }, { brings: (from, size) => this.brings(where, from, { harness: x.harness, model: x.start.model }, size), ...!its ? hears : { ...doors, trouble: () => { const b = this.borrows.get(s.key); return b?.wrong ? { text: b.wrong, starts: b.starts ?? null } : null; }, over: (...how) => { this.borrows.delete(s.key); doors.over(...how); } }, keeps });
+        const s: Session = new Session({ id: where, folder: x.folder }, harness, this.o.terminals, start, { chosen, servers: served(has), trusted, trust: () => this.home.trust(cwd), tools: () => this.toolsOf(where), talk: x.start.resume, from: x.start.from ?? null, was: still?.is ?? null }, { brings: (from, size) => this.brings(where, from, { harness: x.harness, model: x.start.model }, size), ...!its ? hears : { ...doors, trouble: () => { const b = this.borrows.get(s.key); return b?.wrong ? { text: b.wrong, starts: b.starts ?? null } : null; }, over: (...how) => { this.borrows.delete(s.key); doors.over(...how); } }, keeps });
         if (its) this.borrows.set(s.key, { model: its, wrong: null });
         this.awake.set(where, s);
         return s;

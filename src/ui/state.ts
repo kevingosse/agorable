@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, McpInfo, McpServer, McpThere, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
 import type { Runs } from "../shared/runs.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
@@ -68,13 +68,15 @@ export const coming = new Map<string, number | null>();
 /** Where models come from, besides the programs' own plans. known: also what's on this computer, and that the user hasn't set up. */
 export let sources: SourceInfo[] = [], known: SourceInfo[] = [];
 const knows = (all: SourceInfo[]): void => { known = all; sources = all.filter((s) => s.used); };
+/** Those with tools, in the order that they came. */
+export let servers: McpInfo[] = [];
 /** Pictures of programs, by their ids. */
 export let marks: Record<string, string> = {};
 /** Who's out on the desktop. */
 export let out: Out = {};
 /** The program that was started ahead, for the next thing that's asked. */
 export let ahead: { harness: string; live: Live } | null = null;
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", order: [], permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
 /** Whether there's such a conversation: an assistant's, a room's, or a chat. */
@@ -140,6 +142,15 @@ export const ask = {
     startSource: (id: string) => bridge.call("startSource", id) as Promise<void>,
     /** What's at an address, with that key, or the one that the one in the settings has. */
     sourceAt: (at: string, key: string, id: string | null) => bridge.call("sourceAt", at, key, id) as Promise<Pick<Source, "at" | "speaks" | "models" | "is">>,
+    /** keys: what's locked up, for those that the user has typed something for. mine: an app that they've made by hand. */
+    keepServer: (s: Omit<McpServer, "id" | "tools" | "signs" | "since"> & { id: string | null }, keys: Record<string, string>, mine: { id: string; secret: string } | null) => bridge.call("keepServer", s, keys, mine) as Promise<string>,
+    dropServer: call("dropServer") as (id: string) => void,
+    askServer: call("askServer") as (id: string) => void,
+    signInServer: call("signInServer") as (id: string) => void,
+    signOutServer: call("signOutServer") as (id: string) => void,
+    stopServer: call("stopServer") as (id: string) => void,
+    /** Those that come with a folder. */
+    serversThere: (folder: string) => bridge.call("serversThere", folder) as Promise<McpThere[]>,
     /** key: null for the one it has. */
     keepSource: (s: Omit<Source, "id"> & { id: string | null }, key: string | null) => bridge.call("keepSource", s, key) as Promise<string>,
     dropSource: call("dropSource") as (id: string) => void,
@@ -177,7 +188,7 @@ export const ask = {
 // line: something was said (where). saying: a chat goes on writing (where). person: somebody, or a chat, is up to something else
 // (where). cast: somebody, a room or a chat came, went or changed. look. ahead: what will answer the next question is up to
 // something else, or it ended (and why).
-type Kind = "coming" | "line" | "saying" | "cleared" | "person" | "cast" | "look" | "day" | "unread" | "error" | "extensions" | "looks" | "ahead" | "wants-key";
+type Kind = "coming" | "line" | "saying" | "cleared" | "person" | "cast" | "look" | "day" | "unread" | "error" | "extensions" | "looks" | "ahead" | "wants-key" | "wants-server";
 const ears = new Map<Kind, Set<(what: string, l?: Line) => void>>();
 export function on(kinds: string, fn: (what: string, l?: Line) => void): () => void {
     const all = kinds.split(" ") as Kind[];
@@ -236,8 +247,9 @@ export async function begin(): Promise<void> {
             case "settings": settings = n.settings; dress(); emit("cast", ""); break;
             case "harnesses": harnesses = n.harnesses; emit("cast", ""); break;
             case "sources": knows(n.sources); emit("cast", ""); break;
+            case "servers": servers = n.servers; emit("cast", ""); break;
             case "marks": marks = n.marks; emit("cast", ""); break;
-            case "wants-key": emit("wants-key", n.id); break;
+            case "wants-key": emit(n.server ? "wants-server" : "wants-key", n.id); break;
             case "ahead": ahead = n.live && { harness: n.harness, live: n.live }; emit("ahead", n.why ?? ""); break;
             case "line": {
                 const all = lines.get(n.where), here = reading(n.where);
@@ -268,7 +280,7 @@ export async function begin(): Promise<void> {
     for (const [k, v] of Object.entries(s.saying)) saying.set(k, v);
     for (const [k, v] of Object.entries(s.lines)) lines.set(k, v);
     for (const [k, v] of Object.entries(s.unread)) unread.set(k, v);
-    ({ harnesses, marks, settings, home, guests, extensions, looks, out } = s);
+    ({ harnesses, marks, settings, home, guests, extensions, looks, out, servers } = s);
     knows(s.sources);
     dress();
     emit("looks", "");

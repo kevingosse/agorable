@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { suite, test } from "node:test";
 import { piped } from "../src/core/running.ts";
 import { Terminals } from "../src/core/terminals.ts";
-import { split } from "../src/core/words.ts";
+import { split } from "../src/shared/mcp.ts";
 import { chatKey } from "../src/shared/types.ts";
 import { agora, folder, port, remove, until } from "./help.ts";
 

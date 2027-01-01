@@ -24,7 +24,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import * as readline from "node:readline";
-import { args, isSigned as signed, journal, pretend, signedIn, wait } from "./pretending.mjs";
+import { args, isSigned as signed, journal, listed, pretend, signedIn, wait } from "./pretending.mjs";
 
 const how = { stdio: false, again: "load", apart: false, old: false, ...JSON.parse(process.env.PRETEND_ACP ?? "{}") };
 
@@ -43,7 +43,7 @@ if (args.includes("login")) {
 // (each in a file of its own: several of these run at once, and one that's half written can't be read)
 const talks = `${process.env.PRETEND_JOURNAL}.talks`, fileOf = (id) => path.join(talks, `${id}.json`), known = (id) => (fs.existsSync(fileOf(id)) ? JSON.parse(fs.readFileSync(fileOf(id), "utf8")) : null), keep = (all) => { fs.mkdirSync(talks, { recursive: true }); fs.writeFileSync(fileOf(session), JSON.stringify(all)); };
 const send = (m) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`), open = new Map();
-let asked = 0, session = null, its = null, server = null, working = null, part = randomUUID(), title = false;
+let asked = 0, session = null, its = null, server = null, given = [], working = null, part = randomUUID(), title = false;
 const update = (what) => send({ method: "session/update", params: { sessionId: session, update: what } });
 const text = (sessionUpdate, words) => update({ sessionUpdate, messageId: part, content: { type: "text", text: words } });
 
@@ -75,6 +75,7 @@ const answers = (always) => [{ optionId: "once", name: "Allow once", kind: "allo
 
 const make = () => pretend({
     get server() { return server.type === "http" ? { url: server.url, headers: Object.fromEntries(server.headers.map((h) => [h.name, h.value])) } : null; },
+    get others() { return listed(given); },
     chat: !process.env.PRETEND_QUIET, together: true,
     calls: how.stdio ? (name, input) => server.calls(name, input) : undefined,
     async hook(what, x = {}) {
@@ -146,6 +147,7 @@ async function answer({ id, method, params: p = {}, result, error }) {
         title = method !== "session/new";
         journal({ [p.mcpServers.length ? "started" : "tried"]: true, asked: method, params: p, args: [method, ...(p.sessionId ? [p.sessionId] : [])], options: args, cwd: process.cwd(), env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|NOVA_|GOOSE_|AGORABLE_URL|ELECTRON)/.test(k))) });
         server = p.mcpServers[0] ?? null;
+        given = p.mcpServers.slice(1);
         if (server?.command) server.calls = starts(server);
         update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact", description: "Sums it up" }] });
         for (const { user, text: words } of method === "session/load" ? known(session) : []) { text("user_message_chunk", user); part = randomUUID(); text("agent_message_chunk", words); update({ sessionUpdate: "tool_call", toolCallId: randomUUID(), title: "Something old", kind: "other", status: "completed" }); }

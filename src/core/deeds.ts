@@ -14,6 +14,7 @@ import * as path from "node:path";
 import { inWords, switching } from "../shared/context.ts";
 import { bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
 import { keysOf, written } from "../shared/keys.ts";
+import { fits, isAddress, isKey, split } from "../shared/mcp.ts";
 import { bare } from "../shared/names.ts";
 import { arranged, partOf, PARTS } from "../shared/parts.ts";
 import { effortName, isLocal, LOCAL, LOCALS, modelIn } from "../shared/runs.ts";
@@ -21,9 +22,10 @@ import type { Runs } from "../shared/runs.ts";
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
 import { roomKey } from "../shared/types.ts";
-import type { Assistant, Chat, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
+import type { Assistant, Chat, McpServer, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
+import { idOf } from "./servers.ts";
 
 /** Something that an assistant wants to have done. */
 export interface Deed {
@@ -67,6 +69,8 @@ interface Field<T = unknown> {
     as(v: unknown, x: { a: Agora; is: T }): unknown;
     /** As it's shown to the user. given: what the assistant said, when that's what it comes from. is: what it's a part of. */
     show?: (v: never, a: Agora, given: unknown, is: T) => string;
+    /** What an assistant that looks it up is told, when that isn't all there is. */
+    tells?: (v: never, a: Agora) => unknown;
 }
 
 const words = (most: number) => (v: unknown): string => { const s = String(v ?? "").trim(); if (s.length > most) throw new Error(`that's too long: ${most} characters at most`); return s; };
@@ -88,6 +92,7 @@ const truth = (is: string, isnt: string) => (v: boolean): string => (v ? is : is
 /** Programs that somebody can run on, and the models that one of them has. */
 /** Whether nobody's signed in there, as far as it says. That's something between that program and the user. */
 const signedOut = (a: Agora, id: string): boolean => a.harnesses.find((h) => h.id === id)?.signed === false, SIGNS = "Nobody's signed in there: the user does that in Settings, Providers.";
+const library = (a: Agora): Record<string, string> => Object.fromEntries(a.settings.servers.map((s) => [s.id, s.name]));
 const programs = (a: Agora): Record<string, string> => Object.fromEntries(a.harnesses.filter((h) => h.used).map((h) => [h.id, h.version === null ? `${h.program}, which isn't on this computer` : signedOut(a, h.id) ? `${h.program}, where nobody's signed in` : h.program]));
 /** What can be set up to run on, of what Agorable knows by itself. */
 const providers = (a: Agora): Record<string, string> => Object.fromEntries([...a.harnesses.filter((h) => a.isOwn(h.id)).map((h) => h.id), ...LOCALS].map((id) => [id, a.nameOf(id)!]));
@@ -156,6 +161,10 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
         },
         // (the others may be keys, and what's shown comes back to the assistant too)
         show: (v: Record<string, string>, _, given) => Object.entries(v).map(([k, x]) => (Object.hasOwn(given ?? {}, k) ? `${k}=${x}` : k)).join(", "),
+    },
+    servers: {
+        about: "which servers with tools (MCP) it has, of those in the user's library: a list of all that it should have. Those of its folder come by themselves. To add one to the library, there's servers in the settings", much: true,
+        choices: ({ a }) => library(a), as: (v, { a }) => { const said = all(v).map((x) => one(library(a), x)); return Object.keys(library(a)).filter((id) => said.includes(id)); }, show: (v: string[], a) => list(v.map((id) => library(a)[id] ?? id)),
     },
 };
 
@@ -254,18 +263,49 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
         },
         show: (v: Settings["sources"]) => v.map((s) => `${s.name} (${s.at})${s.models.length ? `, with ${s.models.map((m) => m.id).join(", ")}` : ""}`).join("; "),
     },
+    servers: {
+        about: 'the user\'s library of servers with tools (MCP), by name: {"Linear": {"at": "https://mcp.linear.app/mcp"}} for one that\'s somewhere else, {"Files": {"runs": "npx -y @modelcontextprotocol/server-filesystem D:/papers"}} for one that\'s started here. Those you give are added or changed, and null takes one away. Assistants have those that are on their own page (servers), chats those with "chats": true, and whoever is new those with "fresh": true. "with" is what goes in its headers, or in its environment: {"LOG": "debug"}. What\'s a key goes in "needs", by its name alone: ["GITHUB_TOKEN"]. The user is asked for that in the window, and to sign in where one does that. Never ask for a key yourself', much: true,
+        as: (v, { is }) => inLibrary(v, is.servers),
+        // (an address may have a key in it, and a command too. What's shown comes back to the assistant)
+        show: (v: McpServer[], _, given) => v.map((s) => { const said = Object.keys(given ?? {}).some((k) => isCalled(s, k)), more = Object.entries(s.with).map(([k, x]) => (x === null ? k : `${k}=${x}`)); return said ? `${s.name} (${s.at || s.runs}${more.length ? `, with ${more.join(", ")}` : ""}${s.chats ? ", for chats" : ""}${s.fresh ? ", for new assistants" : ""})` : s.name; }).join("; "),
+        tells: (_, a) => Object.fromEntries(a.servers.list().map((s) => [s.id, { name: s.name, ...(s.at ? { at: new URL(s.at).host } : { runs: split(s.runs)[0] }), is: s.busy === "asked" ? "being tried" : s.wrong ? s.wrong.why : s.signed === false ? "The user has to sign in" : s.tools ? `works, ${s.tools.length} tools` : "not tried yet", chats: s.chats, fresh: s.fresh }])),
+    },
     room: { about: "how much of a conversation the models on this computer keep in mind. More takes more of its memory, and is slower", choices: () => ROOMS, as: (v) => Number(one(ROOMS, v)), show: (v: number) => ROOMS[v] ?? `${v} tokens` },
     offers: { about: "whether a chat may offer, once, to go on as an assistant that remembers", free: true, as: yes, show: truth("yes", "no") },
     size: { about: "how big they are on the desktop", free: true, choices: () => SIZES, as: (v) => Number(one(SIZES, v)), show: (v: number) => SIZES[v] ?? String(v) },
     askKeys: { about: 'the keys that ask something from any program, as in "Ctrl+Space". No other program can use those then. Empty: none', as: (v) => { const s = String(v ?? "").trim(), keys = keysOf(s); if (s && !keys) throw new Error('it\'s a key with Ctrl, Alt or Super held, as in "Ctrl+Space" or "Ctrl+Alt+K"'); return keys ?? ""; }, show: (v: string) => written(v) || "none" },
 };
+const isCalled = (s: McpServer, name: string): boolean => [s.id, s.name.toLowerCase()].includes(name.trim().toLowerCase());
+/** The library, with what an assistant wants to have in there. */
+function inLibrary(v: unknown, was: McpServer[]): McpServer[] {
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error('it\'s names, and what each one is: {"Linear": {"at": "https://…"}}');
+    let all_ = was;
+    for (const [k, x] of Object.entries(v as Record<string, Args | null>)) {
+        const called = name(40)(k), old = all_.find((s) => isCalled(s, called));
+        if (x === null) { all_ = all_.filter((s) => s !== old); continue; }
+        if (typeof x !== "object") throw new Error(`what's ${called}? It has an address, in at, or a command that starts it, in runs`);
+        const moves = "at" in x || "runs" in x, at = moves ? String(x.at ?? "").trim() : old?.at ?? "", runs = moves ? line(4000)(x.runs) : old?.runs ?? "";
+        if (!at === !runs) throw new Error(`what's ${called}? It has an address, in at, or a command that starts it, in runs`);
+        if (at && !isAddress(at)) throw new Error(`where is ${called}? Its address goes in at, as in https://mcp.linear.app/mcp`);
+        const more = x.with ?? {}, moved = !old || old.at !== at || old.runs !== runs, has: McpServer["with"] = { ...old?.with };
+        if (typeof more !== "object" || Array.isArray(more)) throw new Error('with is names and values: {"LOG": "debug"}');
+        for (const [n, y] of Object.entries(more)) if (y === null) delete has[n]; else if (isKey(n, String(y))) throw new Error(`${n} looks like a key. Put its name in needs, and the user gives it in the window`); else has[n] = fits(n, String(y), !!at);
+        for (const n of all(x.needs)) { fits(n, "", !!at); has[n] = null; }
+        const s: McpServer = {
+            id: old?.id ?? idOf(called, all_), name: old?.name ?? called, at, runs, with: has, fresh: "fresh" in x ? yes(x.fresh) : old?.fresh ?? false, chats: "chats" in x ? yes(x.chats) : old?.chats ?? false,
+            ...(!moved && JSON.stringify(has) === JSON.stringify(old.with) ? { tools: old.tools, signs: old.signs, since: old.since } : { tools: null, signs: !moved && old.signs, since: Date.now() }),
+        };
+        all_ = old ? all_.map((o) => (o === old ? s : o)) : [...all_, s];
+    }
+    return all_;
+}
 const SYSTEM: Record<keyof System, Field> = {
     starts: { about: "whether Agorable starts with the computer", as: yes, show: truth("yes", "no") },
     command: { about: 'whether any terminal has the "agorable" command, for the user\'s scripts', as: yes, show: truth("yes", "no") },
 };
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
-    job: "Role", role: "Instructions", species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "On start", folder: "Folder", harness: "Program", options: "Launch options", wakes: "Can wake", ownMemory: "Memory", env: "Environment",
+    job: "Role", role: "Instructions", species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "On start", folder: "Folder", harness: "Program", options: "Launch options", servers: "MCP servers", wakes: "Can wake", ownMemory: "Memory", env: "Environment",
     about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Services", providers: "Providers", configs: "Config folders", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", perch: "Mascot in the conversation", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
@@ -275,7 +315,7 @@ const all = (x: unknown): string[] => (Array.isArray(x) ? x : String(x ?? "").sp
 /** What counts only from the next time it wakes up. */
 const LATER = ["role", "personality", "name", "job", "folder", "options", "env", "ownMemory"];
 /** What it starts again for, once its turn is over. */
-const AGAIN = ["harness", "model", "effort", "permissions"];
+const AGAIN = ["harness", "model", "effort", "permissions", "servers"];
 
 export class Deeds {
     private a: Agora;
@@ -374,7 +414,7 @@ export class Deeds {
     private async isSet(): Promise<Record<keyof System, boolean>> { return { starts: !!await this.system?.starts(), command: !!await this.system?.command() }; }
     private fields<T extends object>(from: Record<string, Field<T>>, is: T, own: boolean): string[] {
         return Object.entries(from).map(([key, f]) => {
-            const v = (is as Record<string, unknown>)[key], of = f.choices?.({ a: this.a, is }), some = of && (Array.isArray(of) ? of.join(", ") : Object.entries(of).map(([k, x]) => `${k} (${x})`).join(", "));
+            const has = (is as Record<string, unknown>)[key], v = f.tells ? f.tells(has as never, this.a) : has, of = f.choices?.({ a: this.a, is }), some = of && (Array.isArray(of) ? of.join(", ") : Object.entries(of).map(([k, x]) => `${k} (${x})`).join(", "));
             // (what's in somebody else's environment may be a key)
             return `- ${key} (${f.about}${some ? `. One of: ${some}` : ""}): ${key === "env" && !own ? `only the names: ${Object.keys(v as object).join(", ") || "none"}` : JSON.stringify(v)}`;
         });
@@ -479,7 +519,14 @@ export class Deeds {
         const { providers, sources } = c.patch, gone = providers ? a.settings.providers.filter((id) => !providers.includes(id)) : [], from = sources ? a.settings.sources.map((s) => s.id).filter((id) => !sources.some((s) => s.id === id)) : [];
         return {
             what: "Change Agorable's settings", detail: this.left(gone, [...gone.filter(isLocal), ...from]), change, free: c.free && !Object.keys(s.patch).length,
-            act: async () => { if (Object.keys(c.patch).length) a.set(c.patch); for (const [k, v] of Object.entries(s.patch)) await this.system![k as keyof System](v as boolean); return `It's done: ${change.after.replaceAll("\n", "; ")}.${c.patch.configs ? " Whoever is awake there notices from the next time they wake up." : ""}`; },
+            act: async () => {
+                // (there may be others in there by now than when this was asked)
+                for (const k of ["sources", "servers"] as const) if (k in c.patch) Object.assign(c.patch, { [k]: SETTINGS[k].as(given[k], { a, is: a.settings }) });
+                const was = a.settings.servers, now = c.patch.servers?.filter((s) => s.tools === null && !was.includes(s)).map((s) => s.id) ?? [];
+                if (Object.keys(c.patch).length) a.set(c.patch);
+                for (const [k, v] of Object.entries(s.patch)) await this.system![k as keyof System](v as boolean);
+                return [`It's done: ${change.after.replaceAll("\n", "; ")}`, c.patch.configs ? "Whoever is awake there notices from the next time they wake up" : "", now.length ? await a.triesServers(now) : ""].filter(Boolean).map((x) => `${x}.`).join(" ");
+            },
         };
     }
 

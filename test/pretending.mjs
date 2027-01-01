@@ -7,6 +7,7 @@
 // talk, and what its screen looks like. They do what the messages say, one order per line:
 //
 //   !say <text>             !post <room> <last_seen> <text>      !tool <name> <json>
+//   !use <server> <tool> <json>   a tool of another server that it was given
 //   !run <command>          asks first, on its screen
 //   !both <a> && <b>        two commands at once: it asks about one, then about the other
 //   !denied <command>       a rule says no to that, and no hook tells that it's over
@@ -36,7 +37,7 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const args = process.argv.slice(2);
 export const option = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 export const options = (n) => args.flatMap((a, i) => (a === n ? [args[i + 1]] : []));
-const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? "");
+const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? ""), all = (o) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, known(v)]));
 /** PRETEND_SLOW: for how long after it has started Enter does nothing, in ms. */
 const listens = Date.now() + Number(process.env.PRETEND_SLOW ?? 0);
 export const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify(what)}\n`); };
@@ -73,6 +74,43 @@ export async function model({ at, key, way, name, words, signal }) {
     return { status: r.status, text: text.split("\n").filter((l) => l.startsWith("data: {")).map((l) => JSON.parse(l.slice(6))).map((e) => e.choices?.[0].delta.content ?? e.delta?.text ?? e.delta ?? "").join("") };
 }
 
+/** A server that it was given besides Agorable's, { url, headers } or { command, args, env }, as it's greeted and asked by a program that
+ *  knows nothing about who's behind it. What comes back asks that one: its answer, or what's wrong. */
+function reaches({ url, headers, command, args: with_, env }) {
+    let n = 0, session, version;
+    const waits = new Map(), child = url ? null : spawn(command, with_, { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, ...all(env) } });
+    let text = "";
+    child?.stdout.setEncoding("utf8").on("data", (d) => { text += d; for (let i; (i = text.indexOf("\n")) >= 0; text = text.slice(i + 1)) { const m = JSON.parse(text.slice(0, i)); waits.get(m.id)?.(m); } });
+    child?.on("exit", (code) => { for (const done of waits.values()) done({ error: { message: `It ended (${code})` } }); }).on("error", () => {});
+    child?.stdin.on("error", () => {});
+    const ask = async (method, params, tells = false) => {
+        const id = tells ? undefined : ++n, body = JSON.stringify({ jsonrpc: "2.0", id, method, params });
+        if (child) { if (tells) { child.stdin.write(`${body}\n`); return; } return new Promise((done) => { waits.set(id, done); child.stdin.write(`${body}\n`); }); }
+        const r = await fetch(url, { method: "POST", body, headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...all(headers), ...(session ? { "mcp-session-id": session } : {}), ...(version ? { "mcp-protocol-version": version } : {}) } }).catch((err) => ({ wrong: String(err) }));
+        if (r.wrong) return { error: { message: r.wrong } };
+        session ??= r.headers.get("mcp-session-id");
+        const said = await r.text(), ms = /event-stream/.test(r.headers.get("content-type") ?? "") ? said.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5))) : said ? [JSON.parse(said)] : [];
+        return ms.find((m) => m.id === id) ?? { error: { message: `No answer (${r.status})` } };
+    };
+    const begun = (async () => { const r = await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "pretending", version: "1" } }); version = r.result?.protocolVersion; if (r.result) await ask("notifications/initialized", {}, true); return r.error; })();
+    return async (method, params) => { const error = await begun; return error ? { error } : ask(method, params); };
+}
+const met = new Map();
+/** Uses a tool of one of them, and notes what that said. others: all that it was given, by name. */
+export async function uses(others, server, name, input) {
+    if (!others[server]) { journal({ used: server, tool: name, wrong: "There's no such server" }); return; }
+    if (!met.has(server)) met.set(server, reaches(others[server]));
+    const { result, error } = await met.get(server)("tools/call", { name, arguments: input });
+    journal({ used: server, tool: name, input, ...(error ? { wrong: error.message } : { text: result.content[0].text }) });
+}
+/** Greets them ahead, all at once: isUp hears of each that's there. */
+export const greets = (others, isUp) => Promise.all(Object.entries(others).map(async ([name, s]) => { const it = reaches(s); met.set(name, it); if ((await it("tools/list", {})).result) isUp(name); }));
+/** As they're written in most programs' settings. */
+export const besides = ({ agorable: _, ...others }) => Object.fromEntries(Object.entries(others).map(([name, s]) => [name, { ...s, url: s.url ?? s.serverUrl }]));
+
+/** And as they're given to those that ACP is spoken with. */
+export const listed = (all) => { const pairs = (l) => Object.fromEntries((l ?? []).map((x) => [x.name, x.value])); return Object.fromEntries(all.map((s) => [s.name, { ...s, headers: pairs(s.headers), env: pairs(s.env) }])); };
+
 /** One of its hooks: a command that gets it on its input and prints the answer, or an address. */
 export async function call(hook, body) {
     try {
@@ -84,7 +122,7 @@ export async function call(hook, body) {
 }
 
 /**
- * its.server          { url, headers } of its tools
+ * its.server          { url, headers } of its tools, and its.others those of the other servers that it was given, by name
  * its.model()         where it asks its model, when it was told that: { at, key, way, name }
  * its.hook(event, x)  tells one of these, and resolves to what others wrote in the meantime (a list): "start" (only when its hooks say
  *                     so) "message" {text} "step" "tool" {id, name, input} "tool-over" {id, name, input} "tool-refused" the same
@@ -220,6 +258,7 @@ export async function pretend(its) {
             if (order === "say") await tool({ name: "say", input: { text: rest }, ours: true }, () => mcp("say", { text: rest }));
             if (order === "post") await tool({ name: "post", input: {}, ours: true }, () => mcp("post", { room: a, last_seen: Number(b), text: more.join(" ") }));
             if (order === "tool") await tool({ name: a, input: {}, ours: true }, () => mcp(a, JSON.parse([b, ...more].join(" ") || "{}")));
+            if (order === "use") await uses(its.others ?? {}, a, b, JSON.parse(more.join(" ") || "{}"));
             if (order === "run") await tool({ run: rest }, (id) => asks(its.questions.run(rest, id), rest));
             if (order === "denied") { const x = { id: randomUUID(), run: rest }; await its.hook("tool", x); its.wrote({ denied: x }); }
             if (order === "both") {

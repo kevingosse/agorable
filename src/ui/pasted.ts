@@ -21,7 +21,8 @@ export function pasted(text: string): string[] {
     return [...whole, ...runs.map((r) => r.join("\n").trim()).filter((s) => isLong(s) && !whole.some((w) => w.includes(s)))];
 }
 
-const isField = (e: Event): e is Event & { target: HTMLTextAreaElement } => e.target instanceof HTMLTextAreaElement;
+// (what goes into a sheet isn't said to anybody, and a key may be in there)
+const isField = (e: Event): e is Event & { target: HTMLTextAreaElement } => e.target instanceof HTMLTextAreaElement && !e.target.closest(".sheet");
 document.addEventListener("paste", (e) => { if (isField(e)) remember([e.clipboardData?.getData("text/plain") ?? ""]); }, true);
 // (what's only moved around in a field was there before)
 document.addEventListener("drop", (e) => { const s = e.dataTransfer?.getData("text/plain") ?? ""; if (isField(e) && !e.target.value.includes(s)) remember([s]); }, true);

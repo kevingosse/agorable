@@ -145,7 +145,7 @@ export const antigravity: Harness = {
     takes: { most: 185_000, parts: true },
     runs: (body) => { const model = str(body.modelName); return model ? { model, effort: STRENGTH.exec(model)?.[1] ?? null } : null; },
 
-    launch({ model, effort, chat, permissions, options, env, reads, guarded, hidden, own, cwd, trusted, run, bin, resume, instructions, url, key }) {
+    launch({ model, effort, chat, permissions, options, env, reads, guarded, hidden, own, cwd, trusted, run, bin, resume, instructions, url, key, servers, there: ofFolder }) {
         const file = there(program, NAME), settings = path.join(run, "settings.json"), its = path.join(run, ".agents"), { workspaces, rules } = theirs(), mine = cwd === own;
         const [first, ...more] = pieces(`${instructions}
 The "agorable" command isn't for you, only the tools of its server: from the sandbox that your commands run in, it can't reach Agorable. And the folder ${run} is only there for your settings. There's nothing for you to do in it.
@@ -154,7 +154,8 @@ The "agorable" command isn't for you, only the tools of its server: from the san
         more.forEach((text, i) => write(path.join(its, "rules", `more-${i + 1}.md`), `---\ntrigger: always_on\ndescription: What goes on from AGENTS.md\n---\n\n${text}`));
         // (it would only tell its model what they're called, and not even that in its first turn. A chat seldom needs any)
         const tools = Object.fromEntries(chat ? [] : TOOLS.map((t) => [t.name, { eager: true }]));
-        writeJson(path.join(its, "mcp_config.json"), { mcpServers: { agorable: { serverUrl: `${url}/mcp`, headers: { Authorization: `Bearer ${key}` }, tools } } });
+        const others = Object.fromEntries([...ofFolder(), ...servers].map((s) => [s.name, "url" in s ? { serverUrl: s.url, headers: s.headers ?? { Authorization: `Bearer ${key}` } } : { command: s.file, args: s.args, env: s.env }]));
+        writeJson(path.join(its, "mcp_config.json"), { mcpServers: { ...others, agorable: { serverUrl: `${url}/mcp`, headers: { Authorization: `Bearer ${key}` }, tools } } });
         const c = (event: string) => ({ type: "command", command: hookCommand(bin, event), timeout: A_DAY }), all = (event: string) => [{ matcher: "*", hooks: [c(event)] }];
         writeJson(path.join(its, "hooks.json"), { agorable: { PreInvocation: [c("PreInvocation")], Stop: [c("Stop")], PreToolUse: all("PreToolUse"), PostToolUse: all("PostToolUse") } });
         writeJson(settings, {

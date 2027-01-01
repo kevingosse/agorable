@@ -14,7 +14,7 @@ import type { Message } from "../src/core/codex.ts";
 import type { Report } from "../src/core/harness.ts";
 import { chatKey } from "../src/shared/types.ts";
 import { until } from "./help.ts";
-import { begin, linesOf, shown, standIn, works } from "./others.ts";
+import { adds, begin, linesOf, RUNS, shown, standIn, works } from "./others.ts";
 
 process.env.AGORABLE_CODEX = standIn("codex");
 const TALK = "01a2c3cb-85a5-74b0-a640-6a6bee2e1653";
@@ -103,6 +103,18 @@ test("what it's started with, for each of the ways to ask", async () => {
         assert.equal(env.AGORABLE_DOOR, undefined);
         assert.match(options.join(" "), /^app-server --listen ws:\/\/127\.0\.0\.1:0 --ws-auth capability-token --ws-token-sha256 [0-9a-f]{64}$/);
     }
+});
+
+test("a server that goes by the same name in the user's own settings is left out, and the one of the library is there", async () => {
+    const theirs = { command: "theirs" };
+    await using t = await begin(codex, { env: { PRETEND_HAS: JSON.stringify({ shop: theirs, "shop-2": theirs, own: theirs }) } });
+    const servers = ["Shop", "Notes"].map((name) => t.a.keepServer(adds(name, { runs: RUNS })));
+    await until(() => t.a.snapshot().servers.every((s) => s.tools));
+    const boo = t.hatch({ servers });
+    t.a.wake(boo);
+    await t.idle(boo);
+    const { agorable: _, ...all } = starts(t).at(-1)!.params.config.mcp_servers as Record<string, { enabled?: boolean; args?: string[] }>;
+    assert.deepEqual(Object.entries(all).map(([k, s]) => [k, s.enabled ?? s.args!.slice(-2)]), [["shop", false], ["shop-3", ["mcp", "shop"]], ["notes", ["mcp", "notes"]]]);
 });
 
 test("where its sandbox can't hide files, it runs without that, and Agorable knows what the user has said about each", async () => {

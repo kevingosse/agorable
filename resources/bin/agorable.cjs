@@ -120,24 +120,58 @@ async function hook(event) {
     process.stdout.write(said);
 }
 
-function tools() {
-    // Agorable's tools, for a program that only knows servers that it starts itself, and that it speaks to on their input and
-    // output. Each line goes there, and what's answered comes back.
-    const out = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
+function tools(where = "/mcp") {
+    // Agorable's tools, or those of a server that's somewhere else, for a program that only knows servers that it starts itself, and
+    // that it speaks to on their input and output. Each line goes there, and what's answered comes back.
+    const out = (text) => process.stdout.write(`${text.replace(/\r?\n/g, " ")}\n`), no = (id, message, code = -32000) => out(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }));
+    // (what it has to be told again each time. Newer ones want to read in there what's asked, as well)
+    const again = {}, about = ({ method, params }) => { const v = params?._meta?.["io.modelcontextprotocol/protocolVersion"], name = params?.name ?? params?.uri; return v ? { "MCP-Protocol-Version": v, "Mcp-Method": method, ...(name && /^[\x21-\x7e]+$/.test(name) ? { "Mcp-Name": name } : {}) } : again; };
+    const post = (line, m) => new Promise((done) => {
+        let told = m.id === undefined || !m.method;
+        const over = (why) => { if (!told) no(m.id, why); told = true; done(); };
+        const req = http.request(AGORABLE_URL + where, { method: "POST", headers: { Authorization: `Bearer ${AGORABLE_KEY}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...about(m) } }, (res) => {
+            const says = (text) => { let r; try { r = JSON.parse(text); } catch { return; } if (r.id === m.id && !r.method) told = true; if (m.method === "initialize" && r.result?.protocolVersion) again["MCP-Protocol-Version"] = r.result.protocolVersion; out(text); };
+            let text = "", data = [];
+            if (res.headers["mcp-session-id"]) again["Mcp-Session-Id"] = res.headers["mcp-session-id"];
+            res.setEncoding("utf8");
+            const comes = /text\/event-stream/.test(res.headers["content-type"] ?? ""), line = (l) => { if (!l) { if (data.length) says(data.join("\n")); data = []; } else if (l.startsWith("data:")) data.push(l.slice(5).replace(/^ /, "")); };
+            res.on("data", (d) => { text += d; if (comes) for (let i; (i = text.indexOf("\n")) >= 0; text = text.slice(i + 1)) line(text.slice(0, i).replace(/\r$/, "")); });
+            res.on("end", () => { if (comes) { line(text); line(""); } else if (text && res.statusCode !== 202) says(text); over([401, 404].includes(res.statusCode) ? "This session is over." : `It says no (${res.statusCode}).`); }).on("error", () => over("It stopped in the middle of its answer."));
+        });
+        req.on("error", (err) => over(err.message));
+        req.end(line);
+    });
+    let before = Promise.resolve();
     require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
         if (!line.trim()) return;
         let m;
-        try { m = JSON.parse(line); } catch { return out({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "That isn't JSON." } }); }
-        ask({ url: AGORABLE_URL, key: AGORABLE_KEY }, "/mcp", m).then((r) => { if (r.status === 200) out(JSON.parse(r.text)); else if (r.status !== 202) throw new Error("This session is over."); })
-            .catch((err) => { if (m.id !== undefined) out({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: err.message } }); });
+        try { m = JSON.parse(line); } catch { return no(null, "That isn't JSON.", -32700); }
+        // (what it only tells has to be there before what it asks next. Nothing else waits for anything)
+        before = before.then(() => { const p = post(line, m); return m.id === undefined ? p : undefined; });
     }).on("close", () => { setTimeout(() => process.exit(0), 1000).unref(); });
+}
+
+async function server(id) {
+    // One of the servers in the user's library, for the program that has it. It's started here, with the keys that only Agorable has: so
+    // they're in none of that program's files. That program speaks to it, and nobody listens in between.
+    const at = { url: AGORABLE_URL, key: AGORABLE_KEY }, where = `/mcp/${id}`, r = await ask(at, `${where}/starts`, {}), { wrong, far, file, args, as, env, cwd } = r.status === 200 ? JSON.parse(r.text) : { wrong: "This session is over." };
+    if (wrong) end(1, wrong);
+    if (far) return tools(where);
+    const began = Date.now(), last = [], child = require("node:child_process").spawn(file, args, { cwd, env, stdio: ["inherit", "inherit", "pipe"], windowsHide: true, windowsVerbatimArguments: as });
+    let isOver = false;
+    const over = async (code, why) => { if (isOver) return; isOver = true; if (why) last.push(why); if ((code || why) && Date.now() - began < 60_000) await ask(at, `${where}/ended`, { code, last }, { ms: 2000 }).catch(() => {}); process.exit(code ?? 1); };
+    child.stderr.on("data", (d) => { try { fs.writeSync(2, d); } catch { /* nobody listens */ } last.push(...String(d).split(/\r?\n/).filter((l) => l.trim())); last.splice(0, last.length - 40); });
+    child.on("error", (err) => over(1, `It can't be started: ${err.message}`)).on("close", (code) => over(code))
+        // (something that it has started may be there still, and then what it says never ends)
+        .on("exit", (code) => setTimeout(over, 200, code));
+    for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => child.kill(s));
 }
 
 async function main() {
     const { words: [command, ...words], o } = parse(process.argv.slice(2));
     if (command === "hello") return hello();
     if (command === "hook") return hook(words[0]);
-    if (command === "mcp" && assistant) return tools();
+    if (command === "mcp" && assistant) return words[0] ? server(words[0]) : tools();
     if (!command || command === "help" || o.help) return say(HELP);
     const home = path.resolve(o.home ?? process.env.AGORABLE_HOME ?? path.join(os.homedir(), "agorable"));
     if (assistant && (o.as || o.home)) end(1, "In an assistant's terminal, it's that assistant who speaks, and nobody else.");

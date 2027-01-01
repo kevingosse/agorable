@@ -50,7 +50,7 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { isSigned, model, news, signedIn, signsIn } from "./pretending.mjs";
+import { besides, isSigned, model, news, signedIn, signsIn, uses } from "./pretending.mjs";
 
 const args = process.argv.slice(2), option = (n) => args[args.indexOf(n) + 1];
 if (args.includes("--version")) { console.log(`${process.env.PRETEND_VERSION ?? process.env.PRETEND_IS ?? "9.9.9"} (Claude Code)`); process.exit(0); }
@@ -101,7 +101,7 @@ if (args.includes("--print")) {
     process.exit(broken ? 1 : 0);
 }
 
-const settings = JSON.parse(fs.readFileSync(option("--settings"), "utf8")), server = JSON.parse(fs.readFileSync(option("--mcp-config"), "utf8")).mcpServers.agorable;
+const settings = JSON.parse(fs.readFileSync(option("--settings"), "utf8")), { mcpServers } = JSON.parse(fs.readFileSync(option("--mcp-config"), "utf8")), server = mcpServers.agorable;
 const chat = !!settings.hooks.MessageDisplay;
 const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ who: args.includes("--name") ? option("--name") : "chat", ...what })}\n`); };
 const mode = option("--permission-mode");
@@ -259,6 +259,7 @@ async function run() {
             const [a, b, ...more] = rest.split(" ");
             if (order === "say") await tool("mcp__agorable__say", { text: rest }, () => mcp("say", { text: rest }));
             if (order === "post") await tool("mcp__agorable__post", {}, () => mcp("post", { room: a, last_seen: Number(b), text: more.join(" ") }));
+            if (order === "use") await uses(besides(mcpServers), a, b, JSON.parse(more.join(" ") || "{}"));
             if (order === "tool") await tool(`mcp__agorable__${a}`, {}, () => mcp(a, JSON.parse([b, ...more].join(" ") || "{}")));
             if (order === "sh") await tool("Bash", { command: rest }, async () => { const r = spawnSync(rest, { shell: true, encoding: "utf8" }); journal({ sh: rest, code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }); return r.stdout.trim(); });
             if (order === "text") await writes(last = rest.replaceAll("\\n", "\n"), { on: TOOLS.includes(all[i + 1]?.[1]) });

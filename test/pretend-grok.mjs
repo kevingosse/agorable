@@ -20,7 +20,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import * as readline from "node:readline";
-import { args, call, input, isSigned, journal, option, options, pretend, signsIn, wait } from "./pretending.mjs";
+import { args, call, greets, input, isSigned, journal, listed, option, options, pretend, signsIn, wait } from "./pretending.mjs";
 
 const home = process.env.GROK_HOME || path.join(os.homedir(), ".grok"), how = JSON.parse(process.env.PRETEND_GROK ?? "{}"), text = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
 if (args.includes("--version")) { console.log(`grok ${process.env.PRETEND_IS ?? "1.0.122"} (6601fc1d2a9d)`); process.exit(0); }
@@ -47,7 +47,7 @@ if (args.slice(0, args.indexOf("agent")).some((a) => /^(-m|--model|--reasoning-e
 const [, head, body] = /^---\n([\s\S]*?)\n---\n\n([\s\S]*)$/.exec(text(option("--agent-profile"))), level = option("--permission-mode"), hook = /^ {2}PreToolUse:\n {4}- hooks:\n {8}- type: http\n {10}url: (".*")$/m.exec(head);
 const named = (d) => encodeURIComponent(d).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`), all = path.join(home, "sessions"), slashes = (f) => path.resolve(f).replaceAll("\\", "/");
 const send = (m) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`), open = new Map(), makesItAsk = new Set(), judged = new Set();
-let session = "", dir = "", server = null, its = null, asked = 0, on = {}, tokens = 1000;
+let session = "", dir = "", server = null, given = [], up = new Set(), its = null, asked = 0, on = {}, tokens = 1000;
 
 /** The turns that wait, and the one that runs: { id, text, rpc } (rpc: the number it's answered under, for one that was asked for). */
 const queue = [];
@@ -94,6 +94,7 @@ const rules = options("--deny").flatMap((r) => /^Edit\((.*)\)$/.exec(r)?.[1] ?? 
 
 const make = () => pretend({
     get server() { return { url: server.url, headers: Object.fromEntries(server.headers.map((h) => [h.name, h.value])) }; },
+    get others() { return listed(given.filter((s) => up.has(s.name))); },
     chat: !body.includes("Your name is"), refusing: true, joins: "between",
     async hook(what, x = {}) {
         if (what === "tool") {
@@ -183,10 +184,13 @@ async function answer({ id, method, params: p = {}, result: r, error }) {
         keep();
         fs.writeFileSync(fileOf("system_prompt.txt"), p._meta?.systemPromptOverride || (was ? text(fileOf("system_prompt.txt")) : `You are Grok.\n\n${body}`));
         server = p.mcpServers[0];
+        given = p.mcpServers.slice(1);
         journal({ started: true, args: [...args, method, ...(p.sessionId ? [p.sessionId] : [])], cwd: p.cwd, told: text(fileOf("system_prompt.txt")), mode: level, works: process.cwd(), env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|GROK_|AGORABLE_|PRETEND_IS$)/.test(k))) });
         its = await make();
         if (was) note({ sessionUpdate: "model_changed", model_id: on.model });
-        return say({ ...(p.sessionId ? {} : { sessionId: session }), ...models() });
+        say({ ...(p.sessionId ? {} : { sessionId: session }), ...models() });
+        // (it doesn't wait for them)
+        return void greets(listed(given), (name) => up.add(name)).then(() => send({ method: "_x.ai/mcp_initialized", params: { sessionId: session, mcpToolCount: 4 * up.size, elapsedMs: 1 } }));
     }
     if (method === "session/set_config_option") {
         if (p.configId === "model") on = { model: p.value, effort: MODELS[p.value]?.[1] ?? null }; else on.effort = p.value;

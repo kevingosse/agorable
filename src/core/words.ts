@@ -192,5 +192,3 @@ export function cutShort(how: string, { busy, behind = [] }: Pick<Up, "busy" | "
 /** What's asked of it when the user says that's all for now. */
 export const REST = "The user says that's all for now. Write in your memory what you'll need next time, if there's anything new, then call the sleep tool. You don't need to say goodbye.";
 
-/** Options as they're typed in a terminal, one by one. A backslash is only a backslash: that's what paths have on Windows. */
-export const split = (options: string): string[] => [...options.matchAll(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g)].map(([w]) => w.replace(/"([^"]*)"|'([^']*)'/g, (_, a?: string, b?: string) => a ?? b ?? ""));

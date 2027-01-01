@@ -23,6 +23,10 @@ export interface Caller {
     hook?(event: string, body: Record<string, unknown>, gone: AbortSignal): unknown;
     /** What the "agorable" command asks for. */
     do(command: string, args: Record<string, unknown>): Result | Promise<Result>;
+    /** The servers that it has from the user's library (see servers.ts). The body is as it was asked. */
+    pass?(server: string, body: Buffer, headers: http.IncomingHttpHeaders, res: http.ServerResponse): Promise<void>;
+    /** What the program around one of those asks, and tells. */
+    helps?(server: string, what: string, body: Record<string, unknown>): unknown;
     /** What a program asks its model, when that one comes from somewhere else than its own plan (see sources.ts). */
     asks?(way: Speech, body: Record<string, unknown>, headers: http.IncomingHttpHeaders, res: http.ServerResponse): Promise<void>;
     /** Tells what happens as it happens, until whoever asked is gone. */
@@ -66,10 +70,13 @@ export class Server {
         let size = 0;
         const pieces: Buffer[] = [];
         for await (const p of req as AsyncIterable<Buffer>) { size += p.length; if (size > most) return end(413); pieces.push(p); }
+        const all = Buffer.concat(pieces), [, its, asks] = /^\/mcp\/([\w-]+)(?:\/(starts|ended))?$/.exec(url) ?? [];
+        if (its && !asks && caller.pass) return caller.pass(its, all, req.headers, res);
         let body: Record<string, unknown>;
-        try { body = JSON.parse(Buffer.concat(pieces).toString("utf8") || "{}") as Record<string, unknown>; } catch { return end(400); }
+        try { body = JSON.parse(all.toString("utf8") || "{}") as Record<string, unknown>; } catch { return end(400); }
 
         if (way && caller.asks) return caller.asks(way, body, req.headers, res);
+        if (its && asks && caller.helps) return end(200, caller.helps(its, asks, body) ?? {});
         if (url === "/follow" && caller.follow) {
             const gone = new AbortController(), hear = (event: unknown): void => { if (!gone.signal.aborted) res.write(`${JSON.stringify(event)}\n`); }, still = setInterval(() => res.write("\n"), 20_000);
             res.on("close", () => { clearInterval(still); gone.abort(); });

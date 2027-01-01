@@ -201,7 +201,17 @@ body:has(.sheet-wrap, .large, .menus:not(:empty)) [data-drag] { -webkit-app-regi
 .prov-new { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 10px 13px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); text-align: left; }
 .prov-new:hover:not(:disabled), .prov-new:focus-visible { background: var(--a-softer, var(--hover)); box-shadow: inset 0 0 0 1.5px var(--a-line, var(--t3)); } .prov-new:disabled { cursor: default; opacity: .6; }
 .prov-new > span { flex: 1; min-width: 0; } .prov-new b { display: block; } .prov-new small { display: block; color: var(--t3); font-size: 12.5px; } .prov-new > svg { flex: none; color: var(--t3); }
-.prov-small { display: grid; place-items: center; min-width: 22px; color: var(--t2); }
+.prov-small { display: grid; place-items: center; min-width: 22px; color: var(--t2); } .prov-small.ails { color: #9A6408; } [data-look="dark"] .prov-small.ails { color: #F2C766; }
+
+/* servers with tools, who has them, and the one that's being added */
+.prov-head > span.mcp-mark.mcp-mark, .prov-new > span.mcp-mark { flex: none; display: grid; place-items: center; width: 20px; color: var(--t2); }
+.mcp .prov-head { gap: 10px; } .mcp .prov-more { padding-left: 44px; } .mcp .prov-more p { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.mcp-who { display: flex; flex: none; align-items: center; min-height: 28px; padding: 3px 5px; border-radius: 8px; } .mcp-who:hover { background: var(--hover); } .mcp-who .tile + .tile { margin-left: -5px; } .mcp-who small { margin: 0 2px; } .mcp-who .tile + small { margin-left: 5px; }
+.mcp-box.mcp-box { white-space: pre-wrap; resize: none; field-sizing: content; max-height: 190px; min-height: 54px; } .mcp-box::placeholder { font: 13.5px/1.5 var(--ui); }
+.mcp-go { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 8px; } .mcp-go .wrong { flex: 1; margin: 0; } .mcp-go:not(:has(.wrong:not(:empty), .btn:not([hidden]))) { display: none; } .mcp .prov-add:empty { display: none; } .mcp .prov-add { margin-top: 8px; } .prov-new small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-with { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto auto; gap: 6px; align-items: center; margin-bottom: 7px; } .mcp-with input { width: 100%; } .mcp-with input.code, .mcp-back code { font: 12.5px var(--mono); } .mcp-with .icon-btn + .icon-btn { margin-left: -4px; }
+.mcp-runs.mcp-runs { white-space: pre-wrap; overflow-wrap: anywhere; resize: none; overflow: hidden; min-height: 36px; } .mcp-app { margin: 0 0 15px; } .mcp-back > div { display: flex; align-items: center; gap: 6px; } .mcp-one .field:last-of-type { margin-bottom: 0; } .chip > .tile { margin-left: -4px; }
+.its-servers .chip .icon { flex: none; } .its-servers .chip.ails:not(.on) .icon { color: #9A6408; } [data-look="dark"] .its-servers .chip.ails:not(.on) .icon { color: #F2C766; } .card .its-servers .still { max-width: 100%; margin-top: 4px; padding: 0 3px; background: none; box-shadow: none; } .its-servers .still span { overflow: hidden; text-overflow: ellipsis; }
 
 /* everybody */
 .all { flex: 1; min-height: 0; overflow: hidden auto; padding: 6px 24px 24px; }

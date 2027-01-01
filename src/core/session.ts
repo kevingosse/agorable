@@ -99,12 +99,12 @@ export interface Again { tool: string; args: Record<string, unknown> }
  *  heard: how far that one was listened to until then. */
 export interface Kept { key: string; is: Record<string, unknown>; tools: [string, string | null][]; may: [string, Seen][]; theirs: string[]; wants: Again[]; joined: Joined | null; heard?: Heard }
 /** (Whoever adds something to a session says whether that's part of it. There's a test for that) */
-export const KEPT = ["file", "did", "undecided", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "from", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
+export const KEPT = ["file", "did", "undecided", "sleepy", "stale", "chosen", "servers", "told", "warned", "turns", "given", "called", "from", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
 /** How long that may wait, in milliseconds. (What one of its hooks tells doesn't: it's kept before that's answered) */
 const SOON = 100;
 
 /** How long it takes to worry, in milliseconds. (Shorter in some tests.) */
-export const pace = { look: 5000, lost: 4000, enter: 800, late: 20_000, start: 30_000, calm: 3000, watch: 400, written: 1000, decided: 30_000 };
+export const pace = { look: 5000, lost: 4000, enter: 800, soon: 1500, late: 20_000, start: 30_000, calm: 3000, watch: 400, written: 1000, decided: 30_000 };
 /** One that couldn't go on with a session tries again after so long: its program may be in the middle of an update. */
 export const ONCE_MORE = [2500, 10_000];
 /** Unless it says that there's no such session any more. */
@@ -135,10 +135,13 @@ export class Session {
     did: string[] = [];
     /** It asked to go to sleep once this turn is over. */
     sleepy = false;
-    /** Something else was chosen for it meanwhile: it starts again with that once this turn is over, and goes on where it was. */
-    private stale = false;
+    /** Something else was chosen for it meanwhile: it starts again with that once this turn is over, and goes on where it was. gently: and
+     *  once nothing of its own goes on in the background, because that would end with it. */
+    private stale: boolean | "gently" = false;
     /** What it was started with, and what it says about that itself. */
     chosen: Runs;
+    /** Which servers of the library, and as they were then. */
+    servers = "";
     told: On = {};
     /** It knows by now that what it has left going ends when it does. */
     warned = false;
@@ -262,10 +265,11 @@ export class Session {
 
     /** talk, from: where it was in its conversation, on this program or on another one. trusted: whether its folder is Agorable's own, or one that the user has agreed to before, so that nobody has to be asked about
      *  it. trust: they do now. tools: what it finds on Agorable's server. was: it runs already, and that's what was known of it. */
-    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch & { served?: Served }, { chosen, trusted, trust, tools, talk = null, from = null, was = null }: { chosen: Runs & { permissions: Permissions }; trusted: boolean; trust: () => void; tools: () => Tool[]; talk?: string | null; from?: From | null; was?: Kept | null }, doors: Doors) {
+    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch & { served?: Served }, { chosen, servers, trusted, trust, tools, talk = null, from = null, was = null }: { chosen: Runs & { permissions: Permissions }; servers: string; trusted: boolean; trust: () => void; tools: () => Tool[]; talk?: string | null; from?: From | null; was?: Kept | null }, doors: Doors) {
         this.who = who;
         this.harness = harness;
         this.chosen = chosen;
+        if (!was) this.servers = servers;
         this.level = this.permissions = chosen.permissions;
         this.trusted = trusted;
         this.trust = trust;
@@ -974,7 +978,7 @@ export class Session {
         if (r.is === "done") { this.turns++; this.doors.got(this.unheard.splice(0).map((l) => l.id)); this.doors.done(last, did, owed); }
         if (r.is === "stopped") this.doors.stopped?.();
         // (one that has asked for something hears what the user says first)
-        if (this.sleepy && !this.wondering) this.stop(true); else if (this.stale) this.renew();
+        if (this.sleepy && !this.wondering) this.stop(true); else if (this.stale) this.renew(this.stale === "gently");
         void this.pump();
         void this.follow();
     }
@@ -1147,7 +1151,12 @@ export class Session {
 
     /** again: what the user has just written to it, and that it hasn't read, wakes it up again. */
     /** What was chosen for it is something else now. */
-    renew(): void { if (this.stopping || this.ended) return; if (this.busy || this.wondering) { this.stale = true; return; } this.back = true; this.stop(true); }
+    renew(gently = false): void {
+        if (this.stopping || this.ended) return;
+        if (this.busy || this.wondering || gently && this.behind.some((b) => !b.keeps)) { this.stale = gently && this.stale !== true ? "gently" : true; return; }
+        this.back = true;
+        this.stop(true);
+    }
     stop(again = false): void {
         if (this.stopping) { this.resumes ||= again; return; }
         this.stopping = true;

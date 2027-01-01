@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { inOrder } from "../shared/runs.ts";
 import type { Level, Model, Permissions, Started } from "../shared/types.ts";
 import { readJson, writeJson } from "./files.ts";
-import type { Harness, Has, Joined, Launch, Link, On, Report, Seen, Served, Start, Way } from "./harness.ts";
+import type { Given, Harness, Has, Joined, Launch, Link, On, Report, Seen, Served, Start, Way } from "./harness.ts";
 import { all, around, asking, base, besides, cleanEnv, doing, isFree, isOrIn, locate, NODE, obj, OURS_IS, piped, reason, short, spoken, str, WHOLE, withEnv } from "./running.ts";
 import type { Act, Hears, Json, Spoken } from "./running.ts";
 import type { Tool } from "./server.ts";
@@ -477,9 +477,18 @@ function waysOf({ methods }: Met, { plain }: Its, how: Launch, go: (id: unknown)
     });
 }
 
-/** Agorable's own tools, for a program that can ask a server, or else one that it starts itself. */
-export const servers = ({ can }: Met, { url, key, bin }: Start): Json[] => (obj(can.mcpCapabilities).http === true ? [{ type: "http", name: "agorable", url: `${url}/mcp`, headers: [{ name: "Authorization", value: `Bearer ${key}` }] }]
-    : [{ name: "agorable", command: NODE.file, args: [path.join(bin, "agorable.cjs"), "mcp"], env: Object.entries({ ELECTRON_RUN_AS_NODE: "1", AGORABLE_URL: url, AGORABLE_KEY: key }).map(([name, value]) => ({ name, value })) }]);
+/** Agorable's own tools and those that the user has given it, for a program that can ask a server, or else one that it starts itself. there:
+ *  those of its folder. */
+export function servers({ can }: Met, { url, key, bin, servers: more }: Start, there: Given[] = []): Json[] {
+    const http = obj(can.mcpCapabilities).http === true, pairs = (o: Record<string, string>): Json[] => Object.entries(o).map(([name, value]) => ({ name, value }));
+    const starts = (name: string, ...which: string[]): Json => ({ name, command: NODE.file, args: [path.join(bin, "agorable.cjs"), "mcp", ...which], env: pairs({ ELECTRON_RUN_AS_NODE: "1", AGORABLE_URL: url, AGORABLE_KEY: key }) });
+    const all = new Map<string, Given>([...there, ...more].map((s) => [s.name, s]));
+    return [
+        http ? { type: "http", name: "agorable", url: `${url}/mcp`, headers: pairs({ Authorization: `Bearer ${key}` }) } : starts("agorable"),
+        // (one of the folder's that's somewhere else is out of reach for a program that can't go anywhere)
+        ...[...all.values()].flatMap((s): Json[] => (!("url" in s) ? [{ name: s.name, command: s.file, args: s.args, env: pairs(s.env) }] : http ? [{ type: "http", name: s.name, url: s.url, headers: pairs(s.headers ?? { Authorization: `Bearer ${key}` }) }] : s.headers ? [] : [starts(s.name, s.name)])),
+    ];
+}
 
 /** All that's known of one that runs. It's written down as JSON for the next Agorable, that may go on with it. */
 interface It {
@@ -562,7 +571,7 @@ async function join(now: Now, by: string, how: Launch, level: Level, s: Start): 
     const { cwd, own, permissions, reads, guarded, hidden, instructions } = s, k = fresh(cwd, (c, options = []) => isOurs(c, options, s.tools()));
     const x: It = { by, how: { ...how, args: how.args.slice(0, how.args.length - level.args.length - s.options.length) }, s: { cwd, own, permissions, reads, guarded, hidden, instructions }, met: { can: {}, methods: [], version: "" }, talk: null, told: false, k, at: null, asked: [] };
     const begin = async (): Promise<void> => {
-        const talk = x.talk = await talkWith(wire, x.met, s.resume, { cwd, mcpServers: servers(x.met, s), ...(isApart(x.met) ? { systemPrompt: { mode: "append", content: [{ type: "text", text: instructions }] } } : {}) });
+        const talk = x.talk = await talkWith(wire, x.met, s.resume, { cwd, mcpServers: servers(x.met, s, s.there()), ...(isApart(x.met) ? { systemPrompt: { mode: "append", content: [{ type: "text", text: instructions }] } } : {}) });
         now.learned(by, x.met, talk, !!s.resume);
         if (s.model !== "default") await put(wire, talk, "model", s.model);
         if (s.effort) await put(wire, talk, "thought_level", s.effort).catch(() => { /* that model can't, and what it does instead is told */ });

@@ -212,7 +212,7 @@ const same = (a: string, b: string): boolean => a.trim() === b.trim();
 const helperOf = (m: Message, talk: string): string => { const who = str(obj(obj(m.params.toolCall)._meta)["x.ai/requestingSessionId"]); return who === talk ? "" : who; };
 
 /** Everything that's said there, and heard, once it runs. */
-function speaks(x: It, { start, ears, at }: Now): { wire: Wire; link: Link; waits(n: number, turn: string): void; goesOn(asked: Message[]): void } {
+function speaks(x: It, { start, ears, at }: Now): { wire: Wire; link: Link; waits(n: number, turn: string): void; /** All of its servers are there, or won't be. */ up: Promise<void>; goesOn(asked: Message[]): void } {
     const tell = (r: Report): void => { void ears.tell(r); }, { ask, drop } = questions(x, ears.tell), cancel = (): void => wire.tell("session/cancel", { sessionId: x.talk });
     const left = (): Behind[] => [...behind(x.tasks, Object.entries(x.timers).map(([id, schedule]) => ({ id, schedule }))), ...Object.values(x.helpers)];
 
@@ -386,7 +386,8 @@ function speaks(x: It, { start, ears, at }: Now): { wire: Wire; link: Link; wait
             case "scheduled_task_deleted": delete x.timers[str(u.task_id)]; return tell({ is: "tool-over", id: str(u.task_id) });
         }
     };
-    const hear = (m: Message): void => { if (x.over) x.held.push(m); else means(m); };
+    let isUp = (): void => {};
+    const up = new Promise<void>((r) => { isUp = r; }), hear = (m: Message): void => { if (m.method === "_x.ai/mcp_initialized") isUp(); else if (x.over) x.held.push(m); else means(m); };
 
     // ---------- what it asks ----------
 
@@ -417,22 +418,28 @@ function speaks(x: It, { start, ears, at }: Now): { wire: Wire; link: Link; wait
         ...(wire.stays ? { keeps: () => (x.talk ? { ...x, n: wire.n } : null) } : {}),
     };
     void wire.ended.then((why) => ears.lost(`${NAME} isn't there any more: ${why}`));
-    return { wire, link, waits, goesOn(asked) { for (const m of asked) void asks(m); if (x.over) settles(); looks(); } };
+    return { wire, link, waits, up, goesOn(asked) { for (const m of asked) void asks(m); if (x.over) settles(); looks(); } };
 }
+
+/** How long the servers that it has may take to come up. One that takes longer is there later. */
+const COMES_UP = 10_000;
 
 /** told: what it's told about itself, in all that it was told when the conversation began. (Otherwise it would go on with that) */
 async function join({ start, ears, at }: Now, home: string, told: string | null, s: Start): Promise<Link> {
     const { cwd, own, permissions, reads, guarded, hidden, resume } = s;
     const x: It = { home, s: { cwd, own, permissions, reads, guarded, hidden }, talk: resume ?? "", model: "", sizes: {}, busy: false, turn: 0, part: 0, saying: "", last: "", halted: false, refused: "", mine: null, at: null, runs: null, put: [], alone: false, log: "", from: 0, over: null, held: [], calls: {}, again: false, tasks: [], helpers: {}, timers: {}, asked: [] };
-    const { wire, link } = speaks(x, { start, ears, at }), met = await meet(wire);
+    const { wire, link, up } = speaks(x, { start, ears, at }), met = await meet(wire);
     try {
-        const talk = await talkWith(wire, met, resume, { cwd: really(cwd) || cwd, mcpServers: servers(met, s), ...(told ? { _meta: { systemPromptOverride: told } } : {}) });
+        // (those of its folder as well: it only looks for them there until the user has brought Claude Code's settings into Grok's)
+        const has = servers(met, s, s.there()), talk = await talkWith(wire, met, resume, { cwd: really(cwd) || cwd, mcpServers: has, ...(told ? { _meta: { systemPromptOverride: told } } : {}) });
         x.talk = link.talk = talk.id;
         x.sizes = Object.fromEntries(all(talk.models.availableModels).map((m) => [str(m.modelId), Number(obj(m._meta).totalContextTokens) || 0]));
         if (s.model !== "default") await put(wire, talk, "model", s.model);
         if (s.effort) await put(wire, talk, "thought_level", s.effort).catch(() => { /* that model can't, and does it in its own way */ });
         const on = onNow(talk);
         if (on.model) { x.model = on.model; void ears.tell({ is: "runs", ...on }); }
+        // (it doesn't wait for them by itself, and its model would be told that there are no such tools)
+        if (has.length > 1) await Promise.race([up, wire.ended, new Promise((r) => { setTimeout(r, COMES_UP).unref(); })]);
     } catch (err) {
         if (isOut(err, met)) { x.talk = link.talk = ""; void ears.tell({ is: "account", out: true }); } else if (resume && !kept(home, resume)) throw new Error("it has no such conversation any more."); else throw err;
     }

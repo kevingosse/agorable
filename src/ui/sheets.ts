@@ -18,10 +18,11 @@ import { freshColor } from "../shared/looks.ts";
 import { OWLS } from "../shared/owl.ts";
 import { accentOf, anyBody, brought as places, choices, know, owl, scenes, standing, still, tile, view } from "./look.ts";
 import { providersSheet } from "./providers.ts";
+import { ailing, serversSheet } from "./servers.ts";
 import { canRun, emblem, keepUsual, programOf, usual, without } from "./runs.ts";
 import type { Run } from "./runs.ts";
 import { undress } from "./slot.ts";
-import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, settings, sources } from "./state.ts";
+import { ask, awake, bridge, harnesses, home as root, mac, on, people, rooms, servers, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
 import type { Assistant, Brought, Chat, ExtensionInfo, RoomInfo, Settings, Time } from "../shared/types.ts";
 import { pressed, written } from "../shared/keys.ts";
@@ -391,6 +392,7 @@ export function settingsSheet(): void {
     const draw = (): void => redraws(body, () => fill(body,
         row("Look", choice<Settings["look"]>([["system", "System"], ["light", "Light"], ["dark", "Dark"]], settings.look, (look) => ask.set({ look }))),
         row("Providers", h("div.chips", harnesses.filter((x) => x.used).map((x) => h("span.prov-small", { title: x.program }, emblem(x.id, 17))), sources.map((s) => h("span.prov-small", { title: s.name }, emblem(s, 17))), h("button.btn.small", { onclick: () => providersSheet(settingsSheet) }, "Manage…"))),
+        row("MCP servers", h("div.chips", servers.filter(ailing).map((s) => h("span.prov-small.ails", { title: `${s.name}: ${ailing(s)}` }, icon("warn", 15))).slice(0, 1), h("button.btn.small", { onclick: () => serversSheet(settingsSheet) }, servers.length ? "Manage…" : "Add…"))),
         sources.some((s) => s.here && !s.added && s.models.length) ? row("Context of local models", choice<number>([[16_384, "16k"], [32_768, "32k"], [65_536, "64k"], [131_072, "128k"]], settings.room, (room) => ask.set({ room }))) : null,
         usual() ? row("New chats", h("div.chips", modelChip(usual()!, chats, { follows: true }), effortChip(usual()!, chats, { follows: true }))) : null,
         row("Permissions", permissionsChip({ harness: "", model: "", permissions: settings.permissions }, ({ permissions }) => ask.set({ permissions: permissions ?? "auto" }))),

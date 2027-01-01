@@ -18,7 +18,8 @@ import { TOOLS } from "../src/core/tools.ts";
 import type { Permissions } from "../src/shared/types.ts";
 import { crashing } from "./crashing.ts";
 import { agora, extension, folder, fromGuide, keeperWith, port, runs, until } from "./help.ts";
-import { linesOf, standIn, works } from "./others.ts";
+import { adds, linesOf, RUNS, standIn, used, works } from "./others.ts";
+import { serves } from "./pretend-mcp.ts";
 
 const NOVA = { name: "Nova", icon: "prompt", what: "Assistants and chats can run on Nova.", runsOn: { command: ["node", standIn("acp")], plan: "Your Nova plan", site: "https://example.com/nova", reads: ["NOVA.md"], config: "NOVA_HOME", levels: { ask: { set: { mode: "Careful" } }, edits: { set: { mode: "quick" } }, auto: { args: ["--judge"], env: { MY_LEVEL: "auto" }, set: { how: "Free", loud: true } }, never: { set: { mode: "Free" } } } } };
 const its = { info: { id: "nova", program: "Nova" }, keys: { stop: "\x1b", enter: "\r" } } as unknown as Harness;
@@ -240,6 +241,19 @@ test("one that only knows tools that it starts itself has Agorable's too", async
     assert.deepEqual(used.map((e) => [e.tool, e.failed]), [["say", false], ["people", false], ["post", true], ["nothing", true]]);
     const [server] = started(t)[0]!.params.mcpServers;
     assert.deepEqual([server.args.at(-1), server.type, server.env.map((e: { name: string }) => e.name)], ["mcp", undefined, ["ELECTRON_RUN_AS_NODE", "AGORABLE_URL", "AGORABLE_KEY"]]);
+});
+
+test("and those that the user has given it, wherever they are", async () => {
+    const far = await serves({ key: "s3cret", session: true, sse: true }), newer = await serves({ newer: true });
+    try {
+        await using t = await begin({ acp: { stdio: true } });
+        const servers = [t.a.keepServer(adds("Shop", { at: far.at, with: { Authorization: null } }), { Authorization: "s3cret" }), t.a.keepServer(adds("Newer", { at: newer.at })), t.a.keepServer(adds("Files", { runs: RUNS }))];
+        await until(() => t.a.snapshot().servers.every((s) => s.tools));
+        const boo = t.hatch({ servers });
+        t.a.write(boo, '!use shop echo {"text":"Hi"}\n!use files echo {"text":"Here"}\n!use newer echo {"text":"Hi"}\n!say Done.');
+        await says(t, boo, "Done.");
+        assert.deepEqual(used(t), [["shop", "Echo: Hi"], ["files", "Echo: Here"], ["newer", "Method not found"]], "that one is older than the server");
+    } finally { await far.close(); await newer.close(); }
 });
 
 test("an older one: it has modes and models, and no list of options", async () => {

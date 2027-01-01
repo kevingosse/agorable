@@ -1,0 +1,138 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The library of servers with tools (MCP): what's in there and how it is, who has it, and a box for another one. Whatever one has in
+// their hands then goes into that box: an address, a command, or a piece of the settings of some program, as its website shows it. The
+// next sheet has what was in there, field by field.
+
+import { button as round, fill, h, icon, list, menu, near, redraws } from "./dom.ts";
+import { tile } from "./look.ts";
+import { close, open, sure, whenClosed } from "./sheets.ts";
+import { ask, on, people, servers } from "./state.ts";
+import type { Person } from "./state.ts";
+import { BACK, isKey, serversIn } from "../shared/mcp.ts";
+import type { Said } from "../shared/mcp.ts";
+import type { McpInfo } from "../shared/types.ts";
+
+export const has = (p: Pick<Person, "servers">, id: string): boolean => p.servers.includes(id);
+const who = (id: string): Person[] => [...people.values()].filter((p) => has(p, id));
+/** Why it's of no use just now, in a few words. Null: it is, or nobody knows yet. */
+export const ailing = (s: McpInfo): string | null => (s.busy ? null : s.wrong?.key ? (s.app ? "Needs a client ID" : "Needs a key") : s.signed === false ? "Not signed in" : s.wrong ? "Doesn't work" : null);
+/** Where it is, without what may be a key. */
+function place(s: Pick<McpInfo, "at" | "runs">): string {
+    if (!s.at) return s.runs;
+    const { host, pathname } = new URL(s.at);
+    return `${host}${/^\/((mcp|sse)\/?)?$/.test(pathname) ? "" : pathname}`;
+}
+const mark = (s: Pick<McpInfo, "at">): HTMLElement => h("span.mcp-mark", icon(s.at ? "globe" : "prompt", 18));
+const small = (name: string, act: () => void, main = false): HTMLElement => h("button.btn.small", { class: main ? "main" : "", onclick: act }, name);
+
+/** from: where it was asked for, when that's a sheet too. whose: the one that it was asked for, on their page: another one is for them. at: the
+ *  one that it's about. */
+export function serversSheet(from: () => void = close, whose: string | null = null, at: string | null = null): void {
+    const back = (at: string | null = null): void => serversSheet(from, whose, at), edit = (s: McpInfo): void => serverSheet(s, null, whose, back);
+    const rows = h("div.provs"), title = h("h3.prov-title", "Add"), found = h("div.prov-add"), wrong = h("p.wrong", { role: "alert" });
+    const box = h("textarea.code.mcp-box", { rows: "2", spellcheck: "false", "aria-label": "Another server", placeholder: "An address, a command, or the piece of settings from its website", ...(at ? {} : { data: { first: "" } }),
+        oninput: () => { wrong.textContent = ""; fill(found); next(!!box.value.trim()); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); take(); } },
+        // (there's nothing else to do with what was pasted)
+        onpaste: () => { if (!box.value.trim()) setTimeout(() => { if (box.value.trim()) take(); }); } }) as HTMLTextAreaElement;
+    const go = h("button.btn.small.main", { hidden: true, onclick: () => take() }, "Next"), done = h("button.btn.main", { onclick: from, ...(at ? { data: { first: "" } } : {}) }, "Done");
+    /** (what comes next is one thing at a time) */
+    const next = (is: boolean): void => { go.hidden = !is; done.classList.toggle("main", !is); };
+    function take(): void {
+        wrong.textContent = "";
+        try {
+            const all = serversIn(box.value), to = (x: Said): void => serverSheet(null, x, whose, back);
+            if (all.length === 1) return to(all[0]!);
+            next(false);
+            fill(found, all.map((x) => h("button.prov-new", { type: "button", onclick: () => to(x) }, mark(x), h("span", h("b", x.name), h("small", place(x))), icon("plus", 14))));
+            found.querySelector("button")?.focus();
+        } catch (err) { wrong.textContent = err instanceof Error ? err.message : String(err); }
+    }
+
+    function row(s: McpInfo): HTMLElement {
+        const ails = ailing(s), those = who(s.id), goes = s.busy === "signing" ? "Go on in your browser" : s.busy ? "Trying it…" : "", many = s.tools?.length ?? 0;
+        const does = goes ? small("Cancel", () => ask.stopServer(s.id)) : s.wrong?.key ? small(s.app ? "Add it…" : "Add a key…", () => edit(s), true) : s.signed === false ? small("Sign in", () => ask.signInServer(s.id), true) : s.wrong ? small("Try again", () => ask.askServer(s.id)) : null;
+        const more = [...those.slice(0, those.length > 4 ? 3 : 4).map((p) => tile(p, 22)), those.length > 4 ? h("small", `+${those.length - 3}`) : null, s.chats ? h("small", "Chats") : null].filter((x) => x !== null), names = [...those.map((p) => p.name), ...(s.chats ? ["chats"] : [])];
+        return h("div.prov", { data: { id: s.id } }, h("div.prov-head", mark(s), h("span", h("b", s.name), h("small", { title: s.at || s.runs }, place(s))),
+            goes ? h("span.prov-is.goes", goes) : ails ? h("span.prov-is", ails) : s.tools ? h("span.prov-is.fine", { title: s.tools.join(", ") }, icon("check", 13), s.signed ? "Signed in" : `${many} tool${many === 1 ? "" : "s"}`) : null, does,
+            h("button.mcp-who", { title: names.length ? `${list(names)} ${names.length > 1 || s.chats ? "have" : "has"} it` : "Nobody has it", "aria-label": `Who has ${s.name}`, onclick: () => edit(s) }, more.length ? more : h("small", "Nobody")),
+            h("button.icon-btn", { "aria-label": `More about ${s.name}`, onclick: (e: MouseEvent) => menu([{ label: "Edit…", icon: "gear", act: () => edit(s) }, s.busy || ails ? null : { label: "Try it", icon: "again", act: () => ask.askServer(s.id) }, s.signed ? { label: "Sign out", icon: "key", act: () => ask.signOutServer(s.id) } : null,
+                "-", { label: "Remove", icon: "trash", danger: true, act: () => remove(s, back) }], near(e, { right: true })) }, icon("dots", 16))),
+            // (which one is missing is there to be seen once they add it)
+            s.wrong && !s.busy && !(s.wrong.key && s.lacks.length) ? h("div.prov-more", h("p", { class: s.wrong.key ? "dim" : "wrong", role: "alert" }, s.wrong.why)) : null);
+    }
+    const draw = (): void => redraws(rows, () => { fill(rows, servers.map(row)); title.hidden = !servers.length; });
+    draw();
+    const el = open("MCP servers", h("div.providers.mcp", rows, title, box, h("div.mcp-go", wrong, go), found), [done], { width: 620 });
+    whenClosed(on("cast", draw));
+    const its = at && el.querySelector<HTMLElement>(`[data-id="${CSS.escape(at)}"]`);
+    if (its) { its.scrollIntoView({ block: "nearest" }); its.querySelector<HTMLElement>(".btn.main")?.focus({ preventScroll: true }); }
+}
+
+function remove(s: McpInfo, back: () => void): void {
+    const names = [...who(s.id).map((p) => p.name), ...(s.chats ? ["chats"] : [])], does = (): void => ask.dropServer(s.id);
+    if (names.length) sure(`Remove ${s.name}?`, `${list(names).replace(/^c/, "C")} won't have it any more.`, "Remove", does, back); else { does(); back(); }
+}
+
+/** What goes with it, by name. there: it's locked up already, and nobody is shown what it is. */
+interface With { name: string; value: string; locked: boolean; there: boolean; /** The user has said so themselves. */ said?: true }
+
+/** s: the one to change. said: what's known of another one. whose: who that's for. */
+function serverSheet(s: McpInfo | null, said: Said | null, whose: string | null, back: (at?: string | null) => void): void {
+    const is = (s ?? said)!, far = !!is.at, wants = !!s?.wrong?.key, app = !!s?.app;
+    const all: With[] = s ? Object.entries(s.with).map(([name, v]) => ({ name, value: v ?? "", locked: v === null, there: v === null && !s.lacks.includes(name) })) : Object.entries(said!.with).map(([name, value]) => ({ name, value, locked: isKey(name, value), there: false }));
+    // (it has said that it wants one, and not what that's called)
+    if (wants && !app && !all.length) all.push({ name: far ? "Authorization" : "", value: "", locked: true, there: false });
+    const only = [...people.values()], chosen = new Set(s ? who(s.id).map((p) => p.id) : whose ? [whose] : only.length === 1 ? [only[0]!.id] : []);
+    let fresh = !!s?.fresh, chats = !!s?.chats;
+
+    const input = (label: string, value: string, more: Record<string, unknown> = {}): HTMLInputElement => h("input", { type: "text", spellcheck: "false", autocomplete: "off", "aria-label": label, value, oninput: () => mark_(), onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (!go.disabled) void save(); } }, ...more }) as HTMLInputElement;
+    const first = { data: { first: "" } }, name = input("Name", is.name, { maxlength: "40", ...(s || !app && all.some((w) => !w.value && !w.there) ? {} : first) }), at = input("Address", is.at), keys = h("div"), wrong = h("p.wrong", { role: "alert" }), those = h("div.chips");
+    const runs = h("textarea.code.mcp-runs", { rows: "1", spellcheck: "false", "aria-label": "Runs", oninput: () => { fit(); mark_(); } }) as HTMLTextAreaElement, fit = (): void => { runs.style.height = "auto"; if (runs.scrollHeight) runs.style.height = `${runs.scrollHeight}px`; };
+    runs.value = is.runs;
+    const mine = { id: input("Client ID", "", wants ? first : {}), secret: input("Client secret", "", { type: "password", placeholder: "If it has one" }) };
+    const go = h("button.btn.main", { onclick: () => void save() }, s ? "Save" : "Add") as HTMLButtonElement, mark_ = (): void => { wrong.textContent = ""; go.disabled = !(far ? at : runs).value.trim(); };
+
+    function drawKeys(focus: With | null = null): void {
+        const row = (w: With): HTMLElement => {
+            const value = input(w.name || "Value", w.value, { type: w.locked ? "password" : "text", placeholder: w.there ? "••••••••" : "Needed", oninput: () => { w.value = value.value; mark_(); },
+                // (one that looks like a key is locked up, unless they've said that it isn't one)
+                onchange: () => { if (!w.locked && !w.said && isKey(w.name, w.value)) { w.locked = true; drawKeys(); } } });
+            const called = input("Name", w.name, { class: "code", placeholder: far ? "Authorization" : "API_KEY", oninput: () => { w.name = called.value.trim(); mark_(); }, onchange: () => { if (!w.said && isKey(w.name, w.value) !== w.locked && !w.there) { w.locked = !w.locked; drawKeys(); } } });
+            const el = h("div.mcp-with", called, value, round(w.locked ? "Locked up: it's never shown again" : "Anybody may read it", w.locked ? "lock" : "unlock", () => { w.locked = !w.locked; w.said = true; if (w.there) { w.there = false; w.value = ""; } drawKeys(w); }), round("Remove", "close", () => { all.splice(all.indexOf(w), 1); drawKeys(); mark_(); }));
+            if (w === focus) setTimeout(() => (w.name ? value : called).focus());
+            return el;
+        };
+        redraws(keys, () => fill(keys, all.map(row), h("button.chip", { type: "button", onclick: () => { const w: With = { name: "", value: "", locked: true, there: false }; all.push(w); drawKeys(w); } }, icon("plus", 12), "Add…")));
+    }
+    function drawThose(): void {
+        const chip = (is: boolean, pic: Node, name: string, act: () => void): HTMLElement => h("button.chip", { type: "button", class: is ? "on" : "", "aria-pressed": String(is), onclick: () => { act(); drawThose(); } }, pic, name);
+        redraws(those, () => fill(those, [...people.values()].map((p) => chip(chosen.has(p.id), tile(p, 18), p.name, () => { if (!chosen.delete(p.id)) chosen.add(p.id); })),
+            chip(fresh, icon("hatch", 14), "New assistants", () => { fresh = !fresh; }), chip(chats, icon("chat", 14), "Chats", () => { chats = !chats; })));
+    }
+    async function save(): Promise<void> {
+        const with_: Record<string, string | null> = {}, given: Record<string, string> = {};
+        for (const w of all) { if (!w.name) { if (!w.value.trim()) continue; wrong.textContent = "What's that key called?"; return; } with_[w.name] = w.locked ? null : w.value; if (w.locked && w.value.trim()) given[w.name] = w.value; }
+        go.disabled = true;
+        let id: string;
+        try { id = await ask.keepServer({ id: s?.id ?? null, name: name.value, at: far ? at.value : "", runs: far ? "" : runs.value, with: with_, fresh, chats }, given, mine.id.value.trim() ? { id: mine.id.value.trim(), secret: mine.secret.value.trim() } : null); } catch (err) { mark_(); wrong.textContent = err instanceof Error ? err.message : String(err); return; }
+        for (const p of people.values()) if (chosen.has(p.id) !== has(p, id)) ask.change(p.id, { servers: chosen.has(p.id) ? [...p.servers, id] : p.servers.filter((x) => x !== id) });
+        back(id);
+    }
+
+    const field = (label: string, ...inside: (HTMLElement | null)[]): HTMLElement => h("div.field", h("span.field-label", label), inside);
+    drawKeys();
+    drawThose();
+    const el = open(s ? s.name : "New MCP server", h("div.mcp-one", field("Name", name), far ? field("Address", at) : field("Runs", runs),
+        // (those are the words that one finds there)
+        app ? [h("p.dim.mcp-app", "It only lets in apps that it knows. Make one there, with this redirect URL. Or add a key, if it gives you one."), h("div.field.mcp-back", h("span.field-label", "Redirect URL"), h("div", h("code", BACK), round("Copy", "copy", () => void navigator.clipboard.writeText(BACK)))), field("Client ID", mine.id), field("Client secret", mine.secret)] : null,
+        field("Keys", keys), field("For", those), wrong),
+        [s ? h("button.btn.quiet-danger", { onclick: () => remove(s, back) }, icon("trash", 14), "Remove") : null, h("span.grow"), h("button.btn.cancels", { onclick: () => back(s?.id) }, "Cancel"), go], { width: 560 });
+    fit();
+    mark_();
+    // (what it's waiting for comes first)
+    const needed = app ? null : all.find((w) => !w.value && !w.there);
+    if (needed) el.querySelectorAll<HTMLElement>(".mcp-with")[all.indexOf(needed)]?.querySelectorAll("input")[needed.name ? 1 : 0]?.focus({ preventScroll: true });
+}

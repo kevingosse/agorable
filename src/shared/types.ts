@@ -50,6 +50,8 @@ export interface Assistant {
     options: string;
     /** What it finds in its environment, besides what everybody does. Some are there and empty, and that means something too. */
     env: Record<string, string>;
+    /** The servers of the library that it has. */
+    servers: string[];
 }
 
 export interface Time {
@@ -385,6 +387,44 @@ export function lentOf(model: string): { id: string; source: string } | null {
     return m ? { id: m[1]!, source: m[2]! } : null;
 }
 
+/** A server with tools (MCP), in the user's library. Who has it is on everybody's page, and what comes with the folder where somebody works
+ *  isn't in here (see McpThere). */
+export interface McpServer {
+    /** Also what programs call it, and that's in the names of its tools. So it stays the same when the server gets another name. */
+    id: string;
+    name: string;
+    /** Where it is, or the command that starts it: it's one or the other, and the other is empty. */
+    at: string;
+    runs: string;
+    /** What goes with what's asked there (in its headers), or in the environment of what's started. Null: that's locked up, and nobody is
+     *  shown what it is. */
+    with: Record<string, string | null>;
+    /** Whoever is new has it from the start, and so do chats. */
+    fresh: boolean;
+    chats: boolean;
+    /** What its tools are called, as it said the last time. Null: it hasn't yet. */
+    tools: string[] | null;
+    /** The user signs in there. */
+    signs: boolean;
+    /** When it last became another one: whoever has it starts again then. */
+    since: number;
+}
+/** And how it is. */
+export interface McpInfo extends McpServer {
+    /** Whether they're signed in. Null: nobody has to be. */
+    signed: boolean | null;
+    /** What's wrong with it, as far as anybody knows. key: it's a key that's missing, or another one. */
+    wrong: { why: string; key?: true } | null;
+    /** What only the user has, and hasn't given yet. */
+    lacks: string[];
+    /** One can only sign in there with an app that the user has made there by hand. */
+    app: boolean;
+    /** What it's at: it's asked what it has, or the user signs in. */
+    busy: "asked" | "signing" | null;
+}
+/** One that's in the files of a folder: whoever works there has it too. */
+export interface McpThere { name: string; at: string; runs: string; /** The file that says so. */ from: string }
+
 export interface Settings {
     look: "system" | "light" | "dark";
     /** The list at the left: whole, or folded into pictures. */
@@ -414,6 +454,8 @@ export interface Settings {
     chatsEffort: string | null;
     /** Where models come from that the user has added. */
     sources: Source[];
+    /** And the servers with tools, for those who have them on their page. */
+    servers: McpServer[];
     /** How much of a conversation those on this computer keep in mind, in tokens. More takes more of its memory. */
     room: number;
     /** A chat that has learned something about the user can offer to go on as an assistant. */
@@ -437,6 +479,7 @@ export interface Snapshot {
     settings: Settings;
     harnesses: HarnessInfo[];
     sources: SourceInfo[];
+    servers: McpInfo[];
     /** Pictures of programs, as data: addresses, in one colour. Those that aren't there have none, or it isn't known yet. */
     marks: Record<string, string>;
     assistants: (Assistant & { live: Live })[];
@@ -563,9 +606,11 @@ export type News =
     /** One of the programs came or went, or has told which models it can run on. */
     | { type: "harnesses"; harnesses: HarnessInfo[] }
     | { type: "sources"; sources: SourceInfo[] }
+    | { type: "servers"; servers: McpInfo[] }
     | { type: "marks"; marks: Record<string, string> }
-    /** That one doesn't answer without a key, and only the user should have that in their hands. */
-    | { type: "wants-key"; id: string }
+    /** That one doesn't answer without a key, and only the user should have that in their hands. server: it's one with tools, and it may
+     *  also want them to sign in. */
+    | { type: "wants-key"; id: string; server?: true }
     /** How the program is that was started ahead, for the next thing that's asked. Null: there's none any more. why: it ended by itself. */
     | { type: "ahead"; harness: string; live: Live | null; why?: string }
     | { type: "guests"; guests: Guest[] }

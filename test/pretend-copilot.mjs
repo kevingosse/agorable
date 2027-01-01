@@ -19,7 +19,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { args, input, isSigned, journal, model, option, pretend, signsIn, wait } from "./pretending.mjs";
+import { args, besides, input, isSigned, journal, model, option, pretend, signsIn, wait } from "./pretending.mjs";
 
 const how = JSON.parse(process.env.PRETEND_COPILOT ?? "{}"), text = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return null; } };
 if (args.includes("--version")) { console.log(`GitHub Copilot CLI ${process.env.PRETEND_IS ?? "1.0.129"}.\nRun 'copilot update' to check for updates.`); process.exit(0); }
@@ -73,6 +73,7 @@ const refused = (x, by) => { const why = no.get(x.id); tell("tool.execution_comp
 
 const make = () => pretend({
     get server() { const { url, headers } = p.mcpServers.agorable; return { url, headers }; },
+    get others() { return besides(p.mcpServers); },
     chat: !/Your name is/.test(p.systemMessage.content), joins: "between",
     model() { const { providers: [q], models: [m] } = p; return { at: q.baseUrl, key: q.apiKey, way: q.wireApi === "responses" ? "responses" : "chat/completions", name: p.model === `${m.provider}/${m.id}` ? m.id : "none" }; },
     async hook(what, x = {}) {
