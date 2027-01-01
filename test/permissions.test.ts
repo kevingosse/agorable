@@ -77,6 +77,7 @@ test("Claude Code doesn't know what the others go by, so it's told to ask about 
     await using t = await agora();
     const work = path.join(t.home, "..", `${path.basename(t.home)}-work`);
     fs.mkdirSync(work);
+    t.a.home.trust(work);
     try {
         const [asks, free] = (["edits", "never"] as const).map((permissions) => t.a.hatch({ name: permissions, permissions, folder: work })), its = async (id: string): Promise<string[]> => {
             const file = path.join(t.home, "run", id, "settings.json");
@@ -137,22 +138,47 @@ test("a permission can also be answered in the terminal", async () => {
     await t.idle(boo);
 });
 
-test("a folder of the user's isn't trusted for them", async () => {
-    await using t = await agora({ trust: "asks" });
+// (Claude Code says nothing in a folder that it trusts, or that's in one that it trusts)
+for (const trust of ["asks", "known"] as const) test(`a folder of the user's isn't trusted for them, and nothing is started there before (${trust})`, async () => {
+    await using t = await agora({ trust });
     const mine = folder(), boo = t.a.hatch({ name: "Boo", folder: mine });
     t.a.wake(boo);
     const ask = await until(() => t.a.live(boo).ask);
     assert.deepEqual([ask.kind, ask.detail], ["trust", mine]);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual([t.a.live(boo).status, t.a.live(boo).stuck], ["asking", false]);
     t.a.answer(boo, ask.id, "no");
     await until(() => t.a.live(boo).status === "asleep");
-    assert.ok(!t.entries().some((e) => e.trust), "nothing was answered in its name");
+    t.a.wake(boo);
+    await until(() => t.a.live(boo).ask);
+    t.a.stop(boo);
+    await until(() => t.a.live(boo).status === "asleep");
+    assert.deepEqual(t.entries(), [], "its program has never been there");
     t.a.wake(boo);
     t.a.answer(boo, (await until(() => t.a.live(boo).ask)).id, "yes");
     await t.idle(boo);
     assert.equal(fs.realpathSync(t.entries().find((e) => e.cwd)!.cwd!), fs.realpathSync(mine));
+    assert.deepEqual([t.entries().flatMap((e) => (e.trust ? [e.trust] : [])), t.entries().filter((e) => e.args).length], [trust === "asks" ? ["Yes, I trust this folder"] : [], 1], "nobody asks that twice");
     t.a.stop(boo);
     await until(() => t.a.live(boo).status === "asleep");
     await remove(mine);
+});
+
+test("one that goes on where it was still does, when the user is asked about its new folder first", async () => {
+    const t = await agora(), work = folder(), boo = t.a.hatch({ name: "Boo" });
+    t.a.write(boo, "!say one");
+    await until(() => t.lines(boo).some((l) => l.text === "one"));
+    await t.idle(boo);
+    t.a.write(boo, "!busy 60000");
+    await until(() => t.a.live(boo).status === "working");
+    t.a.change(boo, { folder: work });
+    await using u = await t.again();
+    const q = await until(() => u.a.live(boo).ask), starts = (): string[][] => u.entries().flatMap((e) => (e.args ? [[e.cwd!, ...e.args]] : []));
+    assert.deepEqual([q.kind, q.detail, starts().length], ["trust", work, 1]);
+    u.a.write(boo, "!say two");
+    u.a.answer(boo, q.id, "yes");
+    await until(() => u.lines(boo).some((l) => l.text === "two"));
+    assert.deepEqual([starts().length, starts()[1]!.includes("--resume"), fs.realpathSync(starts()[1]![0]!)], [2, true, fs.realpathSync(work)]);
 });
 
 test("how much it asks: its card first, then the settings, and auto when nobody chose", async () => {

@@ -59,7 +59,8 @@ export interface Start {
     hidden: string[];
     /** Where this start may put its files. */
     run: string;
-    /** Whether the folder it works in can be trusted: it's Agorable's own, or the user has said so (see Harness.trusts). */
+    /** Whether the folder it works in can be trusted: it's Agorable's own, or the user has said so. Nothing is started there before that, so this
+     *  is only false for what nobody starts yet. */
     trusted: boolean;
     /** Where the program can keep what it has to find again another time: one folder for all that run on it. */
     keeps: string;
@@ -158,9 +159,6 @@ export interface Gate {
     options: string[];
     /** The one that Enter would pick now. */
     at: number;
-    /** About a folder: this isn't asked when it's told as it starts that it can trust that one. So a yes isn't picked there, and it's started
-     *  again. When it was told that and asks all the same, it's a question like any other. */
-    told?: true;
     /** About a tool: which of them is yes, which is no, and which is yes until it goes to sleep (-1: there's none). */
     means?: { yes: number; no: number; always: number };
     /** What that tool was given, as far as it's on the screen, line by line: without what the program itself says around that. */
@@ -288,9 +286,6 @@ export interface Harness {
     /** What has to be done in its terminal once it's there, before anybody writes to it. If that can't be done, it can't start: then
      *  it's what's wrong. */
     prepare?(terminal: { look(): Promise<string>; write(keys: string): void; wait(ms: number): Promise<void> }, permissions: Permissions): Promise<string | null>;
-    /** When it asks whether it can trust a folder, a yes would go to the user's own settings, together with folders that are none of
-     *  their business. So it isn't answered there: Agorable remembers it, and the program is started again, and told. */
-    trusts?: true;
     /** The answers to its hooks can carry what others wrote while it works (see Report). When it does nothing, that's typed. */
     gives?: true;
     /** What it writes down as it goes, for what its hooks don't tell: which file that is, if this hook says so, and what a line of

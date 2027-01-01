@@ -66,6 +66,7 @@ test("one whose hooks are turned off would never be heard: that's known before i
     await using t = await both({ env: { CLAUDE_CONFIG_DIR: home } });
     fs.writeFileSync(claude("settings.local.json"), "{}");
     fs.writeFileSync(user, '{ "disableAllHooks": true }');
+    t.a.home.trust(work);
     const boo = t.a.hatch({ name: "Boo", folder: work });
     t.a.write(boo, "!say Here.");
     await until(() => t.lines(boo).some((l) => l.from === "app" && l.text === `Agorable needs Claude Code's hooks, and “disableAllHooks” turns them off in ${user}.`));

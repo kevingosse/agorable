@@ -64,8 +64,6 @@ function act(tool: string, input: Record<string, unknown>): Act {
 // (its cursor is the second one in a terminal that doesn't say what it is)
 // (and what follows a list of things to tick is further to the right than they are)
 const onScreen = (screen: string) => menu(screen.replace(/^(..[ ❯>]) +(?=Enable selected\s*$)/m, "$1 "), "❯>", /\b(enter to (confirm|select|continue|submit)|esc to (cancel|exit|go back|skip|reject))\b/i);
-/** What it says when there are servers in the folder that it works in, and it wants to know which of them it may start. */
-const BRINGS = /^\W*(new MCP server|\d+ new MCP servers) found in\b/im;
 
 /** What cuts Agorable off from it, or makes it something else than a conversation in a terminal. */
 const OURS = new Set(["--settings", "--append-system-prompt", "--append-system-prompt-file", "--name", "-n", "--resume", "-r", "--continue", "-c", "--session-id", "--fork-session", "--from-pr", "--print", "-p", "--output-format", "--input-format",
@@ -288,8 +286,8 @@ export const claude: Harness = {
             // (it waits for an answer before it shows a line of what it writes: nobody else needs to be told about those)
             hooks: { SessionStart: [{ hooks: [{ type: "command", ...hello }] }], ...Object.fromEntries(Object.entries(HOOKS).filter(([e, from]) => (chat || e !== "MessageDisplay") && (!from || since(version, from))).map(([e]) => [e, web(e)])) },
             crossSessionInbound: "accept",
-            // (those in the folder's .mcp.json are programs that somebody has put there. It asks whether it can trust a folder, but not when it
-            // trusts one that it's in)
+            // (those in the folder's .mcp.json are programs that somebody has put there. It asks about each of them, even when it trusts that folder,
+            // and the user has said already that it can be trusted, with all that's in there)
             ...(!trusted || cwd === own || chat ? {} : { enableAllProjectMcpServers: true }),
             // (what it remembers is in its own folder, whatever it runs on. One that came with a way of its own keeps it)
             ...(ownMemory ? {} : { autoMemoryEnabled: false }),
@@ -387,7 +385,6 @@ export const claude: Harness = {
     gate(screen) {
         const m = onScreen(screen);
         if (!m) return null;
-        if (BRINGS.test(m.text)) return { what: "trust", options: m.options, at: m.at, detail: m.text, told: true };
         const what = /trust (the files in )?this folder/i.test(screen) ? "trust" : /bypass permissions mode/i.test(screen) ? "unchecked" : "other";
         return { what, options: m.options, at: m.at, detail: what === "trust" ? folderIn(m.text) : m.text };
     },

@@ -27,7 +27,7 @@
 //   listed.json                      the public list of programs to run on, as it was the last time
 //   models.json                      the models that each program had the last time, and what it was set up for
 //   extensions.json                  which ones are on, and what the user agreed to
-//   trusted.json                     the folders where the user has agreed that programs work, for those that don't remember it
+//   trusted.json                     the folders where the user has agreed that programs work: none is started in another one
 //   door.json                        how the "agorable" command gets in, while Agorable runs
 //   keeper.json                      how Agorable gets back in to those who go on without it, when it's started again
 //   run/                             what the programs behind the assistants need while they run

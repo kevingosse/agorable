@@ -108,8 +108,8 @@ test("Claude Code: rules, and the question about a folder", () => {
     // the servers that somebody has put into the folder (as they were in Claude Code 2.1.358)
     const may = "  MCP servers may execute code or access system resources. All tool calls require approval. Learn more in\n  the MCP documentation.", one = `\n${rule_}\n  New MCP server found in this project: its1\n\n${may}\n\n    Use this MCP server\n    Use this and all future MCP servers in this project\n  ❯ Continue without using this MCP server\n\n  enter to confirm · esc to reject`;
     const many = (at: number): string => `\n${rule_}\n  3 new MCP servers found in this project\n  Select any you wish to enable.\n\n${may}\n\n${["[√] its1", "[ ] its2", "[√] its3", "   Enable selected"].map((o, i) => `  ${i === at ? "❯" : " "} ${o}`).join("\n")}\n\n  space to select · esc to reject all`, all = ["[√] its1", "[ ] its2", "[√] its3", "Enable selected"];
-    assert.deepEqual([claude.gate(one)].map((g) => [g?.what, g?.told, g?.at, g?.options]), [["trust", true, 2, ["Use this MCP server", "Use this and all future MCP servers in this project", "Continue without using this MCP server"]]]);
-    assert.deepEqual([0, 3].map((at) => claude.gate(many(at))).map((g) => [g?.what, g?.told, g?.at, g?.options]), [["trust", true, 0, all], ["trust", true, 3, all]]);
+    assert.deepEqual([claude.gate(one)].map((g) => [g?.what, g?.at, g?.options]), [["other", 2, ["Use this MCP server", "Use this and all future MCP servers in this project", "Continue without using this MCP server"]]]);
+    assert.deepEqual([0, 3].map((at) => claude.gate(many(at))).map((g) => [g?.what, g?.at, g?.options]), [["other", 0, all], ["other", 3, all]]);
     assert.match(claude.gate(many(1))!.detail, /^3 new MCP servers found in this project\nSelect any you wish to enable\.\n\nMCP servers may execute code/);
     // what's in the box, or in what was said, isn't a question
     assert.equal(claude.gate(`● ${one.trim()}\n\n${rule_}\n❯ \n${rule_}\n  ? for shortcuts`), null);

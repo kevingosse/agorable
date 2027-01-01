@@ -73,6 +73,7 @@ test("what Claude Code has learned about a folder is copied into the memory of w
     t.a.set({ configs: { claude: path.join(work, "config") } });
     const learned = (about: string, files: Record<string, string>): void => { for (const [name, text] of Object.entries(files)) { const f = path.join(work, "config", "projects", about.replace(/[^A-Za-z0-9]/g, "-"), "memory", name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); fs.utimesSync(f, 1_780_000_000, 1_780_000_000); } };
     for (const d of [path.join(repo, ".git", "worktrees", "tree"), deep, tree, other]) fs.mkdirSync(d, { recursive: true });
+    for (const d of [repo, deep, tree, other]) t.a.home.trust(d);
     fs.writeFileSync(path.join(tree, ".git"), `gitdir: ${repo.replaceAll("\\", "/")}/.git/worktrees/tree\n`);
     learned(repo, { "MEMORY.md": "- [Tests](testing.md)\n", "testing.md": "They need the network.\n", "days/monday.md": "Rain\n", "x.png": "\0\0" });
     learned(other, { "MEMORY.md": "- Only that\n" });

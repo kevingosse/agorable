@@ -235,7 +235,6 @@ The "agorable" command isn't for you, only the tools of its server: from the san
     },
     gives: true,
     // (a yes would add all the folders of this session to the user's own list)
-    trusts: true,
     log: {
         at: (body) => (body.rootConversationId && body.rootConversationId !== body.conversationId ? null : str(body.transcriptPath) || null),
         means(line) {

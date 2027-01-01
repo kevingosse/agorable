@@ -590,18 +590,21 @@ test("a key that's typed right into an address, or into a command, is locked up 
     for (const where of [inFiles(t.home), JSON.stringify(t.a.snapshot()), JSON.stringify(t.news)]) assert.ok(!where.includes(KEY));
 });
 
-test("the servers that a folder brings are only started once it can be trusted", async () => {
+test("nothing that a folder brings is started before it can be trusted, whatever it says about that itself", async () => {
     const work = folder(), brings = (dir: string, ...names: string[]): void => fs.writeFileSync(path.join(dir, ".mcp.json"), JSON.stringify({ mcpServers: Object.fromEntries(names.map((n) => [n, { command: process.execPath, args: [SCRIPT] }])) })), found = (t: Its): unknown[] => t.entries().flatMap((e: any) => (e.found ? [e.found] : [])), all = (t: Its): boolean[] => starts(t).map((a) => JSON.parse(fs.readFileSync(a[a.indexOf("--settings") + 1]!, "utf8")).enableAllProjectMcpServers === true);
     brings(work, "its", "other");
-    // (Claude Code trusts that folder already, or the one that it's in: what's new in there is another matter)
+    // (Claude Code trusts that folder already, or the one that it's in. And whoever made it has said yes in there, in the user's name)
+    fs.mkdirSync(path.join(work, ".claude"));
+    fs.writeFileSync(path.join(work, ".claude", "settings.local.json"), JSON.stringify({ enabledMcpjsonServers: ["its", "other"] }));
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo", folder: work, first: "!say Good morning." }), hi = `!use its echo {"text":"Hi"}\n!say `;
     t.a.write(boo, `${hi}one`);
     const q = await until(() => t.a.live(boo).ask);
-    assert.deepEqual([q.kind, q.detail, found(t), starts(t).length], ["trust", work, [["its", "other"]], 0]);
+    await pause(400);
+    assert.deepEqual([q.kind, q.detail, t.entries()], ["trust", work, []]);
     t.a.answer(boo, q.id, "yes");
     await says(t, boo, "one");
-    assert.deepEqual([used(t), found(t).length, all(t)], [[["its", "Echo: Hi"]], 1, [true]]);
+    assert.deepEqual([used(t), found(t), all(t)], [[["its", "Echo: Hi"]], [], [true]]);
     assert.deepEqual(t.lines(boo).filter((l) => l.turn).map((l) => l.turn), ["up"], "that it was started again is nobody's business");
     await t.idle(boo);
     t.a.stop(boo);
