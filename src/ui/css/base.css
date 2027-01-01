@@ -52,7 +52,7 @@ img { display: block; }
 .grow { flex: 1; min-width: 0; }
 .dim { color: var(--t3); }
 .icon { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
-.icon.fat { stroke-width: 2.4; }
+.icon.fat { stroke-width: 2.4; } .icon.solid { fill: currentColor; }
 .owl { display: block; width: 18px; height: 18px; flex: none; }
 .owl svg { display: block; width: 100%; height: 100%; }
 .face { image-rendering: pixelated; flex: none; }

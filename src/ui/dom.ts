@@ -83,7 +83,7 @@ const ICONS: Record<string, string> = {
     up: "M8 13V3.4M3.9 7.4L8 3.3l4.1 4.1",
     down: "M4 6.2l4 4 4-4",
     right: "M6.2 4l4 4-4 4",
-    stop: "M5 5h6v6H5z",
+    stop: "M3.8 3.8h8.4v8.4H3.8z",
     hatch: "M8 2.1c2.5 0 4.4 3.5 4.4 6.6A4.4 4.4 0 0 1 8 13.4a4.4 4.4 0 0 1-4.4-4.7C3.6 5.6 5.5 2.1 8 2.1zM3.7 8.6l1.9-1.5 1.6 1.7 1.7-1.7 1.6 1.6 1.8-1.4",
     search: "M7 2.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4zM10.2 10.2l3.2 3.2",
     check: "M3 8.4l3.3 3.3L13 4.8",
@@ -126,7 +126,7 @@ export type Icon = keyof typeof ICONS & string;
 export const hasIcon = (name: string): boolean => Object.hasOwn(ICONS, name);
 export function icon(name: Icon, size = 16): SVGSVGElement {
     const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    for (const [k, v] of Object.entries({ viewBox: "0 0 16 16", width: size, height: size, class: `icon${name === "dots" || name === "dice" ? " fat" : ""}`, "aria-hidden": "true" })) el.setAttribute(k, String(v));
+    for (const [k, v] of Object.entries({ viewBox: "0 0 16 16", width: size, height: size, class: `icon${name === "dots" || name === "dice" ? " fat" : name === "stop" ? " solid" : ""}`, "aria-hidden": "true" })) el.setAttribute(k, String(v));
     el.innerHTML = `<path d="${ICONS[name] ?? ""}"/>`;
     return el;
 }
