@@ -392,7 +392,7 @@ test("what's clicked stays there until the button is let go, whatever changes me
         await row.hover();
         await under("The garden");
         await whose("Boo");
-        await row.locator("text=The garden").waitFor({ timeout: 3000 });
+        await page.waitForSelector(`.row[data-id="${boo}"][title="The garden"]`, { timeout: 3000 });
         // It's at work, and has just begun something else when it's told to stop.
         await t.call("write", boo, "!busy 20000");
         const stop = page.locator(".now-line button", { hasText: "Stop" });
