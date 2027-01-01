@@ -11,13 +11,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { modelIn } from "../shared/runs.ts";
 import type { Context, Model, Permissions } from "../shared/types.ts";
-import type { Harness, Has, Inbox, Place, Report } from "./harness.ts";
+import type { Harness, Has, Inbox, Past, Place, Report } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
+import { linesOf, Story } from "./handover.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_DAY, A_WHILE, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, paste, piped, printed, repository, settingsIn, setupIn, short, signsIn, since, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
-import type { Act } from "./running.ts";
+import { A_DAY, A_WHILE, all, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, obj, paste, piped, printed, repository, settingsIn, setupIn, short, signsIn, since, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import type { Act, Json } from "./running.ts";
 
 /** What it's asked to tell, and since when there is that. (Each time that it starts, one that doesn't know such a name says so, and
  *  waits for the user) */
@@ -132,6 +133,36 @@ export async function usedIn(file: string): Promise<number | null> {
     } finally { await f.close(); }
 }
 
+/** What a message says, without its pictures. */
+const words = (v: unknown): string => (typeof v === "string" ? v : all(v).map((b) => (b.type === "text" ? str(b.text) : b.type === "image" ? "[a picture]" : b.type === "document" ? "[a document]" : "")).filter(Boolean).join("\n"));
+/** What the user wrote, without the marks around what was pasted, and with those that somebody has typed as they were. */
+const unmarked = (text: string): string => text.replace(/<\/?pasted_content\b[^>\n]*>/g, "").replace(/<\\(?=\/?pasted_content\b)/g, "<");
+/** What happened in one of its conversations, since it was summed up the last time. */
+async function past(talk: string, { cwd, env }: Place): Promise<Past[] | null> {
+    const dir = path.join(env.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects");
+    // (it has a folder for each folder that it was started in, and shortens a long name)
+    const file = fs.existsSync(dir) && [cwd.replace(/[^A-Za-z0-9]/g, "-"), ...fs.readdirSync(dir)].map((d) => path.join(dir, d, `${talk}.jsonl`)).find((f) => fs.existsSync(f));
+    if (!file) return null;
+    // (the last of what came before is kept as it was then, and the summary knows nothing of it. That's further up, where it always was)
+    const kept = (d: Json): { ids: string[]; first: string } => { const m = obj(d.compactMetadata), ids = obj(m.preservedMessages).uuids; return { ids: Array.isArray(ids) ? ids.map(str) : [], first: str(obj(m.preservedSegment).headUuid) || (Array.isArray(ids) ? str(ids[0]) : "") }; };
+    const isOne = (d: Json): boolean => d.type === "system" && d.subtype === "compact_boundary", lines = await linesOf(file, { from: `"subtype":"compact_boundary"`, is: isOne, more: (d) => (kept(d).first ? `"uuid":"${kept(d).first}"` : null) });
+    const since = lines.findLastIndex(isOne), { ids } = since < 0 ? { ids: [] } : kept(lines[since]!), still = new Set(ids), story = new Story(), who = (by: unknown): "user" | "other" => (["human", ""].includes(str(obj(by).kind)) ? "user" : "other");
+    for (const [i, d] of lines.entries()) {
+        const added = obj(d.attachment), message = obj(d.message);
+        if (i < since && still.size && !still.has(str(d.uuid))) continue;
+        // (what's only for its model, what a helper does, and what went wrong with an answer)
+        if (d.isSidechain || d.isMeta || d.isApiErrorMessage) continue;
+        // (what was written to it while it worked is only there as something that came along with what a tool gave back)
+        if (d.type === "attachment" && added.type === "queued_command") story.says(who(added.origin), unmarked(words(added.prompt)));
+        if (d.type === "user" && d.isCompactSummary) story.sums(words(message.content));
+        // (a command of its own is written down as one of these, and what that has printed)
+        else if (d.type === "user" && typeof message.content === "string") { if (!/^<(command|local-command)-/.test(message.content)) story.says(who(d.origin), unmarked(message.content)); }
+        else if (d.type === "user") for (const b of all(message.content)) { if (b.type === "tool_result") story.gave(str(b.tool_use_id), words(b.content)); else story.says(who(d.origin), unmarked(words([b]))); }
+        if (d.type === "assistant") for (const b of all(message.content)) { if (b.type === "text") story.says("it", str(b.text)); if (b.type === "tool_use") story.did(str(b.id), str(b.name), b.input); }
+    }
+    return story.all;
+}
+
 /** Whether somebody's signed in, with a plan, a key, or whatever else it's used with. (An older one would take that for something it's
  *  asked to do) */
 async function isSigned({ env }: Place): Promise<boolean | null> {
@@ -239,6 +270,7 @@ export const claude: Harness = {
     },
     async has(at) { const [is, signed] = await Promise.all([has(at), isSigned(at)]); return { ...is, signed }; },
     settles: settingsOf,
+    past,
     calls: (id) => nameOf(id),
 
     asks: ["messages"],
@@ -297,7 +329,7 @@ export const claude: Harness = {
         return null;
     },
 
-    reads: ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
+    reads: ["AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
     once({ cwd, model, effort, lent, permissions, options, env, plain }) {
         const file = there(program, "Claude Code"), small = !!lent && isSmall(lent);
         // (with nothing but what it's asked: no server, no memory)
@@ -315,8 +347,7 @@ export const claude: Harness = {
         const tool = str(body.tool_name), input = (body.tool_input ?? {}) as Record<string, unknown>, by = body.agent_id ? { by: str(body.agent_id) } : {};
         switch (event) {
             case "SessionStart": return { is: "ready", inbox: body.inbox && body.token ? { at: str(body.inbox), token: str(body.token) } : null };
-            // (without the marks around what was pasted, and with those that somebody has typed as they were)
-            case "UserPromptSubmit": return { is: "read", text: str(body.prompt).replace(/<\/?pasted_content\b[^>\n]*>/g, "").replace(/<\\(?=\/?pasted_content\b)/g, "<"), refuse: { continue: false, stopReason: "That only came a second time, by itself. It has been read, and there's nothing to do about it." } };
+            case "UserPromptSubmit": return { is: "read", text: unmarked(str(body.prompt)), refuse: { continue: false, stopReason: "That only came a second time, by itself. It has been read, and there's nothing to do about it." } };
             // (what a helper of its own does isn't its own doing)
             case "PreToolUse": return { is: "tool", id: str(body.tool_use_id), what: body.agent_id ? null : doing(act(tool, input)), ...by };
             // (neither comes for one that a rule said no to, Agorable's or the user's own)

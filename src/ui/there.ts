@@ -35,6 +35,9 @@ export interface There {
     offer?(id: string): Part & { id: string };
     /** Something that an extension has drawn. grows: as above. */
     drawn?(l: Line, grows: (change: () => void) => void): Part;
+    /** Something to decide before it goes on, in front of everything else. It gives what takes that away. (The small window has no room
+     *  for that: it's where the last menu was there) */
+    asks?(title: string, says: HTMLElement, buttons: HTMLElement[]): () => void;
     /** What extensions say above the box. */
     above?(grows: (change: () => void) => void): Part;
     /** What they have to send along, for a menu. at: where that's asked for. */

@@ -20,12 +20,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { inOrder } from "../shared/runs.ts";
 import type { Model, Permissions } from "../shared/types.ts";
-import type { Harness, Has, Launch, Link, Place, Report, Seen, Served, Start } from "./harness.ts";
+import { Story } from "./handover.ts";
+import type { Harness, Has, Launch, Link, Past, Place, Report, Seen, Served, Start } from "./harness.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
-import { A_WHILE, around, asking, base, besides, changing, cleanEnv, doing, isFree, isOrIn, locate, piped, printed, setupIn, short, signsIn, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
-import type { Act, Change } from "./running.ts";
+import { A_WHILE, all, around, asking, base, besides, changing, cleanEnv, doing, isFree, isOrIn, locate, obj, piped, printed, setupIn, short, signsIn, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
+import type { Act, Change, Json } from "./running.ts";
 
 const NAME = "Codex";
 let program: string | null = null;
@@ -44,7 +45,6 @@ const LEVELS: Record<Permissions, { sandbox: "workspace-write" | "read-only" | "
 
 // ---------- what it says ----------
 
-type Json = Record<string, unknown>;
 export interface Message { id?: number | string; method: string; params: Json }
 type Item = Json & { id: string; type: string };
 
@@ -410,6 +410,51 @@ function has(file: string, { cwd, env }: Place): Promise<Has> {
     });
 }
 
+/** What happened in one of its conversations. It's asked for that, as only it knows where all of it is: another one of it can tell, also while
+ *  the one that had it is still there. (When it sums up what came before, nobody else can read that. So it's from the beginning) */
+function past(talk: string, { cwd, env }: Place): Promise<Past[] | null> {
+    return new Promise((done) => {
+        const p = piped({ file: there(program, NAME), args: ["app-server"], cwd, env: { ...withEnv(cleanEnv(), env), ELECTRON_RUN_AS_NODE: "1" } }), ask = (id: number, method: string, params: Json): void => { p.stdin.write(`${JSON.stringify({ id, method, params })}\n`); };
+        let out = "";
+        p.stderr.resume();
+        const end = (is: Past[] | null = null): void => { clearTimeout(late); p.stdin.end(); done(is); }, late = setTimeout(() => { end(); p.kill(); }, 30_000);
+        p.on("error", () => end()).on("close", () => end());
+        p.stdin.on("error", () => {});
+        p.stdout.setEncoding("utf8").on("data", (d: string) => {
+            out += d;
+            for (let n; (n = out.indexOf("\n")) >= 0;) {
+                const line = out.slice(0, n);
+                out = out.slice(n + 1);
+                let m: { id?: number; result?: Json };
+                try { m = JSON.parse(line) as typeof m; } catch { continue; }
+                if (m.id === 1) ask(2, "thread/read", { threadId: talk, includeTurns: true });
+                if (m.id === 2) end(m.result ? happened(all(obj(m.result.thread).turns).flatMap((t) => all(t.items))) : null);
+            }
+        });
+        ask(1, "initialize", WE);
+    });
+}
+/** The same, out of what it answers. */
+export function happened(items: Json[]): Past[] {
+    const story = new Story();
+    for (const i of items) {
+        const did = (name: string, what: unknown, gave = ""): void => { story.did(str(i.id), name, what); if (gave.trim()) story.gave(str(i.id), gave); };
+        switch (i.type) {
+            case "userMessage": story.says("user", all(i.content).map((c) => (c.type === "text" ? str(c.text) : /image/i.test(str(c.type)) ? "[a picture]" : "")).filter(Boolean).join("\n")); break;
+            case "functionCallOutput": story.says("other", textOf(i.output)); break;
+            case "agentMessage": case "plan": story.says("it", written(i as Item)); break;
+            case "commandExecution": did("the shell", { command: bare(str(i.command)) }, `${str(i.aggregatedOutput).replace(/\r\n/g, "\n").trim()}${i.exitCode ? `\n(It ended with ${String(i.exitCode)})` : ""}`); break;
+            case "fileChange": did("apply_patch", Object.fromEntries(all(i.changes).map((c) => [`${str(obj(c.kind).type) || "update"} ${str(c.path)}`, str(c.diff)])), i.status === "completed" ? "" : `That was ${str(i.status)}.`); break;
+            case "mcpToolCall": did(`${str(i.server)}: ${str(i.tool)}`, i.arguments, str(obj(i.error).message) || textOf(obj(i.result).content)); break;
+            case "dynamicToolCall": did(str(i.tool), i.arguments, textOf(i.contentItems)); break;
+            case "collabAgentToolCall": did(str(i.tool), { prompt: i.prompt }, Object.values(obj(i.agentsStates)).map((s) => str(obj(s).message)).filter(Boolean).join("\n")); break;
+            case "reasoning": case "contextCompaction": break;
+            default: { const a = act(i as Item); if (a) did("", doing(a)); }
+        }
+    }
+    return story.all;
+}
+
 const OUR = "agorable";
 /** What it can do that a small model doesn't need, and that takes a lot of words to say. */
 const MANY = ["goals", "multi_agent", "view_image", "image_generation"];
@@ -445,6 +490,8 @@ export const codex: Harness = {
     has: (at) => (program ? has(program, at) : Promise.resolve({ models: [], usual: null })),
     ways: async (at) => ({ all: [signsIn(there(program, NAME), ["login"], at)] }),
     settles: ({ cwd, env }) => [path.join(env.CODEX_HOME || process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "config.toml"), path.join(cwd, ".codex", "config.toml")],
+    past: async (talk, at) => (program ? past(talk, at) : null),
+    takes: { most: 900_000 },
 
     asks: ["responses"],
     launch(start) {

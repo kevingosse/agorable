@@ -28,7 +28,8 @@ import type { Model, Permissions } from "../shared/types.ts";
 import { answers, decided, isOut, meet, notThere, onNow, pick, put, questions, Refused, served, servers, talkWith, WHY, Wire } from "./acp.ts";
 import type { Around, Ears, Message } from "./acp.ts";
 import { read, write } from "./files.ts";
-import type { Behind, Harness, Joined, Link, Place, Report, Start } from "./harness.ts";
+import { linesOf, Story } from "./handover.ts";
+import type { Behind, Harness, Joined, Link, Past, Place, Report, Start } from "./harness.ts";
 import { all, around, asking, behind, besides, cleanEnv, doing, freeIn, freeOf, inShort, isFree, locate, mayHold, names, obj, printed, really, repository, settingsIn, setupIn, short, signsIn, str, strays, there, withEnv } from "./running.ts";
 import type { Act, Json } from "./running.ts";
 
@@ -46,6 +47,33 @@ const plainly = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+
 function kept(home: string, id: string): string | null {
     const all = path.join(home, "sessions");
     try { return fs.readdirSync(all).map((d) => path.join(all, d, id)).find((d) => fs.existsSync(path.join(d, "summary.json"))) ?? null; } catch { return null; }
+}
+/** What comes from others, or happened by itself. All the rest that isn't the user's is only for its model. */
+const OTHERS = new Set(["agent_message", "parent_agent_message", "task_completed", "subagent_completed", "notification_drain", "scheduler_fired"]);
+/** What happened in one of its conversations. (Once it has summed that up, this file only has the summary, and what came after that) */
+async function past(talk: string, { env }: Place): Promise<Past[] | null> {
+    const at = kept(homeOf({ ...process.env, ...env }), talk), file = at && path.join(at, "chat_history.jsonl"), story = new Story();
+    if (!file || !fs.existsSync(file)) return null;
+    for (const d of await linesOf(file)) {
+        const text = str(d.content) || all(d.content).map((c) => str(c.text) || (/image/.test(str(c.type)) ? "[a picture]" : "")).filter(Boolean).join("\n"), why = str(d.synthetic_reason);
+        if (d.type === "assistant") {
+            story.says("it", text);
+            for (const c of all(d.tool_calls)) {
+                let its = obj(c.arguments), name = str(c.name);
+                try { its = obj(JSON.parse(str(c.arguments))); } catch { /* that's all there is */ }
+                // (the tools of a server are all used with one of its own)
+                if (name === "use_tool") { name = str(its.tool_name).replace(/__/, ": "); its = obj(its.tool_input); }
+                story.did(str(c.id), name, its);
+            }
+        }
+        if (d.type === "tool_result") story.gave(str(d.tool_call_id), text);
+        if (d.type !== "user") continue;
+        const said = [...text.matchAll(/<user_query>\n?([\s\S]*?)\n?<\/user_query>/g)].map((m) => m[1]!);
+        if (why === "compaction_meta" && /^\s*This session is being continued/.test(text)) story.sums(text);
+        else if (OTHERS.has(why)) story.says("other", said.join("\n\n") || text);
+        else for (const t of said) story.says("user", t);
+    }
+    return story.all;
 }
 /** A session opens in the folder it began in, wherever it's started. So one that works somewhere else now takes it along: it has to
  *  be kept with those of that folder then, under the name that they'd have there. */
@@ -469,16 +497,19 @@ export const grok: Harness = {
     },
     async has({ env }) {
         const { out } = program ? await printed(program, ["models"], { ms: 30_000, env }) : { out: "" }, home = homeOf({ ...process.env, ...env });
-        const known = (settingsIn(path.join(home, "models_cache.json")).models ?? {}) as Record<string, { info?: { name?: string; reasoning_effort?: string | null; reasoning_efforts?: { value?: string }[] } }>;
+        const known = (settingsIn(path.join(home, "models_cache.json")).models ?? {}) as Record<string, { info?: { name?: string; reasoning_effort?: string | null; reasoning_efforts?: { value?: string }[]; context_window?: number } }>;
         const level = settingOf(read(path.join(home, "config.toml")) ?? "", "models", "default_reasoning_effort"), usual = /^default model: ([\w.:/-]+)/im.exec(out)?.[1];
         const models = [...out.matchAll(/^\s+[*-] ([\w.:/-]+)/gm)].map(([, id]): Model => {
             const is = known[id!]?.info, efforts = inOrder((is?.reasoning_efforts ?? []).map((e) => str(e.value)).filter(Boolean)), effort = level && id === usual && efforts.includes(level) ? level : is?.reasoning_effort;
-            return { id: id!, name: is?.name || id!, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}) };
+            return { id: id!, name: is?.name || id!, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}), ...(is?.context_window ? { room: is.context_window } : {}) };
         });
         return { models, usual: usual ? { model: usual, effort: models.find((m) => m.id === usual)?.effort ?? null } : null, signed: /^you are logged in\b/im.test(out) ? true : /^you are not (authenticated|logged in)\b/im.test(out) ? false : null };
     },
     ways: async (at) => ({ all: [signsIn(there(program, NAME), ["login"], at)] }),
     settles: ({ env }) => [path.join(homeOf({ ...process.env, ...env }), "config.toml")],
+    past,
+    // (what's longer goes in a file, that its model is told to read)
+    takes: { most: 90_000 },
 
     // (it has one memory for all the copies of a repository, called as that is where they come from, and one for each other folder)
     knows(folder, env) {

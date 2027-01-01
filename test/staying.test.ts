@@ -183,6 +183,7 @@ test("whatever is known of a session is kept, or there's a reason why it isn't",
         "that's seen again on its screen": "setting frozen lately about gone",
         "they can say again that they'd like to sign in": "elsewhere",
         "that was a moment ago": "typed",
+        "it's put together again where that's needed": "brought",
     }).flatMap(([, names]) => names.split(" "));
     assert.deepEqual(Object.keys(s).filter((k) => !KEPT.includes(k) && !NOT.includes(k)), []);
     assert.deepEqual([...KEPT, ...NOT].filter((k) => !(k in s) || KEPT.includes(k) && NOT.includes(k)), []);

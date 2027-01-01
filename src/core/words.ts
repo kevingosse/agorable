@@ -10,7 +10,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { counted, mark, pictures } from "../shared/pictures.ts";
 import { which } from "../shared/times.ts";
-import { inOrder } from "../shared/types.ts";
 import type { Assistant, Line, RoomInfo, Time } from "../shared/types.ts";
 import type { Up } from "./home.ts";
 
@@ -165,23 +164,12 @@ Going to sleep ends this conversation: next time, you only have what you wrote d
     ].filter(Boolean).join("\n\n") + "\n";
 }
 
-const BEFORE = 24_000;   // characters of what was said in a chat, for a program that wasn't there
-
-/** What a chat is told, on top of what its program knows anyway. Short, because every chat pays for it. before: what was said in
- *  it, when that was to another program, or to a session that's gone. */
-export function chatting(before: Line[], guide: string, offers = false): string {
-    const said: string[] = [];
-    let left = BEFORE;
-    for (const l of inOrder(before).filter((x) => x.from === "you" || x.from === "it").reverse()) {
-        const one = `<message from="${l.from === "you" ? "the user" : "you"}">\n${withFiles(l.text, l.files)}\n</message>`;
-        if ((left -= one.length) < 0) break;
-        said.unshift(one);
-    }
+/** What a chat is told, on top of what its program knows anyway. Short, because every chat pays for it. */
+export function chatting(guide: string, offers = false): string {
     return [
         `You're in a chat in Agorable, a desktop app where AI assistants live. The user reads what you write in its window, not in this terminal: simple Markdown is fine, and any full path you write can be opened there. To show a picture that's on this computer, write it as an image with its full path. If you need to ask something, ask it at the end of your answer.`,
         `What the user can do in Agorable's window, they can ask you to do for them, with the tools of the "agorable" server: have something done every morning at eight, an assistant of their own (it has a role, a personality and a memory that lasts, and this chat has none), a room where several of those talk, another setting, another title for this chat. look_up says what there is. So do it, and don't tell them where to click. What matters is shown to them first, as a question with a button. A note from Agorable, between two lines with the same code, tells you what they said. Agorable can also be given more: a page of the user's own, another look, a new mascot. For that, read ${guide} first.`,
         offers ? `Nothing that's said here is known on another day. When the user has told you things that they'd have to tell all over again the next time (who's allergic to what, how their project works, how they like it), call offer_to_stay once you've answered: it offers them an assistant that remembers. Not in your first answer, and never when it's over once it's answered.` : "",
-        said.length ? `# What was said before\n\nThis conversation has been going on for a while, and you weren't there. This is how it went. Go on from there as if you had been.\n\n${said.join("\n\n")}` : "",
     ].filter(Boolean).join("\n\n") + "\n";
 }
 

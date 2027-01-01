@@ -27,7 +27,7 @@ test("what its hooks tell", () => {
         return give ? { ...r, given: give(["one", "two"]) } : r;
     });
     assert.deepEqual(told.map((r) => r.is), ["read", "tool", "tool-over", "goes-on", "tool", "tool-over", "tool", "tool-over", "tool", "tool-over", "done", "tool", "tool-over"]);
-    assert.deepEqual(told[0], { is: "read", text: "Do these one after the other, each with one tool, and carry " });
+    assert.deepEqual(told[0], { is: "read", text: "Do these one after the other, each with one tool, and carry ", given: { injectSteps: [{ userMessage: "one" }, { userMessage: "two" }] } });
     assert.deepEqual(told[1], { is: "tool", id: "call_16245028237961032435", what: "Writing in cake.txt", asks: { what: "Write a file", detail: "D:\\cake\\cake.txt", change: { before: "", after: "yes" } } });
     assert.deepEqual(told[3], { is: "goes-on", given: { injectSteps: [{ userMessage: "one" }, { userMessage: "two" }] } });
     assert.deepEqual((told[4] as { asks: unknown }).asks, { what: "Change a file", detail: "D:\\cake\\notes.txt", change: { before: "Friday", after: "Monday" } });

@@ -87,6 +87,11 @@ export type Seen = Pick<Ask, "what" | "detail" | "change">;
  *  All of that ends with the program. keeps: it comes back with the session, by itself. */
 export interface Behind { id: string; what: string; keeps?: boolean }
 
+/** One thing that happened in a conversation. user: they said that. other: somebody else did, or something. it: it wrote that. sums: all
+ *  that came before, as its program has summed that up. did: it used a tool, or (without a name for that) did something else. ours: that
+ *  tool is Agorable's. gave: what came back. Null: nothing did. told: that was on another program still, and was told to this one. */
+export type Past = ({ is: "user" | "other" | "it" | "sums"; text: string } | { is: "did"; tool: string; ours?: true; with: unknown; gave: string | null }) & { told?: true };
+
 /** Where a program can be written to while it runs, and what it takes to be let in there. */
 export interface Inbox { at: string; token: string }
 /** What a program tells, in Agorable's words. answer: what this hook is answered, whatever happens. give: its answer can carry
@@ -95,7 +100,8 @@ export type Report = Told & { answer?: unknown; give?(texts: string[]): unknown 
 type Told =
     /** inbox: where others can write to it while it runs (see Harness.push). */
     | { is: "ready"; inbox?: Inbox | null }
-    /** It got something: the text as the model has it. refuse: what this hook is answered for its model not to get that. */
+    /** It got something: the text as the model has it. refuse: what this hook is answered for its model not to get that. (give: that's
+     *  only for what happened before. See Harness.takes) */
     | { is: "read"; text: string; refuse?: unknown }
     /** It asks its model for something more, in the same turn: whatever it looked like, that isn't over. And whatever it wanted to do
      *  before that is decided. */
@@ -238,6 +244,12 @@ export interface Harness {
     /** Where it keeps what it has learned by itself about a folder, in plain files, and which folder that really is about: it may
      *  be a larger one. env: what it's started with. Null: nothing. */
     knows?(folder: string, env: Record<string, string>): { dir: string; about: string } | null;
+    /** What happened in one of its conversations, as it has written that down itself: since it was summed up the last time, when that can
+     *  be read, or else from the beginning. at: where it was started, and with what. Null: there's nothing of it. */
+    past?(talk: string, at: Place): Promise<Past[] | null>;
+    /** How many bytes one message may have there: what's longer is cut, and its model never sees all of it. parts: what happened before
+     *  (see handover.ts) goes along with the answer to the hook that says what it has read, in as many of those as it takes. */
+    takes?: { most: number; parts?: true };
     /** For one task and nothing else: it's given on its standard input, and the program ends once it's done. read: what it
      *  answered, out of all that it printed. plain: it only has that to read and to answer, and nothing that it could do. */
     once(o: Task): Once;

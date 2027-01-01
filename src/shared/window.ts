@@ -19,6 +19,7 @@ export const WINDOW: Record<string, Way> = {
     hatch: { by: "hatch", tells: true },
     movesIn: { by: "hatch", tells: true },
     change: { by: "change" },
+    handover: { by: "change", tells: true },
     letGo: { by: "remove" },
     memory: { only: "It reads and writes its memory by itself.", tells: true },
     leaves: { only: "It reads and writes its memory by itself, and can be asked what's in there.", tells: true },

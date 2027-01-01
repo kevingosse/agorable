@@ -45,13 +45,19 @@ import { partOf, PARTS } from "../shared/parts.ts";
 import { reads } from "../shared/scene.ts";
 import type { Assistant, Chat, HarnessInfo, Out, RoomInfo, Settings } from "../shared/types.ts";
 import { isSlug, note, read, readJson, write, writeJson } from "./files.ts";
+import type { From } from "./handover.ts";
 
 /** Something that somebody wrote to one assistant, in private. */
 export interface Mail { id: string; at: number; from: string; name: string; text: string; files?: string[]; /** It was woken up for that. */ wake?: boolean }
 
-/** Somebody who's awake, and in which session, to go on with that another time. */
+/** Somebody who's awake, and in which session, to go on with that another time. on: the program that understands that one. (Until 0.8, that
+ *  wasn't said: it's the one on the card.) cwd: where it was started. from: where the conversation was before that, as long as nobody has
+ *  read there what happened in it. */
 export interface Up {
+    on?: string;
     talk: string | null;
+    cwd?: string;
+    from?: From;
     /** Where its program had its settings then: that session is only there. Null: where it always does. (Until 0.3, that wasn't said) */
     config?: string | null;
     busy: boolean;
@@ -65,8 +71,8 @@ export interface Up {
     left?: { text: string; id: string }[];
 }
 
-/** What's kept of a chat, besides what's shown. talk: the program's own name for that session, to go on with it. left: as above. */
-export type KeptChat = Chat & { talk: string | null; left?: { text: string; id: string }[] };
+/** What's kept of a chat, besides what's shown. talk: the program's own name for that session, to go on with it. from, left: as above. */
+export type KeptChat = Chat & { talk: string | null; from?: From; left?: { text: string; id: string }[] };
 
 type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "times" | "options" | "env">;
 /** What's in both. */
@@ -97,6 +103,8 @@ export class Home {
     talkOf(id: string): string { return path.join(this.folderOf(id), "talk.jsonl"); }
     roomOf(id: string): string { return path.join(this.root, "rooms", id); }
     chatOf(id: string): string { return path.join(this.root, "chats", id); }
+    /** All that happened in somebody's conversation while that was on another program, for the one that goes on with it. */
+    beforeOf(where: string): string { return path.join(where.startsWith("chat:") ? this.chatOf(where.slice(5)) : this.folderOf(where), "before.txt"); }
     get between(): string { return path.join(this.root, "between.jsonl"); }
     get scratch(): string { return path.join(this.root, "scratch"); }
 

@@ -41,7 +41,8 @@
 // With PRETEND_SLOW, its box doesn't listen to Enter for that many ms: what's typed stays in there.
 // With PRETEND_QUESTION, it has one before it starts, too. A session can be resumed if there was one with that name.
 //
-// What it got goes to the file PRETEND_JOURNAL, so that a test can look at it.
+// What it got goes to the file PRETEND_JOURNAL, so that a test can look at it. Its conversation is written down as well, where the real
+// one would do that.
 
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -49,7 +50,7 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { isSigned, model, signedIn, signsIn } from "./pretending.mjs";
+import { isSigned, model, news, signedIn, signsIn } from "./pretending.mjs";
 
 const args = process.argv.slice(2), option = (n) => args[args.indexOf(n) + 1];
 if (args.includes("--version")) { console.log(`${process.env.PRETEND_VERSION ?? process.env.PRETEND_IS ?? "9.9.9"} (Claude Code)`); process.exit(0); }
@@ -114,6 +115,12 @@ const print = (s) => process.stdout.write(`${s.replaceAll("\n", "\r\n")}\r\n`);
 
 /** What it writes down, and what it says about how full its context is (see !context). */
 const transcript = `${process.env.PRETEND_JOURNAL}.${session}.jsonl`;
+/** Its conversation, as the real one writes that down, where it keeps them all. */
+const kept = path.join(config ?? path.join(os.homedir(), ".claude"), "projects", process.cwd().replace(/[^A-Za-z0-9]/g, "-"), `${session}.jsonl`);
+function notes(type, content, more = {}) {
+    fs.mkdirSync(path.dirname(kept), { recursive: true });
+    fs.appendFileSync(kept, `${JSON.stringify({ isSidechain: false, type, message: { role: type, content }, uuid: randomUUID(), timestamp: new Date().toISOString(), cwd: process.cwd(), sessionId: session, version: "2.1.358", ...more })}\n`);
+}
 
 // ---------- hooks ----------
 async function hook(event, body = {}, signal) {
@@ -204,11 +211,13 @@ async function mcp(name, input) {
     const r = await fetch(server.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: known(server.headers.Authorization) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: input } }) });
     const { result } = await r.json();
     journal({ tool: name, input, failed: !!result.isError, text: result.content[0].text });
+    return result.content[0].text;
 }
 async function tool(name, input, act) {
     const id = randomUUID();
+    notes("assistant", [{ type: "tool_use", id, name, input }]);
     await hook("PreToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
-    await act();
+    notes("user", [{ type: "tool_result", tool_use_id: id, content: await act() ?? "" }]);
     await hook("PostToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
     await over(id, name, input);
 }
@@ -221,6 +230,7 @@ async function writes(text, { whole = true, on = false } = {}) {
     const message = randomUUID(), pieces = text.match(/[^\n]*\n|[^\n]+$/g) ?? [""], tell = (i) => hook("MessageDisplay", { turn_id: "1", message_id: message, index: i, final: whole && i === pieces.length - 1, delta: pieces[i] });
     for (let i = 0; i < pieces.length - 1; i++) await tell(i);
     if (on) end = () => tell(pieces.length - 1); else await tell(pieces.length - 1);
+    notes("assistant", [{ type: "text", text }]);
     print(text);
 }
 const left = [], timers = [];
@@ -239,17 +249,18 @@ async function run() {
             continue;
         }
         read++;
+        notes("user", text, { origin: { kind: "human" } });
         journal({ got: text });
         print(`> ${text}`);
         if (!signed) { turn = null; print("Not logged in · run /login"); await hook("StopFailure", { error: "authentication_failed" }); if (queue.length) void run(); return; }
-        const all = text.split("\n").map((line) => /^!(\w+) ?(.*)$/.exec(line.trim()) ?? []);
+        const all = news(text).split("\n").map((line) => /^!(\w+) ?(.*)$/.exec(line.trim()) ?? []);
         for (const [i, [, order, rest = ""]] of all.entries()) {
             if (!order || turn.stop) continue;
             const [a, b, ...more] = rest.split(" ");
-            if (order === "say") await tool("mcp__agorable__say", {}, () => mcp("say", { text: rest }));
+            if (order === "say") await tool("mcp__agorable__say", { text: rest }, () => mcp("say", { text: rest }));
             if (order === "post") await tool("mcp__agorable__post", {}, () => mcp("post", { room: a, last_seen: Number(b), text: more.join(" ") }));
             if (order === "tool") await tool(`mcp__agorable__${a}`, {}, () => mcp(a, JSON.parse([b, ...more].join(" ") || "{}")));
-            if (order === "sh") await tool("Bash", { command: rest }, async () => { const r = spawnSync(rest, { shell: true, encoding: "utf8" }); journal({ sh: rest, code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }); });
+            if (order === "sh") await tool("Bash", { command: rest }, async () => { const r = spawnSync(rest, { shell: true, encoding: "utf8" }); journal({ sh: rest, code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }); return r.stdout.trim(); });
             if (order === "text") await writes(last = rest.replaceAll("\\n", "\n"), { on: TOOLS.includes(all[i + 1]?.[1]) });
             if (order === "half") { await writes(`${rest.replaceAll("\\n", "\n")}\n`, { whole: false }); while (!turn.stop) await wait(30); }
             if (order === "model") { now = runsOn(a); await hook("PostModelSwitch", { to_model: now.model, source: "picker" }); }
@@ -306,7 +317,7 @@ async function run() {
             }
             if (order === "fail") { turn = null; await hook("StopFailure", { error: a }); return; }
         }
-        if (chat && !last && !turn.stop) await writes(last = `You said: ${text}`);
+        if (chat && !last && !turn.stop) await writes(last = `You said: ${news(text)}`);
     }
     await told;
     const stopped = turn.stop;

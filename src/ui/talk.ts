@@ -22,6 +22,7 @@ import { runChips } from "./chips.ts";
 import { programOf, starter } from "./runs.ts";
 import { ask, awake, chatAt, lines, members, nameOf, on, people, roomAt, saying, sources, unread } from "./state.ts";
 import type { Asked, Person } from "./state.ts";
+import { picks } from "./switching.ts";
 import { query } from "../shared/find.ts";
 import { uncoded } from "../shared/md.ts";
 import { MARK, pictures } from "../shared/pictures.ts";
@@ -450,7 +451,7 @@ export class Talk {
         if (c) { const all = this.lines.querySelectorAll(".msg.it:not(.going)"); all.forEach((el, i) => el.classList.toggle("last", i === all.length - 1)); }
         redraws(this.el, () => {
             const who = this.person;
-            if (this.runs) fill(this.runs, ...(c ? runChips(c, (x) => ask.changeChat(c.id, x), { live: c.live }) : who ? runChips(who, (x) => ask.change(who.id, x), { live: who.live, follows: true }) : []));
+            if (this.runs) fill(this.runs, ...(c ? runChips(c, picks(this.id), { live: c.live }) : who ? runChips(who, picks(this.id), { live: who.live, follows: true }) : []));
             fill(this.words, room ? this.inRoom(room) : p ? this.alone(p) : null);
         });
         this.cuts();

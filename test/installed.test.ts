@@ -212,7 +212,7 @@ test("once it's removed, it's deleted, and its settings are where they can still
         assert.deepEqual([runs(pid), its(t, "claude").version, its(t, "claude").own, its(t, "claude").used, json(path.join(t.home, "installed.json"))], [false, null, false, false, {}]);
         const [gone] = there(path.join(t.home, "gone"));
         assert.match(gone!, /^claude-\d+$/);
-        assert.deepEqual(there(path.join(t.home, "gone", gone!)), [".claude.json", "settings.json"]);
+        assert.deepEqual(there(path.join(t.home, "gone", gone!)), [".claude.json", "projects", "settings.json"]);
         await t.a.addProvider("claude");
         assert.deepEqual([its(t, "claude").version, there(at(t, "settings", "claude"))], ["1.0.0", [".claude.json"]]);
         t.a.write(boo, "!say Here I am.");

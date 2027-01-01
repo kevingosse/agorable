@@ -35,7 +35,7 @@ if (option("--output-format") === "json") {
 if (!args.includes("--headless") || !args.includes("--stdio")) { journal({ terminal: args }); process.exit(1); }
 if (args.some((a) => /^--(allow|deny|available|excluded|model|add-dir|agent|yolo)/.test(a))) journal({ ignored: args });
 
-const MODELS = [{ id: "auto", name: "Auto", policy: null }, { id: "gpt-6-luna", name: "GPT-6 Luna", policy: { state: "enabled" }, supportedReasoningEfforts: ["low", "medium", "high"], defaultReasoningEffort: "medium" }, { id: "not-for-you", name: "Not for you", policy: { state: "disabled" } }];
+const MODELS = [{ id: "auto", name: "Auto", policy: null }, { id: "gpt-6-luna", name: "GPT-6 Luna", policy: { state: "enabled" }, supportedReasoningEfforts: ["low", "medium", "high"], defaultReasoningEffort: "medium", capabilities: { limits: { max_prompt_tokens: 12_000, max_context_window_tokens: 16_000 } } }, { id: "not-for-you", name: "Not for you", policy: { state: "disabled" } }];
 const COMMANDS = [...["compact", "context", "plan", "review", "rubber-duck"].map((name) => ({ name, kind: "builtin" })), { name: "model", aliases: ["models"], kind: "builtin" }, { name: "allow-all", aliases: ["yolo"], kind: "builtin" }, { name: "bake", kind: "skill" }];
 const send = (m) => { const b = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...m })); process.stdout.write(Buffer.concat([Buffer.from(`Content-Length: ${b.length}\r\n\r\n`), b])); };
 /** What it has asked: hooks, by their numbers, and about what it wants to do. */

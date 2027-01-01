@@ -181,9 +181,9 @@ test("after a restart it's still there, and is told what was said if its session
     u.a.write(where, "two");
     await until(() => u.lines(where).at(-1)?.text === "You said: two");
     assert.deepEqual(u.lines(where).map((l) => l.from), ["you", "it", "you", "it"]);
-    const told = starts(u).at(-1)!.instructions!;
-    assert.match(told, /<message from="the user">\none\n<\/message>\n\n<message from="you">\nYou said: one\n<\/message>/);
-    assert.doesNotMatch(told, /\ntwo\n/, "what's new isn't part of it");
+    const told = u.entries("One").findLast((e) => e.got)!.got!, [before, now] = told.split(/\n--- End of the message \([0-9a-f]{8}\) ---\n/);
+    assert.match(before!, /--- What happened before, from Agorable[^\n]+\nYour program couldn't go on with this conversation[^\n]+\n\n\[([0-9a-f]{8})\] The user:\none\n\[\1\] You:\nYou said: one$/);
+    assert.equal(now!.replace(/<[^>]+>/g, "").trim(), "two", "what's new isn't part of it");
 });
 
 test("closed in the middle of an answer, it goes on with it", async () => {

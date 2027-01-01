@@ -25,7 +25,8 @@ import { inOrder } from "../shared/runs.ts";
 import type { Model, Permissions } from "../shared/types.ts";
 import { decided, HELLO, notThere, questions, Refused, served, Wire } from "./acp.ts";
 import type { Around, Ears, Message } from "./acp.ts";
-import type { Behind, Harness, Joined, Link, Place, Report, Seen, Start } from "./harness.ts";
+import { linesOf, Story } from "./handover.ts";
+import type { Behind, Harness, Joined, Link, Past, Place, Report, Seen, Start } from "./harness.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
 import { all, around, asking, behind, besides, changing, cleanEnv, doing, isFree, isOrIn, leadsOut, locate, mayHold, meant, names, obj, piped, printed, setupIn, short, signsIn, spoken, str, strays, there, WINDOWS, withEnv } from "./running.ts";
@@ -598,6 +599,27 @@ function said(options: string[], { cwd, env }: Place): Said {
     return is;
 }
 
+const homeOf = (env: NodeJS.ProcessEnv): string => env.COPILOT_HOME || process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
+/** What happened in one of its conversations, since it was summed up the last time. */
+async function past(talk: string, { env }: Place): Promise<Past[] | null> {
+    const file = path.join(homeOf(env), "session-state", talk, "events.jsonl"), story = new Story();
+    if (!fs.existsSync(file)) return null;
+    for (const { type, data, agentId } of await linesOf(file, { from: `"type":"session.compaction_complete"`, is: (e) => e.type === "session.compaction_complete" && obj(e.data).success === true })) {
+        const d = obj(data);
+        // (what a helper does isn't its own doing)
+        if (agentId) continue;
+        switch (type) {
+            case "session.compaction_complete": if (d.success) story.sums(str(d.summaryContent)); break;
+            case "user.message": story.says(d.source && d.source !== "user" ? "other" : "user", str(d.content)); break;
+            case "system.notification": story.says("other", str(d.content)); break;
+            case "assistant.message": story.says("it", str(d.content)); break;
+            case "tool.execution_start": story.did(str(d.toolCallId), d.mcpServerName ? `${str(d.mcpServerName)}: ${str(d.mcpToolName)}` : str(d.toolName), d.arguments); break;
+            case "tool.execution_complete": story.gave(str(d.toolCallId), str(obj(d.result).content) || str(obj(d.error).message)); break;
+        }
+    }
+    return story.all;
+}
+
 export const copilot: Harness = {
     info: { id: "copilot", name: "GitHub Copilot", program: NAME, plan: "Your Copilot plan", site: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli", config: "COPILOT_HOME", models: [{ id: "auto", name: "Auto" }], usual: null },
 
@@ -612,18 +634,19 @@ export const copilot: Harness = {
         const is = await learns(["auth.getStatus", "models.list", "user.settings.get"], at), who = is["auth.getStatus"]?.isAuthenticated, signed = typeof who === "boolean" ? who : null;
         // (what it has is only known when somebody's signed in)
         if (!is["models.list"]) return { models: [], usual: null, signed };
-        const all = (is["models.list"].models ?? []) as { id: string; name: string; policy?: { state?: string } | null; supportedReasoningEfforts?: string[]; defaultReasoningEffort?: string }[];
+        const all = (is["models.list"].models ?? []) as { id: string; name: string; policy?: { state?: string } | null; supportedReasoningEfforts?: string[]; defaultReasoningEffort?: string; capabilities?: { limits?: { max_prompt_tokens?: number; max_context_window_tokens?: number } } }[];
         const set = (is["user.settings.get"]?.settings ?? {}) as Record<string, { value?: unknown } | undefined>, mine = str(set.model?.value), level = str(set.effortLevel?.value) || null;
-        const models = all.filter((m) => m.id && (m.policy?.state ?? "enabled") === "enabled").map(({ id, name, supportedReasoningEfforts: can, defaultReasoningEffort: its }): Model => {
-            const efforts = inOrder(can ?? []), effort = level && efforts.includes(level) ? level : its;
-            return { id, name: name || id, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}) };
+        const models = all.filter((m) => m.id && (m.policy?.state ?? "enabled") === "enabled").map(({ id, name, supportedReasoningEfforts: can, defaultReasoningEffort: its, capabilities }): Model => {
+            const efforts = inOrder(can ?? []), effort = level && efforts.includes(level) ? level : its, room = capabilities?.limits?.max_prompt_tokens ?? capabilities?.limits?.max_context_window_tokens;
+            return { id, name: name || id, ...(efforts.length ? { efforts, ...(effort ? { effort } : {}) } : {}), ...(room ? { room } : {}) };
         });
         // (one that's chosen there may not be offered any more)
         if (mine && models.length && !models.some((m) => m.id === mine)) models.push({ id: mine, name: all.find((m) => m.id === mine)?.name || mine });
         return { models: models.length ? models : this.info.models, usual: mine ? { model: mine, effort: level } : null, signed };
     },
     ways: async (at) => ({ all: [signsIn(there(program, NAME), ["login"], at)] }),
-    settles: ({ cwd, env }) => [path.join(env.COPILOT_HOME || process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot"), "settings.json"), ...["settings.local.json", "settings.json"].map((f) => path.join(cwd, ".github", "copilot", f))],
+    past,
+    settles: ({ cwd, env }) => [path.join(homeOf(env), "settings.json"), ...["settings.local.json", "settings.json"].map((f) => path.join(cwd, ".github", "copilot", f))],
 
     asks: ["responses", "chat/completions"],
     launch(s) {

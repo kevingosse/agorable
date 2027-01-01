@@ -9,14 +9,16 @@
 // nor in the user's settings. Its hooks tell most of what it does. They don't tell that it's there, what it asks about, that it
 // was stopped, nor what it wrote: that's on its screen, or in the transcript that it keeps.
 
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { inOrder, isEffort, modelIn } from "../shared/runs.ts";
 import type { Model, Permissions } from "../shared/types.ts";
-import type { Harness, Report } from "./harness.ts";
+import type { Harness, Past, Report } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
+import { linesOf, Story } from "./handover.ts";
 import { TOOLS } from "./tools.ts";
-import { A_DAY, around, asking, besides, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, printed, settingsIn, setupIn, short, signsIn, str, there, versionOf, withEnv } from "./running.ts";
+import { A_DAY, all, around, asking, besides, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, obj, printed, settingsIn, setupIn, short, signsIn, str, there, versionOf, withEnv } from "./running.ts";
 import type { Act } from "./running.ts";
 
 const NAME = "Antigravity CLI";
@@ -83,6 +85,35 @@ const OURS = new Set(["--settings", "--conversation", "--continue", "-c", "--pri
 const STRENGTH = /-(none|minimal|low|medium|high|xhigh|max)$/;
 const asked = (model: string, effort: string | null = null): string[] => [...(model === "default" ? [] : ["--model", effort ? model.replace(STRENGTH, `-${effort}`) : model]), ...(model === "default" && effort ? ["--effort", effort] : [])];
 
+const asSaid = (text: string): string => /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(text)?.[1] ?? text;
+/** What happened in one of its conversations, since it was summed up the last time. */
+async function past(talk: string): Promise<Past[] | null> {
+    const file = path.join(path.dirname(settingsOf()), "brain", talk, ".system_generated", "logs", "transcript_full.jsonl"), story = new Story();
+    if (!fs.existsSync(file)) return null;
+    // (what a tool gave back comes after all that it does at once, in the same order)
+    let open: string[] = [], n = 0;
+    for (const d of await linesOf(file, { from: `"type":"CHECKPOINT"`, is: (d) => d.type === "CHECKPOINT" })) {
+        const text = str(d.content);
+        switch (d.type) {
+            case "CHECKPOINT": story.sums(text.replace(/^# Resuming from a compaction\n[\s\S]*?progress summary below:\s*/, "")); break;
+            case "USER_INPUT": open = []; story.says(d.source === "USER_EXPLICIT" ? "user" : "other", asSaid(text)); break;
+            case "SYSTEM_MESSAGE": story.says("other", /<SYSTEM_MESSAGE>\n?([\s\S]*?)\n?<\/SYSTEM_MESSAGE>/.exec(text)?.[1] ?? text); break;
+            case "PLANNER_RESPONSE":
+                story.says("it", text);
+                open = all(d.tool_calls).map((c) => {
+                    const id = String(n++), its = Object.fromEntries(Object.entries(obj(c.args)).filter(([k]) => k !== "toolSummary" && k !== "toolAction").map(([k, v]) => [k, unquoted(v)]));
+                    if (c.name === "call_mcp_tool") story.did(id, `${str(its.ServerName)}: ${str(its.ToolName)}`, its.Arguments); else story.did(id, str(c.name), its);
+                    return id;
+                });
+                break;
+            case "GENERIC": story.gave(open.shift() ?? "", text.replace(/^(?:(?:Created|Completed) At: .*(?:\n|$))+/, "")); break;
+        }
+    }
+    return story.all;
+}
+/** (A text that it gives a tool is written down as it would be in a program: with quotes, and signs in front of some) */
+function unquoted(v: unknown): unknown { try { return typeof v === "string" ? JSON.parse(v) as unknown : v; } catch { return v; } }
+
 export const antigravity: Harness = {
     info: { id: "antigravity", name: "Google AI", program: NAME, plan: "Your Google AI plan", site: "https://antigravity.google/docs/install?tab=cli", config: null, models: [], usual: null },
 
@@ -109,6 +140,9 @@ export const antigravity: Harness = {
     },
     ways: async (at) => ({ all: [signsIn(there(program, NAME), ["login"], at)] }),
     settles: () => [settingsOf()],
+    past,
+    // (it cuts off the rest, and says so to nobody but its model)
+    takes: { most: 185_000, parts: true },
     runs: (body) => { const model = str(body.modelName); return model ? { model, effort: STRENGTH.exec(model)?.[1] ?? null } : null; },
 
     launch({ model, effort, chat, permissions, options, env, reads, guarded, hidden, own, cwd, trusted, run, bin, resume, instructions, url, key }) {
@@ -180,7 +214,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
             // (every time it asks its model for something. The first one is the beginning of a turn)
             case "PreInvocation":
                 if (helper) return { is: "nothing" };
-                return body.invocationNum ? { is: "goes-on", give: (texts) => ({ injectSteps: texts.map((t) => ({ userMessage: t })) }) } : { is: "read", text: str(body.lastUserInput) };
+                return { ...(body.invocationNum ? { is: "goes-on" } : { is: "read", text: str(body.lastUserInput) }), give: (texts) => ({ injectSteps: texts.map((t) => ({ userMessage: t })) }) };
             case "PreToolUse": {
                 // (it asks its questions in its own words, where the user is)
                 if (call.name === "ask_question") return { is: "nothing", answer: { decision: "deny", reason: "Nobody sees that here. Ask it in your own words, the way you answer, and end your turn." } };
@@ -205,7 +239,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
         at: (body) => (body.rootConversationId && body.rootConversationId !== body.conversationId ? null : str(body.transcriptPath) || null),
         means(line) {
             const text = str(line.content);
-            if (line.type === "USER_INPUT") return [{ is: "read", text: /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(text)?.[1] ?? text }];
+            if (line.type === "USER_INPUT") return [{ is: "read", text: asSaid(text) }];
             // (one line for each thing it has written, once it's all there. With a tool, it goes on after that. What it was at when it
             // was stopped says so, whether that was something to write or a tool)
             return [...(line.type === "PLANNER_RESPONSE" && (text.trim() || !Array.isArray(line.tool_calls)) ? [{ is: "writes" as const, id: `${str(line.created_at)}:${String(line.step_index)}`, text, ...(Array.isArray(line.tool_calls) && line.tool_calls.length ? { more: true } : {}) }] : []), ...(line.status === "CANCELED" ? [{ is: "stopped" as const }] : [])];

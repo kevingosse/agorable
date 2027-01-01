@@ -460,7 +460,7 @@ a.on("stop", async () => { await new Promise((r) => setTimeout(r, 700)); await a
         const where = chatKey(t.a.begins("!sh agorable offer tides"));
         const r = await until(() => t.entries("chat").find((e) => e.sh));
         assert.equal(r.code, 0, r.err);
-        assert.match(chatting([], "D:/there/GUIDE.md"), /read D:\/there\/GUIDE\.md first/);
+        assert.match(chatting("D:/there/GUIDE.md"), /read D:\/there\/GUIDE\.md first/);
         assert.ok(fs.existsSync(path.join(t.home, "extensions", "GUIDE.md")));
         assert.equal(t.lines(where).findLast((l) => l.offer)!.offer, "tides");
         assert.equal(is(t, "tides")!.by, where);

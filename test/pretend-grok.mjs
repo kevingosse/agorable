@@ -28,7 +28,7 @@ if (args[0] === "login") await signsIn("Grok");
 const EFFORTS = ["high", "medium", "low"], MODELS = { "grok-4.7": ["Grok 4.7", "high"], "grok-4.7-build-fast": ["Grok 4.7 Build Fast", null], "grok-4.6": ["Grok 4.6", "medium"] };
 if (args[0] === "models") {
     // (what each of them can do is only in a file of its own)
-    const info = ([name, effort]) => ({ name, ...(effort ? { reasoning_effort: effort, reasoning_efforts: EFFORTS.map((value) => ({ id: value, value, label: value })) } : {}) });
+    const info = ([name, effort]) => ({ name, context_window: 256_000, ...(effort ? { reasoning_effort: effort, reasoning_efforts: EFFORTS.map((value) => ({ id: value, value, label: value })) } : {}) });
     if (process.env.GROK_HOME) { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(path.join(home, "models_cache.json"), JSON.stringify({ models: Object.fromEntries(["grok-4.7", "grok-4.6"].map((id) => [id, { info: info(MODELS[id]) }])) })); }
     console.log(isSigned() ? "You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.7-build-fast\n  - grok-4.6" : "You are not authenticated.\n\nDefault model: grok-4.6\n\nAvailable models:\n  * grok-4.6 (default)");
     process.exit(0);

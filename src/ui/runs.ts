@@ -34,7 +34,7 @@ export function without(id: string): string {
 /** What something new runs on, when nobody says. Null: there's nothing to run on. */
 export function usual(): Run | null { const on = usualOf(harnesses, sources, settings); return on && { ...on, permissions: null }; }
 /** Keeps that for the next one. (How much it asks is only for this one: the settings have that for all) */
-export const keepUsual = ({ harness, model, effort }: Run): void => ask.set({ chatsOn: harness, chatsModel: model, chatsEffort: effort });
+export const keepUsual = ({ harness, model, effort }: Pick<Run, "harness" | "model" | "effort">): void => ask.set({ chatsOn: harness, chatsModel: model, chatsEffort: effort });
 
 /** One of the icons, where there would be the picture of a program. */
 export const sign = (pic: Icon, size = 18): Element => h("i.program-mark.none", { style: { width: `${size}px`, height: `${size}px` } }, icon(pic, size));

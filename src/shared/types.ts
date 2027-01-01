@@ -237,6 +237,11 @@ export interface Live {
     permissions: Permissions;
 }
 
+/** What goes along when somebody gets another program in the middle of a conversation: that one only knows what it's told. tokens: about how
+ *  much of what its model can keep in mind that takes. left: some of it isn't in there, as that would be too much. behind: what goes on in the
+ *  background, and ends with the other program. busy: it's in the middle of something, and ends that first. */
+export interface Handover { tokens: number; left: boolean; behind: string[]; busy: boolean }
+
 /** A model that a program has. */
 export interface Model {
     id: string;
@@ -251,6 +256,8 @@ export interface Model {
     also?: Record<string, string | null>;
     /** As for a whole program (see below): nobody judges what this one does. */
     judges?: false;
+    /** How much of a conversation it can keep in mind, in tokens, when its program says so. */
+    room?: number;
 }
 
 export interface HarnessInfo {

@@ -117,6 +117,8 @@ around it. Then what it's for in the first place. One commit for each piece, and
   - With these, "Auto" is the same as "Accept edits": there's nobody who could judge what looks risky. (An 8B was tried: it took over two minutes, and then nothing was allowed)
   - Agorable adds copies with more room to Ollama, called `agorable/…`. They take no space, and those that it doesn't need any more are deleted
   - Anthropic doesn't support Claude Code on other models than its own. Ollama and LM Studio both say how it's done
+- [x] Whoever gets another program in the middle of a conversation goes on with it: what was said and done there is told to the new one, without asking the old one for anything. How much that is, is shown before, and what gets lost. Tried with the real Claude Code, Codex, GitHub Copilot and Grok, one after the other, on a pretend model. With Antigravity only its own record was read for real, and how much one message may have there
+- [ ] A library of MCP servers, and which of them somebody has is up to the user. Those of the folder where somebody works come on top, whatever program they run on
 - [x] Any other program that speaks the Agent Client Protocol: an extension says what starts it and how it's made to ask, and nothing has to be written for it. Tried with a real one, GitHub Copilot CLI over that protocol, on a small model of this computer: assistants, a chat, a room, its questions at each of the four levels, stopping it, going on where it was, tasks. With Gemini CLI, only what it says while nobody's signed in. Goose, Kimi Code and the others are only known from their documentation
   - They have no terminal to look at, except to sign in. What comes while one of them works waits until it's done
   - They go on while Agorable is updated or restarted, and when it crashes, as those in a terminal do
@@ -171,6 +173,10 @@ Three reviews went over all of it: what a program or an assistant could do witho
   - What's said about files holds for the tools that write them. A command can write anywhere: that's why commands are asked about, or judged
   - A task (what an extension has done by an AI, with nobody there) can't ask. So it isn't allowed to do what it would have to ask about
   - An extension's program can do all that the user can, and a look (its style sheet) can change everything in the window, what an assistant asks included. Both are said before they're turned on, and that's always said without any look
+
+### 14. Everybody at a glance
+- [ ] What somebody has said, read in the list with the mouse on them, and ticked off there: nobody has to leave the conversation they're in for that
+- [ ] A view with everybody who's awake, and all that they say to the user, as it comes. It looks like a room, but nobody is in one: they don't know of it, and don't hear each other
 
 ## Animations
 

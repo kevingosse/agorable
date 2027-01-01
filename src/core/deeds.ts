@@ -11,7 +11,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { inWords } from "../shared/context.ts";
+import { inWords, switching } from "../shared/context.ts";
 import { bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
 import { keysOf, written } from "../shared/keys.ts";
 import { bare } from "../shared/names.ts";
@@ -135,7 +135,7 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
     always: { about: "whether it's awake all the time, from when Agorable starts. If not, it's awake when it's needed", much: true, as: yes, show: truth("always", "when needed") },
     first: { about: "what it has to do when it starts with nobody writing to it. Empty: nothing", much: true, as: words(4000) },
     folder: { about: "the folder it works on, as a full path. Empty: nothing in particular", much: true, as: folder },
-    harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => program(a, v) },
+    harness: { about: 'the program it runs on. The conversation is carried over to another one. With "new_conversation": true next to it, it starts a new one instead, and only has its memory', choices: ({ a }) => programs(a), as: (v, { a }) => program(a, v), show: (v: string, a) => a.nameOf(v) ?? v },
     model: { about: MODEL, choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => model(a, is.harness, v), show: (v: string, a, _, is) => usually(comes(a, { ...is, model: v, effort: null }).model, v !== "default") },
     effort: { about: EFFORT, choices: ({ a, is }) => strengths(a, is), as: (v, { a, is }) => strength(v, a, is), show: (v: string | null, a, _, is) => usually(comes(a, { ...is, effort: v }).effort, v !== null) },
     permissions: { about: "how much it asks before it does something. Empty: as in the settings. With a model that comes from somewhere else than its program's own plan, nobody can check what it does: auto is the same as edits then", much: true, choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: level },
@@ -183,7 +183,7 @@ function drawn(v: unknown, given: Args): string {
 const CHAT: Record<Exclude<keyof Chat, "id" | "named" | "shell" | "began" | "at" | "offer">, Field<Chat>> = {
     title: { about: "what it's called in the list", own: true, as: name(60) },
     pinned: { about: "whether it stays in the list. If not, it's there for the day, and can be looked for after that", free: true, as: yes, show: truth("always", "for the day") },
-    harness: { about: "the program it runs on", choices: ({ a }) => programs(a), as: (v, { a }) => program(a, v) },
+    harness: { about: "the program it runs on. The conversation is carried over to another one", choices: ({ a }) => programs(a), as: (v, { a }) => program(a, v), show: (v: string, a) => a.nameOf(v) ?? v },
     model: { about: MODEL, choices: ({ a, is }) => models(a, is.harness), as: (v, { a, is }) => model(a, is.harness, v), show: (v: string, a, _, is) => usually(comes(a, { ...is, model: v, effort: null }).model, v !== "default") },
     effort: { about: EFFORT, choices: ({ a, is }) => strengths(a, is), as: (v, { a, is }) => strength(v, a, is), show: (v: string | null, a, _, is) => usually(comes(a, { ...is, effort: v }).effort, v !== null) },
     permissions: { about: "how much it asks before it does something. Empty: as in the settings", much: true, choices: () => HOW_MUCH, as: (v) => (v === null || v === "" ? null : one(HOW_MUCH, v)), show: level },
@@ -404,22 +404,27 @@ export class Deeds {
         return { patch: patch as Partial<T>, before: rows.map((r) => r.before).join("\n"), after: rows.map((r) => r.after).join("\n"), rows, free };
     }
 
+    /** What another program is told of a conversation, for the user to know before they say yes. anew: nothing is. */
+    private async goesAlong(where: string, { harness, model = "default" }: Partial<Runs>, anew = false): Promise<string> {
+        const is = harness === undefined ? null : await this.a.handover(where, { harness, model });
+        return !is ? "" : anew ? "A new conversation will be started: this one won't be carried over." : switching(is).join("\n");
+    }
     private async change(me: string, args: Args): Promise<Deed | string> {
         const { a } = this, m = this.meant(me, args.what ?? "you"), to = args.to, SAME = "That's how it is already: nothing to change.";
         if (!to || typeof to !== "object" || Array.isArray(to)) throw new Error('Say in "to" what changes, and into what: {"name": "Pip"}. look_up has all there is.');
         if (m.kind === "assistant") {
-            const p = a.get(m.id), { out, ...given } = { ...to as Args }, own = p.id === me, o = this.patch(PLACE, this.isOut(p.id), out === undefined ? {} : { out }, own, "");
+            const p = a.get(m.id), { out, new_conversation: forgets, ...given } = { ...to as Args }, own = p.id === me, anew = forgets !== undefined && yes(forgets), o = this.patch(PLACE, this.isOut(p.id), out === undefined ? {} : { out }, own, "");
             // (another body comes in a colour of its own, when nobody says which)
             const coats = "species" in given ? coatsOf(a, given.species) : null;
             if (coats && !("coat" in given) && !coats.includes(p.coat)) given.coat = coats[0];
             able(a, given, p.harness);
             if ("harness" in given && !("model" in given) && given.harness !== p.harness) given.model = "default";
-            const c = this.patch(CARD, p, given, own, "A card", ["out"]), keys = Object.keys(c.patch), later = keys.filter((k) => LATER.includes(k)), after = [c.after, o.after].filter(Boolean).join("\n");
+            const c = this.patch(CARD, p, given, own, "A card", ["out", "new_conversation"]), keys = Object.keys(c.patch), later = keys.filter((k) => LATER.includes(k)), after = [c.after, o.after].filter(Boolean).join("\n");
             if (!after) return SAME;
             a.check({ ...p, ...c.patch });
             return {
-                what: keys.length ? `Change ${p.name}` : o.patch.out ? `Put ${p.name} on the desktop` : `Bring ${p.name} back to the window`, detail: "", ...(keys.length ? { change: { before: [c.before, o.before].filter(Boolean).join("\n"), after } } : {}), free: c.free,
-                act: () => { const up = a.live(p.id).status !== "asleep"; this.go(p.id, o.patch); if (keys.length) a.change(p.id, "env" in c.patch ? { ...c.patch, env: CARD.env.as((to as Args).env, { a, is: a.get(p.id) }) as Record<string, string> } : c.patch); if (c.patch.always && !up) a.wake(p.id); return `It's done: ${after.replaceAll("\n", "; ")}.${up && keys.some((k) => AGAIN.includes(k)) ? ` It counts once ${own ? "your" : "its"} turn is over.` : ""}${up && later.length ? ` ${own ? "You" : "It"} will notice from the next time ${own ? "you wake" : "it wakes"} up.` : ""}`; },
+                what: keys.length ? `Change ${p.name}` : o.patch.out ? `Put ${p.name} on the desktop` : `Bring ${p.name} back to the window`, detail: await this.goesAlong(p.id, c.patch, anew), ...(keys.length ? { change: { before: [c.before, o.before].filter(Boolean).join("\n"), after } } : {}), free: c.free,
+                act: () => { const up = a.live(p.id).status !== "asleep"; this.go(p.id, o.patch); if (keys.length) a.change(p.id, "env" in c.patch ? { ...c.patch, env: CARD.env.as((to as Args).env, { a, is: a.get(p.id) }) as Record<string, string> } : c.patch, { anew }); if (c.patch.always && !up) a.wake(p.id); return `It's done: ${after.replaceAll("\n", "; ")}.${up && keys.some((k) => AGAIN.includes(k)) ? ` It counts once ${own ? "your" : "its"} turn is over.` : ""}${up && later.length ? ` ${own ? "You" : "It"} will notice from the next time ${own ? "you wake" : "it wakes"} up.` : ""}`; },
             };
         }
         if (m.kind === "room") {
@@ -442,7 +447,7 @@ export class Deeds {
             const c = this.patch(CHAT, was, given, own, "A chat", ["out"]), keys = Object.keys(c.patch), after = [c.after, o.after].filter(Boolean).join("\n"), called = own ? "this chat" : `the chat “${was.title}”`;
             if (!after) return SAME;
             return {
-                what: keys.length ? `Change ${called}` : o.patch.out ? `Put ${called} on the desktop` : `Bring ${called} back to the window`, detail: "", ...(keys.length ? { change: { before: [c.before, o.before].filter(Boolean).join("\n"), after } } : {}), free: c.free,
+                what: keys.length ? `Change ${called}` : o.patch.out ? `Put ${called} on the desktop` : `Bring ${called} back to the window`, detail: await this.goesAlong(`chat:${was.id}`, c.patch), ...(keys.length ? { change: { before: [c.before, o.before].filter(Boolean).join("\n"), after } } : {}), free: c.free,
                 act: () => { this.go(`chat:${was.id}`, o.patch); if (keys.length) a.changeChat(was.id, c.patch); return `It's done: ${after.replaceAll("\n", "; ")}.`; },
             };
         }

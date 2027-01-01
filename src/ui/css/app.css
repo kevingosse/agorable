@@ -433,6 +433,9 @@ textarea::placeholder, input::placeholder { color: var(--t3); opacity: 1; }
 .sheet-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .cancels.here-it-is { animation: here-it-is .5s ease-out; } @keyframes here-it-is { 30%, 70% { box-shadow: 0 0 0 3px var(--a-line); } }
 .sheet-foot code { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switching p { margin: 0; overflow-wrap: anywhere; } .switching p + p { margin-top: 7px; } .switching b { white-space: nowrap; }
+.decides .sheet-foot, .switches footer { display: grid; justify-content: stretch; gap: 7px; margin-top: 16px; }
+.menu.switches { width: 310px; padding: 14px; } .switches h2 { font-size: 15px; margin-bottom: 9px; }
 .to-ideas { padding: 0 10px; margin-left: -10px; background: none; box-shadow: none; color: var(--t2); }
 .field { display: grid; gap: 6px; margin-bottom: 15px; justify-items: start; }
 .field > :not(.field-label) { width: 100%; }

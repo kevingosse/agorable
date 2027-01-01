@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { suite, test } from "node:test";
 import type { Page } from "playwright-core";
-import { cut, start } from "./help.ts";
+import { chips, cut, pick, start } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof start>>;
 interface Area { x: number; y: number; width: number; height: number }
@@ -435,6 +435,32 @@ test("the small conversation is closed like any window, and then it speaks for i
         await b.waitForSelector(".bubble >> text=Here I am.");
         await b.mouse.click(FEET.x, FEET.y - 40);
         await d.eventually(async () => (await d.bounds("small.html"))?.visible, "it's open again");
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("another program is picked in the small conversation too: what that costs is said where the menu was", async () => {
+    const t = await start({ on: ["claude", "antigravity"] }), d = desk(t);
+    try {
+        const boo = await t.call("hatch", { name: "Boo", species: "inky", coat: "royal", harness: "claude" });
+        await t.call("write", boo, "!say Eggs.");
+        await t.has((s) => JSON.stringify(s.lines).includes('"Eggs."'));
+        await t.idle(boo);
+        await t.call("takeOut", boo);
+        const b = await d.stands(boo);
+        await d.lands(boo);
+        await d.point(b, FEET.x, FEET.y - 40);
+        await b.mouse.click(FEET.x, FEET.y - 40);
+        const s = await d.small();
+        await s.waitForSelector(".small-talk textarea");
+        for (const how of ["Cancel", "Switch and carry the conversation over"]) {
+            await pick(s, "Gemini Neon", "Antigravity CLI");
+            assert.equal(await s.locator(".switches h2").innerText(), "Switch Boo to Gemini Neon?");
+            await s.click(`.switches >> text=${how}`);
+            await s.waitForSelector(".switches", { state: "detached" });
+            await chips(s, how === "Cancel" ? "Claude Opus 7" : "Google AI Gemini Neon", "High", "Auto");
+        }
+        await s.waitForSelector("text=Goes on with Gemini Neon");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

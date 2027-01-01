@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chat, Draft, ExtensionInfo, Found, Guest, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
 import type { Runs } from "../shared/runs.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { chatKey, isNews, roomKey } from "../shared/types.ts";
@@ -92,7 +92,10 @@ export const ask = {
     clear: call("clear") as (where: string) => void,
     read: call("read") as (where: string) => void,
     keepFile: (name: string, bytes: Uint8Array) => bridge.call("keepFile", name, bytes) as Promise<string>,
-    change: call("change") as (id: string, patch: Partial<Assistant>) => void,
+    /** anew: on another program, it begins again from its memory. */
+    change: call("change") as (id: string, patch: Partial<Assistant>, how?: { anew: boolean }) => void,
+    /** What that program would be told of the conversation, before it's the one. Null: there's nothing to tell. */
+    handover: (where: string, to: Pick<Runs, "harness" | "model">) => bridge.call("handover", where, to) as Promise<Handover | null>,
     letGo: call("letGo") as (id: string) => void,
     wake: call("wake") as (id: string) => void,
     rest: call("rest") as (id: string) => void,

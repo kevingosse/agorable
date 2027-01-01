@@ -216,8 +216,8 @@ export function popup(box: HTMLElement, where: Where, its: typeof keys = null): 
     box.style.left = `${fit(right ? x - box.offsetWidth : x, box.offsetWidth, left, end)}px`;
     box.style.top = `${fit(up ? y - box.offsetHeight : y, box.offsetHeight, top, bottom)}px`;
 }
-/** Another one where the last one was: for what has more to choose from. */
-export const next = (items: Items): void => menu(items, spot);
+/** Another one where the last one was: for what has more to choose from, or more to say. */
+export const next = (items: Items): void => menu(items, spot), again = (box: HTMLElement): void => { popup(box, spot); box.querySelector("button")?.focus({ preventScroll: true }); };
 export function menu(items: Items, where: Where): void {
     popup(h("div.menu.scrolls", { role: "menu" }, items.map((it) => {
         if (!it) return null;

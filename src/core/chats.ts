@@ -17,6 +17,7 @@ import type { Agora, Stayed } from "./agora.ts";
 import { slug } from "./files.ts";
 import { reading, transcript, understood } from "./hatching.ts";
 import type { On as Told } from "./harness.ts";
+import { goingOn } from "./handover.ts";
 import type { KeptChat, Up } from "./home.ts";
 import { plain } from "./running.ts";
 import { isGone, ONCE_MORE } from "./session.ts";
@@ -72,7 +73,7 @@ export class Chats {
         if (!c) throw new Error(`There's no chat "${id}".`);
         return c;
     }
-    private shown(c: KeptChat): Chat & { live: Live } { const { talk: _, left: __, ...chat } = c; return { ...chat, live: this.a.live(chatKey(c.id)) }; }
+    private shown(c: KeptChat): Chat & { live: Live } { const { talk: _, from: __, left: ___, ...chat } = c; return { ...chat, live: this.a.live(chatKey(c.id)) }; }
     list(): (Chat & { live: Live })[] { return [...this.all.values()].map((c) => this.shown(c)); }
     keys(): string[] { return [...this.all.keys()].map(chatKey); }
     /** The conversations that are still in the list. */
@@ -81,15 +82,18 @@ export class Chats {
     changed(id: string): void {
         const c = this.all.get(id);
         if (!c) return;
-        const talk = this.a.awake.get(chatKey(id))?.talk;
-        // (which session it is only counts once something was said there: there's nothing to go back to before)
-        if (talk && talk !== c.talk && this.said(id)) return this.keep({ ...c, talk });
+        const s = this.a.awake.get(chatKey(id));
+        // (which session it is only counts once something was said there: there's nothing to go back to before. And one on another program is
+        // about to end)
+        if (s?.talk && s.on === c.harness && (s.talk !== c.talk || c.from && !s.up.from) && this.said(id)) { const { from: _, ...rest } = c, { from } = s.up; return this.keep({ ...rest, talk: s.talk, ...(from ? { from } : {}) }); }
         const chat = this.shown(c), now = JSON.stringify(chat);
         if (this.told.get(id) === now) return;
         this.told.set(id, now);
         this.a.tell({ type: "chat", chat });
     }
     private keep(c: KeptChat): void { this.all.set(c.id, c); this.a.home.saveChat(c); this.changed(c.id); }
+    /** Where it is, also when its program isn't there. */
+    up(id: string): Up { const { harness, talk, from } = this.get(id); return { on: harness, talk, cwd: this.a.home.scratch, ...(from ? { from } : {}), busy: false }; }
     private said(id: string): boolean { return this.a.log(chatKey(id)).lines.some((l) => l.from === "it"); }
     private add(id: string, line: Omit<Line, "at">): Line {
         const l = this.a.add(chatKey(id), { at: Date.now(), ...line });
@@ -127,14 +131,19 @@ export class Chats {
 
     /** offer: null, for a no. */
     change(id: string, patch: Partial<Pick<Chat, "title" | "pinned" | "harness" | "model" | "effort" | "permissions" | "offer">>): void {
-        const before = this.get(id), c = { ...before, ...patch, title: patch.title?.trim() || before.title };
+        const before = this.get(id), s = this.a.awake.get(chatKey(id)), up = s?.up ?? this.up(id);
+        let c: KeptChat = { ...before, ...patch, title: patch.title?.trim() || before.title };
         if (patch.title?.trim()) c.named = true;
-        if (patch.harness !== undefined && patch.harness !== before.harness) { c.talk = null; c.model = patch.model ?? "default"; c.effort = patch.effort ?? null; }
+        if (patch.harness !== undefined && patch.harness !== before.harness) c = this.goesOn({ ...c, model: patch.model ?? "default", effort: patch.effort ?? null }, up);
         else if (patch.model !== undefined && patch.effort === undefined) c.effort = this.a.keeps(c);
         this.keep(c);
+        if (!s && c.harness !== before.harness) this.hasMoved(id);
         // (what it's answering now, it ends first)
         this.a.fits(chatKey(id), patch);
     }
+    /** What it goes on with, once it's on another program. */
+    private goesOn(c: KeptChat, was: Up): KeptChat { const { from: _, ...rest } = c, { talk, from } = goingOn(was, c.harness); return { ...rest, talk, ...(from ? { from } : {}) }; }
+    private hasMoved(id: string): void { const c = this.get(id); if (c.talk || c.from) this.add(id, { from: "app", text: `Goes on with ${this.a.modelOf(c)}` }); }
     /** Its program says what it runs on: the user has chosen that in its terminal, or nobody could say so before. */
     private takes(id: string, s: Session, { model, effort, chosen }: Told): void {
         const c = this.all.get(id);
@@ -189,7 +198,7 @@ export class Chats {
         this.ahead?.s.stop();
         const whose = { id: "" };
         // (if it can't be, that's said when something is really asked)
-        try { this.ahead = { whose, s: this.run(whose, { ...o, talk: null }, []), on: o, at: Date.now() }; } catch { this.ahead = null; }
+        try { this.ahead = { whose, s: this.run(whose, { ...o, talk: null }), on: o, at: Date.now() }; } catch { this.ahead = null; }
         this.aheadIs();
     }
     /** (what a program is set up for may only be known once one of them was started without a word about it) */
@@ -207,13 +216,17 @@ export class Chats {
     moved(programs: string[]): void { if (this.ahead && programs.includes(this.ahead.s.on)) this.ahead.s.renew(); }
 
     /** Starts it, if it isn't there, and gives it what hasn't been read yet: that isn't part of what was said before. tries: how many
-     *  times it couldn't go on where it was. anew: it can't, so it's told what was said, and goes on from there. */
+     *  times it couldn't go on where it was. anew: it can't. Then it's told what was said, as it is on another program, and goes on from
+     *  there. */
     private rise(id: string, { tries = 0, anew = false } = {}): Session | null {
-        const is = this.get(id), c = anew ? { ...is, talk: null } : is, where = chatKey(id), was = this.a.awake.get(where), x = this.ahead;
+        const is = this.get(id), where = chatKey(id), was = this.a.awake.get(where), x = this.ahead;
         if (was) return was;
-        const waits = this.a.waits.of(where), before = c.talk ? [] : this.a.log(where).lines.filter((l) => !waits.some((w) => w.id === l.id));
+        const waits = this.a.waits.of(where), said = this.a.log(where).lines.some((l) => (l.from === "you" || l.from === "it") && !waits.some((w) => w.id === l.id));
+        const c: KeptChat = { ...is, ...(anew ? { talk: null } : {}), ...((anew || !is.talk) && !is.from && said ? { from: { harness: is.harness, talk: null, cwd: this.a.home.scratch, at: Date.now() } } : {}) };
+        // (one that gives its own names would make one out of what it's told)
+        if (c.from && !is.named) this.keep({ ...is, named: c.named = true });
         let s: Session;
-        if (x && !c.talk && !before.length && this.isOn(x.on, c) && x.s.chosen.permissions === this.a.asks(c) && this.a.awake.get(AHEAD) === x.s) {
+        if (x && !c.talk && !c.from && this.isOn(x.on, c) && x.s.chosen.permissions === this.a.asks(c) && this.a.awake.get(AHEAD) === x.s) {
             this.ahead = null;
             this.aheadIs();
             x.whose.id = id;
@@ -223,7 +236,7 @@ export class Chats {
             this.a.awake.set(where, s);
             s.chosen = { ...s.chosen, model: c.model, effort: c.effort };
             this.takes(id, s, s.told);
-        } else try { s = this.run({ id }, c, before, tries); } catch (err) { this.a.add(where, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) }); this.changed(id); return null; }
+        } else try { s = this.run({ id }, c, tries); } catch (err) { this.a.add(where, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) }); this.changed(id); return null; }
         this.a.hands(where, s);
         this.changed(id);
         return s;
@@ -232,18 +245,18 @@ export class Chats {
     stays(id: string, still: Stayed): Session | null {
         const where = chatKey(id);
         try {
-            const s = this.run({ id }, { ...this.get(id), harness: still.harness, talk: still.up.talk }, [], 0, still);
+            const s = this.run({ id }, { ...this.get(id), harness: still.harness, talk: still.up.talk }, 0, still);
             if (s.saying) this.saying.set(where, { ...s.saying });
             this.a.hands(where, s);
             return s;
         } catch (err) { this.a.add(where, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) }); return null; } finally { this.changed(id); }
     }
-    private run(whose: Whose, { harness, model, effort, permissions, talk }: Runs & Pick<KeptChat, "talk">, before: Line[], tries = 0, still: Stayed | null = null): Session {
+    private run(whose: Whose, { harness, model, effort, permissions, talk, from }: Runs & Pick<KeptChat, "talk" | "from">, tries = 0, still: Stayed | null = null): Session {
         const { a } = this, { home } = a, run = still?.run ?? path.join(home.run, `chat.${whose.id || randomUUID().slice(0, 8)}`), where = (): string => chatKey(whose.id);
         fs.mkdirSync(home.scratch, { recursive: true });
         const s: Session = a.begin(where(), still, {
             called: "This chat", folder: null, harness, permissions: permissions ?? a.settings.permissions,
-            start: { name: null, model, effort, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, instructions: chatting(before, path.join(a.extensions.dir, "GUIDE.md"), this.mayOffer(whose.id)) },
+            start: { name: from ? this.get(whose.id).title : null, model, effort, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, from: from ?? null, instructions: chatting(path.join(a.extensions.dir, "GUIDE.md"), this.mayOffer(whose.id)) },
         }, {
             changed: () => { if (!whose.id) return this.aheadIs(); a.noteUp(); this.changed(whose.id); },
             data: (d, whole) => a.shows(where(), d, whole),
@@ -269,17 +282,20 @@ export class Chats {
                 if (!this.has(id)) return;
                 if (a.closing) return this.changed(id);
                 // (its session may be gone. But its program may also be in the middle of an update, so it's tried a few times before
-                // it's told what was said and goes on from there)
-                if (why && talk && !s.listened) {
+                // it's told what was said and goes on from there. Unless it's to be another program now)
+                const moved = s.on !== this.get(id).harness;
+                if (why && talk && !s.listened && !moved) {
                     const later = isGone(why) ? undefined : ONCE_MORE[tries];
                     if (later === undefined) this.rise(id, { anew: true }); else setTimeout(() => { if (!a.closing && this.has(id)) this.rise(id, { tries: tries + 1 }); }, later).unref();
                     return this.changed(id);
                 }
-                if (why) this.add(id, { from: "app", text: why });
+                if (why && !moved) this.add(id, { from: "app", text: why });
+                // (what it was at when it ended is only known now)
+                if (moved) { this.keep(this.goesOn(this.get(id), s.up)); this.hasMoved(id); }
                 a.noteUp();
                 this.changed(id);
                 // (nobody puts a chat to sleep: when its program was ended just as the user wrote, there's another one for that)
-                if (!why && (back || a.waits.of(where()).length)) this.rise(id);
+                if ((!why || moved) && (back || a.waits.of(where()).length)) this.rise(id);
             },
         });
         return s;

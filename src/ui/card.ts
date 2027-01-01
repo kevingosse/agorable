@@ -13,10 +13,10 @@ import { accentOf, face } from "./look.ts";
 import * as memory from "./memory.ts";
 import { effortChip, modelChip, permissionsChip } from "./chips.ts";
 import { infoOf } from "./runs.ts";
-import type { Run } from "./runs.ts";
 import * as sheets from "./sheets.ts";
 import { ask, awake, on, people, rooms, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
+import { picks } from "./switching.ts";
 import { which } from "../shared/times.ts";
 
 export class Card {
@@ -92,7 +92,7 @@ export class Card {
                 h("section", h("h3", "Personality"), this.area(p, "personality", "Personality", { placeholder: "Any" })),
                 p.ownMemory ? h("section.card-line", h("h3", "Memory"), this.keeper(p)) :
                 h("section", h("h3", "Memory"), h("button.its-memory", { onclick: () => void memory.inside(p) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Empty"), files ? h("small", when(at)) : null), icon("right", 12)), p.folder ? this.keeper(p) : null)));
-        const runs = (x: Partial<Run>): void => set(x), how = { live: p.live, follows: true };
+        const runs = picks(p.id), how = { live: p.live, follows: true };
         fill(this.rest,
             h("section.card-line", h("h3", "Model"), h("div.chips", modelChip(p, runs, how), effortChip(p, runs, how))),
             h("section.card-line", h("h3", "Permissions"), permissionsChip(p, runs, how)),

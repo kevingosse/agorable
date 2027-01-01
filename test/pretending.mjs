@@ -23,7 +23,7 @@
 //   !die <ms>               it ends by itself, after that long
 //
 // At the end of its turn it writes what it was told, unless it has written something else. PRETEND_SIGNED is "out" when nobody's
-// signed in ("out:codex": only to that one), and "fresh" when it was never started before. In its terminal, a slash opens a list, and the key that stops it only
+// signed in ("out:codex": only to that one), and "fresh" when it was never started before. With PRETEND_ENDS, it ends as it begins. In its terminal, a slash opens a list, and the key that stops it only
 // closes that then. What it got goes to the file PRETEND_JOURNAL.
 //
 // Each has a command to sign in with, too: see signsIn. From then on somebody is, in all that's started after that.
@@ -40,6 +40,8 @@ const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? "")
 /** PRETEND_SLOW: for how long after it has started Enter does nothing, in ms. */
 const listens = Date.now() + Number(process.env.PRETEND_SLOW ?? 0);
 export const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify(what)}\n`); };
+/** What's new in that: what happened before, on another program, asks nothing of it. */
+export const news = (text) => text.replace(/--- What happened before\b.*?\(([0-9a-f]{8})\)[\s\S]*?\n--- End of the message \(\1\) ---\s*/g, "").replace(/\s*<pasted_content [^>]*>\s*<\/pasted_content [^>]*>\s*/g, "");
 /** The file that's there once somebody has signed in, and whether anybody is. */
 export const signedIn = `${process.env.PRETEND_JOURNAL}.signed`;
 const [is, only = ""] = (process.env.PRETEND_SIGNED ?? "in").split(":"), wasOut = ["out", "fresh"].includes(is) && process.argv[1].includes(`pretend-${only}`);
@@ -180,7 +182,7 @@ export async function pretend(its) {
         return went;
     }
     /** What others wrote, as it comes with the answer to a hook. */
-    function take(texts) { for (const text of texts ?? []) { journal({ given: text }); turn.orders.push(...text.split("\n")); } }
+    function take(texts) { for (const text of texts ?? []) { journal({ given: text }); turn.orders.push(...news(text).split("\n")); } }
     async function asks(q, what) {
         if (!q || allowed.has(what)) return true;
         if (q === "no") { journal({ ran: what, yes: false }); return false; }
@@ -193,13 +195,14 @@ export async function pretend(its) {
     }
     async function run() {
         const first = s.waiting.shift();
-        turn = { orders: first.split("\n"), tools: its.connected?.() ?? true };
+        turn = { orders: news(first).split("\n"), tools: its.connected?.() ?? true };
         s.busy = true;
         s.said.push(first);
         draw();
         its.wrote({ user: first });
-        await its.hook("message", { text: first });
+        const given = await its.hook("message", { text: first });
         journal({ got: first });
+        if (Array.isArray(given)) take(given);
         let last = "", failed = null;
         const over = () => turn.stop || turn.refused || failed;
         while (!over()) {
@@ -252,7 +255,7 @@ export async function pretend(its) {
             draw();
         }
         const { stop, refused } = turn;
-        if (!over() && !last) { last = its.chat ? `You said: ${first}` : "."; s.said.push(last); its.wrote({ text: last }); }
+        if (!over() && !last) { last = its.chat ? `You said: ${news(first)}` : "."; s.said.push(last); its.wrote({ text: last }); }
         if (stop || refused) s.said.push(its.interrupted);
         s.busy = false;
         turn = null;
@@ -263,6 +266,7 @@ export async function pretend(its) {
 
     // ---------- the beginning ----------
     if (its.asks) return { s, got, stop() { if (turn) turn.stop = true; } };
+    if (process.env.PRETEND_ENDS) process.exit(3);
     await its.begin?.({ page, choose, journal });
     title(its.title(""));
     journal({ args, cwd: process.cwd(), started: true, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(MY_|COPILOT_|GROK_|CODEX_|AGORABLE_|AGY_|PRETEND_IS$)/.test(k))) });

@@ -19,6 +19,7 @@ import { runChips } from "./chips.ts";
 import { keepUsual, usual } from "./runs.ts";
 import { ask, awake, chats, failed, lines, on, out, people } from "./state.ts";
 import type { Person } from "./state.ts";
+import { picks } from "./switching.ts";
 import { asksFirst, justAnswered, needs, welcome } from "./welcome.ts";
 import { uncoded } from "../shared/md.ts";
 import { nextDue } from "../shared/times.ts";
@@ -126,7 +127,7 @@ export function asleep(p: Person, { read }: { read: () => void }): Page {
         // (there's only one of it: it isn't here while it's out there)
         if (id in out) { body.leave(); fill(stage, h("p.is-away", "On your desktop", h("button.inline", { onclick: () => ask.callBack(id) }, "Back to the window"))); } else { stage.querySelector(".is-away")?.remove(); dress(now); }
         name.textContent = now.name;
-        redraws(runs, () => fill(runs, ...runChips(now, (x) => ask.change(id, x), { live: now.live, follows: true })));
+        redraws(runs, () => fill(runs, ...runChips(now, picks(id), { live: now.live, follows: true })));
         box.text.placeholder = box.text.ariaLabel = `Write to ${now.name}`;
         fill(job, now.job, now.folder ? h("span.where", { title: "Folder" }, icon("folder", 13), now.folder) : null,
             now.times.length ? h("span.where.when-next", { title: "Schedule" }, icon("clock", 13), `Wakes up ${ahead(Math.min(...now.times.map((t) => nextDue(t, Date.now()))))}`) : null);
