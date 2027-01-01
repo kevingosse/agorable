@@ -284,6 +284,8 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
 
     test("a page in two places at once: what the user changes in one of them is so in the other", async () => {
         const t = await start(), p = t.page, inRoom = p.frameLocator(".talk-shown iframe"), inTab = p.frameLocator(".x-pages iframe"), tab = (id: string) => p.click(`.top-tab[data-tab="${id}"]`), n = (f: FrameLocator, is: number) => f.locator("#n", { hasText: new RegExp(`^${is}$`) }).waitFor(), again = (f: FrameLocator) => f.locator("#began").innerText();
+        // (one that has just begun isn't drawn yet, and a click on it would get nowhere)
+        const presses = async (f: FrameLocator): Promise<void> => { await f.locator("button").evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); await f.locator("button").click(); };
         const counts = (more = "") => ({ "extension.json": { name: "Count", icon: "list", page: "page.html" }, "page.html": `${HEAD}<b id="n"></b> <i id="began"></i> <input id="what"> <button>One more</button><script type="module">await agorable.ready; let n = await agorable.store.get("n", 0); const show = () => { document.getElementById("n").textContent = n; }; document.getElementById("began").textContent = Math.random(); show(); document.querySelector("button").onclick = async () => { n++; await agorable.store.set("n", n); show(); }; ${more}</script>` });
         try {
             const garden = await t.call("open", { name: "Garden" }) as string;
@@ -295,17 +297,17 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await tab("");
             await p.click(".row.channel");
             await n(inRoom, 0);
-            await inRoom.locator("button").click();
+            await presses(inRoom);
             await n(inRoom, 1);
             await tab("count");
             await n(inTab, 1);
-            await inTab.locator("button").click();
+            await presses(inTab);
             await n(inTab, 2);
             // what's half typed there isn't lost for it
             await inTab.locator("#what").pressSequentially("Leeks");
             await tab("");
             await n(inRoom, 2);
-            await inRoom.locator("button").click();
+            await presses(inRoom);
             await n(inRoom, 3);
             await tab("count");
             assert.deepEqual([await inTab.locator("#n").innerText(), await inTab.locator("#what").inputValue()], ["2", "Leeks"]);
@@ -316,7 +318,7 @@ suite("Extensions in the window", { concurrency: 3 }, () => {
             await tab("");
             await n(inRoom, 3);
             const there = await again(inRoom);
-            await inRoom.locator("button").click();
+            await presses(inRoom);
             await n(inRoom, 4);
             await tab("count");
             await n(inTab, 4);
