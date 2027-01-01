@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { until } from "../help.ts";
+import { before, folder, until } from "../help.ts";
 import { start } from "./help.ts";
 
 suite("talk", { concurrency: 3 }, () => {
@@ -128,6 +128,50 @@ test("for as long as it's at its turn, that can be seen, and how long that has b
         await t.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.webContents.on("cursor-changed", (_, type) => { (globalThis as any).cursor = type; }); });
         const over = async (what: string): Promise<string> => { const b = (await page.locator(what).last().boundingBox())!; await page.mouse.move(b.x + 6, b.y + b.height / 2, { steps: 3 }); await page.waitForTimeout(150); return t.app.evaluate(() => (globalThis as any).cursor); };
         assert.deepEqual([await over(".msg.it p"), await over(".row.agent, .row[data-id]"), await over(".msg.you p"), await over(".composer .add-file")], ["text", "pointer", "text", "hand"]);
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("further up there's a way back down, and only there; and nobody is pulled down by what others say", async () => {
+    const home = folder(), lines = Array.from({ length: 60 }, (_, i) => ({ at: Date.now() - (90 - i) * 60_000, from: i % 2 ? "boo" : "you", text: `${i}: ${"the basil needs water, and so does the mint. ".repeat(6)}` }));
+    before(home, { people: [{ id: "boo", name: "Boo" }], lines: { boo: lines } });
+    const t = await start({ home }), { page } = t, down = page.locator(".to-end"), log = page.locator(".talk-log");
+    const left = (): Promise<number> => log.evaluate((l) => Math.round(l.scrollHeight - l.scrollTop - l.clientHeight)), up = (): Promise<void> => log.evaluate((l) => { l.scrollTop -= 700; });
+    try {
+        await page.click('.row[data-id="boo"]');
+        await t.write("!say Good morning.");
+        await page.waitForSelector(".msg.it >> text=Good morning.");
+        await t.idle("boo");
+        await t.until(async () => await left() < 4);
+        assert.ok(!(await down.isVisible()));
+        await t.write("!busy 2500\n!say That's all of them.");
+        const stop = page.locator(".now-line button:has-text('Stop')");
+        await stop.waitFor();
+        await up();
+        await down.waitFor();
+        const [a, b] = [(await down.boundingBox())!, (await stop.boundingBox())!];
+        assert.ok(a.y + a.height <= b.y, "it isn't over the other button");
+        await page.locator(".msg.it >> text=That's all of them.").waitFor({ state: "attached" });
+        assert.ok(await left() > 690 && await down.isVisible());
+        await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+        await down.click();
+        await down.waitFor({ state: "hidden" });
+        assert.ok(await left() < 4);
+        // (and one can go on writing at once)
+        assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
+        // What the user says is always seen.
+        await up();
+        await down.waitFor();
+        await t.write(`${"!busy 20\n".repeat(7)}!say You're welcome.`);
+        await down.waitFor({ state: "hidden" });
+        await page.waitForSelector(".msg.it >> text=You're welcome.");
+        await t.idle("boo");
+        assert.ok(await left() < 4);
+        // (something in there that's opened makes it longer, without any scrolling)
+        await page.click("details.did summary");
+        await down.click();
+        await down.waitFor({ state: "hidden" });
+        assert.ok(await left() < 4);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

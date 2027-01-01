@@ -56,7 +56,7 @@
 /* (there's less room for what's said there: what can be clicked goes on where the words end, and isn't a column of its own) */
 .talk[data-mode="beside"] .msg.note:has(> .wake) { display: block; line-height: 1.7; } .talk[data-mode="beside"] .msg.note:has(> .wake) .icon { display: inline-block; margin-right: 6px; vertical-align: -2px; }
 .talk[data-mode="beside"] .msg.note > .wake { margin-left: 7px; white-space: nowrap; }
-.talk[data-mode="beside"] > .talk-log { grid-area: log; padding: 14px 16px 18px; } .talk[data-mode="beside"] > .talk-foot { grid-area: foot; padding: 0 14px 14px; }
+.talk[data-mode="beside"] > .talk-log { grid-area: log; padding: 14px 16px 18px; } .talk[data-mode="beside"] > .talk-foot { grid-area: foot; padding: 0 14px 14px; } .talk[data-mode="beside"] .to-end { right: 0; }
 @container pane (max-width: 720px) { .talk[data-mode="beside"] { grid-template: "shown" minmax(0, 55%) "log" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); } .talk-shown { border-right: 0; border-bottom: 1px solid var(--line); } }
 
 .x-bubble { position: fixed; z-index: 30; display: flex; max-height: calc(100% - 70px); border-radius: 10px; overflow: hidden; background: var(--raised); box-shadow: 0 0 0 1px var(--line2), var(--shadow); visibility: hidden; } .x-bubble.fits { visibility: visible; } .x-bubble iframe { height: 40px; flex: 1; }

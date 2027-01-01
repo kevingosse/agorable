@@ -646,7 +646,9 @@ body:has(.find-wrap) [data-drag] { -webkit-app-region: no-drag; }
 .said-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; color: var(--t2); line-height: 1.42; } .said-words mark { background: none; color: var(--t1); font-weight: 600; }
 ::highlight(found) { background: #FFD66B; color: #2B2233; }
 .msg.reached { animation: reached 1.8s ease-out; border-radius: 9px; } @keyframes reached { from, 40% { background: var(--a-soft); box-shadow: 0 0 0 7px var(--a-soft); } }
-.back-to-now { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); background: var(--btn); color: var(--on-btn); box-shadow: 0 4px 16px rgba(14, 8, 26, .25); } .back-to-now[hidden] { display: none; } .talk-foot { position: relative; }
+.talk-col { position: relative; }
+/* (a little further out than the box: what's said ends right before it) */
+.to-end { position: absolute; right: -12px; bottom: calc(100% + 10px); z-index: 1; width: 34px; height: 34px; border-radius: 50%; background: var(--raised); color: var(--t1); box-shadow: 0 0 0 1px var(--line2), 0 3px 12px rgba(14, 8, 26, .16); animation: comes .18s ease-out .05s backwards; } .to-end[hidden] { display: none; }
 .side-list { padding-top: 2px; }
 
 /* ---------- from a chat to an assistant ---------- */

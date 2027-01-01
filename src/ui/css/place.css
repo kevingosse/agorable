@@ -36,7 +36,7 @@
 .sky-edge::after { content: ""; position: absolute; left: 50%; top: 4px; width: 34px; height: 5px; margin-left: -17px; border-radius: 3px; background: color-mix(in srgb, var(--t1) 40%, transparent); opacity: 0; transition: opacity .12s; }
 .sky-edge:is(:hover, :focus-visible)::after, .talk-log:hover + .sky-edge::after { opacity: 1; }
 
-.talk[data-mode="place"] > .back-to-now { position: relative; left: auto; bottom: auto; z-index: 2; align-self: center; flex: none; margin: -39px 0 13px; transform: none; }
+.talk[data-mode="place"] > .to-end { position: relative; right: 18px; bottom: auto; z-index: 2; align-self: flex-end; flex: none; margin: -47px 0 13px; }
 
 /* one line of it: who, always as wide, so that all the words begin at the same distance; the words; the time */
 .msg.tiny { display: grid; grid-template-columns: clamp(76px, 21cqw, 104px) minmax(0, 1fr) auto; gap: 0 10px; padding: 4px 18px 5px 14px; font-size: 13.5px; line-height: 1.48; }

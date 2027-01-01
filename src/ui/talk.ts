@@ -95,7 +95,8 @@ export class Talk {
     private place: Place | null = null;
     private night: boolean | undefined;
     private odd = false;
-    private back = h("button.chip.back-to-now", { onclick: () => this.toNow() }, icon("down", 13), "Back to now");
+    /** The way down to what was said last, for whoever is further up, or has found something from long ago. */
+    private down = button("Jump to the latest", "end", () => { if (this.past) this.toNow(); else this.bottom(); this.focus(); }, "to-end");
     private offs: (() => void)[];
 
     constructor(id: string) {
@@ -109,7 +110,7 @@ export class Talk {
         this.box = composer({ id, placeholder: this.chat ? "Reply" : this.person ? `Write to ${this.person.name}` : "Write to everyone", chips: [this.chip, this.runs].filter((x) => x !== null), beside: this.ring?.el, send: (text, files) => { if (this.past) this.toNow(); if (this.room) ask.speak(this.room.id, text, this.to, files); else ask.write(this.id, text, files); } });
         if (this.person) this.perch = new Perch(id, this.box.text, this.words);
         this.above = this.between ? null : home.above?.((change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
-        this.el = h("div.talk", { data: { kind: this.room || this.between ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.back, this.words, this.perch?.el, this.above?.el, this.between ? null : this.box.el)));
+        this.el = h("div.talk", { data: { kind: this.room || this.between ? "channel" : this.chat ? "chat" : "agent", mode: "chat" } }, this.log, h("div.talk-foot", h("div.talk-col", this.down, this.words, this.perch?.el, this.above?.el, this.between ? null : this.box.el)));
         if (!this.between) drops(this.el, this.box.tray);
         if (this.room) this.address(this.box.to);
         if (this.chat) this.end = home.end?.(this.chat.id, (change) => { const { near } = this; change(); if (near) this.bottom(); }) ?? null;
@@ -126,11 +127,13 @@ export class Talk {
             on("day", () => this.days()),
             (() => { const sized = new ResizeObserver(() => this.cuts()); sized.observe(this.words); return () => sized.disconnect(); })(),
             // (there's less room for it: the window is made smaller, or what's typed makes the box grow)
-            (() => { const sized = new ResizeObserver(() => { if (this.follow) this.bottom(); }); sized.observe(this.log); return () => sized.disconnect(); })(),
+            (() => { const sized = new ResizeObserver(() => { if (this.follow) this.bottom(); this.ends(); }); sized.observe(this.log); return () => sized.disconnect(); })(),
+            // (nobody has scrolled, and there's more of it, or less: something in there was opened or closed)
+            (() => { const sized = new ResizeObserver(() => this.ends()); sized.observe(this.lines); return () => sized.disconnect(); })(),
             on("extensions", () => { const { near } = this; if (this.shape()) this.redraw(); this.shown?.refresh(); this.above?.refresh(); for (const o of [...this.offers, ...this.drawn]) o.refresh(); if (near) this.bottom(); }),
         ];
         // (when somebody goes back up to what was said long ago)
-        this.log.addEventListener("scroll", () => { const { top } = this; this.top = this.log.scrollTop; if (this.near && !this.past) this.follow = true; else if (this.top < top) this.follow = false; if (this.log.scrollTop < 60) void this.earlier(); else if (this.past && this.near) void this.later(); });
+        this.log.addEventListener("scroll", () => { const { top } = this; this.top = this.log.scrollTop; if (this.near && !this.past) this.follow = true; else if (this.top < top) this.follow = false; this.ends(); if (this.log.scrollTop < 60) void this.earlier(); else if (this.past && this.near) void this.later(); });
         requestAnimationFrame(() => { if (this.follow) this.bottom(); });
         // (what was said in a chat of another day isn't here yet)
         if (!lines.has(id)) void ask.earlier(id, 0).then((all) => { if (!lines.has(id)) lines.set(id, all); if (!this.past) this.redraw(); });
@@ -183,8 +186,8 @@ export class Talk {
                 to: (who) => { this.address(this.to === who ? null : who); this.box.focus(); },
             });
             this.el.prepend(this.place.el);
-            this.log.after(this.place.edge, this.back);
-        } else if (this.place) { this.place.dispose(); this.place = null; this.light(undefined); this.words.before(this.back); }
+            this.log.after(this.place.edge, this.down);
+        } else if (this.place) { this.place.dispose(); this.place = null; this.light(undefined); this.words.before(this.down); }
         return true;
     }
     /** What's said is in the light of the place: it's dark at night, whatever the rest of the window looks like. */
@@ -209,6 +212,7 @@ export class Talk {
     bottom(): void { this.follow = true; this.log.scrollTop = this.log.scrollHeight; }
     focus(): void { if (this.between) this.log.focus({ preventScroll: true }); else this.box.focus(); }
     private get near(): boolean { return this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 80; }
+    private ends(): void { this.down.hidden = this.near && !this.past; }
     private redraw(): void {
         const color = this.room?.color ?? (this.person ? accentOf(this.person.species, this.person.coat) : null), all = inOrder(this.past?.lines ?? lines.get(this.id) ?? []);
         if (color) paint(this.el, color);
@@ -220,7 +224,6 @@ export class Talk {
         this.offers = [];
         this.drawn = [];
         this.prev = null;
-        this.back.hidden = !this.past;
         // (what isn't news may have come after it)
         let first = -1;
         for (let i = all.length, left = this.past ? 0 : this.missed; left && i--;) if (isNews(this.id, all[i]!) && !--left) first = i;
@@ -228,6 +231,7 @@ export class Talk {
         if (!this.past) this.writes(saying.get(this.id));
         this.update();
         this.bottom();
+        this.ends();
     }
 
     /** Drawn again, in other colours. Whoever's reading further up stays there. */

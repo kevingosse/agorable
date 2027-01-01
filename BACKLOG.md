@@ -24,6 +24,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] Notifications, with a sound, when somebody answers or needs an OK and the window isn't in front; a number on the app's icon
 - [x] One notification when somebody's turn is over, and not one for each thing said along the way. (On the desktop, a mascot still says all of it.) What needs an OK is told at once
 - [x] Who's at work is seen in the list without reading anything there: they sit at their laptop, and move
+- [x] Further up in a conversation there's an arrow, back down to what was said last. Nobody is pulled down there by what others say
 
 ### 2. An app that stays up
 

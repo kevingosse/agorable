@@ -87,7 +87,7 @@ test("something that was said long ago is shown where it was said, and one can g
         const seen = async (text: string): Promise<boolean> => page.evaluate((s) => { const r = [...document.querySelectorAll(".msg-text")].find((x) => x.textContent === s)?.getBoundingClientRect(), l = document.querySelector(".talk-log")!.getBoundingClientRect(); return !!r && r.top >= l.top && r.bottom <= l.bottom; }, text);
         await t.until(() => seen("The dentist is on Friday"));
         assert.equal(await page.evaluate(() => CSS.highlights.get("found")?.size), 1);
-        await page.waitForSelector(".back-to-now");
+        await page.waitForSelector(".to-end");
 
         // Up from there, and down again: nothing's missing, and nothing's there twice.
         const texts = (): Promise<(string | null)[]> => page.locator(".talk-log .msg-text").allTextContents(), go = (down: boolean): Promise<void> => page.evaluate((d) => { const l = document.querySelector(".talk-log")!; l.scrollTop = d ? l.scrollHeight : 0; }, down);
@@ -102,13 +102,13 @@ test("something that was said long ago is shown where it was said, and one can g
         await page.fill(".find-line input", "friday");
         await page.waitForSelector(".find-in >> text=in Kitchen");
         await page.click(".found[data-kind=said]");
-        await page.waitForSelector(".back-to-now");
+        await page.waitForSelector(".to-end");
         await t.call("speak", "kitchen", "The very last", null, []);
         await page.waitForTimeout(200);
         assert.equal(await page.locator(".msg-text >> text=The very last").count(), 0);
-        await page.click(".back-to-now");
+        await page.click(".to-end");
         await t.until(() => seen("The very last"));
-        assert.ok(!(await page.isVisible(".back-to-now")));
+        assert.ok(!(await page.isVisible(".to-end")));
 
         // Only here, until it's everywhere.
         await page.keyboard.press(key("f"));
