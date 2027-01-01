@@ -52,7 +52,7 @@ export const TOOLS: Tool[] = [
         id: { ...text, description: "To change one that's there already: its id. look_up has them." },
         remove: { type: "boolean", description: "Takes away the one with that id." },
     }, []),
-    tool("hatch", "Make a new assistant for the user.", {
+    tool("hatch", "Make a new assistant for the user. Only a name is needed: without a job, a role and a personality it's the plain model.", {
         name: { ...text, description: "18 characters at most." },
         job: { ...text, description: "What it's for, in a few words." },
         role: { ...text, description: "What it does, and what it never does: its instructions, written to it." },
@@ -62,7 +62,7 @@ export const TOOLS: Tool[] = [
         rooms: { type: "array", items: text, description: "The ids of the rooms it's in." },
         message: { ...text, description: "Wakes it up at once, with that from you to read." },
         more: { type: "object", description: "Anything else that's on a card. look_up with your own id has it all.", additionalProperties: true },
-    }, ["name", "job", "role"]),
+    }, ["name"]),
     tool("make_room", "Make a room for the user, with some of the assistants in it.", {
         name: text, about: { ...text, description: "What it's about, in a few words." }, members: { type: "array", items: text, description: "Their ids, yours too if you're in it." },
         more: { type: "object", description: "Its picture (scene, or draw to have one drawn from a few words), its colour, and how the user sees it (view): as a chat, as a place, or the way an extension shows it. look_up with a room's id has them all.", additionalProperties: true },

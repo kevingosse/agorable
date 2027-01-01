@@ -158,10 +158,10 @@ const bringTile = (): HTMLElement => h("button.idea.own-idea.brings", { type: "b
 const NAMES = ["Juniper", "Biscuit", "Olive", "Pip", "Saffron", "Noodle", "Pebble", "Sorrel", "Tofu", "Waffle", "Clementine", "Pixel", "Fig", "Marlow", "Bean", "Clover"];
 const any = <T>(from: T[]): T => from[Math.floor(Math.random() * from.length)]!;
 export const freshName = (): string => { const left = NAMES.filter((n) => ![...people.values()].some((p) => p.name === n)); return left.length ? any(left) : `${any(NAMES)} ${people.size + 1}`; };
-/** How it talks: one of a few ways, or the user's own words. */
+/** How it talks: as its model does by itself, in one of a few ways, or in the user's own words. */
 export function toneField(is: () => string, set: (to: string) => void, enter: () => void = () => {}): HTMLElement[] {
     const own = h("input", { type: "text", spellcheck: "false", value: is(), maxlength: "160", "aria-label": "Its personality", placeholder: "Your own words", oninput: () => { set(own.value.trim()); mark(); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); enter(); } } }) as HTMLInputElement, tones = h("div.chips");
-    const mark = (): void => fill(tones, Object.values(TONES).map((x) => h("button.chip", { type: "button", class: x.text === is() ? "on" : "", "aria-pressed": String(x.text === is()), onclick: () => { set(own.value = x.text); mark(); } }, x.name)));
+    const mark = (): void => fill(tones, [{ name: "None", text: "" }, ...Object.values(TONES)].map((x) => h("button.chip", { type: "button", class: x.text === is() ? "on" : "", "aria-pressed": String(x.text === is()), onclick: () => { set(own.value = x.text); mark(); } }, x.name)));
     mark();
     return [tones, own];
 }
@@ -172,7 +172,7 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
     const into = new Set<string>(), why = new Why();
 
     const go = h("button.btn.main", { onclick: () => (who ? save() : void create()) }) as HTMLButtonElement;
-    const label = (): void => { why.gone(); go.textContent = who ? "Save" : "Create"; go.disabled = !d.name || (!who && !brought && !d.job); go.title = go.disabled ? "It needs a role" : ""; };
+    const label = (): void => { why.gone(); go.textContent = who ? "Save" : "Create"; go.disabled = !d.name; go.title = d.name ? "" : "It needs a name"; };
     const text = (key: "name" | "job" | "personality", props: Record<string, unknown>): HTMLInputElement => h("input", { type: "text", spellcheck: "false", value: d[key], oninput: (e: Event) => { d[key] = (e.target as HTMLInputElement).value.trim(); label(); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing) go.click(); }, ...props }) as HTMLInputElement;
 
     // its body

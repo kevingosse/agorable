@@ -104,6 +104,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] A chat that you've told things you'd have to say again offers it by itself: once, and never again after a no
 - [x] Its role, its personality and what its memory starts with are shown, and can be corrected, before it hatches
 - [x] From the chat's menu too, or by dropping it on the assistants
+- [x] Somebody new needs a name, and nothing else. Without a role and a personality it's its model, as that is, and is only told how it's heard here
 
 ### 10. Other programs to run on
 

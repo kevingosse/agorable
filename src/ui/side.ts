@@ -137,7 +137,7 @@ const tidy = (): void => { for (const [id, body] of busy) if (!atWork(people.get
 function personRow(p: Person): HTMLElement {
     const items = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
     const el = row(p.id, "agent", () => home.show(p.id), items,
-        h("span.row-pic", portrait(p)), h("span.row-words", h("b.row-name", { dir: "auto" }, p.name), h("span.row-line", { dir: "auto" }, awake(p) ? uncoded(p.live.line) : p.job)),
+        h("span.row-pic", portrait(p)), h("span.row-words", h("b.row-name", { dir: "auto" }, p.name), h("span.row-line", { dir: "auto" }, awake(p) ? uncoded(p.live.line) : p.job || p.live.line)),
         h("span.row-end", outside(p.id), count(p.id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = p.live.status;
     el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? uncoded(p.live.line) : p.job}` : p.job;

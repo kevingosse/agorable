@@ -77,6 +77,20 @@ test("it can be asked for in the chat itself, with what it should know: that's s
     assert.ok(t.lines(where).some((l) => l.hatched === boo.id));
 });
 
+test("somebody new may have a name and nothing else: then it isn't told who to be, only how it's heard", async () => {
+    await using t = await agora();
+    const where = chatKey(t.a.begins('!tool hatch {"name":"Clover"}')), ask = await until(() => t.a.live(where).ask);
+    assert.equal(ask.what, "Hatch Clover");
+    assert.doesNotMatch(ask.detail, /Role|Instructions|Personality/);
+    t.a.answer(where, ask.id, "yes");
+    const clover = await until(() => t.a.people().find((p) => p.name === "Clover"));
+    assert.deepEqual([clover.job, clover.role, clover.personality], ["", "", ""]);
+    t.a.write(clover.id, "hello");
+    const { instructions: told } = await until(() => t.entries("Clover").find((e) => e.instructions));
+    assert.match(told!, /^You are Clover, an assistant in Agorable\.[\s\S]*# How you're heard/);
+    assert.doesNotMatch(told!, /What you're for|# Your (role|personality)/);
+});
+
 test("a long conversation is read back from its end, with how it began", () => {
     const line = (from: string, text: string): Line => ({ at: 1, from, text }), all = [line("you", "The first thing"), ...Array.from({ length: 400 }, (_, i) => line(i % 2 ? "you" : "it", `${i} ${"x".repeat(2000)}`)), line("app", "Woke up"), line("you", "The last thing")], said = transcript(all);
     assert.ok(said.length < 95_000 && said.startsWith('<message from="the user">\nThe first thing\n</message>\n\n[…]') && said.endsWith("The last thing\n</message>") && !said.includes("Woke up"));

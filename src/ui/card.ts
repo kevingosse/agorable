@@ -89,7 +89,7 @@ export class Card {
                 h("div.card-name", h("b", p.name), button("Edit", "pencil", () => sheets.agent(p))),
                 this.area(p, "job", "Role", { maxlength: "60", class: "card-job", placeholder: "Role" }),
                 h("section", h("h3", "Instructions"), this.area(p, "role", "Instructions", { placeholder: "None" })),
-                h("section", h("h3", "Personality"), this.area(p, "personality", "Personality", { placeholder: "Any" })),
+                h("section", h("h3", "Personality"), this.area(p, "personality", "Personality", { placeholder: "None" })),
                 p.ownMemory ? h("section.card-line", h("h3", "Memory"), this.keeper(p)) :
                 h("section", h("h3", "Memory"), h("button.its-memory", { onclick: () => void memory.inside(p) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Empty"), files ? h("small", when(at)) : null), icon("right", 12)), p.folder ? this.keeper(p) : null)));
         const runs = picks(p.id), how = { live: p.live, follows: true };

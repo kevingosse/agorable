@@ -85,6 +85,9 @@ test("a no is for good, and what can't be read back can be written by hand", asy
         await page.click('.head [aria-label="More"]');
         await page.click(".menu-item >> text=Hatch an assistant…");
         await page.waitForSelector(".keep-status >> text=Couldn't read the chat.");
+        // (a name is enough for somebody new)
+        assert.ok(await page.isEnabled(".keep footer .main"));
+        await page.fill('.keep [aria-label="Its name"]', "");
         assert.ok(await page.isDisabled(".keep footer .main"));
         await page.fill('.keep [aria-label="Role"]', "Tea");
         await page.fill('.keep [aria-label="Its name"]', "Pip");

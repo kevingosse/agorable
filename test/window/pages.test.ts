@@ -216,6 +216,32 @@ test("choices with the arrow keys, and what was typed in a form isn't thrown awa
     } finally { await t.close(); }
 });
 
+test("somebody new needs a name and nothing else", async () => {
+    const t = await start(), { page } = t;
+    try {
+        await page.click('[aria-label="New assistant"]');
+        await page.click(".sheet >> text=Something else");
+        const tone = (name: string) => page.locator(`.sheet .chip[aria-pressed]:text-is("${name}")`), own = page.locator('.sheet [aria-label="Its personality"]'), makes = page.locator('.sheet .btn.main:has-text("Create")');
+        assert.equal(await tone("None").getAttribute("aria-pressed"), "true");
+        await page.fill('.sheet [aria-label="Name"]', "");
+        assert.deepEqual([await makes.isDisabled(), await makes.getAttribute("title")], [true, "It needs a name"]);
+        await page.fill('.sheet [aria-label="Name"]', "Clover");
+        // One that's picked can be taken back.
+        await tone("Blunt").click();
+        assert.deepEqual([await own.inputValue(), await tone("None").getAttribute("aria-pressed")], ["Says so when something's a bad idea.", "false"]);
+        await tone("None").click();
+        assert.deepEqual([await own.inputValue(), await tone("Blunt").getAttribute("aria-pressed")], ["", "false"]);
+        await makes.click();
+        const row = page.locator('.row[data-id="clover"]');
+        await row.locator(".row-line:text-is('Asleep')").waitFor();
+        const is = (await t.call("snapshot") as { assistants: Record<string, string>[] }).assistants.find((a) => a.id === "clover")!;
+        assert.deepEqual([is.job, is.role, is.personality], ["", "", ""]);
+        await t.write("!say It's me.");
+        await page.waitForSelector('.msg-text >> text="It\'s me."');
+        assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
 test("a name that nobody can have is said where it's typed, and another one will do", async () => {
     const t = await start(), { page } = t;
     try {

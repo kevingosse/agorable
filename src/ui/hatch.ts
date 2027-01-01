@@ -122,7 +122,7 @@ export class End {
         const role = h("textarea", { rows: "2", spellcheck: "false", "aria-label": "Instructions", oninput: () => { m.role = role.value.trim(); } }) as HTMLTextAreaElement;
         const other = h("input", { type: "text", placeholder: "Add…", "aria-label": "Something to remember", onkeydown: (e: KeyboardEvent) => { if (e.key !== "Enter" || !other.value.trim()) return; e.preventDefault(); m.notes.push({ text: other.value.trim(), on: true }); other.value = ""; this.noted(); } }) as HTMLInputElement;
         // (not before everything that it would keep has been seen)
-        const label = (): void => { fill(go, icon("hatch", 15), `Hatch ${m.name || "it"}`); go.disabled = !m.name || !m.job || m.is === "reading"; go.title = m.is === "reading" || m.job ? "" : "It needs a role"; };
+        const label = (): void => { fill(go, icon("hatch", 15), `Hatch ${m.name || "it"}`); go.disabled = !m.name || m.is === "reading"; go.title = m.name ? "" : "It needs a name"; };
         const part = (title: string, ...fields: (Node | null)[]): HTMLElement => h("section.part", h("h4", title), fields);
         const el = h("section.keep", { "aria-label": "Hatch into an assistant" },
             h("div.keep-side", stage, h("div.keep-name", name, button("Another name", "dice", () => { m.name = name.value = freshName(); label(); body.boop(); })), looks),
