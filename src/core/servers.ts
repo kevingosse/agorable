@@ -77,7 +77,8 @@ function sent(at: string, { method = "POST", headers, body, gone, once = false }
             if (next && [301, 307, 308].includes(r.statusCode ?? 0) && left) { r.resume(); if (next.origin !== to.origin) fail(new Error(`It's somewhere else now: at ${next.host === to.host ? next.origin : next.host}.`)); else sent(next.href, { method, headers, body, gone, once }, left - 1, r.statusCode !== 307 && stays === at ? next.href : stays).then(done, fail); return; }
             done(Object.assign(r, { at, stays }));
         });
-        q.on("error", (err: NodeJS.ErrnoException) => { over = true; if (q.reusedSocket && err.code === "ECONNRESET" && !gone.aborted) sent(at, { method, headers, body, gone, once }, left, stays).then(done, fail); else fail(err); });
+        // (once there's an answer, that's what hears of it)
+        q.on("error", (err: NodeJS.ErrnoException) => { if (over) return; over = true; if (q.reusedSocket && err.code === "ECONNRESET" && !gone.aborted) sent(at, { method, headers, body, gone, once }, left, stays).then(done, fail); else fail(err); });
         // (one that wants to speak in another way from now on, or hangs up, doesn't say anything at all)
         q.on("close", () => { if (!over) fail(new Error(`${to.host} hung up.`)); }).end(body);
     });

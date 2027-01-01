@@ -301,9 +301,11 @@ function sent(at: string, body: Json, headers: Record<string, string>, gone: Abo
     const said = Buffer.from(JSON.stringify(body)), to = new URL(at), secure = to.protocol === "https:";
     // (a model that has to be loaded first, or a slow computer, may take minutes before the first word)
     const once = (): Promise<http.IncomingMessage> => new Promise((done, fail) => {
-        const q = (secure ? https : http).request(to, { method: "POST", signal: gone, ...(secure ? { agent: outside } : {}), headers: { ...headers, "content-type": "application/json", "content-length": said.length } }, done);
-        // (a connection that was kept from before may have been closed there in the meantime)
-        q.on("error", (err: NodeJS.ErrnoException) => (q.reusedSocket && err.code === "ECONNRESET" && !gone.aborted ? once().then(done, fail) : fail(err))).end(said);
+        let over = false;
+        const q = (secure ? https : http).request(to, { method: "POST", signal: gone, ...(secure ? { agent: outside } : {}), headers: { ...headers, "content-type": "application/json", "content-length": said.length } }, (r) => { over = true; done(r); });
+        // (a connection that was kept from before may have been closed there in the meantime. But one that breaks in the middle of an answer is no
+        // reason to ask for another one: it would be paid for, and nobody would hear it)
+        q.on("error", (err: NodeJS.ErrnoException) => (over ? undefined : q.reusedSocket && err.code === "ECONNRESET" && !gone.aborted ? once().then(done, fail) : fail(err))).end(said);
     });
     return once();
 }

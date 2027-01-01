@@ -22,7 +22,7 @@ export async function models(kind: "ollama" | "lmstudio" | "paid", has: Record<s
         /** What it says instead of an answer, until that's null again. */
         no: null as { status: number; body: unknown } | null,
         /** It takes that long before the last piece of an answer, in ms. */
-        slow: 0, at: "",
+        slow: 0, /** The connection breaks after the first piece of an answer. */ breaks: false, at: "",
         close: (): Promise<void> => new Promise((done) => { server.closeAllConnections(); server.close(() => done()); }),
         [Symbol.asyncDispose]: (): Promise<void> => it.close(),
     };
@@ -59,6 +59,7 @@ export async function models(kind: "ollama" | "lmstudio" | "paid", has: Record<s
         const pieces = [`I'm ${body.model}. `, `You said: ${words}`], tell = (x: Record<string, unknown>): void => { res.write(way === "chat/completions" ? `data: ${JSON.stringify(x)}\n\n` : `event: ${x.type}\ndata: ${JSON.stringify(x)}\n\n`); };
         for (const [i, p] of pieces.entries()) {
             if (i && it.slow) await new Promise((r) => setTimeout(r, it.slow));
+            if (i && it.breaks) return void setTimeout(() => req.socket.resetAndDestroy(), 50);
             tell(way === "messages" ? { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: p } } : way === "responses" ? { type: "response.output_text.delta", delta: p } : { choices: [{ index: 0, delta: { content: p } }] });
         }
         res.end(way === "chat/completions" ? "data: [DONE]\n\n" : "");

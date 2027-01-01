@@ -188,6 +188,21 @@ test("whoever stops isn't waited for", async () => {
     await t.idle(boo);
 });
 
+test("an answer that breaks off isn't paid for twice", async () => {
+    await using o = await models("ollama", CAKES());
+    are({ ollama: o.at });
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo", model: "cake:8b@ollama" });
+    // (the first ones leave a connection behind, and the next one goes over that)
+    t.a.write(boo, "!ask One\n!say first");
+    await until(() => said(t, boo).includes("first"));
+    o.breaks = true;
+    t.a.write(boo, "!ask Two\n!say second");
+    await until(() => said(t, boo).includes("second"));
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(o.asked.map((a) => a.words), ["One", "Two"]);
+});
+
 test("a service with a key: it's given to nobody but the service", async () => {
     await using p = await models("paid", PAID(), { key: KEY });
     are();

@@ -10,7 +10,7 @@
 // That's also why programs only know this one's address: it's the same before and after.
 //
 // It may be of another version than the Agorable that it works with. So there's as little in here as possible, and it understands
-// nothing of what it keeps or passes on.
+// nothing of what it keeps or passes on. (Except for what a server is asked to do: see lost)
 
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -105,24 +105,42 @@ const waiting = new Set<Asked>();
 
 /** What's only about the way from one to the next. */
 const ownWay = ({ connection, "keep-alive": _, "transfer-encoding": _t, "content-length": _l, expect, host: _h, ...headers }: http.IncomingHttpHeaders): http.IncomingHttpHeaders => headers;
+/** What a program hears about what it asked one of the user's servers, when Agorable crashes in the middle of that. does: the server may have done it
+ *  already, so it can't be asked again by itself. Null: that was something else. */
+function lost({ where, body }: Asked): { does: boolean; says: string } | null {
+    if (!where.startsWith("/mcp/")) return null;
+    try {
+        const { id, method } = JSON.parse(body.toString("utf8")) as { id?: unknown; method?: unknown }, does = method === "tools/call";
+        return id === undefined ? null : { does, says: JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: `Agorable ended in the middle of that.${does ? " It may have been done all the same: see whether it was before you ask for it again." : ""}` } }) };
+    } catch { return null; }
+}
 function pass(one: Asked): void {
     const { res, body } = one, to = at;
     if (res.destroyed) return;
     if (!to) { waiting.add(one); return; }
     one.tries++;
+    let there = false;
     const asks = http.request(to + one.where, { method: "POST", agent: false, headers: { ...ownWay(one.headers), "content-length": body.length } }, (said) => {
         res.writeHead(said.statusCode ?? 502, ownWay(said.headers));
         res.flushHeaders();
-        said.on("error", () => res.destroy()).pipe(res);
+        said.on("error", () => {
+            const is = /text\/event-stream/.test(said.headers["content-type"] ?? "") && !res.destroyed ? lost(one) : null;
+            said.unpipe(res);
+            // (many would wait for the rest of it forever. And it may have stopped in the middle of a line)
+            if (is) res.end(`\n\nevent: message\ndata: ${is.says}\n\n`); else res.destroy();
+        }).pipe(res);
     });
+    asks.on("socket", (s) => s.on("connect", () => { there = true; }));
     // (whoever asked doesn't wait for the answer any more)
     const left = (): void => { asks.destroy(); };
     res.on("close", left);
     asks.on("error", () => {
         res.off("close", left);
-        if (res.destroyed) return;
-        // (what was answered in part can't be asked again. The rest can: Agorable is gone, and that's only known in a moment)
-        if (res.headersSent) { res.destroy(); return; }
+        // (what was answered in part can't be asked again, and its answer hears of that itself. The rest can: Agorable is gone, and that's only
+        // known in a moment)
+        if (res.destroyed || res.headersSent) return;
+        const is = there ? lost(one) : null;
+        if (is?.does) { res.writeHead(200, { "content-type": "application/json" }); res.end(is.says); return; }
         if (one.tries >= TRIES) { res.statusCode = 502; res.end(); return; }
         waiting.add(one);
         if (at !== to) { if (at && waiting.delete(one)) pass(one); return; }

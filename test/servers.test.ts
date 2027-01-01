@@ -17,6 +17,7 @@ import { forNow } from "../src/core/sources.ts";
 import { TOOLS as OURS } from "../src/core/tools.ts";
 import { joined } from "../src/shared/mcp.ts";
 import type { McpInfo, McpServer } from "../src/shared/types.ts";
+import { crashing } from "./crashing.ts";
 import { agora, folder, inFiles, until } from "./help.ts";
 import { adds, RUNS, SERVER as SCRIPT, used } from "./others.ts";
 import { serves } from "./pretend-mcp.ts";
@@ -829,6 +830,29 @@ test("and while it's in the middle of an answer", async () => {
     await says(next, boo, "done");
     assert.deepEqual(used(next).map(([, what]: any) => String(what).slice(0, 39)), ["A: Agorable was restarted in the middle", "Echo: Two"]);
     assert.equal(far.is.count, 2, "nothing is done twice");
+});
+
+test("Agorable crashes while a server is asked something, and that isn't done twice", async () => {
+    // (right away, and once the answer has begun)
+    await Promise.all([300, 2600].map(async (after) => {
+        const far = await serves(), c = await crashing();
+        try {
+            const shop = await c.does((t, o: object) => t.a.keepServer(o as never), adds("Shop", { at: far.at }));
+            await until(() => c.does((t) => !!t.a.snapshot().servers[0]!.tools));
+            const boo = await c.does((t, shop) => t.a.hatch({ name: "Boo", servers: [shop] }), shop);
+            await c.does((t, boo) => { t.a.write(boo, `!use shop slow {"ms":3500,"text":"cake"}\n!say done`); }, boo);
+            await until(() => far.is.count === 1);
+            await pause(after);
+            await c.crash();
+            await using u = await agora({ home: c.home });
+            await until(() => u.lines(boo).some((l) => l.text === "done"));
+            assert.deepEqual([used(u), far.is.count], [[["shop", "Agorable ended in the middle of that. It may have been done all the same: see whether it was before you ask for it again."]], 1], `after ${after} ms`);
+            // (and it's there again)
+            u.a.write(boo, `!use shop echo {"text":"again"}\n!say there`);
+            await until(() => u.lines(boo).some((l) => l.text === "there"));
+            assert.deepEqual(used(u).at(-1), ["shop", "Echo: again"]);
+        } finally { await far.close(); }
+    }));
 });
 
 test("an assistant can add one when the user wants that, and never sees a key", async () => {
