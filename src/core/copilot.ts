@@ -2,47 +2,60 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// GitHub Copilot CLI. The user's own, as it is, signed in by themselves: Agorable only starts it, in a terminal, as they would.
+// GitHub Copilot CLI. The user's own, as it is, signed in by themselves. Agorable only starts it, and speaks with it on its input and its
+// output, the way GitHub's own SDK does: in JSON, with the length of each message in front of it. (What that SDK has started ends when
+// whoever uses it goes away, and here it has to go on while Agorable is replaced: see keeper.ts. So it isn't used)
 //
-// Everything of Agorable's is given when it starts, so that nothing is written where the assistant works, nor in the user's
-// settings: a plugin that's nothing but hooks, a server, and a folder with instructions. Its hooks tell most of what it does.
-// What it writes, and that it was stopped or that something went wrong, is in the log that it keeps of each session. That it's
-// there, and what it asks, is only on its screen.
+// All that it does is told there, and all that's Agorable's is in what's asked for when a conversation begins: nothing is written
+// anywhere. Some of it isn't what one would think, and that's what most of this file is about:
 //
-// It has servers that could be joined, as with Codex, and all of that would come from there. But the one that shares its
-// terminal (--ui-server) takes no key: whatever runs on this computer could speak in the user's name there, and say yes to
-// anything. And those that do (--headless, --acp) have no terminal, and it refuses to open a session of theirs in another one.
-// So only the list of its models is asked that way, the way GitHub's own SDK does it.
+//   - its options about what it may do, and with which tools, only count in its terminal, and nothing says so. So what the user has put
+//     on the card is said in another way, or it can't be used (see said);
+//   - a rule that says no holds at every level, by any name that a file has. One that says yes goes by the name alone, and a link in a
+//     folder may lead anywhere. So where its own judge decides, a hook has it ask about those. That hook never says yes, as this would
+//     go past all the rules;
+//   - it reads a message as soon as it comes, also while it works. What it hasn't read when it's stopped is lost;
+//   - it begins some turns by itself, when something has ended in the background;
+//   - its own commands aren't messages. Each has an answer, and with some of them that's what its model has to do.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { inOrder } from "../shared/runs.ts";
 import type { Model, Permissions } from "../shared/types.ts";
-import type { Harness, On, Place, Report, Seen } from "./harness.ts";
-import { write, writeJson } from "./files.ts";
+import { decided, HELLO, notThere, questions, Refused, served, Wire } from "./acp.ts";
+import type { Around, Ears, Message } from "./acp.ts";
+import type { Behind, Harness, Joined, Link, Place, Report, Seen, Start } from "./harness.ts";
 import { isSmall } from "./sources.ts";
 import type { Lent } from "./sources.ts";
-import { A_DAY, around, asking, besides, changing, cleanEnv, doing, folderIn, freeIn, freeOf, locate, mayHold, mayIt, menu, piped, printed, settingsIn, setupIn, short, signsIn, str, strays, there, WINDOWS, withEnv } from "./running.ts";
-import type { Act, Change } from "./running.ts";
+import { all, around, asking, behind, besides, changing, cleanEnv, doing, isFree, isOrIn, locate, mayHold, names, obj, piped, printed, setupIn, short, signsIn, spoken, str, strays, there, WINDOWS, withEnv } from "./running.ts";
+import type { Act, Change, Json } from "./running.ts";
+import { WITHOUT } from "./words.ts";
 
 const NAME = "GitHub Copilot CLI";
 let program: string | null = null;
 
-type Json = Record<string, unknown>;
+/** What starts it that way. */
+const TALKS = ["--headless", "--stdio", "--no-auto-update"];
+/** What Agorable is called there, and so are its tools, and the models that it lends. */
+const OUR = "agorable";
+/** How much it asks. In "manual" that's about everything, and Agorable knows what nobody has to be asked about: see asks. */
+const MODES: Record<Permissions, string> = { auto: "assisted", edits: "manual", ask: "manual", never: "allow-all" };
 
-/** What's typed there for that, and how its last line says that it's so. (Whatever the user has set for their own sessions, or what
- *  this one was before it went to sleep, may be something else) */
-const MODES: Record<Permissions, [string, RegExp]> = { auto: ["assisted", /assisted permissions/i], edits: ["manual", /manual approval/i], ask: ["manual", /manual approval/i], never: ["allow-all", /allow.?all|yolo/i] };
+const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+/** What's wrong, without what it has in front of that. */
+const plainly = (why: string): string => why.replace(/^Request [\w.]+ failed with message: /, "").replace(/^Failed to get response from the AI model; [\s\S]*? Last error: /, "");
 
-const EVENTS = ["sessionStart", "userPromptSubmitted", "preToolUse", "postToolUse", "postToolUseFailure", "agentStop"];
+// ---------- its rules ----------
 
-/** A rule about a file, or about all that's in a folder (**). Some letters mean something else there, and it doesn't even start
- *  with a ")" in one: a "?" is any one letter. */
-const rule = (kind: "read" | "write", file: string, all = false): string => `${kind}(${file.replace(/[()[\]{}!*?]/g, "?")}${all ? `${path.sep}**` : ""})`;
-const mayNot = (kind: "read" | "write", files: string[]): string[] => files.flatMap((f) => [rule(kind, f), ...(mayHold(f) ? [rule(kind, f, true)] : [])]).map((r) => `--deny-tool=${r}`);
-/** What it's told when it starts, by level. The rest is said in its terminal: see prepare. */
-const level = (permissions: Permissions, cwd: string): string[] => (permissions === "edits" ? [`--allow-tool=${rule("write", cwd, true)}`] : permissions === "never" ? ["--allow-all"] : []);
+/** argument: which of those. Null: all of them. */
+interface Rule { kind: string; argument: string | null }
+/** About a file, or about all that's in a folder (**). Some letters mean something else there: a "?" is any one letter. */
+const rule = (kind: "read" | "write", file: string, all = false): Rule => ({ kind, argument: `${file.replace(/[()[\]{}!*?]/g, "?")}${all ? `${path.sep}**` : ""}` });
+const about = (kind: "read" | "write", files: string[]): Rule[] => files.flatMap((f) => [rule(kind, f), ...(mayHold(f) ? [rule(kind, f, true)] : [])]);
+/** The same, as it's written in an option. */
+const written = ({ kind, argument }: Rule): string => (argument === null ? kind : `${kind}(${argument})`);
+const asRule = (text: string): Rule => { const [, kind = text, argument = null] = /^([^()]+)\(([\s\S]*)\)$/.exec(text) ?? []; return { kind, argument }; };
 
 // ---------- what it does ----------
 
@@ -62,12 +75,16 @@ export function patched(text: string, cwd: string): Change[] {
 const SAID = ["command", "description", "shellId", "mode", "initial_wait", "requestSandboxBypass", "path", "paths", "file_text", "old_str", "new_str", "view_range", "forceReadLargeFiles", "pattern", "output_mode", "-i", "-A", "-B", "-C", "-n", "head_limit", "multiline", "query", "url", "max_length", "start_index", "raw",
     "prompt", "name", "agent_type", "thoroughness", "details", "timeout"];
 /** What only concerns itself: its notes, its earlier sessions, those that help it. */
-const QUIET = /^(agorable-.*|(read|stop|list)_(powershell|bash)|(read|list|stop)_agents?|sql|session_\w+|update_todo|report_intent|skill|get_context_remaining|new_context|tool_search_tool|fetch_copilot_cli_documentation|read_memories)$/;
-/** What it does with a tool, in Agorable's words. */
-function act(tool: string, a: Json): Act {
-    const file = str(a.path), also = besides(a, SAID), where = (Array.isArray(a.paths) ? a.paths.map(String).join(", ") : str(a.paths)) || file;
-    if (QUIET.test(tool)) return { does: "nothing" };
-    switch (tool) {
+const QUIET = /^((read|stop|list)_(powershell|bash)|(read|list|stop)_agents?|sql|session_\w+|update_todo|report_intent|skill|get_context_remaining|new_context|tool_search_tool|fetch_copilot_cli_documentation|read_memories)$/;
+/** Something that it does with one of its tools. server: whose that is, when it isn't its own. by: who helps it, when it's theirs. said:
+ *  what it was answered when it asked. */
+interface Call { name: string; server: string; input: unknown; by: string; said?: "yes" | "no" }
+/** The same, in Agorable's words. */
+function act({ name, server, input }: Call): Act {
+    const a = typeof input === "string" ? { it: input } : obj(input), file = str(a.path), also = besides(a, SAID), where = (Array.isArray(a.paths) ? a.paths.map(String).join(", ") : str(a.paths)) || file, tool = name.replaceAll("_", " ");
+    if (server === OUR || !server && QUIET.test(name)) return { does: "nothing" };
+    if (server) return { does: "use", tool: `${server}: ${tool}`, input: a };
+    switch (name) {
         case "powershell": case "bash": return { does: "run", command: str(a.command), about: str(a.description), free: a.requestSandboxBypass === true, also };
         case "view": return { does: "read", file, also };
         case "create": return { does: "write", file, whole: true, after: str(a.file_text), also };
@@ -77,15 +94,22 @@ function act(tool: string, a: Json): Act {
         case "web_search": return { does: "search", what: str(a.query), also };
         case "web_fetch": return { does: "page", url: str(a.url), also };
         case "task": return { does: "help", about: str(a.description), told: str(a.prompt), also };
-        default: return { does: "use", tool: tool.replaceAll("_", " "), input: a };
+        default: return { does: "use", tool, input: a };
     }
 }
-/** The same: in a few words, all that a yes would be about, and the files it changes. */
-function tells(tool: string, args: unknown, cwd: string): { what: string | null; asks?: Seen; writes: string[] } {
-    const patch = tool === "apply_patch" ? patched(typeof args === "string" ? args : str((args as Json | null)?.input), cwd) : [];
-    if (patch.length) return { what: patch.length > 1 ? `Writing in ${patch.length} files` : doing({ does: "write", file: patch[0]!.path }), asks: changing(patch), writes: patch.flatMap((c) => [c.path, ...(c.kind.move_path ? [c.kind.move_path] : [])]) };
-    const a = act(tool, (args && typeof args === "object" ? args : typeof args === "string" ? { it: args } : {}) as Json);
-    return { what: doing(a), writes: a.does === "write" ? [path.resolve(cwd, a.file)] : [], ...(a.does === "nothing" ? {} : { asks: asking(a) }) };
+/** The same: in a few words, all that a yes would be about, and the files that it changes or looks at. */
+interface Told { what: string | null; seen: Seen; writes: string[]; reads: string[] }
+function tells(c: Call, cwd: string): Told {
+    const patch = c.name === "apply_patch" && !c.server ? patched(typeof c.input === "string" ? c.input : str(obj(c.input).input), cwd) : [];
+    if (patch.length) return { what: patch.length > 1 ? `Writing in ${patch.length} files` : doing({ does: "write", file: patch[0]!.path }), seen: changing(patch), writes: patch.flatMap((c) => [c.path, ...(c.kind.move_path ? [c.kind.move_path] : [])]), reads: [] };
+    const a = act(c), file = (does: Act["does"]): string[] => (a.does === does && "file" in a ? [path.resolve(cwd, a.file)] : []);
+    return { what: doing(a), seen: asking(a.does === "nothing" ? { does: "use", tool: c.name.replaceAll("_", " "), input: c.input } : a), writes: file("write"), reads: file("read") };
+}
+/** What its question is about, by what it says there. */
+function asked({ kind, ...p }: Json, by: string): Call {
+    const [name, input] = kind === "commands" ? ["bash", { command: p.fullCommandText }] : kind === "write" ? ["create", { path: p.fileName, file_text: p.newFileContents ?? p.diff }] : kind === "read" ? ["view", { path: p.path }] : kind === "url" ? ["web_fetch", { url: p.url }]
+        : [str(p.toolName) || str(kind), p.args ?? p.toolArgs ?? p];
+    return { name, server: str(p.serverName), input, by };
 }
 
 const WHY: Record<string, string> = {
@@ -94,67 +118,449 @@ const WHY: Record<string, string> = {
     context_limit: "This conversation is too long for the model it runs on.",
     capacity: "GitHub's servers have too much to do. Try again in a moment.",
 };
-/** Something went wrong, in the log that it keeps. (Some of that has nothing to do with what it was asked) */
-function failed(d: Json): Report[] {
+/** Why a turn came to nothing. lent: its model isn't on the user's plan, so it has nothing to do with who's signed in. */
+function failed(d: Json, lent = false): Extract<Report, { is: "failed" }> {
     const kind = str(d.errorType);
-    if (kind === "authentication") return [{ is: "failed", why: `Not signed in to ${NAME}.`, out: true }];
-    return /trust|plugin|mcp|hook/i.test(kind) ? [] : [{ is: "failed", why: WHY[kind] ?? (short(str(d.message), 240) || "Something went wrong.") }];
+    return kind === "authentication" && !lent ? { is: "failed", why: `Not signed in to ${NAME}.`, out: true } : { is: "failed", why: WHY[kind] ?? (short(plainly(str(d.message)), 240) || "Something went wrong.") };
+}
+/** (Some of what goes wrong has nothing to do with what it was asked) */
+const isAside = (d: Json): boolean => /trust|plugin|mcp|hook/i.test(str(d.errorType));
+/** Why it didn't get to do something, out of what its model is told. */
+const blockedBy = (said: string): string => {
+    const [, rules, hook] = /^Permission to run this tool was denied due to the following rules: ([\s\S]+)$|^Denied by \w+ hook: ([\s\S]+)$/.exec(said) ?? [];
+    return rules ? `One of its rules says no to that: ${short(rules.replaceAll("`", ""), 200)}.` : hook ? `One of its hooks says no to that: ${short(hook, 200)}` : short(said, 300) || "It isn't allowed to.";
+};
+
+// ---------- joining it ----------
+
+/** What was written to it, until it has read that. sent: it has it, by that id once it has said so. command: it's one of its own, with what
+ *  comes after it. told: that's what one of those has made of it, and it's part of the same turn. */
+interface Put { text: string; sent: boolean; id?: string; others?: true; command?: string; input?: string; told?: true }
+/** All that's known of one that runs. It's written down as JSON for the next Agorable, that may go on with it. */
+interface It {
+    s: Around;
+    lent: boolean;
+    talk: string;
+    /** What it may do without asking, and what it may not at all. later: what it may as well once it's known that Agorable's hook is asked
+     *  (somebody may have turned those off). */
+    may: Rule[];
+    not: Rule[];
+    later: Rule[] | null;
+    /** Whether it's at something, which turn that is, the message that it's writing, and what's in it. */
+    busy: boolean;
+    turn: number;
+    saying: string;
+    last: string;
+    /** It was told to stop. */
+    halted: boolean;
+    /** What went wrong, until its turn is over. */
+    wrong: Json | null;
+    put: Put[];
+    /** The number under which one of its own commands is answered, while it's at that. */
+    at: number | null;
+    /** A turn that's over, until it's known what it has left going. What's told after that waits. */
+    over: { stopped: boolean } | null;
+    held: Message[];
+    calls: Record<string, Call>;
+    /** What it has asked for didn't get there, and it tries again. */
+    again: boolean;
+    /** Those who help it, and what each of them is there for. */
+    helpers: Record<string, string>;
+    /** What it has left going, and what it's told when something of that has ended. */
+    left: Behind[];
+    noted: string;
+    asked: Message[];
+}
+/** start: starts it, or finds the one that has gone on. at: how it was started. */
+interface Now { start(hear: (m: Message) => void): Wire; ears: Ears; at: Place }
+
+/** Commands that only look at something, and those that only go through what another one gives them. */
+const LOOKS = /^(get-content|gc|cat|type|get-childitem|gci|ls|dir|get-item|gi|test-path|resolve-path|get-filehash|get-location|gl|pwd|get-date|get-command|gcm|which|write-output|echo|start-sleep|sleep|stat|du|basename|dirname|realpath)$/i;
+const SIFTS = /^(select(-object|-string)?|sls|sort(-object)?|group(-object)?|measure(-object)?|where(-object)?|\?|get-unique|format-(table|list|wide)|f[tlw]|out-string|convert(from|to)-json|head|tail|wc|cut|tr|grep|rg|findstr)$/i;
+/** What git does with what's in the folder, and nothing else. (Some of the rest goes to another computer) */
+const IN_GIT = /^(status|diff|log|show|branch|tag|blame|reflog|stash|grep|ls-files|ls-tree|rev-parse|rev-list|merge-base|describe|shortlog|show-ref|for-each-ref|cat-file)( |$)|^remote( -v)?$/;
+/** What takes a command somewhere else. Without a place, that isn't where it was (and it's told here as if it were). */
+const GOES = /^(cd|chdir|sl|set-location|pushd|push-location)$/i;
+/** What stands for something else, and only whatever runs the command knows for what. */
+const STANDS = WINDOWS ? /[$`{}]|(?<![\w^@])~|:\/\// : /[$`{}\\]|(?<![\w^@])~|:\/\/|[<>]\(/;
+/** Whether a part of a command is one of those, word by word. given: it gets something from the part before it. Then it may take that for the
+ *  name of a file, and nobody knows which one that would be. */
+function isKnown([name = "", ...words]: string[], given: boolean): boolean {
+    if (name !== "git" && words.some((w) => /^[\w.\\]{2,}:|%/.test(w))) return false;
+    if (given || SIFTS.test(name)) return SIFTS.test(name);
+    return name === "git" ? IN_GIT.test(words.join(" ")) : LOOKS.test(name) || GOES.test(name) && words.length === 1 && /^[^-+]/.test(words[0]!);
 }
 
-// ---------- its screen ----------
+/** What it's at while it tries something again, or does what one of its commands says. */
+const AGAIN = "again", COMMAND = "command";
+/** Those of its own commands that make sense here. Others are about its terminal, or about what's on the card: then that's where. */
+const COMMANDS = ["compact", "context", "usage", "env", "skills", "init", "review", "security-review", "rubber-duck", "research"];
+const ON_CARD: Record<string, string> = { model: "Model", permissions: "Permissions", "allow-all": "Permissions", "reset-allowed-tools": "Permissions" };
 
-/** Its lines, without what's drawn around them. (To the right of all that there may be a bar that says how far down this is) */
-const lines = (screen: string): string[] => screen.split("\n").map((l) => l.replace(/[\s│┃]+$/, "").replace(/^\s*(│ ?)+/, (m) => " ".repeat(m.length)));
-/** Its box is between the last two lines that go all across, and under it there's one with hints. */
-function box(screen: string): { inside: string; under: string } | null {
-    const all = screen.split("\n").map((l) => l.trimEnd()), rules = all.flatMap((l, i) => (/^─{20,}$/.test(l) ? [i] : [])), [from, to] = rules.slice(-2);
-    if (from === undefined || to === undefined || !/^\s*[❯>]/.test(all[from + 1] ?? "")) return null;
-    return { inside: all.slice(from + 1, to).join(" ").replace(/^\s*[❯>]/, ""), under: all.slice(to + 1).join(" ").trim() };
-}
+const eventOf = (m: Message): Json => obj(m.params.event), byOf = (m: Message): string => str(eventOf(m).agentId);
 
-/** What its last line says when its turn is over, and something isn't. */
-const LEFT = /waiting for background (shells|agents)/i;
+/** Everything that's said there, and heard, once it runs. */
+function speaks(x: It, { start, ears, at }: Now): { wire: Wire; link: Link; asks(what: string, params?: Json): Promise<Json>; sets(): Promise<Json>; waits(n: number): void; goesOn(asked: Message[]): void } {
+    const tell = (r: Report): void => { void ears.tell(r); }, { ask, drop } = questions(x, ears.tell), { cwd, own } = x.s, its = [own ?? cwd, cwd];
+    const asks = (what: string, params: Json = {}): Promise<Json> => wire.ask(`session.${what}`, { sessionId: x.talk, ...params });
+    /** (When it's gone, that's told already) */
+    const does = (what: string, params: Json = {}): void => { asks(what, params).catch(() => {}); };
+    const sets = (): Promise<Json> => asks("permissions.configure", { rules: { approved: x.may, denied: x.not } });
 
-/** What cuts Agorable off from it, or makes it something else than a conversation in a terminal. */
-const OURS = new Set(["-p", "--prompt", "-i", "--interactive", "-r", "--resume", "--continue", "--session-id", "--connect", "--cloud", "--acp", "--server", "--headless", "--ui-server", "--stdio", "--port", "--output-format", "-s", "--silent", "-n", "--name", "-C", "--worktree", "--no-custom-instructions",
-    "--mode", "--autopilot", "--plan", "--screen-reader", "--decision", "--choice", "--share", "--share-gist", "--trust-folder", "--blind", "-v", "--version", "-h", "--help"]);
+    // ---------- what it's given ----------
 
-/** Asks its own server a few things, without any session. It says who's asking first. Null: it said no to that one. */
-function asked<T extends string>(methods: T[], { cwd, env }: Place, ms = 20_000): Promise<Record<T, Json | null>> {
-    return new Promise((done, fail) => {
-        const p = piped({ file: there(program, NAME), args: ["--headless", "--stdio", "--no-auto-update"], cwd, env: { ...withEnv(cleanEnv(), env), ELECTRON_RUN_AS_NODE: "1" } }), clock = setTimeout(() => over(new Error("It doesn't answer.")), ms), all = {} as Record<T, Json | null>;
-        const over = (err: Error | null, r?: Record<T, Json | null>): void => { clearTimeout(clock); p.stdin.end(); p.kill(); if (err) fail(err); else done(r ?? all); };
-        p.stderr.resume();
-        // (each message has its length in front)
-        const say = (id: number, method: string): void => { const b = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params: {} })); p.stdin.write(`Content-Length: ${b.length}\r\n\r\n`); p.stdin.write(b); };
-        let got = Buffer.alloc(0);
-        p.on("error", (err) => over(err)).on("exit", () => over(new Error("It ended without an answer.")));
-        p.stdin.on("error", () => {});
-        p.stdout.on("data", (d: Buffer) => {
-            got = Buffer.concat([got, d]);
-            for (let head; (head = got.indexOf("\r\n\r\n")) >= 0;) {
-                const size = Number(/content-length: *(\d+)/i.exec(got.subarray(0, head).toString())?.[1]), end = head + 4 + size;
-                if (!(got.length >= end)) return;
-                let m: { id?: number; method?: string; result?: Json; error?: { message?: string } } = {};
-                try { m = JSON.parse(got.subarray(head + 4, end).toString()) as typeof m; } catch { /* not for here */ }
-                got = got.subarray(end);
-                if (m.method) continue;
-                if (m.error && m.id === 1) return over(new Error(m.error.message ?? "It said no."));
-                if (m.id === 1) { for (const [i, x] of methods.entries()) say(i + 2, x); continue; }
-                all[methods[m.id! - 2]!] = m.error ? null : m.result ?? {};
-                if (Object.keys(all).length === methods.length) return over(null);
-            }
+    const begins = (): void => { Object.assign(x, { busy: true, turn: x.turn + 1, saying: "", last: "", halted: false, wrong: null, again: false, noted: "" }); };
+    /** Gives it what waits, as far as it can take that now. */
+    const sends = (): void => {
+        for (const p of x.put) {
+            if (p.sent) continue;
+            // (when it was told to stop, this would be lost with all the rest. And for a command it has to be at rest)
+            if (x.halted || x.over || x.at !== null || p.command && (x.busy || x.put.some((q) => q.sent))) return;
+            p.sent = true;
+            if (p.command) runs(p); else gives(p, { prompt: p.text });
+        }
+    };
+    const gives = (p: Put, what: Json): void => {
+        // (where its judge decides, that one knows then that it isn't the user who has written this)
+        asks("send", { mode: "immediate", ...(p.others ? { source: `agent-${OUR}` } : {}), ...what }).then((r) => { p.id = str(r.messageId); }, (err: Error) => {
+            if (wire.gone || !x.put.includes(p)) return;
+            // (it may take that once it's done with what it's at)
+            if (x.busy && !p.told) { p.sent = false; return; }
+            read(p);
+            x.wrong = { message: err.message };
+            ends(false);
         });
-        say(1, "connect");
-    });
-}
+    };
+    /** It has read that. */
+    const read = (p: Put): void => {
+        x.put = x.put.filter((q) => q !== p);
+        if (p.told) return;
+        if (!x.busy) begins();
+        tell({ is: "read", text: p.text });
+    };
+    /** One of its own commands is a turn like any other. */
+    const runs = (p: Put): void => {
+        read(p);
+        tell({ is: "tool", id: COMMAND, what: doing({ does: "run", command: p.text }) });
+        waits(wire.asks("session.commands.invoke", { sessionId: x.talk, name: p.command, input: p.input }));
+    };
+    /** What comes of that: something to show, or something that its model is to do. */
+    const waits = (n: number): void => {
+        const over = (stopped = x.halted): void => { x.at = null; tell({ is: "tool-over", id: COMMAND }); if (stopped) ends(true); };
+        x.at = n;
+        wire.awaits(n, (r) => {
+            const text = str(r.text) || str(r.message), { halted } = x;
+            over();
+            if (halted) return;
+            if (r.kind !== "agent-prompt") { writes(`${COMMAND}.${x.turn}`, r.markdown === true || !text.includes("\n") ? text : `\`\`\`\n${text}\n\`\`\``); return ends(false); }
+            const p: Put = { text: str(r.displayPrompt), sent: true, told: true };
+            x.put = [p, ...x.put];
+            gives(p, { prompt: r.prompt, displayPrompt: r.displayPrompt });
+        }, (err) => { if (wire.gone) return; x.wrong = { message: err.message }; over(); ends(false); });
+    };
 
-/** What it can do that a small model doesn't need, and that takes a lot of words to say. */
-const MANY = ["run_dynamic_workflow", "dynamic_workflows_manage", "session_store_sql", "sql", "task", "read_agent", "list_agents", "write_agent", "fetch_copilot_cli_documentation", "skill"];
+    // ---------- its turns ----------
+
+    /** It's at something, also when nobody has asked it to: then something has ended in the background. */
+    const works = (): void => {
+        if (x.again) { x.again = false; tell({ is: "tool-over", id: AGAIN }); }
+        x.wrong = null;
+        if (x.busy) return;
+        const { noted } = x;
+        begins();
+        tell({ is: "read", text: noted });
+    };
+    const ends = (stopped: boolean): void => { if (!x.busy || x.over) return; x.over = { stopped }; settles(); };
+    const goes = (): Promise<Behind[]> => asks("tasks.list").then((r) => behind(all(r.tasks).filter((t) => t.status === "running"), []), () => x.left);
+    /** Its turn is over, and it's told with that what it has left going. */
+    const settles = (): void => void goes().then((left) => {
+        if (wire.gone || !x.over) return;
+        const { over: { stopped }, wrong, last } = x;
+        Object.assign(x, { over: null, busy: false, halted: false, wrong: null, left, calls: Object.fromEntries(Object.entries(x.calls).filter(([, c]) => c.by)) });
+        // (whoever helps it goes on, and so does what they ask)
+        drop((m) => !byOf(m));
+        if (stopped) { x.put = []; tell({ is: "stopped", behind: left, unread: true }); } else tell(wrong ? { ...failed(wrong, x.lent), behind: left } : { is: "done", last, behind: left });
+        while (x.held.length && !x.over) means(x.held.shift()!);
+        sends();
+    });
+    const writes = (id: string, text: string): void => {
+        if (!text || !x.busy || x.halted) return;
+        if (id !== x.saying) { x.saying = id; x.last = ""; }
+        x.last += text;
+        tell({ is: "writes", id, text });
+    };
+
+    // ---------- what it tells ----------
+
+    const means = (m: Message): void => {
+        if (m.method === "hooks.invoke") return hooked(m);
+        if (m.id !== undefined) return wire.refuse(m.id);
+        const e = eventOf(m), d = obj(e.data), by = byOf(m), id = str(d.toolCallId);
+        if (m.method !== "session.event") return;
+        switch (e.type) {
+            case "user.message": {
+                const p = x.put.find((p) => p.sent && p.id === d.messageId) ?? x.put.find((p) => p.sent && !p.id && p.text.trim() === str(d.content).trim());
+                // (it also tells what it was given by something else than that)
+                if (!by && p) return read(p);
+                return by || d.source ? undefined : read({ text: str(d.content), sent: true });
+            }
+            case "system.notification": if (!by && !x.busy) x.noted = str(d.content); return;
+            case "assistant.turn_start": if (!by && !x.busy) works(); return;
+            case "assistant.message_delta": if (by) return; works(); return writes(str(d.messageId), str(d.deltaContent));
+            // (not all of them write piece by piece)
+            case "assistant.message": {
+                const text = str(d.content), had = d.messageId === x.saying ? x.last : "";
+                if (by) return;
+                works();
+                return text.startsWith(had) ? writes(str(d.messageId), text.slice(had.length)) : undefined;
+            }
+            case "tool.execution_start": {
+                const server = str(d.mcpServerName), c: Call = x.calls[id] = { name: (server && str(d.mcpToolName)) || str(d.toolName), server, input: d.arguments, by };
+                if (by) return;
+                works();
+                return tell({ is: "tool", id, what: tells(c, cwd).what });
+            }
+            case "tool.execution_complete": {
+                const c = x.calls[id], no = obj(d.error);
+                delete x.calls[id];
+                if (c && !c.said && no.code === "denied") { const is = tells(c, cwd); return tell({ is: "blocked", id, ...is.seen, why: isFor(is) === "no" ? notThere(!is.writes.length) : blockedBy(str(no.message)) }); }
+                return by ? undefined : tell({ is: "tool-over", id });
+            }
+            case "permission.requested": void wonders(m); return;
+            case "permission.completed": return drop((q) => obj(eventOf(q).data).requestId === d.requestId);
+            case "subagent.started": x.helpers[by] = short(str(obj(x.calls[id]?.input).description) || str(d.agentDescription) || str(d.agentDisplayName)); return;
+            case "subagent.completed": case "subagent.failed":
+                for (const [id, c] of Object.entries(x.calls)) if (c.by === by) delete x.calls[id];
+                return drop((q) => byOf(q) === by);
+            // (while it works, that's told once it's done)
+            case "session.background_tasks_changed":
+                if (!by && !x.busy && x.left.length) void goes().then((left) => { const was = x.left; x.left = left; for (const b of was) if (!left.some((l) => l.id === b.id)) tell({ is: "tool-over", id: b.id }); });
+                return;
+            // (up to five times, and it waits longer and longer in between)
+            case "assistant.turn_retry": {
+                const whose = x.lent ? "its model" : "GitHub";
+                if (by || !x.busy || x.again) return;
+                x.again = true;
+                return tell({ is: "tool", id: AGAIN, what: d.reason === "rate_limit" ? `Trying again, as ${whose} has too much to do` : `Trying to reach ${whose} again` });
+            }
+            case "session.error": {
+                const p = x.put.find((p) => p.sent && p.id === d.originatingMessageId) ?? x.put.find((p) => p.sent);
+                if (by || isAside(d)) return;
+                // (its model never got to read that)
+                if (!x.busy && p) read(p);
+                if (x.busy) x.wrong = d;
+                return;
+            }
+            // (the second one comes when nothing at all goes on any more, and an older one may only have that)
+            case "assistant.idle": case "session.idle": if (!by && x.at === null) ends(d.aborted === true); return;
+            case "session.usage_info": if (!by) tell({ is: "context", used: Number(d.currentTokens) || 0, size: Number(d.tokenLimit) || 0 }); return;
+            case "session.title_changed": if (!by && str(d.title).trim()) tell({ is: "titled", title: short(str(d.title), 60) }); return;
+            case "session.model_change": if (!by && !x.lent && d.newModel) tell({ is: "runs", ...onIt(d.newModel, d.reasoningEffort) }); return;
+        }
+    };
+    const hear = (m: Message): void => { if (x.over && m.id === undefined) x.held.push(m); else means(m); };
+
+    // ---------- what it asks ----------
+
+    /** Where its own judge decides, it's asked first about what a name doesn't tell: see the top. */
+    const hooked = (m: Message): void => {
+        const i = obj(m.params.input), far = m.params.hookType === "preToolUse" && tells({ name: str(i.toolName), server: "", input: i.toolArgs, by: "" }, cwd).writes.some((f) => strays(f, its));
+        if (x.later) { x.may = [...x.may, ...x.later]; x.later = null; sets().catch(() => {}); }
+        wire.answer(m.id!, far ? { output: { permissionDecision: "ask", permissionDecisionReason: "In Agorable, it asks first." } } : {});
+    };
+    /** What it's answered without asking the user, as far as it's about files. */
+    const isFor = ({ writes, reads }: Pick<Told, "writes" | "reads">): "yes" | "no" | null => decided({ kind: writes.length ? "edit" : "read", input: {}, files: writes.length ? writes : reads, diffs: [] }, x.s);
+    /** A command that only looks at something, where it may. It says that itself, and which files those could be. But it doesn't always know:
+     *  a name may only come together while that runs, be one of many, or be about something else than a file. Then it isn't this, and neither
+     *  is what isn't known here. */
+    const looks = (is: Json): boolean => {
+        const text = str(is.fullCommandText), places = list(is.possiblePaths), parts = all(is.commandSegments), piped = text.replaceAll("||", "").includes("|");
+        if (is.readOnly !== true || is.hasWriteFileRedirection || is.hasParseErrors || all(is.possibleUrls).length || STANDS.test(text) || places.some((p) => /[*?[].*[\\/]/.test(p))) return false;
+        if (!parts.length || !parts.every((c, i) => c.workingDirectory && !c.hasUnboundExecutableContent && isKnown(list(c.staticTokens), piped && i > 0))) return false;
+        return isFor({ writes: [], reads: [...new Set([cwd, ...parts.map((c) => str(c.workingDirectory))])].flatMap((d) => [d, ...places.map((p) => path.resolve(d, p))]) }) === "yes";
+    };
+    const wonders = async (m: Message): Promise<void> => {
+        const by = byOf(m), d = obj(eventOf(m).data), is = obj(d.permissionRequest), shows = obj(d.promptRequest), id = str(is.toolCallId), { permissions } = x.s, judge = obj(d.assistedApprovalAssessment), judged = permissions === "auto";
+        const c = x.calls[id] ?? asked(shows, by), { seen, ...its_ } = tells(c, cwd), says = (result: Json): void => does("permissions.handlePendingPermissionRequest", { requestId: d.requestId, result }), yes = (): void => says({ kind: "approve-once" });
+        const places = [shows.resolvedPath, shows.fileName, shows.path, ...all(shows.fileEdits).flatMap((f) => [obj(f.before).path, obj(f.after).path])].map(str).filter(Boolean);
+        const writes = [...its_.writes, ...(shows.kind === "write" ? places : [])], reads = [...its_.reads, ...(shows.kind === "read" ? places : [])], said = isFor({ writes, reads });
+        if (d.resolvedByHook === true) return;
+        if (c.server === OUR) return yes();
+        if (!by && !x.busy) return says({ kind: "reject" });
+        if (said === "no") { c.said = "no"; tell({ is: "blocked", id, ...seen, why: notThere(!writes.length) }); return says({ kind: "reject", feedback: notThere(!writes.length) }); }
+        // (somebody else's hook may want the user to be asked, and so may whoever looks after this computer)
+        const must = shows.kind === "hook" || [is, shows].some((q) => q.managedApprovalRequired === true);
+        // (it asks twice about a command with an address in it, and the user has seen all of it the first time)
+        if (!must && (said || c.said === "yes" || looks(is) || judged && judge.recommendation === "approve" && !writes.some((f) => strays(path.resolve(cwd, f), its)))) return yes();
+        // What a yes can be for from now on, when that's no more than what the user can see.
+        const ids = list(shows.commandIdentifiers), often = must ? null : permissions === "ask" && writes.length && writes.every((f) => isFree(path.resolve(cwd, f), [cwd])) ? {}
+            : shows.kind === "commands" && shows.canOfferSessionApproval === true && ids.length ? { says: `Always allow ${short(ids.join(", "), 40)}`, approval: { kind: "commands", commandIdentifiers: ids } }
+            : shows.kind === "mcp" ? { approval: { kind: "mcp", serverName: shows.serverName, toolName: shows.toolName } } : null;
+        const why = judge.recommendation === "requireApproval" ? short(str(judge.rationale), 200) : "";
+        const answer = await ask(m, { ...seen, ...(why ? { detail: `${seen.detail}\nwhy: ${why}` } : {}), always: !!often, ...(often?.says ? { says: often.says } : {}), ...(by ? { by: x.helpers[by] || "Somebody who helps it" } : {}) });
+        if (!answer) return;
+        c.said = answer === "no" ? "no" : "yes";
+        if (answer === "no") return says({ kind: "reject", feedback: WITHOUT });
+        if (answer === "always" && often && !often.approval) x.s.permissions = "edits";
+        says(answer === "always" && often?.approval ? { kind: "approve-for-session", approval: often.approval } : { kind: "approve-once" });
+    };
+
+    const wire = start(hear), link: Link = {
+        talk: x.talk,
+        async say(text) {
+            const [, name = "", input = ""] = /^\/([\w:-]+)(?:\s+([\s\S]*))?$/.exec(text.trim()) ?? [], c = name ? all((await asks("commands.list")).commands).find((c) => c.name === name || list(c.aliases).includes(name)) : undefined;
+            if (c && ON_CARD[str(c.name)]) throw new Error(`/${name} is on its card already, under “${ON_CARD[str(c.name)]}”.`);
+            if (c ? c.kind !== "skill" && !COMMANDS.includes(str(c.name)) : name && !input) throw new Error(`/${name} only works in ${NAME}'s own terminal.`);
+            x.put.push({ text, sent: false, ...(c ? { command: str(c.name), input } : {}) });
+            sends();
+            return true;
+        },
+        async push(text) { x.put.push({ text, sent: false, others: true }); sends(); },
+        stop() {
+            if (!x.busy || x.halted) return;
+            x.halted = true;
+            drop((m) => !byOf(m));
+            does(x.at === null ? "abort" : "history.abortManualCompaction");
+        },
+        close: () => wire.leave(),
+        // (it starts again after that)
+        ways: () => [signsIn(there(program, NAME), ["login"], at)],
+        ...(wire.stays ? { keeps: () => (x.talk ? { ...x, n: wire.n } : null) } : {}),
+    };
+    void wire.ended.then((why) => ears.lost(`${NAME} isn't there any more: ${why}`));
+    return { wire, link, asks, sets, waits, goesOn(asked) { for (const m of asked) void wonders(m); if (x.over) settles(); sends(); } };
+}
+/** (Without a strength, it doesn't say which one that is) */
+const onIt = (model: unknown, effort: unknown): { model: string; effort?: string } => ({ model: str(model), ...(effort ? { effort: str(effort) } : {}) });
+
+/** What it can do that a small model doesn't need, and that takes a lot of words to say. And the servers that it has by itself. */
+const MANY = ["run_dynamic_workflow", "dynamic_workflows_manage", "session_store_sql", "sql", "task", "read_agent", "list_agents", "write_agent", "fetch_copilot_cli_documentation", "skill"], THEIRS = ["github-mcp-server", "githubiq"];
 /** A model from somewhere else, in a name that has nothing in it that it could take for something else. */
 const called = (l: Lent): string => l.name.replace(/[^\w.]+/g, "-");
-/** With one on this computer, nobody else is told anything. Nobody has to be signed in then either. */
-const alone = (l: Lent): Record<string, string> => (l.here ? { COPILOT_OFFLINE: "true" } : {});
+const speech = (l: Lent): string => (l.asks === "responses" ? "responses" : "completions");
+
+async function join({ start, ears, at }: Now, s: Start, its: Said): Promise<Link> {
+    const { name, cwd, own, permissions, guarded, hidden, lent, model, effort, resume, ownMemory, instructions, url, key } = s, small = !!lent && isSmall(lent), judged = permissions === "auto", reads = [...s.reads, ...its.reads];
+    // (in a folder where there's something that nobody may look at, it has to ask)
+    const may = judged ? about("read", names([own, cwd, ...reads]).filter((d) => !hidden.some((h) => isOrIn(h, d)))) : [], later = judged ? names([own, cwd]).map((d) => rule("write", d, true)) : null;
+    const x: It = {
+        s: { cwd, own, permissions, reads, guarded, hidden }, lent: !!lent, talk: "", may: [{ kind: OUR, argument: null }, ...may, ...its.may], not: [...about("write", guarded), ...about("read", hidden), ...its.not], later,
+        busy: false, turn: 0, saying: "", last: "", halted: false, wrong: null, put: [], at: null, over: null, held: [], calls: {}, again: false, helpers: {}, left: [], noted: "", asked: [],
+    };
+    const { wire, link, asks, sets } = speaks(x, { start, ears, at }), { protocolVersion } = await wire.ask("connect", {}, HELLO);
+    if (!(Number(protocolVersion) >= 3)) throw new Error("this one is too old. Get a newer one.");
+    if (!lent && (await wire.ask("auth.getStatus", {})).isAuthenticated === false) void ears.tell({ is: "account", out: true });
+    const { availableTools, excludedTools, disabledMcpServers, ...more } = its.asks, params: Json = {
+        clientName: OUR, requestPermission: true, streaming: true, includeSubAgentStreamingEvents: false, envValueMode: "direct", workingDirectory: cwd,
+        // (all that the folder has for it, as in its terminal: the user has said that it can be trusted)
+        enableConfigDiscovery: true, trustWorkingDirectory: "session",
+        permissionMode: MODES[permissions], ...(judged ? { hooks: true } : {}), systemMessage: { mode: "append", content: instructions }, memory: { enabled: ownMemory },
+        ...(!lent ? { ...(model === "default" ? {} : { model }), ...(effort ? { reasoningEffort: effort } : {}) } : {
+            model: `${OUR}/${called(lent)}`, providers: [{ name: OUR, type: "openai", baseUrl: `${lent.url}/v1`, wireApi: speech(lent), apiKey: key }],
+            models: [{ id: called(lent), provider: OUR, name: lent.name, maxPromptTokens: Math.round(lent.room * 0.85), maxOutputTokens: Math.min(32_000, Math.round(lent.room / 8)), maxContextWindowTokens: lent.room }],
+        }),
+        ...more, ...(availableTools ? { availableTools: [...list(availableTools), OUR] } : {}), disabledMcpServers: [...list(disabledMcpServers), ...(small ? THEIRS : [])],
+        // (it has one memory for all of the user's sessions, at GitHub)
+        excludedTools: [...list(excludedTools), ...(ownMemory ? [] : ["store_memory", "vote_memory"]), ...(small ? MANY : [])],
+        // (or else it doesn't know those tools before it has searched for one)
+        mcpServers: { ...its.servers, [OUR]: { type: "http", url: `${url}/mcp`, headers: { Authorization: `Bearer ${key}` }, tools: ["*"], deferTools: "never" } },
+    };
+    const begins = (): Promise<Json> => wire.ask("session.create", { ...params, ...(name ? { name } : {}) });
+    const r = !resume ? await begins() : await wire.ask("session.resume", { ...params, sessionId: resume }).catch((err: Error) => {
+        // (nothing was ever said in that one)
+        if (/no saved events/i.test(err.message)) return begins();
+        throw /not found/i.test(err.message) ? new Error("it has no such conversation any more.") : err;
+    }), { modelId: on, reasoningEffort: level } = obj(r.modelState);
+    x.talk = link.talk = str(r.sessionId) || resume!;
+    await sets();
+    if (lent || !on) return link;
+    // (it goes on with the model that it was on, and that may have been from somewhere else)
+    if (str(on).startsWith(`${OUR}/`)) await asks("model.switchTo", { modelId: "auto" }); else void ears.tell({ is: "runs", ...onIt(on, level) });
+    return link;
+}
+/** Goes on with one that has gone on by itself. What it has said meanwhile comes now, and what it had asked before that is asked again. */
+async function again(now: Now, was: Joined): Promise<Link> {
+    const { n, asked, ...rest } = was as unknown as It & { n: number }, x: It = { ...rest, asked: [] }, { wire, link, waits, goesOn } = speaks(x, now);
+    // (the last one may have asked for something that isn't noted, and what's answered to that isn't for this one)
+    wire.n = n + 1000;
+    if (x.at !== null) waits(x.at);
+    // (once it's joined)
+    setImmediate(() => goesOn(asked));
+    return link;
+}
+/** (What it says on the side is for whoever looks for what's wrong with it. What's wrong here isn't) */
+const joined = (at: Place, joins: (now: Now) => Promise<Link>): ReturnType<typeof served> => served((hear, starts) => new Wire(starts, hear, (line) => { if (line.startsWith("Agorable")) console.error(line); }),
+    (start, ears) => joins({ start, ears, at }).catch((err: Error) => { throw new Error(plainly(err.message)); }));
+
+/** Asks it a few things, without any conversation. Null: it said no to that one. */
+async function learns<T extends string>(methods: T[], { cwd, env }: Place, ms = 20_000): Promise<Record<T, Json | null>> {
+    const how = { file: there(program, NAME), args: TALKS, cwd, env: { ...withEnv(cleanEnv(), env), ELECTRON_RUN_AS_NODE: "1" } }, wire = new Wire((hears) => spoken(piped(how), hears, true), () => {}, () => {});
+    try {
+        await wire.ask("connect", {}, ms);
+        return Object.fromEntries(await Promise.all(methods.map(async (m) => [m, await wire.ask(m, {}, ms).catch((err) => { if (err instanceof Refused) return null; throw err; })]))) as Record<T, Json | null>;
+    } finally { wire.leave(); }
+}
+
+// ---------- its options ----------
+
+/** What cuts Agorable off from it, or makes it something else than a conversation. */
+const OURS = new Set(["-p", "--prompt", "-i", "--interactive", "-r", "--resume", "--continue", "--session-id", "--connect", "--cloud", "--acp", "--server", "--headless", "--ui-server", "--stdio", "--port", "--output-format", "-s", "--silent", "-n", "--name", "-C", "--worktree", "--attachment", "--mode", "--autopilot", "--plan", "--fleet",
+    "--decision", "--choice", "--share", "--share-gist", "--trust-folder", "--blind", "-v", "--version", "-h", "--help"]);
+/** Those that are only about what its terminal looks like, or that are so already. */
+const IDLE = new Set(["--no-color", "--banner", "--mouse", "--no-mouse", "--screen-reader", "--stream", "--no-ask-user", "--no-auto-update", "--disallow-temp-dir"]);
+/** Those that it's started with. */
+const KEPT = new Set(["--log-level", "--log-dir"]);
+/** Those that are said when a conversation begins, and how: what's in there, or else what the option is given. ([]: each of those is one more) */
+const SAYS: Record<string, [string, unknown?]> = {
+    "--add-dir": ["additionalDirectories[]"], "--plugin-dir": ["pluginDirectories[]"], "--available-tools": ["availableTools[]"], "--excluded-tools": ["excludedTools[]"], "--disable-mcp-server": ["disabledMcpServers[]"], "--disable-builtin-mcps": ["disabledMcpServers[]", THEIRS],
+    "--add-github-mcp-tool": ["githubMcpToolConfig.additionalTools[]"], "--add-github-mcp-toolset": ["githubMcpToolConfig.additionalToolsets[]"], "--enable-all-github-mcp-tools": ["githubMcpToolConfig.enableAllTools", true],
+    "--agent": ["agent"], "--context": ["contextTier"], "--max-ai-credits": ["sessionLimits.maxAiCredits"], "--no-custom-instructions": ["skipCustomInstructions", true], "--experimental": ["isExperimentalMode", true], "--no-experimental": ["isExperimentalMode", false],
+    "--sandbox": ["sandboxConfig.enabled", true], "--disable-client-telemetry": ["enableSessionTelemetry", false],
+};
+/** Those that are rules: whether it's a yes, and about what when that isn't what the option is given. */
+const RULES: Record<string, ["may" | "not", "url"?, Rule?]> = { "--allow-tool": ["may"], "--deny-tool": ["not"], "--allow-url": ["may", "url"], "--deny-url": ["not", "url"], "--allow-all-urls": ["may", "url", { kind: "url", argument: null }], "--allow-all-paths": ["may", undefined, { kind: "read", argument: null }] };
+
+/** Each of them with what it's given: after a "=", or what comes next. */
+function named(options: string[]): [string, string[]][] {
+    const all: [string, string[]][] = [];
+    for (const o of options) {
+        const [, name, value] = /^(--?[a-zA-Z][\w-]*)(?:=([\s\S]*))?$/.exec(o) ?? [];
+        if (name) all.push([name, value === undefined ? [] : [value]]); else if (all.length) all.at(-1)![1].push(o); else all.push([o, []]);
+    }
+    return all;
+}
+function refuses(options: string[]): string | null {
+    for (const [name] of named(options)) {
+        if (/^(--allow-all|--yolo|--allow-all-tools|--assisted-approval)$/.test(name)) return `${name} is on its card already, under “Permissions”.`;
+        if (/^--(model|reasoning-effort|effort)$/.test(name)) return `${name} is on its card already, under “Model”.`;
+        if (OURS.has(name)) return `Agorable uses ${name} itself, to talk with ${NAME}.`;
+        if (!(name in SAYS) && !(name in RULES) && !IDLE.has(name) && !KEPT.has(name) && name !== "--additional-mcp-config") return `${NAME} only takes ${name} in its own terminal.`;
+    }
+    return null;
+}
+/** What those on its card come to. rest: what it's started with. may, not: its rules. reads: where it may look besides. asks: what's said when
+ *  a conversation begins. servers: where it has more tools. */
+interface Said { rest: string[]; may: Rule[]; not: Rule[]; reads: string[]; asks: Json; servers: Json }
+function said(options: string[], { cwd, env }: Place): Said {
+    const is: Said = { rest: [], may: [], not: [], reads: [], asks: {}, servers: {} };
+    for (const [name, given] of named(options)) {
+        // (several can be in one, with commas in between)
+        const each = given.flatMap((v) => v.split(/,(?![^()]*\))/)).map((v) => v.trim()).filter(Boolean);
+        if (KEPT.has(name)) is.rest.push(name, ...given);
+        else if (RULES[name]) { const [to, kind, all] = RULES[name]; is[to].push(...(all ? [all] : each.map((v) => (kind ? { kind, argument: v } : asRule(v))))); } else if (SAYS[name]) {
+            const [where, what] = SAYS[name], [first = "", ...rest] = where.split("."), last = (rest.at(-1) ?? first).replace("[]", ""), to = rest.length ? is.asks[first] = { ...obj(is.asks[first]) } : is.asks;
+            const its = name.endsWith("-dir") ? given.map((d) => path.resolve(cwd, d)) : each;
+            to[last] = where.endsWith("[]") ? [...list(to[last]), ...(what ? list(what) : its)] : what ?? (name === "--max-ai-credits" ? Number(its[0]) : its[0]);
+            if (name === "--add-dir") is.reads.push(...its);
+        } else if (name === "--additional-mcp-config") for (const v of given) {
+            const text = v.startsWith("@") ? fs.readFileSync(path.resolve(cwd, v.slice(1).replace(/^~(?=[\\/])/, os.homedir())), "utf8") : v;
+            // (a name of something in its environment stands for that, as in its own files)
+            const all = obj(obj(JSON.parse(text, (_, v) => (typeof v === "string" ? v.replace(/\$\{(\w+)\}/g, (as, n: string) => env[n] ?? process.env[n] ?? as) : v))).mcpServers);
+            for (const [name, server] of Object.entries(all)) is.servers[name] = { tools: ["*"], ...obj(server) };
+        }
+    }
+    return is;
+}
 
 export const copilot: Harness = {
     info: { id: "copilot", name: "GitHub Copilot", program: NAME, plan: "Your Copilot plan", site: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli", config: "COPILOT_HOME", models: [{ id: "auto", name: "Auto" }], usual: null },
@@ -167,7 +573,7 @@ export const copilot: Harness = {
         return ok && /github copilot/i.test(out) ? /\d[\d.]*\d/.exec(out)?.[0] ?? "" : null;
     },
     async has(at) {
-        const is = await asked(["auth.getStatus", "models.list", "user.settings.get"], at), who = is["auth.getStatus"]?.isAuthenticated, signed = typeof who === "boolean" ? who : null;
+        const is = await learns(["auth.getStatus", "models.list", "user.settings.get"], at), who = is["auth.getStatus"]?.isAuthenticated, signed = typeof who === "boolean" ? who : null;
         // (what it has is only known when somebody's signed in)
         if (!is["models.list"]) return { models: [], usual: null, signed };
         const all = (is["models.list"].models ?? []) as { id: string; name: string; policy?: { state?: string } | null; supportedReasoningEfforts?: string[]; defaultReasoningEffort?: string }[];
@@ -184,70 +590,27 @@ export const copilot: Harness = {
     settles: ({ cwd, env }) => [path.join(env.COPILOT_HOME || process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot"), "settings.json"), ...["settings.local.json", "settings.json"].map((f) => path.join(cwd, ".github", "copilot", f))],
 
     asks: ["responses", "chat/completions"],
-    launch({ name, model, effort, lent, permissions, options, env, reads, ownMemory, guarded, hidden, own, cwd, run, bin, resume, instructions, url, key }) {
-        const file = there(program, NAME), from = path.join(run, "models.json"), plugin = path.join(run, "plugin"), told = path.join(run, "told"), mcp = path.join(run, "mcp.json");
-        // (the key is in the environment, not in those files)
-        const headers = { Authorization: "Bearer ${AGORABLE_KEY}" };
-        writeJson(path.join(plugin, "plugin.json"), { name: "agorable", version: "1.0.0", description: "What this session does is seen in Agorable.", hooks: "hooks.json" });
-        writeJson(path.join(plugin, "hooks.json"), { version: 1, hooks: Object.fromEntries(EVENTS.map((e) => [e, [{ type: "http", url: `${url}/hook/${e}${e === "preToolUse" && permissions !== "never" ? `?${freeIn(permissions === "ask" ? [own] : [own, cwd])}` : ""}`, headers, allowedEnvVars: ["AGORABLE_KEY"], timeoutSec: A_DAY }]])) });
-        // (or else it doesn't know those tools before it has searched for one)
-        writeJson(mcp, { mcpServers: { agorable: { type: "http", url: `${url}/mcp`, headers, tools: ["*"], deferTools: "never" } } });
-        // (in a folder that it's pointed to, only files with such a name are read)
-        write(path.join(told, "agorable.instructions.md"), instructions);
-        // (it doesn't start with a folder that isn't there, and those are Agorable's own)
-        for (const d of reads) fs.mkdirSync(d, { recursive: true });
-        if (lent) writeJson(from, {
-            providers: [{ name: "agorable", type: "openai", baseUrl: `${lent.url}/v1`, wireApi: lent.asks === "responses" ? "responses" : "completions", apiKeyCommand: WINDOWS ? "echo %AGORABLE_KEY%" : 'echo "$AGORABLE_KEY"' }],
-            models: [{ id: called(lent), provider: "agorable", name: lent.name, maxPromptTokens: Math.round(lent.room * 0.85), maxOutputTokens: Math.min(32_000, Math.round(lent.room / 8)), maxContextWindowTokens: lent.room }],
-        });
-        // (it has one memory for all of the user's sessions, at GitHub)
-        const without = [...(ownMemory ? [] : ["store_memory", "vote_memory"]), ...(lent && isSmall(lent) ? MANY : [])];
-        const args = [
-            "--plugin-dir", plugin, "--additional-mcp-config", `@${mcp}`,
-            // (it asks its questions in its own words, where the user is)
-            "--no-ask-user",
-            ...(cwd === own ? [] : ["--add-dir", own]), ...reads.flatMap((d) => ["--add-dir", d]),
-            "--allow-tool=agorable", `--allow-tool=${rule("write", own, true)}`, ...level(permissions, cwd),
-            ...mayNot("write", guarded), ...mayNot("read", hidden),
-            ...(without.length ? [`--excluded-tools=${without.join(",")}`] : []), ...(lent && isSmall(lent) ? ["--disable-builtin-mcps"] : []),
-            ...(resume ? [`--resume=${resume}`] : name ? ["--name", name] : []),
-            ...(lent ? ["--model", `agorable/${called(lent)}`] : model === "default" ? [] : ["--model", model]), ...(effort && !lent ? ["--reasoning-effort", effort] : []), ...options,
-        ];
-        const all = around(env, { bin, url, key });
-        return { file, args, cwd, env: { ...all, ...(lent ? { COPILOT_PROVIDERS_CONFIG: from, ...alone(lent) } : {}),
-            COPILOT_CUSTOM_INSTRUCTIONS_DIRS: [all.COPILOT_CUSTOM_INSTRUCTIONS_DIRS, told].filter(Boolean).join(","),
-            // (a hook has to be on this computer or behind https, and it has to be told that this one may be)
-            COPILOT_HOOK_ALLOW_LOCALHOST: "1", COPILOT_HOOK_ALLOW_HTTP_AUTH_HOOKS: "1",
-            COPILOT_DISABLE_RESUME_AUTO_CD: "1" } };
+    launch(s) {
+        const { options, env, lent, cwd } = s, no = refuses(options);
+        // (one that was fine in its terminal may still be on its card)
+        if (no) throw new Error(no);
+        const file = there(program, NAME), its = said(options, s);
+        // With a model on this computer, nobody else is told anything. Nobody has to be signed in then either. (It only starts like that when
+        // it's told where that model is, and that's told again when the conversation begins)
+        const how = { file, args: [...TALKS, ...its.rest], cwd, sized: true as const, env: { ...around(env, s), ...(lent?.here ? { COPILOT_OFFLINE: "true", COPILOT_PROVIDER_BASE_URL: `${lent.url}/v1`, COPILOT_MODEL: called(lent) } : {}) } };
+        return { ...how, served: joined(how, (to) => join(to, s, its)) };
     },
-
-    setup: (screen) => !box(screen) && /what account do you want to log into|loading sign-in options|how do you want to sign in|sign in with (your browser|a device code)|to sign in manually|enter one-time code|waiting for (authorization|device code)|signing in…|store token in plain text/i.test(screen),
-    // (what it said before somebody signed in may still be there, further up)
-    out: (screen) => !!box(screen) && /(please use \/login to sign in|you must be logged in to send messages)(?![\s\S]*signed in successfully)/i.test(screen),
-    signIn: "/login",
-    drops: true,
-    // (what's set in the folder decides, and there what's only for this computer first. Among the user's own settings, it changes nothing)
-    mutes({ cwd }) {
-        const file = ["settings.local.json", "settings.json"].map((f) => path.join(cwd, ".github", "copilot", f)).find((f) => typeof settingsIn(f).disableAllHooks === "boolean");
-        return file && settingsIn(file).disableAllHooks ? { setting: "disableAllHooks", file } : null;
-    },
-    refuses(options) {
-        for (const o of options) {
-            const name = o.split("=")[0]!;
-            if (/^(--allow-all|--yolo|--allow-all-tools|--assisted-approval)$/.test(name)) return `${name} is on its card already, under “Permissions”.`;
-            if (/^--(model|reasoning-effort|effort)$/.test(name)) return `${name} is on its card already, under “Model”.`;
-            if (OURS.has(name)) return `Agorable uses ${name} itself, to talk with ${NAME}.`;
-        }
-        return null;
-    },
+    again: (was, at) => joined(at, (now) => again(now, was)),
+    refuses,
 
     reads: ["AGENTS.md", ".github/copilot-instructions.md", "CLAUDE.md", ".claude/CLAUDE.md", "GEMINI.md"],
     once({ cwd, model, effort, lent, permissions, options, env, plain }) {
         // (Agorable isn't asked during a task: what it would have been asked about there is simply not allowed)
-        const may = plain ? ["--available-tools=none", "--no-custom-instructions", "--disable-builtin-mcps"] : permissions === "auto" ? ["--assisted-approval"] : [...level(permissions, cwd), ...(permissions === "edits" ? mayNot("write", setupIn(cwd)) : [])];
+        const may = plain ? ["--available-tools=none", "--no-custom-instructions", "--disable-builtin-mcps"] : permissions === "auto" ? ["--assisted-approval"] : permissions === "never" ? ["--allow-all"]
+            : permissions === "edits" ? [`--allow-tool=${written(rule("write", cwd, true))}`, ...about("write", setupIn(cwd)).map((r) => `--deny-tool=${written(r)}`)] : [];
         return {
             file: there(program, NAME), args: ["--output-format", "json", "--no-ask-user", ...may, ...(lent || model === "default" ? [] : ["--model", model]), ...(effort && !lent ? ["--reasoning-effort", effort] : []), ...options], cwd,
-            env: { ...withEnv(cleanEnv(), env), ...(lent ? { COPILOT_PROVIDER_BASE_URL: `${lent.url}/v1`, COPILOT_PROVIDER_TYPE: "openai", COPILOT_PROVIDER_WIRE_API: lent.asks === "responses" ? "responses" : "completions", COPILOT_PROVIDER_API_KEY: lent.key, COPILOT_MODEL: called(lent), ...alone(lent) } : {}) },
+            env: { ...withEnv(cleanEnv(), env), ...(lent ? { ...(lent.here ? { COPILOT_OFFLINE: "true" } : {}), COPILOT_PROVIDER_BASE_URL: `${lent.url}/v1`, COPILOT_PROVIDER_TYPE: "openai", COPILOT_PROVIDER_WIRE_API: speech(lent), COPILOT_PROVIDER_API_KEY: lent.key, COPILOT_MODEL: called(lent) } : {}) },
             read(out) {
                 let text = "", wrong = "";
                 for (const line of out.split("\n")) {
@@ -255,93 +618,14 @@ export const copilot: Harness = {
                     try { e = JSON.parse(line) as typeof e; } catch { continue; }
                     if (e.agentId) continue;
                     if (e.type === "assistant.message" && str(e.data?.content).trim()) { text = str(e.data?.content).trim(); wrong = ""; }
-                    if (e.type === "session.error") { const [r] = failed(e.data ?? {}); if (r?.is === "failed") wrong = r.why; }
+                    if (e.type === "session.error" && !isAside(obj(e.data))) wrong = failed(obj(e.data), !!lent).why;
                 }
                 return text && !wrong ? { text } : { wrong: wrong || short(out.split("\n").filter((l) => !l.startsWith("{")).join(" "), 400) || "It ended without an answer." };
             },
         };
     },
 
-    report(event, body): Report {
-        const id = str(body.toolCallId), helper = !!body.agentId;
-        // (those that help it have a beginning and an end of their own)
-        if (helper && !/ToolUse/.test(event)) return { is: "nothing" };
-        switch (event) {
-            // (that only comes with the first message)
-            case "sessionStart": return { is: "ready" };
-            case "userPromptSubmitted": return { is: "read", text: str(body.prompt) };
-            case "preToolUse": {
-                const { what, asks, writes } = tells(str(body.toolName), body.toolArgs, str(body.cwd)), first = writes.some((f) => strays(f, freeOf(body)));
-                return { is: "tool", id, what: helper ? null : what, ...(asks ? { asks } : {}), ...(first ? { answer: { permissionDecision: "ask", permissionDecisionReason: "In Agorable, it asks first." } } : {}) };
-            }
-            case "postToolUse": case "postToolUseFailure": return { is: "tool-over", id, ...(helper ? {} : { give: (texts: string[]) => ({ additionalContext: texts.join("\n\n") }) }) };
-            case "agentStop": return { is: "done", last: null };
-            default: return { is: "nothing" };
-        }
-    },
-    // (that's as much as it takes along)
-    gives: 10_000,
-    trusts: "once",
-    log: {
-        async on(file) {
-            let is: On | null = null;
-            for (const line of (await fs.promises.readFile(file, "utf8")).split("\n")) if (/"session\.(start|resume|model_change)"/.test(line)) try {
-                const e = JSON.parse(line) as { type?: string; agentId?: string; data?: Json }, d = e.data ?? {}, model = str(d.newModel) || str(d.selectedModel);
-                if (/^session\.(start|resume|model_change)$/.test(e.type ?? "") && !e.agentId && model) is = { model, ...(d.reasoningEffort ? { effort: str(d.reasoningEffort) } : {}) };
-            } catch { /* that's half a line */ }
-            return is;
-        },
-        at: (body, env) => (body.agentId || !str(body.sessionId) ? null : path.join(env.COPILOT_HOME || path.join(os.homedir(), ".copilot"), "session-state", str(body.sessionId), "events.jsonl")),
-        means(line) {
-            const d = (line.data ?? {}) as Json, tools = Array.isArray(d.toolRequests) ? d.toolRequests.length : 0;
-            if (line.type === "tool.execution_complete") return [{ is: "tool-over", id: str(d.toolCallId) }];
-            if (line.agentId) return [];
-            switch (line.type) {
-                // (it also writes down what it was told by something else than the user)
-                case "user.message": return d.source ? [] : [{ is: "read", text: str(d.content) }];
-                case "assistant.message": return str(d.content).trim() || !tools ? [{ is: "writes", id: str(d.messageId), text: str(d.content), ...(tools ? { more: true } : {}) }] : [];
-                // (that's also what it writes when it was told that it may not do something)
-                case "abort": return [{ is: "stopped" }];
-                case "session.error": return failed(d);
-                case "session.usage_record": { const u = (d.usage ?? {}) as Json; return [{ is: "context", used: (Number(u.inputTokens) || 0) + (Number(u.outputTokens) || 0), size: Number(u.maxPromptTokens) || 0 }]; }
-                default: return [];
-            }
-        },
-    },
-
-    gate(screen) {
-        const m = menu(lines(screen).join("\n"), "❯>", /↑\/↓ (to )?navigate.*enter (to )?select/i);
-        if (!m) return null;
-        if (/do you trust the files in this folder/i.test(m.text)) return { what: "trust", detail: folderIn(m.text), options: m.options, at: m.at };
-        // (Page Down shows sixteen more. A long file can be answered from its beginning, a long command only from its end)
-        const more = Number(/↓ (\d+) more lines? below[^\n]*before approving/.exec(m.text)?.[1] ?? 0), moved = /↑ \d+ (lines? )?above/.test(m.text);
-        return { ...mayIt(m), ...(more || moved ? { long: { moved, more: more ? "\x1b[6~".repeat(Math.min(20, Math.ceil(more / 16))) : null } } : {}) };
-    },
-    session: (body) => (body.agentId ? null : str(body.sessionId) || null),
-    permissions: () => null,
-    title: (t) => short(/^(.+) - GitHub Copilot$/.exec(t)?.[1] ?? "", 60) || null,
-    holds(screen, text) {
-        const inside = box(screen)?.inside.replace(/\s+/g, "") ?? "", begin = text.replace(/\s+/g, "").slice(0, 30);
-        return !!begin && (inside.includes(begin) || /\[paste/i.test(inside));
-    },
-    busy: (screen) => /ctrl\+c interrupt/i.test(box(screen)?.under ?? ""),
-    hurries: () => false,
-    rests: (screen) => { const b = box(screen); return !!b && !b.inside.trim() && (/\/ commands\b/.test(b.under) || LEFT.test(b.under)); },
-    leaves: (screen) => { const left = LEFT.exec(box(screen)?.under ?? "")?.[1]; return left ? [left === "shells" ? "a command" : "somebody who helps it"] : []; },
-    async prepare({ look, write, wait }, permissions) {
-        // (until it says that it's so, it may do more than the user wants. And it may well show its box before it listens)
-        const [mode, says] = MODES[permissions], command = `/permissions ${mode}`, squeezed = (s: string): string => s.replace(/\s+/g, "");
-        const set = async (): Promise<boolean> => says.test(box(await look())?.under ?? ""), typed = async (): Promise<boolean> => squeezed(box(await look())?.inside ?? "") === squeezed(command);
-        for (let tries = 0; tries < 20; tries++) {
-            if (await set()) return null;
-            if (!await typed()) {
-                write(`${tries ? "\x15" : ""}\x1b[200~${command}\x1b[201~`);
-                for (let left = 20; left && !await typed(); left--) await wait(100);
-            }
-            if (await typed()) write("\r");
-            for (let left = 15; left && !await set(); left--) await wait(100);
-        }
-        return `${NAME} couldn't be told how much it has to ask, so nothing was given to it.`;
-    },
-    keys: { down: "\x1b[B", up: "\x1b[A", enter: "\r", stop: "\x03" },
+    // (there's no screen, it isn't heard through hooks, and all the rest is told)
+    signIn: null, setup: () => false, out: () => false, report: () => ({ is: "nothing" }), gate: () => null, session: () => null, permissions: () => null, title: () => null, holds: () => false, busy: () => false, hurries: () => false,
+    keys: { down: "\x1b[B", up: "\x1b[A", enter: "\r", stop: "\x1b" },
 };

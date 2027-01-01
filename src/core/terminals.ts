@@ -41,8 +41,8 @@ export interface Over { code: number; why?: string; last?: string }
 /** One that was there before whoever says hello: what its terminal is called, and how it has ended, if it did in the meantime. */
 export interface There { id: string; title?: string; over?: Over }
 /** What's there. made: which keeper that is. url: the address that programs know, for as long as it's there. bare: it can also hold those
- *  that have no terminal. (Until 0.5 it couldn't) */
-export interface Hello { speaks: number; made: string; pid: number; url: string; open: There[]; notes: Record<string, string>; bare?: true }
+ *  that have no terminal. (Until 0.5 it couldn't) sized: also when they say how long each message is. (Until 0.7 it couldn't) */
+export interface Hello { speaks: number; made: string; pid: number; url: string; open: There[]; notes: Record<string, string>; bare?: true; sized?: true }
 export type FromHost =
     | { t: "hello" } & Hello
     | { t: "data"; id: string; data: string; whole?: boolean }
@@ -87,6 +87,7 @@ export class Terminals {
     private bare = new Map<string, { hears: Hears; heard: Heard }>();
     /** Whether they can be held there. */
     private takesBare = false;
+    private takesSized = false;
     private asked = new Map<number, (text: string) => void>();
     private q = 0;
     /** Those that were there before, and that nobody has taken yet. */
@@ -114,7 +115,7 @@ export class Terminals {
         const port = this.make();
         let there = false;
         port.listen((m) => {
-            if (m.t === "hello") { const was = this.url; this.url = m.url; this.takesBare = !!m.bare; there = true; met(m); if (was) this.anew(was !== m.url); return; }
+            if (m.t === "hello") { const was = this.url; this.url = m.url; this.takesBare = !!m.bare; this.takesSized = !!m.sized; there = true; met(m); if (was) this.anew(was !== m.url); return; }
             if (m.t === "seen" || m.t === "synced") { this.asked.get(m.q)?.(m.t === "seen" ? m.text : ""); this.asked.delete(m.q); return; }
             if (m.t === "trouble") return;
             const one = this.bare.get(m.id);
@@ -161,7 +162,7 @@ export class Terminals {
     /** The same for one that has no terminal, and that's spoken to on its input and its output. (With an older keeper it's held here, and
      *  ends with this one) */
     speaks(id: string, launch: Launch, hears: Hears): Spoken {
-        if (!this.takesBare) return spoken(piped(launch), hears);
+        if (!(launch.sized ? this.takesSized : this.takesBare)) return spoken(piped(launch), hears, launch.sized);
         const it = this.hears(id, hears);
         if (!this.done) this.port ??= this.begin();
         this.post({ t: "begin", id, launch: { ...launch, ...runWith(launch.file, launch.args) } });

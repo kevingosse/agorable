@@ -10,7 +10,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { QUIET } from "../src/core/chats.ts";
-import type { Harness } from "../src/core/harness.ts";
+import type { Harness, Report, Start } from "../src/core/harness.ts";
+import type { Hears } from "../src/core/running.ts";
 import { agora, folder, until } from "./help.ts";
 
 type Entry = Record<string, unknown>;
@@ -31,6 +32,52 @@ export const standIn = (id: string): string => path.join(import.meta.dirname, `p
 
 /** Its terminal, once there's something in it: some only start it when somebody looks. */
 export async function shown(t: Awaited<ReturnType<typeof begin>>, id: string): Promise<void> { let there = false; t.a.watch(id, (d) => { there ||= /\w{3}/.test(d.replace(/\x1b(\[[\d;?]*[a-zA-Z]|\][^\x07]*\x07)/g, "")); }); await until(() => there); }
+
+// ---------- one that's spoken with, and no program at all ----------
+
+export type Said = Record<string, any>;
+/** (By the name it has in the end: on some systems, temporary folders are behind a link) */
+export const realFolder = (): string => fs.realpathSync.native(folder());
+/** Two names for one folder, and in there a link that leads out of it, and one that leads nowhere yet. */
+export function linked(): { real: string; link: string } {
+    const dir = realFolder(), real = path.join(dir, "real"), link = path.join(dir, "link"), other = path.join(dir, "other");
+    for (const d of [real, other]) fs.mkdirSync(d);
+    for (const [to, at] of [[real, link], [other, path.join(real, "out")], [path.join(dir, "nothing"), path.join(real, "nowhere")]] as const) fs.symlinkSync(to, at, "junction");
+    return { real, link };
+}
+/** What one is started with, in folders of its own. config: what the folder with its settings is called in its environment. */
+export function starting(config: string, o: Partial<Start> = {}): Start {
+    const dir = realFolder(), [home, cwd, own, run] = ["home", "cake", "own", "run"].map((d) => path.join(dir, d)) as [string, string, string, string];
+    for (const d of [home, cwd, own, run]) fs.mkdirSync(d);
+    return { name: "Boo", model: "default", effort: null, chat: false, own, cwd, permissions: "ask", options: [], env: { [config]: home }, reads: [], ownMemory: false, guarded: [path.join(own, "allowed.json")], hidden: [path.join(own, "door.json")], run, trusted: true, keeps: path.join(dir, "keeps"), bin: path.join(dir, "bin"), resume: null, instructions: "Your name is Boo.", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [], ...o };
+}
+/** wrote is what it was given, and hears has it say something. open: what it has asked, and nobody has answered yet. */
+export async function alone(on: Harness, start: Start) {
+    await on.find();
+    const told: Report[] = [], wrote: Said[] = [], open: ((a: string | null) => void)[] = [];
+    let line!: Hears["line"];
+    const link = on.launch(start).served!.join({} as unknown as string, {
+        tell(r, gone) {
+            told.push(r);
+            return new Promise((done) => { if (r.is !== "asks") return done(null); const answer = (a: string | null): void => { if (open.includes(answer)) open.splice(open.indexOf(answer), 1); done(a); }; open.push(answer); gone!.addEventListener("abort", () => answer(null)); });
+        },
+        lost: () => {},
+    }, (h) => { line = h.line; return { write: (l) => { wrote.push(JSON.parse(l) as Said); }, leave() {} }; });
+    link.catch(() => {});
+    return { start, told, wrote, open, link, hears: (m: object) => line(JSON.stringify(m), false) };
+}
+/** What was told, in short: without what the model said about each thing that it did, and without what's only numbers. */
+export function inShort(all: Report[]): unknown[] {
+    const out: unknown[] = [];
+    let id = "";
+    for (const r of all) {
+        const last = out.at(-1);
+        if (r.is === "writes") { if (r.id === id) out[out.length - 1] = `${String(last)}${r.text}`; else if (!/^Doing \w+\. $/.test(r.text)) out.push(`writes ${r.text}`); id = r.id; } else if (r.is === "read") out.push(`reads ${r.text.split("\n")[0]!.slice(0, 40)}`); else if (r.is === "tool") out.push(r.what); else if (r.is === "titled") out.push(`titled ${r.title}`);
+        else if (r.is === "asks") out.push(["asks", r.what, r.detail, ...(r.change ? [`${r.change.before} → ${r.change.after}`] : []), ...(r.always ? [r.says ?? "always"] : []), ...(r.by ? [r.by] : [])]); else if (r.is === "blocked") out.push(["blocked", r.what, r.detail, r.why]);
+        else if (r.is === "done") out.push(["done", r.last, ...(r.behind as { what: string }[]).map((b) => b.what)]); else if (r.is === "stopped") out.push(["stopped", ...(r.refused ? [r.refused] : []), ...(r.unread ? ["unread"] : [])]); else if (r.is === "failed") out.push(["failed", r.why]);
+    }
+    return out;
+}
 
 /** goesOn: whether it goes on by itself when it isn't allowed to do something. Those that don't are told. always: whether a yes can
  *  be meant for all that comes until it goes to sleep. (With some, it could only be meant for good) screen: whether it has a terminal.

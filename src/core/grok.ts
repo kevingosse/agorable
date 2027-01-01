@@ -29,14 +29,11 @@ import { answers, decided, isOut, meet, notThere, onNow, pick, put, questions, R
 import type { Around, Ears, Message } from "./acp.ts";
 import { read, write } from "./files.ts";
 import type { Behind, Harness, Joined, Link, Place, Report, Start } from "./harness.ts";
-import { around, asking, behind, besides, cleanEnv, doing, freeIn, freeOf, inShort, isFree, locate, mayHold, printed, really, repository, settingsIn, setupIn, short, signsIn, str, strays, there, withEnv } from "./running.ts";
-import type { Act } from "./running.ts";
+import { all, around, asking, behind, besides, cleanEnv, doing, freeIn, freeOf, inShort, isFree, locate, mayHold, names, obj, printed, really, repository, settingsIn, setupIn, short, signsIn, str, strays, there, withEnv } from "./running.ts";
+import type { Act, Json } from "./running.ts";
 
 const NAME = "Grok Build";
 let program: string | null = null;
-
-type Json = Record<string, unknown>;
-const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? v as Json : {}), all = (v: unknown): Json[] => (Array.isArray(v) ? v.map(obj) : []);
 
 /** (It has one that accepts changes too, and does nothing of the kind here. In "default" it asks about each of them, and Agorable
  *  knows which of those nobody has to be asked about: see asks) */
@@ -63,9 +60,7 @@ function along(home: string, was: string, cwd: string): string {
 }
 /** A rule about a file, or about all that's in a folder. Some letters mean something else there: a "?" is any one of them. */
 const rule = (kind: "Read" | "Edit", file: string, all = false): string => `${kind}(${file.replaceAll("\\", "/").replace(/[()[\]{}!*?]/g, "?")}${all ? "/**" : ""})`;
-/** All the names of these folders. It works in the place that a link leads to, and what's allowed is only allowed by the name that the
- *  rule has. (What's denied is, by any name) */
-const names = (dirs: string[]): string[] => [...new Set(dirs.flatMap((d) => [d, really(d) || d]))];
+/** (It works in the place that a link leads to. What's denied is, by any name) */
 const mayWrite = (dirs: string[]): string[] => names(dirs).flatMap((d) => ["--allow", rule("Edit", d, true)]);
 const mayNot = (kind: "Read" | "Edit", files: string[]): string[] => files.flatMap((f) => ["--deny", rule(kind, f), ...(mayHold(f) ? ["--deny", rule(kind, f, true)] : [])]);
 

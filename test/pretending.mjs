@@ -20,7 +20,7 @@
 //   !fail <why>             the turn ends with an error
 //   !title <text>           what it calls this, in the title of its terminal
 //   !ask <text>             asks its model that, when it was told where that is, and writes what it says
-//   !die                    it ends by itself
+//   !die <ms>               it ends by itself, after that long
 //
 // At the end of its turn it writes what it was told, unless it has written something else. PRETEND_SIGNED is "out" when nobody's
 // signed in ("out:codex": only to that one), and "fresh" when it was never started before. In its terminal, a slash opens a list, and the key that stops it only
@@ -37,8 +37,6 @@ export const args = process.argv.slice(2);
 export const option = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 export const options = (n) => args.flatMap((a, i) => (a === n ? [args[i + 1]] : []));
 const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? "");
-/** How many lines of what it asks about fit on its screen. */
-export const SHOWN = 16;
 /** PRETEND_SLOW: for how long after it has started Enter does nothing, in ms. */
 const listens = Date.now() + Number(process.env.PRETEND_SLOW ?? 0);
 export const journal = (what) => { if (process.env.PRETEND_JOURNAL) fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify(what)}\n`); };
@@ -92,14 +90,12 @@ export async function call(hook, body) {
  * its.wrote(what)     writes that down: { text, more } what it wrote, { user } what it got, { denied } what a rule said no to, { halted } what it was writing when it was stopped (null: a tool),
  *                     { half } what it's writing, before it's stopped, { title }
  * its.draw(state)     its whole screen: { said, typed, list, busy, waiting, question, page, left }
- * its.questions       what it asks: { run(command), write(file, text) } → { title, options, at, yes, always, lines }. lines: what it's
- *                     about, for one that shows this in pieces and takes no answer before all of it was there. Or false: it just
- *                     does that. Or "no": it isn't allowed to, and nobody's asked
- * its.paste(text)     what becomes of something that's pasted there
+ * its.questions       what it asks: { run(command), write(file, text) } → { title, options, at, yes, always }. Or false: it just does
+ *                     that. Or "no": it isn't allowed to, and nobody's asked
  * its.open            when a tool that it leaves going is over: true, only at its end. Otherwise as soon as it runs
  * its.deafened        nobody tells it when that has ended
- * its.joins           what was typed while it works is read before its turn is over. "told": its hook about that says so. "between": as soon
- *                     as there's a moment for it, before it does the next thing
+ * its.joins           what was typed while it works is read before its turn is over. "between": as soon as there's a moment for it, before
+ *                     it does the next thing
  * its.stopKey         what stops it, and its.refusing: whether its turn is over when it isn't allowed to do something
  * its.asks(question)  for one that has no screen and no keyboard: asks that somewhere else, and resolves to what was chosen
  * its.calls(name, x)  for one that doesn't reach its tools at an address: uses one, and resolves to the whole answer
@@ -120,14 +116,13 @@ export async function pretend(its) {
         keys += d;
         for (;;) {
             const paste = /^\x1b\[200~([\s\S]*?)\x1b\[201~/.exec(keys);
-            if (paste) { keys = keys.slice(paste[0].length); if (s.question || s.page) journal({ typedInDialog: paste[1] }); else s.typed += its.paste?.(paste[1]) ?? paste[1]; draw(); continue; }
+            if (paste) { keys = keys.slice(paste[0].length); if (s.question || s.page) journal({ typedInDialog: paste[1] }); else s.typed += paste[1]; draw(); continue; }
             if (keys.startsWith("\x1b[200~")) return;
             const k = /^(\x1b\[(?:[A-D]|\d~)|[\s\S])/.exec(keys)?.[0];
             if (!k) return;
             if (k === "\x1b" && keys[1] === "[") return;
             keys = keys.slice(k.length);
             if (key) key(k);
-            else if (its.shortcut?.(k, s)) { /* that was one of its own */ }
             else if (k === "\x15") s.typed = "";
             else if (k === "\r" && Date.now() < listens) { /* its box is there already, and doesn't hear that yet */ }
             else if (k === "\r") { const text = s.typed.replaceAll("\r", "\n"); s.typed = ""; s.list = false; if (text.trim()) got(text); }
@@ -138,14 +133,12 @@ export async function pretend(its) {
         }
     });
     async function choose(q) {
-        s.question = { ...q, from: 0 };
+        s.question = { ...q };
         draw();
         const chose = await new Promise((done) => {
             key = (k) => {
                 if (k === "\x1b[A") s.question.at = Math.max(0, s.question.at - 1);
                 else if (k === "\x1b[B") s.question.at = Math.min(q.options.length - 1, s.question.at + 1);
-                else if (k === "\x1b[6~" && q.lines) s.question.from = Math.max(0, Math.min(s.question.from + SHOWN, q.lines.length - SHOWN));
-                else if (k === "\r" && q.lines && s.question.from + SHOWN < q.lines.length) journal({ tooEarly: true });
                 else if (k === "\r") { key = null; done(s.question.at); }
                 draw();
             };
@@ -215,7 +208,6 @@ export async function pretend(its) {
                 if (!s.waiting.length || !its.joins) break;
                 const text = s.waiting.shift();
                 its.wrote({ user: text });
-                if (its.joins === "told") await its.hook("message", { text });
                 journal({ got: text, joined: true });
                 turn.orders.push(...text.split("\n"));
                 continue;
@@ -255,7 +247,7 @@ export async function pretend(its) {
             if (order === "ask") { const r = await model({ ...its.model(), words: rest }); journal({ asked: rest, ...r }); if (r.wrong) failed = r.wrong; else { last = r.text; s.said.push(last); its.wrote({ text: last, more: turn.orders.some((o) => o.startsWith("!")) }); } }
             if (its.orders?.[order]) await its.orders[order](rest);
             if (order === "fail") failed = rest;
-            if (order === "die") process.exit(3);
+            if (order === "die") { await wait(+a); process.exit(3); }
             if (!over()) take(await its.hook("step"));
             draw();
         }

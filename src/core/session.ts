@@ -118,9 +118,8 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
 const forShell = (l: Letter): boolean => l.how === "type" && l.text.startsWith("!");
 /** On a screen, a long line is cut anywhere, and what has no form isn't there. */
 const squash = (s: string): string => s.replace(/[\s\p{C}]+/gu, "");
-/** Whether that's still the question that was asked. (One that's longer than its screen may be further down. Another one would be
- *  at its beginning) */
-const same = (now: Gate, asked: Gate): boolean => now.what === asked.what && now.options.length === asked.options.length && (squash(now.detail) === squash(asked.detail) || (!!now.long?.moved && now.options.every((o, i) => o === asked.options[i])));
+/** Whether that's still the question that was asked. */
+const same = (now: Gate, asked: Gate): boolean => now.what === asked.what && now.options.length === asked.options.length && squash(now.detail) === squash(asked.detail);
 
 export class Session {
     readonly key: string;
@@ -385,10 +384,8 @@ export class Session {
         const screen = await this.terminal.look();
         if (this.ended) return false;
         if (this.harness.setup(screen)) { this.sets(); return true; }
-        if (this.harness.leaves && this.ready && !this.busy) this.behind = this.harness.leaves(screen).map((what) => ({ id: "", what }));
         // (that's known before anything was asked then. Later on, the end of a turn says it)
         if (this.fresh && !this.out && this.harness.out(screen)) { this.out = true; this.doors.changed(); }
-        else if (this.out && this.harness.drops && this.ready && !this.setting && this.harness.rests?.(screen) && !this.harness.out(screen)) { this.isIn(); this.doors.changed(); void this.pump(); }
         const g = this.harness.gate(screen);
         if (!g || this.asked || this.choosing) return false;
         // (that's one more thing to set up, and the user is there already)
@@ -404,11 +401,7 @@ export class Session {
                 const said = await this.wants({ kind: g.what, ...q, always: false });
                 if (said > 0) this.stop();
                 if (said) return true;
-                if (g.what === "trust" && this.harness.trusts) {
-                    this.trusted = true;
-                    this.trust();
-                    if (this.harness.trusts === "told") { this.back = true; this.stop(true); return true; }
-                }
+                if (g.what === "trust" && this.harness.trusts) { this.trusted = this.back = true; this.trust(); this.stop(true); return true; }
             }
             if (pick >= 0) await this.pick(g, pick);
         // (what was written meanwhile waits for that, and its turn may be over by now)
@@ -510,8 +503,6 @@ export class Session {
     /** It asks on its screen whether it may do something. The user is asked that here, and their answer is picked there. */
     private async permits(g: Gate): Promise<void> {
         const { yes, no, always } = g.means!, id = this.which(g), seen = (id && this.may.get(id)) || { what: "Do this", detail: g.detail };
-        // (what it's about isn't all on its screen, and nobody can say what the rest is: that has to be looked at there)
-        if (!id && g.long) return this.looksThere(g);
         // (it may ask more than once about the same thing, and then the others come first)
         if (id) { this.may.delete(id); this.may.set(id, seen); this.theirs.add(id); }
         this.about = id;
@@ -540,31 +531,14 @@ export class Session {
         });
         return could.length === 1 ? could[0]![0] : null;
     }
-    /** Something that only its terminal can show, for as long as it's there. */
-    private async looksThere(g: Gate): Promise<void> {
-        this.setting = true;
-        this.doors.changed();
-        for (let gone = 0; gone < 3 && !this.ended;) { await wait(300); const now = this.harness.gate(await this.terminal.look()); gone = now?.means && now.options.join() === g.options.join() ? 0 : gone + 1; }
-        this.setting = false;
-        this.doors.changed();
-    }
     // Enter picks whatever the cursor is on, and that may well be "No, exit". So it only comes once the cursor is seen on the
     // right one.
     private async pick(asked: Gate, option: number): Promise<void> {
-        let pages = 500;
         for (let left = 40; left && !this.ended; left--) {
             const g = this.harness.gate(await this.terminal.look());
             if (!g || !same(g, asked) || g.options[option] !== asked.options[option]) return;
-            // (the user has seen all of it in the window)
-            if (g.long?.more && pages--) { left++; this.terminal.write(g.long.more); await wait(150); continue; }
             // (a question that has just come up may not listen yet: then it's still there, and that's done again. But two that are
             // about a tool may look the same, and nobody has answered the second one)
-            if (g.keys) {
-                this.terminal.write(g.keys[option]!);
-                // (once more would be in its box, if that's what comes next)
-                for (let n = 25; n && !this.ended; n--) { await wait(200); const now = this.harness.gate(await this.terminal.look()); if (!now || !same(now, asked)) return; }
-                continue;
-            }
             if (g.at === option) { this.terminal.write(this.harness.keys.enter); await wait(500); if (g.what === "tool") return; continue; }
             this.terminal.write(g.at < option ? this.harness.keys.down : this.harness.keys.up);
             await wait(200);
@@ -683,12 +657,8 @@ export class Session {
     private get mayType(): boolean { return !this.asked && !this.setting && !this.frozen && !this.choosing && !this.halfTyped && !this.undecided.some((u) => Date.now() - u.at < pace.decided); }
     private get halfTyped(): boolean { return !!this.half.trim(); }
 
-    /** The next one that can go now: what others wrote may have to wait for a hook that takes it along (see gives), and all that
-     *  isn't a command for somebody who's signed in (see drops). */
-    private get next(): Letter | undefined {
-        const lost = this.out && !!this.harness.drops;
-        return this.letters.find((l) => (!lost || /^\/\w/.test(l.text)) && (l.how === "type" || this.push || !(this.busy && this.harness.gives)));
-    }
+    /** The next one that can go now: what others wrote may have to wait for a hook that takes it along (see gives). */
+    private get next(): Letter | undefined { return this.letters.find((l) => l.how === "type" || this.push || !(this.busy && this.harness.gives)); }
     // One after the other, in the order they came.
     private async pump(): Promise<void> {
         if (this.pumping) return;
@@ -727,8 +697,7 @@ export class Session {
     }
     /** What others wrote in the meantime goes with the answer to a hook. */
     private gives(make: (texts: string[]) => unknown): unknown {
-        let left = typeof this.harness.gives === "number" ? this.harness.gives : Infinity;
-        const others = this.push ? [] : this.letters.filter((l) => l.how === "push"), far = others.findIndex((l) => (left -= Buffer.byteLength(l.text) + 2) < 0), all = far < 0 ? others : others.slice(0, far);
+        const all = this.push ? [] : this.letters.filter((l) => l.how === "push");
         if (!all.length) return null;
         this.letters = this.letters.filter((l) => !all.includes(l));
         this.doors.got(all.map((l) => l.id));
@@ -1041,8 +1010,7 @@ export class Session {
         return (this.reading = this.reading.then(async () => {
             const file = body && log.at(body, this.env);
             // (what was in there before is over)
-            if (file && file !== this.log?.file) { this.log = { file, at: await fs.promises.stat(file).then((s) => s.size, () => 0) }; this.isOn(await log.on?.(file).catch(() => null)); return; }
-            if (!this.busy && this.log) this.isOn(await log.on?.(this.log.file).catch(() => null));
+            if (file && file !== this.log?.file) { this.log = { file, at: await fs.promises.stat(file).then((s) => s.size, () => 0) }; return; }
             const l = this.log, size = l ? await fs.promises.stat(l.file).then((s) => s.size, () => 0) : 0;
             if (!l || size <= l.at) return;
             const f = await fs.promises.open(l.file, "r");

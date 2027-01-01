@@ -11,7 +11,6 @@ import { suite, test } from "node:test";
 import { agora, until } from "./help.ts";
 import { linesOf } from "./others.ts";
 import { claude } from "../src/core/claude.ts";
-import { copilot } from "../src/core/copilot.ts";
 import { pace } from "../src/core/session.ts";
 
 suite("delivery", { concurrency: 4 }, () => {
@@ -105,19 +104,16 @@ test("what it has left going in the background ends when it goes to sleep, and i
     await until(() => t.a.live(boo).status === "asleep");
 });
 
-test("no program has a hook for the end of what a rule has stopped: something else says it", () => {
-    for (const h of [claude, copilot]) {
-        const open = new Map<string, string>(), stopped = new Set<string>();
-        for (const { event, body } of linesOf<{ event: string; body: Record<string, unknown> }>(h.info.id, "hooks-denied")) {
-            const r = h.report(event, body);
-            if (r.is === "tool") open.set(r.id, r.by ?? "");
-            if (r.is === "tool-over") open.delete(r.id);
-            // (what helps it has its own)
-            if (r.is === "tools-over") for (const [id, by] of open) if (by === (r.by ?? "")) { stopped.add(id); open.delete(id); }
-        }
-        if (h.log) for (const r of linesOf(h.info.id, "log-denied").flatMap((l) => h.log!.means(l))) if (r.is === "tool-over" && open.delete(r.id)) stopped.add(r.id);
-        assert.deepEqual([h.info.id, open.size, stopped.size], [h.info.id, 0, h === copilot ? 1 : 2]);
+test("Claude Code has no hook for the end of what a rule has stopped: another one says that it's all over", () => {
+    const open = new Map<string, string>(), stopped = new Set<string>();
+    for (const { event, body } of linesOf<{ event: string; body: Record<string, unknown> }>("claude", "hooks-denied")) {
+        const r = claude.report(event, body);
+        if (r.is === "tool") open.set(r.id, r.by ?? "");
+        if (r.is === "tool-over") open.delete(r.id);
+        // (what helps it has its own)
+        if (r.is === "tools-over") for (const [id, by] of open) if (by === (r.by ?? "")) { stopped.add(id); open.delete(id); }
     }
+    assert.deepEqual([open.size, stopped.size], [0, 2]);
 });
 
 // (alone: those delays are for all the sessions there are)

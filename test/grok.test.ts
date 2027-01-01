@@ -9,49 +9,20 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { copilot } from "../src/core/copilot.ts";
+import { antigravity } from "../src/core/antigravity.ts";
 import { blake3, grok } from "../src/core/grok.ts";
 import type { Harness, Link, Report, Start } from "../src/core/harness.ts";
-import type { Hears } from "../src/core/running.ts";
 import { Server } from "../src/core/server.ts";
 import type { Permissions } from "../src/shared/types.ts";
-import { folder as anyFolder, until } from "./help.ts";
-import { begin, linesOf, shown, standIn, works } from "./others.ts";
+import { until } from "./help.ts";
+import { alone as aloneWith, begin, inShort as short, linesOf, linked, realFolder as folder, shown, standIn, starting as startingWith, works } from "./others.ts";
+import type { Said } from "./others.ts";
 
 process.env.AGORABLE_GROK = standIn("grok");
-/** (By the name it has in the end: on some systems, temporary folders are behind a link) */
-const folder = (): string => fs.realpathSync.native(anyFolder()), slashes = (f: string): string => f.replaceAll("\\", "/"), pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-/** Two names for one folder, and in there a link that leads out of it, and one that leads nowhere yet. */
-function linked(): { real: string; link: string } {
-    const dir = folder(), real = path.join(dir, "real"), link = path.join(dir, "link"), other = path.join(dir, "other");
-    for (const d of [real, other]) fs.mkdirSync(d);
-    for (const [to, at] of [[real, link], [other, path.join(real, "out")], [path.join(dir, "nothing"), path.join(real, "nowhere")]] as const) fs.symlinkSync(to, at, "junction");
-    return { real, link };
-}
-
-/** What it's started with, in folders of its own. */
-function starting(o: Partial<Start> = {}): Start {
-    const dir = folder(), [home, cwd, own, run] = ["home", "cake", "own", "run"].map((d) => path.join(dir, d)) as [string, string, string, string];
-    for (const d of [home, cwd, own, run]) fs.mkdirSync(d);
-    return { name: "Boo", model: "default", effort: null, chat: false, own, cwd, permissions: "ask", options: [], env: { GROK_HOME: home }, reads: [], ownMemory: false, guarded: [path.join(own, "allowed.json")], hidden: [path.join(own, "door.json")], run, trusted: true, keeps: path.join(dir, "keeps"), bin: path.join(dir, "bin"), resume: null, instructions: "Your name is Boo.", url: "http://127.0.0.1:1", key: "s3cret", tools: () => [], ...o };
-}
-type Said = Record<string, any>;
-/** One that it's spoken with, without a program: wrote is what it was given and hears has it say something. open: what it has asked, and nobody has
- *  answered yet. */
-async function alone(o: Partial<Start> = {}) {
-    await grok.find();
-    const start = starting(o), told: Report[] = [], wrote: Said[] = [], open: ((a: string | null) => void)[] = [];
-    let line!: Hears["line"];
-    const link = grok.launch(start).served!.join({} as unknown as string, {
-        tell(r, gone) {
-            told.push(r);
-            return new Promise((done) => { if (r.is !== "asks") return done(null); const answer = (a: string | null): void => { if (open.includes(answer)) open.splice(open.indexOf(answer), 1); done(a); }; open.push(answer); gone!.addEventListener("abort", () => answer(null)); });
-        },
-        lost: () => {},
-    }, (h) => { line = h.line; return { write: (l) => { wrote.push(JSON.parse(l) as Said); }, leave() {} }; });
-    link.catch(() => {});
-    return { start, told, wrote, open, link, hears: (m: object) => line(JSON.stringify(m), false), log: path.join(start.env.GROK_HOME!, "sessions", "cake") };
-}
+const slashes = (f: string): string => f.replaceAll("\\", "/"), pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const starting = (o: Partial<Start> = {}): Start => startingWith("GROK_HOME", o);
+/** One that it's spoken with, and the folder where its logs are. */
+const alone = async (o: Partial<Start> = {}) => { const t = await aloneWith(grok, starting(o)); return { ...t, log: path.join(t.start.env.GROK_HOME!, "sessions", "cake") }; };
 /** The same, once it's at something. its: what it tells about that. */
 async function atWork(o: Partial<Start> = {}) {
     const t = await alone(o), sessionId = "a-talk", answers = async (result: object): Promise<void> => { const { id } = await until(() => t.wrote.shift()); t.hears({ id, result }); };
@@ -92,19 +63,6 @@ async function played(name: string, permissions: Permissions): Promise<Record<st
     parts[part] = t.told.splice(0);
     return parts;
 }
-/** That in short: without what the model said about each thing that it did, and without what's only numbers. */
-const short = (all: Report[]): unknown[] => {
-    const out: unknown[] = [];
-    let id = "";
-    for (const r of all) {
-        const last = out.at(-1);
-        if (r.is === "writes") { if (r.id === id) out[out.length - 1] = `${String(last)}${r.text}`; else if (!/^Doing \w+\. $/.test(r.text)) out.push(`writes ${r.text}`); id = r.id; } else if (r.is === "read") out.push(`reads ${r.text.split("\n")[0]!.slice(0, 40)}`); else if (r.is === "tool") out.push(r.what); else if (r.is === "titled") out.push(`titled ${r.title}`);
-        else if (r.is === "asks") out.push(["asks", r.what, r.detail, ...(r.change ? [`${r.change.before} → ${r.change.after}`] : []), ...(r.always ? ["always"] : []), ...(r.by ? [r.by] : [])]); else if (r.is === "blocked") out.push(["blocked", r.what, r.detail, r.why]);
-        else if (r.is === "done") out.push(["done", r.last, ...(r.behind as { what: string }[]).map((b) => b.what)]); else if (r.is === "stopped") out.push(["stopped", ...(r.refused ? [r.refused] : []), ...(r.unread ? ["unread"] : [])]); else if (r.is === "failed") out.push(["failed", r.why]);
-    }
-    return out;
-};
-
 test("what a real one told: what it does, what it asks, and how each of its turns ends", async () => {
     const all = await played("talk", "ask"), is = (part: string): unknown[] => short(all[part]!).filter((x) => part === "what it does" || !String(x).startsWith("titled")), C = "node -e 1", OURS = "That's one of the files that Agorable keeps for itself, or one that would tell every chat what to do. Nobody else writes there.";
     assert.deepEqual(all[""]!.filter((r) => r.is !== "context"), [{ is: "runs", model: "pretend", effort: null }]);
@@ -427,8 +385,8 @@ test("what was written to it while it works, and a helper's question, are still 
 
 test("one that an older Agorable had in a terminal goes on where it was, without one", async () => {
     // (one that is called the same, and has a terminal)
-    process.env.AGORABLE_COPILOT = standIn("copilot");
-    const before = { ...copilot, info: { ...copilot.info, id: "grok" } } as Harness, t = await begin(before), boo = t.hatch();
+    process.env.AGORABLE_ANTIGRAVITY = standIn("antigravity");
+    const before = { ...antigravity, info: { ...antigravity.info, id: "grok" } } as Harness, t = await begin(before), boo = t.hatch();
     t.a.write(boo, "!say Here.");
     await until(() => t.lines(boo).some((l) => l.text === "Here."));
     await t.idle(boo);

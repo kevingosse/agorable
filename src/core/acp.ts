@@ -26,12 +26,9 @@ import { inOrder } from "../shared/runs.ts";
 import type { Level, Model, Permissions, Started } from "../shared/types.ts";
 import { readJson, writeJson } from "./files.ts";
 import type { Harness, Has, Joined, Launch, Link, On, Report, Seen, Served, Start, Way } from "./harness.ts";
-import { around, asking, base, besides, cleanEnv, doing, isFree, isOrIn, locate, NODE, OURS_IS, piped, reason, short, spoken, str, WHOLE, withEnv } from "./running.ts";
-import type { Act, Hears, Spoken } from "./running.ts";
+import { all, around, asking, base, besides, cleanEnv, doing, isFree, isOrIn, locate, NODE, obj, OURS_IS, piped, reason, short, spoken, str, WHOLE, withEnv } from "./running.ts";
+import type { Act, Hears, Json, Spoken } from "./running.ts";
 import type { Tool } from "./server.ts";
-
-type Json = Record<string, unknown>;
-const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? v as Json : {}), all = (v: unknown): Json[] => (Array.isArray(v) ? v.map(obj) : []);
 
 // ---------- what an extension says about one ----------
 
@@ -75,7 +72,7 @@ export const agreed = ({ command, env, levels }: Started): string => JSON.string
 
 export interface Message { id?: number | string; method: string; params: Json }
 /** Long enough to be fetched first, for those that are started with npx. */
-const HELLO = 180_000;
+export const HELLO = 180_000;
 
 /** It said no. code: why, as a number. data: whatever it has said besides. */
 export class Refused extends Error {

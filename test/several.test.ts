@@ -49,22 +49,19 @@ test("what's new runs on the one that the user picked, or else on the first that
 });
 
 test("one whose hooks are turned off would never be heard: that's known before it starts", async () => {
-    const home = folder(), work = folder(), env = { CLAUDE_CONFIG_DIR: home, COPILOT_HOME: home }, of = (id: string) => harnesses.find((h) => h.info.id === id)!;
-    const muted = (id: string, files: Record<string, boolean | null>): string | null => {
+    const home = folder(), work = folder(), env = { CLAUDE_CONFIG_DIR: home }, { mutes } = harnesses.find((h) => h.info.id === "claude")!;
+    const muted = (files: Record<string, boolean | null>): string | null => {
         for (const [f, off] of Object.entries(files)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, off === null ? "{ // nothing\n" : `{\n    // for now\n    "disableAllHooks": ${off}\n}\n`); }
-        const m = of(id).mutes!({ cwd: work, env });
+        const m = mutes!({ cwd: work, env });
         return m && `${m.setting} ${path.relative(m.file.startsWith(home) ? home : work, m.file).replaceAll("\\", "/")}`;
     };
-    const user = path.join(home, "settings.json"), claude = (f: string): string => path.join(work, ".claude", f), copilot = (f: string): string => path.join(work, ".github", "copilot", f);
-    // (all of this is how the two really behave: 2.1.358 and 1.0.129)
-    assert.equal(muted("claude", { [user]: null }), null);
-    assert.equal(muted("claude", { [user]: true }), "disableAllHooks settings.json");
-    assert.equal(muted("claude", { [claude("settings.json")]: false }), "disableAllHooks settings.json", "the folder's doesn't undo the user's");
-    assert.equal(muted("claude", { [claude("settings.local.json")]: false }), null, "what's set there for this computer does");
-    assert.equal(muted("claude", { [user]: false, [claude("settings.local.json")]: true }), "disableAllHooks .claude/settings.local.json");
-    assert.equal(muted("copilot", { [user]: true }), null, "among the user's settings, Copilot has it for something else");
-    assert.equal(muted("copilot", { [copilot("settings.json")]: true }), "disableAllHooks .github/copilot/settings.json");
-    assert.equal(muted("copilot", { [copilot("settings.local.json")]: false }), null);
+    const user = path.join(home, "settings.json"), claude = (f: string): string => path.join(work, ".claude", f);
+    // (all of this is how it really behaves: 2.1.358)
+    assert.equal(muted({ [user]: null }), null);
+    assert.equal(muted({ [user]: true }), "disableAllHooks settings.json");
+    assert.equal(muted({ [claude("settings.json")]: false }), "disableAllHooks settings.json", "the folder's doesn't undo the user's");
+    assert.equal(muted({ [claude("settings.local.json")]: false }), null, "what's set there for this computer does");
+    assert.equal(muted({ [user]: false, [claude("settings.local.json")]: true }), "disableAllHooks .claude/settings.local.json");
     // whoever writes to it is told, and it goes on once that's changed
     await using t = await both({ env: { CLAUDE_CONFIG_DIR: home } });
     fs.writeFileSync(claude("settings.local.json"), "{}");

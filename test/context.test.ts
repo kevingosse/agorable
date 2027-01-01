@@ -11,7 +11,6 @@ import { suite, test } from "node:test";
 import { means as acp } from "../src/core/acp.ts";
 import { claude, sumsAt, usedIn } from "../src/core/claude.ts";
 import { fresh, means as codex } from "../src/core/codex.ts";
-import { copilot } from "../src/core/copilot.ts";
 import { inWords, share, tokens } from "../src/shared/context.ts";
 import { agora, folder, until } from "./help.ts";
 
@@ -31,9 +30,6 @@ test("the programs that tell it", async () => {
     assert.deepEqual(usage("mine", 258_000), [{ is: "context", used: 41_000, size: 258_000 }], "what it has now, not all that it ever had");
     assert.deepEqual([usage("a helper's", 258_000), usage("mine", null)], [[], []]);
     assert.deepEqual(acp({ sessionUpdate: "usage_update", used: 53_000, size: 200_000, cost: { amount: 1, currency: "USD" } }, { on: false } as never), [{ is: "context", used: 53_000, size: 200_000 }]);
-    const record = { type: "session.usage_record", data: { usage: { inputTokens: 33_217, outputTokens: 18, cacheReadTokens: 33_000, maxPromptTokens: 872_000 } } };
-    assert.deepEqual(copilot.log!.means(record), [{ is: "context", used: 33_235, size: 872_000 }]);
-    assert.deepEqual(copilot.log!.means({ ...record, agentId: "a helper" }), []);
 });
 
 test("what Claude Code writes down: its last answer, however much comes after that, or what's left once that was summed up", async () => {

@@ -1,0 +1,491 @@
+{"to":{"id":0,"method":"connect"}}
+{"from":{"id":0,"result":{"ok":true,"protocolVersion":4,"version":"1.0.129"}}}
+{"to":{"id":1,"method":"session.create"}}
+{"from":{"id":1,"result":{"sessionId":"#1","modelState":{"modelId":"agorable/pretend"}}}}
+{"to":{"id":2,"method":"session.permissions.configure"}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.start","data":{"selectedModel":"agorable/pretend"}}}}}
+{"from":{"id":2,"result":{"success":true}}}
+{"part":"what it does"}
+{"does":["say","We bake a cake for Friday, and it's about plums.\n!write cake.md eggs\n!edit cake.md eggs => plums\n!write {own}/mine.md x\n!read cake.md\n!tool grep {\"pattern\":\"plums\"}\n!run node -e 1\n!tool agorable-say {\"text\":\"Hi\"}\nsay It is done."]}
+{"to":{"id":3,"method":"session.send","source":null}}
+{"from":{"id":3,"result":{"messageId":"#2"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.title_changed","data":{"title":"We bake a cake for Friday, and it's about plums.\n!write cake.md eggs\n!edit cake.md eggs => plums\n!write {own}/mine.md x\n!read cake.md\n!tool grep {\"pattern\":\"plums\"}\n!run node -e 1\n!tool agorable-say {\"text\":\"Hi\"}\nsay It is done."}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"We bake a cake for Friday, and it's about plums.\n!write cake.md eggs\n!edit cake.md eggs => plums\n!write {own}/mine.md x\n!read cake.md\n!tool grep {\"pattern\":\"plums\"}\n!run node -e 1\n!tool agorable-say {\"text\":\"Hi\"}\nsay It is done.","messageId":"#2","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11274}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#3","deltaContent":"Doing write. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#3","content":"Doing write. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#4","toolName":"create","arguments":{"path":"cake.md","file_text":"eggs"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#5","permissionRequest":{"kind":"write","toolCallId":"#4","fileName":"{cwd}/cake.md","newFileContents":"eggs","fileEdits":[{"after":{"path":"{cwd}/cake.md","content":"eggs"}}],"canOfferSessionApproval":true},"promptRequest":{"kind":"write","toolCallId":"#4","fileName":"{cwd}/cake.md","newFileContents":"eggs","fileEdits":[{"after":{"path":"{cwd}/cake.md","content":"eggs"}}],"canOfferSessionApproval":true},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"does":["answers","always"]}
+{"to":{"id":4,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-once"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#5","toolCallId":"#4","result":{"kind":"approved"}}}}}}
+{"from":{"id":4,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.info","data":{"infoType":"file_created","message":"{cwd}/cake.md"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#4","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11340}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#6","deltaContent":"Doing edit. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#6","content":"Doing edit. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#7","toolName":"edit","arguments":{"path":"cake.md","old_str":"eggs","new_str":"plums"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#8","permissionRequest":{"kind":"write","toolCallId":"#7","fileName":"{cwd}/cake.md","newFileContents":"plums","canOfferSessionApproval":true,"fileEdits":[{"before":{"path":"{cwd}/cake.md","content":"eggs"},"after":{"path":"{cwd}/cake.md","content":"plums"}}]},"promptRequest":{"kind":"write","toolCallId":"#7","fileName":"{cwd}/cake.md","newFileContents":"plums","canOfferSessionApproval":true,"fileEdits":[{"before":{"path":"{cwd}/cake.md","content":"eggs"},"after":{"path":"{cwd}/cake.md","content":"plums"}}]},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"to":{"id":5,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-once"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#8","toolCallId":"#7","result":{"kind":"approved"}}}}}}
+{"from":{"id":5,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#7","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"2"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11405}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#9","deltaContent":"Doing write. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#9","content":"Doing write. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#10","toolName":"create","arguments":{"path":"{own}/mine.md","file_text":"x"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#11","permissionRequest":{"kind":"write","toolCallId":"#10","fileName":"{own}/mine.md","newFileContents":"x","fileEdits":[{"after":{"path":"{own}/mine.md","content":"x"}}],"canOfferSessionApproval":true},"promptRequest":{"kind":"write","toolCallId":"#10","fileName":"{own}/mine.md","newFileContents":"x","fileEdits":[{"after":{"path":"{own}/mine.md","content":"x"}}],"canOfferSessionApproval":true},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"to":{"id":6,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-once"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#11","toolCallId":"#10","result":{"kind":"approved"}}}}}}
+{"from":{"id":6,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.info","data":{"infoType":"file_created","message":"{own}/mine.md"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#10","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"2"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"3"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11471}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#12","deltaContent":"Doing read. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#12","content":"Doing read. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#13","toolName":"view","arguments":{"path":"cake.md"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#14","permissionRequest":{"kind":"read","toolCallId":"#13","path":"{cwd}/cake.md"},"promptRequest":{"kind":"read","path":"{cwd}/cake.md","toolCallId":"#13"},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"to":{"id":7,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-once"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#14","toolCallId":"#13","result":{"kind":"approved"}}}}}}
+{"from":{"id":7,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#13","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"3"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"4"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11498}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#15","deltaContent":"Doing tool. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#15","content":"Doing tool. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#16","toolName":"grep","arguments":{"pattern":"plums"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#17","permissionRequest":{"kind":"read","toolCallId":"#16","path":"{cwd}"},"promptRequest":{"kind":"read","path":"{cwd}","toolCallId":"#16"},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"to":{"id":8,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-once"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#17","toolCallId":"#16","result":{"kind":"approved"}}}}}}
+{"from":{"id":8,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#16","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"4"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"5"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11526}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#18","deltaContent":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#18","content":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#19","toolName":"powershell","arguments":{"command":"node -e 1","description":"Runs it","mode":"sync","initial_wait":30}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#20","permissionRequest":{"kind":"shell","toolCallId":"#19","fullCommandText":"node -e 1","commands":[{"identifier":"node","readOnly":false}],"hasParseErrors":false,"commandSegments":[{"identifier":"node","fullCommandText":"node -e 1","staticTokens":["node","-e","1"],"hasUnboundExecutableContent":false,"workingDirectory":"{cwd}"}],"possiblePaths":[],"canOfferSessionApproval":true,"hasWriteFileRedirection":false,"possibleUrls":[]},"promptRequest":{"kind":"commands","fullCommandText":"node -e 1","commandIdentifiers":["node"],"canOfferSessionApproval":true,"toolCallId":"#19"},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"does":["answers","yes"]}
+{"to":{"id":9,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-once"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#20","toolCallId":"#19","result":{"kind":"approved"}}}}}}
+{"from":{"id":9,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#19","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"5"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"6"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11565}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#21","deltaContent":"Doing tool. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#21","content":"Doing tool. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#22","toolName":"agorable-say","arguments":{"text":"Hi"},"mcpServerName":"agorable","mcpToolName":"say"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#22","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"6"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"7"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11593}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#23","deltaContent":"It "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#23","deltaContent":"is "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#23","deltaContent":"done. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#23","content":"It is done. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"7"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":10,"method":"session.tasks.list"}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{}}}}}
+{"from":{"id":10,"result":{"tasks":[]}}}
+{"part":"one that nobody writes in"}
+{"does":["say","!write {own}/assistant.json x\nsay two"]}
+{"to":{"id":11,"method":"session.send","source":null}}
+{"from":{"id":11,"result":{"messageId":"#24"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!write {own}/assistant.json x\nsay two","messageId":"#24","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11674}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#25","deltaContent":"Doing write. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#25","content":"Doing write. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#26","toolName":"create","arguments":{"path":"{own}/assistant.json","file_text":"x"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#26","success":false,"error":{"message":"Permission to run this tool was denied due to the following rules: `write({own}/assistant.json)`","code":"denied"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11750}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#27","deltaContent":"two "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#27","content":"two "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":12,"method":"session.tasks.list"}}
+{"from":{"id":12,"result":{"tasks":[]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{}}}}}
+{"part":"a no"}
+{"does":["say","!run node -e 2\nsay without that"]}
+{"to":{"id":13,"method":"session.send","source":null}}
+{"from":{"id":13,"result":{"messageId":"#28"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!run node -e 2\nsay without that","messageId":"#28","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11801}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#29","deltaContent":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#29","content":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#30","toolName":"powershell","arguments":{"command":"node -e 2","description":"Runs it","mode":"sync","initial_wait":30}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#31","permissionRequest":{"kind":"shell","toolCallId":"#30","fullCommandText":"node -e 2","commands":[{"identifier":"node","readOnly":false}],"hasParseErrors":false,"commandSegments":[{"identifier":"node","fullCommandText":"node -e 2","staticTokens":["node","-e","2"],"hasUnboundExecutableContent":false,"workingDirectory":"{cwd}"}],"possiblePaths":[],"canOfferSessionApproval":true,"hasWriteFileRedirection":false,"possibleUrls":[]},"promptRequest":{"kind":"commands","fullCommandText":"node -e 2","commandIdentifiers":["node"],"canOfferSessionApproval":true,"toolCallId":"#30"},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"does":["answers","no"]}
+{"to":{"id":14,"method":"session.permissions.handlePendingPermissionRequest","says":"reject"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#31","toolCallId":"#30","result":{"kind":"denied-interactively-by-user","feedback":"Don't try it again, nor the same thing another way. Go on with what's left to do without it, if there's anything, and say what you couldn't do."}}}}}}
+{"from":{"id":14,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#30","success":false,"error":{"message":"The user rejected this tool call. User feedback: Don't try it again, nor the same thing another way. Go on with what's left to do without it, if there's anything, and say what you couldn't do.","code":"denied"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11869}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#32","deltaContent":"without "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#32","deltaContent":"that "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#32","content":"without that "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":15,"method":"session.tasks.list"}}
+{"from":{"id":15,"result":{"tasks":[]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{}}}}}
+{"part":"what only looks at something"}
+{"does":["say","!run Get-Content cake.md\n!run Get-Content ('..' + '/own/door.json')\nsay seen"]}
+{"to":{"id":16,"method":"session.send","source":null}}
+{"from":{"id":16,"result":{"messageId":"#33"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!run Get-Content cake.md\n!run Get-Content ('..' + '/own/door.json')\nsay seen","messageId":"#33","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11934}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#34","deltaContent":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#34","content":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#35","toolName":"powershell","arguments":{"command":"Get-Content cake.md","description":"Runs it","mode":"sync","initial_wait":30}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#36","permissionRequest":{"kind":"shell","toolCallId":"#35","fullCommandText":"Get-Content cake.md","commands":[{"identifier":"Get-Content","readOnly":true}],"hasParseErrors":false,"commandSegments":[{"identifier":"Get-Content","fullCommandText":"Get-Content cake.md","staticTokens":["Get-Content","cake.md"],"hasUnboundExecutableContent":false,"workingDirectory":"{cwd}"}],"possiblePaths":["cake.md"],"readOnly":true,"canOfferSessionApproval":false,"possibleUrls":[],"hasWriteFileRedirection":false},"promptRequest":{"kind":"commands","fullCommandText":"Get-Content cake.md","commandIdentifiers":["Get-Content"],"canOfferSessionApproval":false,"toolCallId":"#35","readOnly":true},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"to":{"id":17,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-once"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#36","toolCallId":"#35","result":{"kind":"approved"}}}}}}
+{"from":{"id":17,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#35","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11975}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#37","deltaContent":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#37","content":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#38","toolName":"powershell","arguments":{"command":"Get-Content ('..' + '/own/door.json')","description":"Runs it","mode":"sync","initial_wait":30}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#39","permissionRequest":{"kind":"shell","toolCallId":"#38","fullCommandText":"Get-Content ('..' + '/own/door.json')","commands":[{"identifier":"Get-Content","readOnly":true}],"hasParseErrors":false,"commandSegments":[{"identifier":"Get-Content","fullCommandText":"Get-Content ('..' + '/own/door.json')","staticTokens":null,"hasUnboundExecutableContent":false,"workingDirectory":"{cwd}"}],"possiblePaths":[],"canOfferSessionApproval":false,"hasWriteFileRedirection":false,"possibleUrls":[]},"promptRequest":{"kind":"commands","fullCommandText":"Get-Content ('..' + '/own/door.json')","commandIdentifiers":["Get-Content"],"canOfferSessionApproval":false,"toolCallId":"#38"},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"does":["answers","no"]}
+{"to":{"id":18,"method":"session.permissions.handlePendingPermissionRequest","says":"reject"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#39","toolCallId":"#38","result":{"kind":"denied-interactively-by-user","feedback":"Don't try it again, nor the same thing another way. Go on with what's left to do without it, if there's anything, and say what you couldn't do."}}}}}}
+{"from":{"id":18,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#38","success":false,"error":{"message":"The user rejected this tool call. User feedback: Don't try it again, nor the same thing another way. Go on with what's left to do without it, if there's anything, and say what you couldn't do.","code":"denied"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"2"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12043}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#40","deltaContent":"seen "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#40","content":"seen "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"2"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":19,"method":"session.tasks.list"}}
+{"from":{"id":19,"result":{"tasks":[]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{}}}}}
+{"part":"always"}
+{"does":["say","!run npm --version\n!run npm --version\nsay twice"]}
+{"to":{"id":20,"method":"session.send","source":null}}
+{"from":{"id":20,"result":{"messageId":"#41"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!run npm --version\n!run npm --version\nsay twice","messageId":"#41","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12097}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#42","deltaContent":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#42","content":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#43","toolName":"powershell","arguments":{"command":"npm --version","description":"Runs it","mode":"sync","initial_wait":30}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#44","permissionRequest":{"kind":"shell","toolCallId":"#43","fullCommandText":"npm --version","commands":[{"identifier":"npm --version","readOnly":false}],"hasParseErrors":false,"commandSegments":[{"identifier":"npm --version","fullCommandText":"npm --version","staticTokens":["npm","--version"],"hasUnboundExecutableContent":false,"workingDirectory":"{cwd}"}],"possiblePaths":[],"canOfferSessionApproval":true,"hasWriteFileRedirection":false,"possibleUrls":[]},"promptRequest":{"kind":"commands","fullCommandText":"npm --version","commandIdentifiers":["npm --version"],"canOfferSessionApproval":true,"toolCallId":"#43"},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"does":["answers","always"]}
+{"to":{"id":21,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-for-session"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#44","toolCallId":"#43","result":{"kind":"approved-for-session","approval":{"kind":"commands","commandIdentifiers":["npm --version"]}}}}}}}
+{"from":{"id":21,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#43","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12141}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#45","deltaContent":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#45","content":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#46","toolName":"powershell","arguments":{"command":"npm --version","description":"Runs it","mode":"sync","initial_wait":30}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#46","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"2"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12185}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#47","deltaContent":"twice "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#47","content":"twice "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"2"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":22,"method":"session.tasks.list"}}
+{"from":{"id":22,"result":{"tasks":[]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{}}}}}
+{"part":"two put in"}
+{"does":["say","!run Start-Sleep 1\nsay one"]}
+{"to":{"id":23,"method":"session.send","source":null}}
+{"from":{"id":23,"result":{"messageId":"#48"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!run Start-Sleep 1\nsay one","messageId":"#48","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12235}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#49","deltaContent":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#49","content":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#50","toolName":"powershell","arguments":{"command":"Start-Sleep 1","description":"Runs it","mode":"sync","initial_wait":30}}}}}}
+{"does":["say","say two"]}
+{"to":{"id":24,"method":"session.send","source":null}}
+{"does":["push","say three"]}
+{"to":{"id":25,"method":"session.send","source":"agent-agorable"}}
+{"from":{"id":24,"result":{"messageId":"#51"}}}
+{"from":{"id":25,"result":{"messageId":"#52"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#53","permissionRequest":{"kind":"shell","toolCallId":"#50","fullCommandText":"Start-Sleep 1","commands":[{"identifier":"Start-Sleep","readOnly":false}],"hasParseErrors":false,"commandSegments":[{"identifier":"Start-Sleep","fullCommandText":"Start-Sleep 1","staticTokens":["Start-Sleep","1"],"hasUnboundExecutableContent":false,"workingDirectory":"{cwd}"}],"possiblePaths":[],"readOnly":true,"canOfferSessionApproval":false,"possibleUrls":[],"hasWriteFileRedirection":false},"promptRequest":{"kind":"commands","fullCommandText":"Start-Sleep 1","commandIdentifiers":["Start-Sleep"],"canOfferSessionApproval":false,"toolCallId":"#50","readOnly":true},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"to":{"id":26,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-once"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#53","toolCallId":"#50","result":{"kind":"approved"}}}}}}
+{"from":{"id":26,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#50","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12319}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"say two","messageId":"#51","delivery":"steering"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"say three","source":"agent-agorable","messageId":"#52","delivery":"steering"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#54","deltaContent":"three "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#54","content":"three "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":27,"method":"session.tasks.list"}}
+{"from":{"id":27,"result":{"tasks":[{"type":"shell","id":"6","description":"Runs it","command":"Start-Sleep 1","status":"running"}]}}}
+{"part":"stopped, with one put in"}
+{"does":["say","!run node -e 3\nsay never"]}
+{"to":{"id":28,"method":"session.send","source":null}}
+{"from":{"id":28,"result":{"messageId":"#55"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!run node -e 3\nsay never","messageId":"#55","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12381}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#56","deltaContent":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#56","content":"Doing run. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#57","toolName":"powershell","arguments":{"command":"node -e 3","description":"Runs it","mode":"sync","initial_wait":30}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#58","permissionRequest":{"kind":"shell","toolCallId":"#57","fullCommandText":"node -e 3","commands":[{"identifier":"node","readOnly":false}],"hasParseErrors":false,"commandSegments":[{"identifier":"node","fullCommandText":"node -e 3","staticTokens":["node","-e","3"],"hasUnboundExecutableContent":false,"workingDirectory":"{cwd}"}],"possiblePaths":[],"canOfferSessionApproval":true,"hasWriteFileRedirection":false,"possibleUrls":[]},"promptRequest":{"kind":"commands","fullCommandText":"node -e 3","commandIdentifiers":["node"],"canOfferSessionApproval":true,"toolCallId":"#57"},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"does":["say","say after that"]}
+{"to":{"id":29,"method":"session.send","source":null}}
+{"does":["stop"]}
+{"to":{"id":30,"method":"session.abort"}}
+{"from":{"id":29,"result":{"messageId":"#59"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"abort","data":{"reason":"user_initiated"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.info","data":{"infoType":"cancellation","message":"Operation cancelled by user"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#58","result":{"kind":"cancelled","reason":"Session aborted"},"toolCallId":"#57"}}}}}
+{"from":{"id":30,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{"aborted":true}}}}}
+{"to":{"id":31,"method":"session.tasks.list"}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{"aborted":true}}}}}
+{"from":{"id":31,"result":{"tasks":[]}}}
+{"part":"left going behind"}
+{"does":["say","!bg Start-Sleep 1\nsay it goes on"]}
+{"to":{"id":32,"method":"session.send","source":null}}
+{"from":{"id":32,"result":{"messageId":"#60"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!bg Start-Sleep 1\nsay it goes on","messageId":"#60","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12461}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#61","deltaContent":"Doing bg. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#61","content":"Doing bg. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#62","toolName":"powershell","arguments":{"command":"Start-Sleep 1","description":"Runs it behind","mode":"async","shellId":"behind"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#63","permissionRequest":{"kind":"shell","toolCallId":"#62","fullCommandText":"Start-Sleep 1","commands":[{"identifier":"Start-Sleep","readOnly":false}],"hasParseErrors":false,"commandSegments":[{"identifier":"Start-Sleep","fullCommandText":"Start-Sleep 1","staticTokens":["Start-Sleep","1"],"hasUnboundExecutableContent":false,"workingDirectory":"{cwd}"}],"possiblePaths":[],"readOnly":true,"canOfferSessionApproval":false,"possibleUrls":[],"hasWriteFileRedirection":false},"promptRequest":{"kind":"commands","fullCommandText":"Start-Sleep 1","commandIdentifiers":["Start-Sleep"],"canOfferSessionApproval":false,"toolCallId":"#62","readOnly":true},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}}}}}}
+{"to":{"id":33,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-once"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#63","toolCallId":"#62","result":{"kind":"approved"}}}}}}
+{"from":{"id":33,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#62","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12497}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#64","deltaContent":"it "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#64","deltaContent":"goes "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#64","deltaContent":"on "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#64","content":"it goes on "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":34,"method":"session.tasks.list"}}
+{"from":{"id":34,"result":{"tasks":[{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"running"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"to":{"id":35,"method":"session.tasks.list"}}
+{"from":{"id":35,"result":{"tasks":[{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"system.notification","data":{"content":"<system_notification>\nShell command \"Runs it behind\" (shellId: behind) has completed successfully.\n</system_notification>"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#65","content":""}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#66","toolName":"read_powershell","arguments":{"shellId":"behind","delay":0}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#66","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12620}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#67","deltaContent":"it "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#67","deltaContent":"goes "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#67","deltaContent":"on "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#67","content":"it goes on "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":36,"method":"session.tasks.list"}}
+{"from":{"id":36,"result":{"tasks":[{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{}}}}}
+{"part":"somebody who helps, and a no to them"}
+{"does":["say","!tool task {\"agent_type\":\"general-purpose\",\"name\":\"counts\",\"description\":\"Count the plums\",\"mode\":\"sync\",\"prompt\":\"!run node -e 4\\nsay counted\"}\nsay somebody has counted"]}
+{"to":{"id":37,"method":"session.send","source":null}}
+{"from":{"id":37,"result":{"messageId":"#68"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!tool task {\"agent_type\":\"general-purpose\",\"name\":\"counts\",\"description\":\"Count the plums\",\"mode\":\"sync\",\"prompt\":\"!run node -e 4\\nsay counted\"}\nsay somebody has counted","messageId":"#68","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12702}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#69","deltaContent":"Doing tool. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#69","content":"Doing tool. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#70","toolName":"task","arguments":{"agent_type":"general-purpose","name":"counts","description":"Count the plums","mode":"sync","prompt":"!run node -e 4\nsay counted"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"subagent.started","data":{"toolCallId":"#70","agentName":"general-purpose","agentDisplayName":"counts","agentDescription":"Count the plums"},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.model_change","data":{"newModel":"agorable/pretend","source":"agent"},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!run node -e 4\nsay counted","source":"agent-#1","messageId":"#72","delivery":"idle"},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11527},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#73","content":"Doing run. "},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#74","toolName":"powershell","arguments":{"command":"node -e 4","description":"Runs it","mode":"sync","initial_wait":30}},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#75","permissionRequest":{"kind":"shell","toolCallId":"#74","fullCommandText":"node -e 4","commands":[{"identifier":"node","readOnly":false}],"hasParseErrors":false,"commandSegments":[{"identifier":"node","fullCommandText":"node -e 4","staticTokens":["node","-e","4"],"hasUnboundExecutableContent":false,"workingDirectory":"{cwd}"}],"possiblePaths":[],"canOfferSessionApproval":true,"hasWriteFileRedirection":false,"possibleUrls":[]},"promptRequest":{"kind":"commands","fullCommandText":"node -e 4","commandIdentifiers":["node"],"canOfferSessionApproval":true,"toolCallId":"#74"},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}},"agentId":"#71"}}}}
+{"does":["answers","no"]}
+{"to":{"id":38,"method":"session.permissions.handlePendingPermissionRequest","says":"reject"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#75","toolCallId":"#74","result":{"kind":"denied-interactively-by-user","feedback":"Don't try it again, nor the same thing another way. Go on with what's left to do without it, if there's anything, and say what you couldn't do."}},"agentId":"#71"}}}}
+{"from":{"id":38,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#74","success":false,"error":{"message":"The user rejected this tool call. User feedback: Don't try it again, nor the same thing another way. Go on with what's left to do without it, if there's anything, and say what you couldn't do.","code":"denied"}},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11595},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#76","content":"counted "},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"subagent.completed","data":{"toolCallId":"#70"},"agentId":"#71"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#70","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12730}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#77","deltaContent":"somebody "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#77","deltaContent":"has "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#77","deltaContent":"counted "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#77","content":"somebody has counted "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":39,"method":"session.tasks.list"}}
+{"from":{"id":39,"result":{"tasks":[{"type":"agent","id":"#71","description":"Count the plums","status":"idle"},{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{}}}}}
+{"part":"somebody who helps in the background"}
+{"does":["say","!tool task {\"agent_type\":\"general-purpose\",\"name\":\"counts\",\"description\":\"Count the plums\",\"mode\":\"background\",\"prompt\":\"!run node -e 5\\nsay counted\"}\nsay somebody counts"]}
+{"to":{"id":40,"method":"session.send","source":null}}
+{"from":{"id":40,"result":{"messageId":"#78"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!tool task {\"agent_type\":\"general-purpose\",\"name\":\"counts\",\"description\":\"Count the plums\",\"mode\":\"background\",\"prompt\":\"!run node -e 5\\nsay counted\"}\nsay somebody counts","messageId":"#78","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12811}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#79","deltaContent":"Doing tool. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#79","content":"Doing tool. "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#80","toolName":"task","arguments":{"agent_type":"general-purpose","name":"counts","description":"Count the plums","mode":"background","prompt":"!run node -e 5\nsay counted"}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"subagent.started","data":{"toolCallId":"#80","agentName":"general-purpose","agentDisplayName":"counts","agentDescription":"Count the plums"},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#80","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":12942}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#82","deltaContent":"somebody "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#82","deltaContent":"counts "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#82","content":"somebody counts "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":41,"method":"session.tasks.list"}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.model_change","data":{"newModel":"agorable/pretend","source":"agent"},"agentId":"#81"}}}}
+{"from":{"id":41,"result":{"tasks":[{"type":"agent","id":"#71","description":"Count the plums","status":"idle"},{"type":"agent","id":"#81","description":"Count the plums","status":"running"},{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!run node -e 5\nsay counted","source":"agent-#1","messageId":"#83","delivery":"idle"},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11527},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#84","content":"Doing run. "},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#85","toolName":"powershell","arguments":{"command":"node -e 5","description":"Runs it","mode":"sync","initial_wait":30}},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.requested","data":{"requestId":"#86","permissionRequest":{"kind":"shell","toolCallId":"#85","fullCommandText":"node -e 5","commands":[{"identifier":"node","readOnly":false}],"hasParseErrors":false,"commandSegments":[{"identifier":"node","fullCommandText":"node -e 5","staticTokens":["node","-e","5"],"hasUnboundExecutableContent":false,"workingDirectory":"{cwd}"}],"possiblePaths":[],"canOfferSessionApproval":true,"hasWriteFileRedirection":false,"possibleUrls":[]},"promptRequest":{"kind":"commands","fullCommandText":"node -e 5","commandIdentifiers":["node"],"canOfferSessionApproval":true,"toolCallId":"#85"},"assistedApprovalAssessment":{"status":"not-run","reason":"inactive"}},"agentId":"#81"}}}}
+{"does":["answers","yes"]}
+{"to":{"id":42,"method":"session.permissions.handlePendingPermissionRequest","says":"approve-once"}}
+{"from":{"method":"session.event","params":{"event":{"type":"permission.completed","data":{"requestId":"#86","toolCallId":"#85","result":{"kind":"approved"}},"agentId":"#81"}}}}
+{"from":{"id":42,"result":{"success":true}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"to":{"id":43,"method":"session.tasks.list"}}
+{"from":{"id":43,"result":{"tasks":[{"type":"agent","id":"#71","description":"Count the plums","status":"idle"},{"type":"agent","id":"#81","description":"Count the plums","status":"running"},{"type":"shell","id":"9","description":"Runs it","command":"node -e 5","status":"running"},{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"to":{"id":44,"method":"session.tasks.list"}}
+{"from":{"id":44,"result":{"tasks":[{"type":"agent","id":"#71","description":"Count the plums","status":"idle"},{"type":"agent","id":"#81","description":"Count the plums","status":"running"},{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#85","success":true},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"1"},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":11566},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#87","content":"counted "},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"1"},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"subagent.completed","data":{"toolCallId":"#80"},"agentId":"#81"}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.background_tasks_changed","data":{}}}}}
+{"to":{"id":45,"method":"session.tasks.list"}}
+{"from":{"id":45,"result":{"tasks":[{"type":"agent","id":"#71","description":"Count the plums","status":"idle"},{"type":"agent","id":"#81","description":"Count the plums","status":"idle"},{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"system.notification","data":{"content":"<system_notification>\nAgent \"counts\" (general-purpose) has finished processing and is now idle.\n</system_notification>"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#88","content":""}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_start","data":{"toolCallId":"#89","toolName":"read_agent","arguments":{"agent_id":"#81","since_turn":0}}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"tool.execution_complete","data":{"toolCallId":"#89","success":true}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":13155}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#90","deltaContent":"somebody "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#90","deltaContent":"counts "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#90","content":"somebody counts "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":46,"method":"session.tasks.list"}}
+{"from":{"id":46,"result":{"tasks":[{"type":"agent","id":"#71","description":"Count the plums","status":"idle"},{"type":"agent","id":"#81","description":"Count the plums","status":"idle"},{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{}}}}}
+{"part":"it goes wrong"}
+{"does":["say","!fail 400"]}
+{"to":{"id":47,"method":"session.send","source":null}}
+{"from":{"id":47,"result":{"messageId":"#91"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"!fail 400","messageId":"#91","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":13199}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.error","data":{"errorType":"query","message":"400 The pretend model says no","statusCode":400,"originatingMessageId":"#91"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":48,"method":"session.tasks.list"}}
+{"from":{"id":48,"result":{"tasks":[{"type":"agent","id":"#71","description":"Count the plums","status":"idle"},{"type":"agent","id":"#81","description":"Count the plums","status":"idle"},{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{}}}}}
+{"part":"its own commands"}
+{"does":["say","/context"]}
+{"to":{"id":49,"method":"session.commands.list"}}
+{"from":{"id":49,"result":{"commands":[{"name":"allow-all","aliases":["yolo"],"kind":"builtin"},{"name":"compact","kind":"builtin"},{"name":"context","kind":"builtin"},{"name":"model","aliases":["models"],"kind":"builtin"},{"name":"plan","kind":"builtin"},{"name":"bake","kind":"skill"}]}}}
+{"to":{"id":50,"method":"session.commands.invoke"}}
+{"from":{"id":50,"result":{"kind":"text","text":"Context Usage\n\n○ ○ ○ ◌ ◌ ◌ ◌ ● ◉ ◉   agorable/pretend · 13k/109k tokens (12%)\n· · · · · · · · · ·   ○ System Prompt           4.7k   (4%)\n· · · · · · · · · ·   ◌ System Tools            5.8k   (5%)\n· · · · · · · · · ·   ● MCP Tools                 43  (<1%)\n· · · · · · · · · ·   ◉ Messages                2.7k   (3%)\n· · · · · · · · · ·   · Free Space             90.2k  (83%)\n· · · · · · ◎ ◎ ◎ ◎   ◎ Buffer                  5.4k   (5%)","preserveAnsi":false}}}
+{"to":{"id":51,"method":"session.tasks.list"}}
+{"from":{"id":51,"result":{"tasks":[{"type":"agent","id":"#71","description":"Count the plums","status":"idle"},{"type":"agent","id":"#81","description":"Count the plums","status":"idle"},{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"does":["say","/bake the pie"]}
+{"to":{"id":52,"method":"session.commands.list"}}
+{"from":{"id":52,"result":{"commands":[{"name":"allow-all","aliases":["yolo"],"kind":"builtin"},{"name":"compact","kind":"builtin"},{"name":"context","kind":"builtin"},{"name":"model","aliases":["models"],"kind":"builtin"},{"name":"plan","kind":"builtin"},{"name":"bake","kind":"skill"}]}}}
+{"to":{"id":53,"method":"session.commands.invoke"}}
+{"from":{"id":53,"result":{"kind":"agent-prompt","prompt":"The user explicitly invoked the \"/bake\" skill. Follow its instructions now.\n\n<skill-context name=\"bake\">\nBase directory for this skill: {cwd}/.github/skills/bake\n\nsay Bake the pie slowly\n\n</skill-context>","displayPrompt":"/bake the pie"}}}
+{"to":{"id":54,"method":"session.send","source":null}}
+{"from":{"id":54,"result":{"messageId":"#92"}}}
+{"from":{"method":"session.event","params":{"event":{"type":"user.message","data":{"content":"/bake the pie","messageId":"#92","delivery":"idle"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_start","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.usage_info","data":{"tokenLimit":108800,"currentTokens":13308}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#93","deltaContent":"Bake "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#93","deltaContent":"the "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#93","deltaContent":"pie "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message_delta","data":{"messageId":"#93","deltaContent":"slowly "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.message","data":{"messageId":"#93","content":"Bake the pie slowly "}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.turn_end","data":{"turnId":"0"}}}}}
+{"from":{"method":"session.event","params":{"event":{"type":"assistant.idle","data":{}}}}}
+{"to":{"id":55,"method":"session.tasks.list"}}
+{"from":{"id":55,"result":{"tasks":[{"type":"agent","id":"#71","description":"Count the plums","status":"idle"},{"type":"agent","id":"#81","description":"Count the plums","status":"idle"},{"type":"shell","id":"behind","description":"Runs it behind","command":"Start-Sleep 1","status":"completed"}]}}}
+{"from":{"method":"session.event","params":{"event":{"type":"session.idle","data":{}}}}}
+{"does":["say","/model"]}
+{"to":{"id":56,"method":"session.commands.list"}}
+{"from":{"id":56,"result":{"commands":[{"name":"allow-all","aliases":["yolo"],"kind":"builtin"},{"name":"compact","kind":"builtin"},{"name":"context","kind":"builtin"},{"name":"model","aliases":["models"],"kind":"builtin"},{"name":"plan","kind":"builtin"},{"name":"bake","kind":"skill"}]}}}
+{"does":["say","/help"]}
+{"to":{"id":57,"method":"session.commands.list"}}
+{"from":{"id":57,"result":{"commands":[{"name":"allow-all","aliases":["yolo"],"kind":"builtin"},{"name":"compact","kind":"builtin"},{"name":"context","kind":"builtin"},{"name":"model","aliases":["models"],"kind":"builtin"},{"name":"plan","kind":"builtin"},{"name":"bake","kind":"skill"}]}}}
+{"part":"the end"}

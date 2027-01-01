@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { agora, folder, until } from "./help.ts";
 import type { Agora } from "../src/core/agora.ts";
+import { antigravity } from "../src/core/antigravity.ts";
 import { QUIET } from "../src/core/chats.ts";
 import { copilot } from "../src/core/copilot.ts";
 import { chatKey } from "../src/shared/types.ts";
@@ -67,12 +68,12 @@ describe("what's written is read once", { concurrency: true }, () => {
         } finally { await t[Symbol.asyncDispose](); }
     });
 
-    test("when its program ends by itself, and in the rooms it's in", async () => {
-        process.env.AGORABLE_COPILOT = standIn("copilot");
-        await using t = await agora({ on: [copilot] });
+    for (const on of [antigravity, copilot]) test(`when its program ends by itself, and in the rooms it's in: ${on.info.name}`, async () => {
+        process.env[`AGORABLE_${on.info.id.toUpperCase()}`] = standIn(on.info.id);
+        await using t = await agora({ on: [on] });
         const boo = t.a.hatch({ name: "Boo" }), room = t.a.open({ name: "Kitchen", members: [boo] });
-        t.a.write(boo, "!busy 1200\n!die");
-        await until(() => t.a.live(boo).status === "working");
+        t.a.write(boo, "!die 1200");
+        await until(() => read(t, "!die").length);
         t.a.write(boo, "And buy milk.\n!say Milk.");
         t.a.speak(room, "Who has the keys?");
         await until(() => t.a.live(boo).status === "asleep");

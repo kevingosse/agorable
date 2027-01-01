@@ -23,6 +23,8 @@ export interface Launch {
     args: string[];
     cwd: string;
     env: Record<string, string>;
+    /** For one that's spoken to on its input and its output: each message has its length in front. (Left out: it has a line of its own) */
+    sized?: true;
 }
 
 export interface Start {
@@ -142,15 +144,10 @@ export interface Gate {
     options: string[];
     /** The one that Enter would pick now. */
     at: number;
-    /** What picks each of them, when its screen doesn't show which one Enter would. */
-    keys?: string[];
     /** About a tool: which of them is yes, which is no, and which is yes until it goes to sleep (-1: there's none). */
     means?: { yes: number; no: number; always: number };
     /** What that tool was given, as far as it's on the screen, line by line: without what the program itself says around that. */
     about?: string[];
-    /** What it's about is longer than its screen. moved: that isn't its beginning any more. more: the key that shows what comes
-     *  next, as long as there's something, for a program that takes no answer before all of it was shown. */
-    long?: { moved: boolean; more: string | null };
 }
 
 /** A program with a server of its own, that several can join: Agorable is one of them, and says and hears everything there. Nothing is
@@ -231,8 +228,6 @@ export interface Harness {
     out(screen: string): boolean;
     /** What's typed there to sign in. Null: it only asks for that when it starts. */
     signIn: string | null;
-    /** What's typed there while nobody's signed in is lost, and nothing tells so. So that waits until somebody is. */
-    drops?: boolean;
     /** How one signs in when nobody runs on it yet. The first way is for most people, and the next ones are those of its `accounts`. If it
      *  has none of those, all the ways are as good, and the user is asked. */
     ways?(at: Place): Promise<Ways>;
@@ -267,25 +262,19 @@ export interface Harness {
     /** Whether its screen shows that it waits for the user, and does nothing else. Only for those whose hooks don't always tell that
      *  they've started, that they were stopped, or that something went wrong. */
     rests?(screen: string): boolean;
-    /** What it has left going in the background, as far as its screen shows that once its turn is over. For one that doesn't tell. */
-    leaves?(screen: string): string[];
     /** What has to be done in its terminal once it's there, before anybody writes to it. If that can't be done, it can't start: then
      *  it's what's wrong. */
     prepare?(terminal: { look(): Promise<string>; write(keys: string): void; wait(ms: number): Promise<void> }, permissions: Permissions): Promise<string | null>;
-    /** When it asks whether it can trust a folder, a yes isn't remembered as it should be. So Agorable remembers it. once: it only
-     *  counts until the program ends, and it asks again the next time. told: it would go to the user's own settings, together
-     *  with folders that are none of their business. So it isn't answered there: the program is started again, and told. */
-    trusts?: "once" | "told";
-    /** The answers to its hooks can carry what others wrote while it works (see Report). When it does nothing, that's typed. A
-     *  number: that's how many bytes one of them can carry, and what's longer is typed once its turn is over. */
-    gives?: true | number;
+    /** When it asks whether it can trust a folder, a yes would go to the user's own settings, together with folders that are none of
+     *  their business. So it isn't answered there: Agorable remembers it, and the program is started again, and told. */
+    trusts?: true;
+    /** The answers to its hooks can carry what others wrote while it works (see Report). When it does nothing, that's typed. */
+    gives?: true;
     /** What it writes down as it goes, for what its hooks don't tell: which file that is, if this hook says so, and what a line of
      *  it means. */
     log?: {
         at(body: Record<string, unknown>, env: Record<string, string>): string | null;
         means(line: Record<string, unknown>): Report[];
-        /** What it runs on, by what's written there or next to it. */
-        on?(file: string): Promise<On | null>;
     };
     /** How full its context is, for one that only writes that down: this hook says where. That may be a moment after it. */
     context?(body: Record<string, unknown>, at: Place): Promise<Context | null>;

@@ -159,12 +159,12 @@ test("nobody's signed in yet: that's done right there, and what was being writte
     } finally { await t.close(); }
 });
 
-test("on one that loses what it's told while nobody's signed in: that's found out before, and signing in is done in its terminal", async () => {
+test("on one that has no terminal but to sign in: that nobody is gets found out before, and it's there for that", async () => {
     const t = await start({ on: ["copilot"], env: { PRETEND_SIGNED: "out" } }), { page } = t;
     try {
         await page.fill(".composer textarea", "Hello");
         await page.click(".needs-first:has-text(\"Not signed in to GitHub Copilot CLI\") >> text=Sign in");
-        await page.waitForSelector(".first-shell .xterm >> text=What account do you want to log into?");
+        await page.waitForSelector(".first-shell .xterm >> text=sign in to GitHub");
         await page.waitForTimeout(300);
         await page.keyboard.type("1234");
         await page.keyboard.press("Enter");
@@ -174,7 +174,7 @@ test("on one that loses what it's told while nobody's signed in: that's found ou
         await page.waitForSelector(".msg.it >> text=You said: Hello");
         await page.click("text=Settings");
         await page.waitForSelector('.sheet .set-row[data-id="Providers"] [title="GitHub Copilot CLI"]');
-        assert.ok(!fs.readFileSync(path.join(t.home, "journal.jsonl"), "utf8").includes('"dropped"'));
+        assert.deepEqual(fs.readFileSync(path.join(t.home, "journal.jsonl"), "utf8").split("\n").filter(Boolean).flatMap((l) => (JSON.parse(l) as { comes?: string }).comes ?? []), ["Hello"], "it's told that once, and not before");
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

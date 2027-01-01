@@ -9,7 +9,9 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
+import { bySize } from "../src/core/running.ts";
 import { Terminals } from "../src/core/terminals.ts";
 import type { FromHost, Port } from "../src/core/terminals.ts";
 import { bare } from "../src/host/bare.ts";
@@ -97,11 +99,12 @@ test("when they're all lost, that's said, and the next one is there again", asyn
 // ---------- those that have none ----------
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-/** One that says back what it's told, and what became of it. */
-function speaks(t: Terminals, how: "begins" | "goes on" = "begins") {
-    const js = 'const { createInterface } = require("readline"); console.error("cold in here"); console.log(process.pid); createInterface({ input: process.stdin }).on("line", (l) => { if (l === "die") process.exit(3); console.log("got " + l); }).on("close", () => process.exit(0));';
+/** One that says back what it's told, and what became of it. sized: it says how long each of its messages is, and wants to know that too. */
+function speaks(t: Terminals, how: "begins" | "goes on" = "begins", sized?: true) {
+    const js = sized ? 'const say = (m) => process.stdout.write(`Content-Length: ${Buffer.byteLength(m)}\\r\\n\\r\\n${m}`); let all = Buffer.alloc(0); console.error("cold in here"); say(String(process.pid)); process.stdin.on("data", (d) => { all = Buffer.concat([all, d]); for (let at; (at = all.indexOf("\\r\\n\\r\\n")) >= 0;) { const end = at + 4 + Number(all.toString("utf8", 15, at)); if (all.length < end) return; const m = all.toString("utf8", at + 4, end); all = all.subarray(end); if (m === "die") process.exit(3); say("got " + m); } }).on("end", () => process.exit(0));'
+        : 'const { createInterface } = require("readline"); console.error("cold in here"); console.log(process.pid); createInterface({ input: process.stdin }).on("line", (l) => { if (l === "die") process.exit(3); console.log("got " + l); }).on("close", () => process.exit(0));';
     const said: string[] = [], it = { said, over: null as [number | null, string | undefined] | null }, hears = { line: (l: string, aside: boolean) => { said.push(aside ? `(${l})` : l); }, over: (code: number | null, why?: string) => { it.over = [code, why]; } };
-    return Object.assign(it, { at: how === "goes on" ? t.goesOn("one")(hears) : t.speaks("one", { file: process.execPath, args: ["-e", js], cwd: import.meta.dirname, env: process.env as Record<string, string> }, hears) });
+    return Object.assign(it, { at: how === "goes on" ? t.goesOn("one")(hears) : t.speaks("one", { file: process.execPath, args: ["-e", js], cwd: import.meta.dirname, env: process.env as Record<string, string>, ...(sized ? { sized } : {}) }, hears) });
 }
 
 /** Several that come one after the other, and find the same process there. */
@@ -110,8 +113,8 @@ async function inTurn(does: (next: () => Promise<Terminals>) => Promise<void>): 
     try { await does(async () => { const t = new Terminals(() => port({ home })); all.push(t); await t.there; return t; }); } finally { await Promise.all(all.map((t) => t.close())); await remove(home); }
 }
 
-test("one without a terminal goes on by itself, and whoever comes next hears all that wasn't in what was noted, once", () => inTurn(async (comes) => {
-    const first = await comes(), one = speaks(first);
+for (const sized of [undefined, true] as const) test(`one without a terminal goes on by itself, and whoever comes next hears all that wasn't in what was noted, once${sized ? ", also when it says how long that is" : ""}`, () => inTurn(async (comes) => {
+    const first = await comes(), one = speaks(first, "begins", sized), d = sized ? "d\n\nd é\n" : "d é";
     one.at.write("a");
     await until(() => one.said.includes("got a"));
     const pid = Number(one.said.find((l) => Number(l)));
@@ -124,14 +127,21 @@ test("one without a terminal goes on by itself, and whoever comes next hears all
     const next = await comes(), { open, notes } = await next.there, two = speaks(next, "goes on");
     assert.deepEqual([open, notes], [[{ id: "one" }], { its: "a" }]);
     await until(() => two.said.includes("got c"));
-    two.at.write("d");
-    await until(() => two.said.includes("got d"));
-    assert.deepEqual(two.said, ["got b", "got c", "got d"]);
+    two.at.write(d);
+    await until(() => two.said.includes(`got ${d}`));
+    assert.deepEqual(two.said, ["got b", "got c", `got ${d}`]);
     assert.ok(runs(pid));
     two.at.write("die");
     await until(() => two.over);
     assert.deepEqual([two.over, runs(pid)], [[3, undefined], false]);
 }));
+
+test("one that says how long each message is: whatever is in them, and in whatever pieces they come", async () => {
+    const of = (...all: string[]): Buffer => Buffer.concat(all.map((m) => Buffer.from(`Content-Length: ${Buffer.byteLength(m)}\r\n\r\n${m}`))), told = ["one", "two\n\r\n\r\nlines", "é — 🍰", `${"x".repeat(30_000)}é`, "Content-Length: 5\r\n\r\nin there"], all = of(...told);
+    const heard = async (...pieces: Buffer[]): Promise<string[]> => { const s = new PassThrough(), got: string[] = [], over = new Promise((r) => s.on("end", r)); bySize(s, (m) => got.push(m)); for (const p of pieces) { s.write(p); await new Promise(setImmediate); } s.end(); await over; return got; };
+    for (const n of [1, 7, 4096, all.length]) assert.deepEqual(await heard(...Array.from({ length: Math.ceil(all.length / n) }, (_, i) => all.subarray(i * n, (i + 1) * n))), told, String(n));
+    assert.deepEqual(await heard(Buffer.from("content-length:3\r\nContent-Type: application/json\r\n\r\nyes"), of("", "no"), Buffer.from("It can't go on:\n  no room\n")), ["yes", "no", "It can't go on:", "  no room"], "what it says at its end, and that's no message, is heard too");
+});
 
 test("one that ended meanwhile says all it had to say first, and one that nobody takes ends", () => inTurn(async (comes) => {
     const first = await comes(), one = speaks(first);

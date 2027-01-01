@@ -39,7 +39,7 @@ export function bare(send: (m: FromHost) => void, most = MOST): { tell(m: About)
                     one.size += text.length;
                     if (one.watched) send({ t: "line", id, ...l }); else if (one.size > most) one.is?.rests(true);
                 }, over,
-            });
+            }, launch.sized);
         } catch (err) { over(-1, err instanceof Error ? err.message : String(err)); }
     }
     return {

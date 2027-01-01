@@ -123,6 +123,27 @@ export function byLine(from: NodeJS.ReadableStream, each: (line: string) => void
     from.setEncoding("utf8");
     from.on("data", (d: string) => { text += d; const all = text.split("\n"); text = all.pop()!; for (const l of all) if (l.trim()) each(l.trimEnd()); }).on("end", () => { if (text.trim()) each(text.trimEnd()); });
 }
+/** The same for one that puts the length of each message in front of it, as the servers of editors do. */
+export function bySize(from: NodeJS.ReadableStream, each: (message: string) => void): void {
+    let parts: Buffer[] = [], has = 0, needs = 0;
+    from.on("data", (d: Buffer) => {
+        parts.push(d);
+        has += d.length;
+        // (a long one comes in many pieces, and they're only put together once all of them are there)
+        if (has < needs) return;
+        let got = Buffer.concat(parts);
+        needs = 0;
+        for (let head; (head = got.indexOf("\r\n\r\n")) >= 0;) {
+            const end = head + 4 + (Number(/content-length: *(\d+)/i.exec(got.toString("latin1", 0, head))?.[1]) || 0);
+            if (got.length < end) { needs = end; break; }
+            if (end > head + 4) each(got.toString("utf8", head + 4, end));
+            got = got.subarray(end);
+        }
+        parts = [got];
+        has = got.length;
+    // (what's left is no message: it may say why it has ended)
+    }).on("end", () => { for (const l of Buffer.concat(parts).toString().split("\n")) if (l.trim()) each(l.trimEnd()); });
+}
 /** What a line of a log begins with: when that was, and how bad it is. */
 const LOGGED = /^\s*\d{4}-\d\d-\d\dT[\d:.]+Z?\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+/;
 /** What went wrong, out of the last lines that a program printed: the error itself, and where, without what's around it. */
@@ -159,8 +180,8 @@ export interface Spoken {
 export interface Hears { line(line: string, aside: boolean): void; over(code: number | null, why?: string): void }
 /** How long it has to end by itself, once nobody needs it. */
 const LEAVES = 2500;
-/** One that was started here. rests: it isn't listened to for a while, and waits with what it has to say. */
-export function spoken(child: cp.ChildProcess, { line, over }: Hears): Spoken & { rests(on: boolean): void; end(): void } {
+/** One that was started here. sized: as in Launch. rests: it isn't listened to for a while, and waits with what it has to say. */
+export function spoken(child: cp.ChildProcess, { line, over }: Hears, sized = false): Spoken & { rests(on: boolean): void; end(): void } {
     let gone = false, late: NodeJS.Timeout | undefined;
     const ends = (code: number | null, why?: string): void => { if (gone) return; gone = true; clearTimeout(late); over(code, why); }, end = (): void => { if (!gone && child.pid) endAll(child.pid); };
     // (what's still on its way once it has ended isn't much, and it's lost if nobody takes it)
@@ -169,9 +190,9 @@ export function spoken(child: cp.ChildProcess, { line, over }: Hears): Spoken & 
     whenOver(child, (code) => ends(code));
     child.stdin!.on("error", () => {});
     byLine(child.stderr!, (l) => line(l, true));
-    byLine(child.stdout!, (l) => line(l, false));
+    (sized ? bySize : byLine)(child.stdout!, (l) => line(l, false));
     return {
-        write: (l) => { if (child.stdin!.writable) child.stdin!.write(`${l}\n`); },
+        write: (l) => { if (child.stdin!.writable) child.stdin!.write(sized ? `Content-Length: ${Buffer.byteLength(l)}\r\n\r\n${l}` : `${l}\n`); },
         leave: () => { child.stdin!.end(); late ??= setTimeout(end, LEAVES); },
         rests, end,
     };
@@ -179,6 +200,9 @@ export function spoken(child: cp.ChildProcess, { line, over }: Hears): Spoken & 
 
 // ---------- words ----------
 
+export type Json = Record<string, unknown>;
+/** What a program has said, as far as it is what it should be. */
+export const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? v as Json : {}), all = (v: unknown): Json[] => (Array.isArray(v) ? v.map(obj) : []);
 export const str = (v: unknown): string => (typeof v === "string" ? v : "");
 export const short = (s: string, n = 80): string => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one; };
 export const base = (file: string): string => file.split(/[\\/]/).pop() ?? file;
@@ -358,6 +382,9 @@ export function really(file: string): string {
     const there = really(up);
     return there && path.join(there, path.basename(at));
 }
+/** All the names of these folders. Some programs work in the place that a link leads to, and a rule only says yes by the name that's in
+ *  it. */
+export const names = (dirs: string[]): string[] => [...new Set(dirs.flatMap((d) => [d, really(d) || d]))];
 /** Whether a file is in a folder, going by what their paths say. */
 export function within(file: string, folder: string): boolean {
     const on = path.relative(folder, file);

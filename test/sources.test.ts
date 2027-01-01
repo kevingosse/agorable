@@ -293,8 +293,8 @@ test("every program that can asks in its own way", async () => {
     }
     // (nobody has to be signed in, and none of them tells anybody else)
     const entries = t.entries(), args = (what: string): string[] => entries.find((e) => (e as { started?: boolean }).started && JSON.stringify(e).includes(what))!.args ?? [];
-    const cp = entries.find((e) => e.env?.COPILOT_PROVIDERS_CONFIG)!;
-    assert.deepEqual([cp.env!.COPILOT_OFFLINE, cp.args!.includes("--disable-builtin-mcps")], ["true", true]);
+    const cp = entries.find((e) => e.env?.COPILOT_PROVIDER_BASE_URL)! as { env?: Record<string, string>; with?: { disabledMcpServers: string[] } };
+    assert.deepEqual([cp.env!.COPILOT_OFFLINE, cp.with!.disabledMcpServers], ["true", ["github-mcp-server", "githubiq"]]);
     assert.ok(args("model_providers").length);
     const cx = JSON.stringify(entries.filter((e) => JSON.stringify(e).includes("model_provider=agorable")));
     assert.match(cx, /analytics\.enabled=false/);

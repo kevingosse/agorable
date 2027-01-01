@@ -507,7 +507,7 @@ test("one that has ended meanwhile did so as if somebody had been there, after a
 });
 
 test("an older process that can only hold terminals: it ends with Agorable, which says so before, and goes on where it was", async () => {
-    const t = await begin({ keeper: { script: keeperWith(", bare: true });", " });") } }), boo = t.hatch();
+    const t = await begin({ keeper: { script: keeperWith(", bare: true, sized: true });", " });") } }), boo = t.hatch();
     t.a.write(boo, "!say Here.");
     await says(t, boo, "Here.");
     await t.idle(boo);

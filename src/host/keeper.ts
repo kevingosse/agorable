@@ -75,7 +75,7 @@ function here(s: net.Socket): void {
     at = null;
     clearTimeout(late);
     before?.destroy();
-    say({ t: "hello", speaks: SPEAKS, made: door.made, pid: process.pid, url, notes: Object.fromEntries(notes), open: [...terminals.open().map((id) => ({ id, title: titles.get(id) })), ...[...over].map(([id, how]) => ({ id, over: how })), ...others.all()], bare: true });
+    say({ t: "hello", speaks: SPEAKS, made: door.made, pid: process.pid, url, notes: Object.fromEntries(notes), open: [...terminals.open().map((id) => ({ id, title: titles.get(id) })), ...[...over].map(([id, how]) => ({ id, over: how })), ...others.all()], bare: true, sized: true });
     for (const id of over.keys()) if (!notes.has(id)) over.delete(id);
     for (const t of troubles.splice(0)) trouble(t);
 }

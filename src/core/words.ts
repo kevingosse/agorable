@@ -192,7 +192,9 @@ export const toDo = (text: string): string => (text.trim().startsWith("!") ? `To
 export const onTime = (t: Time, late: string | null): string => `${toDo(t.what)}\n\n(Set for ${t.at}, ${which(t)}.${late ? ` It's ${late} now: Agorable wasn't running then.` : ""} Nobody wrote this just now, and the user may not be there.)`;
 
 /** When the user said no to something, and its program stopped there. */
-export const refused = (what: string): string => `The user said no to this:\n\n${what}\n\nIt wasn't done. Don't try it again, nor the same thing another way. Go on with what's left to do without it, if there's anything, and say what you couldn't do.`;
+export const refused = (what: string): string => `The user said no to this:\n\n${what}\n\nIt wasn't done. ${WITHOUT}`;
+/** What it does after a no. */
+export const WITHOUT = "Don't try it again, nor the same thing another way. Go on with what's left to do without it, if there's anything, and say what you couldn't do.";
 
 /** What somebody is told whose program ended too early. Null, when nothing was cut short. */
 export function cutShort(how: string, { busy, behind = [] }: Pick<Up, "busy" | "behind">): string | null {
