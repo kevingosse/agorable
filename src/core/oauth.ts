@@ -54,14 +54,17 @@ function asks(at: string, { form, json, headers = {} }: { form?: Record<string, 
     return new Promise((done) => {
         // (without https, anybody on the way could read that)
         if (!URL.canParse(at) || !/^https:/i.test(at) && !isHere(at)) return done(null);
+        let over = false;
         const to = new URL(at), secure = to.protocol === "https:", body = form ? new URLSearchParams(form).toString() : json === undefined ? null : JSON.stringify(json);
         const q = (secure ? https : http).request(to, { method: body === null ? "GET" : "POST", ...(secure ? { agent: outside } : {}), headers: { accept: "application/json", "user-agent": "Agorable", ...(body === null ? {} : { "content-type": form ? "application/x-www-form-urlencoded" : "application/json", "content-length": Buffer.byteLength(body) }), ...headers } }, (r) => {
             const status = r.statusCode ?? 0, next = r.headers.location && URL.canParse(r.headers.location, at) ? new URL(r.headers.location, at) : null;
+            over = true;
             if (body === null && next && status >= 300 && status < 400 && left) { r.resume(); return void (secure && next.protocol !== "https:" ? done(null) : asks(next.href, { headers }, left - 1).then(done)); }
             void whole(r).then((text) => { let b: unknown = null; try { b = JSON.parse(text); } catch { /* it isn't what was looked for */ } done({ status, body: b, text, headers: r.headers }); });
         });
         q.setTimeout(SLOW, () => q.destroy());
         q.on("error", () => done(null));
+        q.on("close", () => { if (!over) done(null); });
         q.end(body ?? undefined);
     });
 }

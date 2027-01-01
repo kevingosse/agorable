@@ -313,9 +313,10 @@ export const whole = (r: http.IncomingMessage, most = 65_536): Promise<string> =
 /** What it says is wrong. They all write that down in another way. */
 export function reason(text: string): string {
     let b: unknown;
-    try { b = JSON.parse(text); } catch { return short(text.replace(/<[^>]*>/g, " "), 200); }
+    // (a page may be very long, and what matters is at its beginning)
+    try { b = JSON.parse(text); } catch { return short(text.slice(0, 20_000).replace(/<(script|style)[\s\S]*?<\/\1>|<[^<>]*>/gi, " "), 200); }
     const of = (x: unknown): string => (typeof x === "string" ? x : Array.isArray(x) ? of(x[0]) : x && typeof x === "object" ? of((x as Json).message ?? (x as Json).error ?? (x as Json).detail ?? "") : "");
-    return short(of(b), 240);
+    return short(of(b).slice(0, 20_000), 240);
 }
 /** over: trying again wouldn't help. */
 function words(s: SourceInfo, id: string, status: number, why: string): { text: string; over: boolean } {

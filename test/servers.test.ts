@@ -45,9 +45,9 @@ async function asks(s: Servers, id: string, method: string, params: object = {},
     const { createServer } = await import("node:http"), server = createServer(async (req, res) => { const all: Buffer[] = []; for await (const d of req as AsyncIterable<Buffer>) all.push(d); await s.pass(id, Buffer.concat(all), req.headers, res); });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     try {
-        const r = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", ...(method.startsWith("notifications/") ? {} : { id: 7 }), method, params }), headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: "Bearer agorable", ...headers } });
+        const r = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/`, { redirect: "manual", method: "POST", body: JSON.stringify({ jsonrpc: "2.0", ...(method.startsWith("notifications/") ? {} : { id: 7 }), method, params }), headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: "Bearer agorable", ...headers } });
         const text = await r.text(), type = r.headers.get("content-type") ?? "";
-        return { status: r.status, type, text, headers: Object.fromEntries(r.headers), all: /event-stream/.test(type) ? text.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5))) : text ? [JSON.parse(text)] : [] };
+        return { status: r.status, type, text, headers: Object.fromEntries(r.headers), all: /event-stream/.test(type) ? text.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5))) : text && /json/.test(type) ? [JSON.parse(text)] : [] };
     } finally { server.closeAllConnections(); server.close(); }
 }
 /** A server on this computer that's all in one file, with one tool. */
@@ -72,6 +72,11 @@ test("what each kind of server has, whenever it was made", async () => {
         assert.deepEqual([(await l.tries("old")).tools, l.is("old").at], [TOOLS, all[0]!.at]);
         l.has("moved", { at: `${all[0]!.root}/moved` });
         assert.deepEqual([(await l.tries("moved")).tools, l.is("moved").at], [TOOLS, all[0]!.at]);
+        l.has("too", { at: `${all[0]!.root}/moved-too` });
+        assert.deepEqual([(await l.tries("too")).tools, l.is("too").at], [TOOLS, all[0]!.at]);
+        // (one that's only somewhere else for now is asked there, and it stays where it is)
+        l.has("for-now", { at: `${all[0]!.root}/for-now` });
+        assert.deepEqual([(await l.tries("for-now")).tools, l.is("for-now").at], [TOOLS, `${all[0]!.root}/for-now`]);
         l.has("nothing", { at: `${all[0]!.root}/other` });
         assert.deepEqual([(await l.tries("nothing")).tools, l.is("nothing").wrong], [null, { why: "There's no MCP server at that address." }]);
         l.has("before", { at: `${all[0]!.root}/other/sse` });
@@ -423,6 +428,108 @@ test("Agorable goes in the middle of an answer", async () => {
         assert.deepEqual(await goes("far", "tools/list"), ["text/event-stream", "far: Agorable was restarted in the middle of that."]);
         assert.deepEqual([await goes("quiet", "tools/list"), await goes("quiet", "notifications/initialized")], ["no answer", "no answer"]);
     } finally { await far.close(); await quiet.close(); }
+});
+
+test("a key may have to be shown as it is, and whoever wants it like that isn't asked in the other way any more", async () => {
+    const x = await serves({ key: "lin-s3cret", bare: true }), l = library(), says = (): (string | undefined)[] => x.asked.splice(0).map((a) => a.headers.authorization), hi = async (): Promise<string> => called(await asks(l.s, "linear", "tools/call", { name: "echo", arguments: { text: "Hi" } }));
+    try {
+        l.has("linear", { at: x.at, with: { Authorization: null } }, { Authorization: "lin-s3cret" });
+        assert.deepEqual([(await l.tries("linear")).tools, l.is("linear").wrong], [TOOLS, null]);
+        assert.equal(says()[0], "Bearer lin-s3cret", "that's what most of them want");
+        assert.deepEqual([await hi(), says()], ["Echo: Hi", ["lin-s3cret"]]);
+        // (it may want the word after all, and that's found out by whoever asks next)
+        x.is.bare = false;
+        assert.deepEqual([await hi(), says(), await hi(), says()], ["Echo: Hi", ["lin-s3cret", "Bearer lin-s3cret"], "Echo: Hi", ["Bearer lin-s3cret"]]);
+        // (none of them opens it, and the user hears that it's the key)
+        l.has("linear", {}, { Authorization: "another-one" });
+        assert.deepEqual([(await l.tries("linear")).wrong, says()], [{ why: "It doesn't accept that key.", key: true }, ["Bearer another-one", "another-one"]]);
+        // (what has a word in front already is shown like that, and in no other way)
+        l.has("linear", {}, { Authorization: "Basic bWU6czNjcmV0" });
+        assert.deepEqual([(await l.tries("linear")).wrong?.key, says()], [true, ["Basic bWU6czNjcmV0"]]);
+    } finally { await x.close(); }
+});
+
+test("nobody is signed out while what they have is good", async () => {
+    const x = await serves({ signs: { turns: true }, late: 300 }), once = await serves({ signs: { once: true }, late: 600 }), l = library(), hi = async (id: string, text = "Hi"): Promise<string> => called(await asks(l.s, id, "tools/call", { name: "echo", arguments: { text } }));
+    try {
+        // (several ask at once with what's too old, and each new one ends the one before)
+        l.has("x", { at: x.at });
+        await l.s.signIn("x");
+        for (let i = 0; i < 4; i++) {
+            x.out();
+            x.is.late = i * 40;
+            const all = await Promise.all(Array.from({ length: 6 }, async (_, n) => { await pause(n * 15); return hi("x", String(n)); }));
+            assert.deepEqual([all, l.is("x").signed], [["Echo: 0", "Echo: 1", "Echo: 2", "Echo: 3", "Echo: 4", "Echo: 5"], true]);
+        }
+        assert.equal(x.asked.filter((a) => a.token?.grant_type === "refresh_token").length, 4, "it's asked for another one once each time");
+        // (somebody waits for a no to what was good before, and the user signs in again meanwhile)
+        l.has("once", { at: once.at });
+        await l.s.signIn("once");
+        once.out();
+        const before = hi("once", "before");
+        await pause(150);
+        await l.s.signIn("once");
+        assert.deepEqual([await hi("once"), await before, l.is("once").signed, l.is("once").wrong], ["Echo: Hi", "Echo: before", true, null]);
+        // (and when there's nothing else to show, they have to)
+        once.out();
+        assert.match(await hi("once"), /^once: Nobody's signed in there/);
+        assert.equal(l.is("once").signed, false);
+    } finally { await x.close(); await once.close(); }
+});
+
+test("an answer leads nowhere else, and it always comes", async () => {
+    const x = await serves(), l = library(), hi = (): ReturnType<typeof asks> => asks(l.s, "x", "tools/call", { name: "echo", arguments: { text: "Hi" } });
+    try {
+        l.has("x", { at: x.at });
+        await l.tries("x");
+        // (it would be another one here, and the program has a key for that)
+        for (const status of [302, 303, 304, 307]) {
+            x.is.odd = { status, headers: { location: status === 307 ? "/mcp" : "/mcp/good", "set-cookie": "a=b", "x-more": "1" } };
+            const r = await hi();
+            assert.deepEqual([r.status, r.headers.location, called(r)], [200, undefined, "x: It sends one on to somewhere else, and nobody goes there."], String(status));
+        }
+        x.is.odd = { status: 308, headers: { location: "file:///C:/mcp" } };
+        assert.equal(called(await hi()), "x: It sends one on to somewhere else, and nobody goes there.");
+        x.is.odd = { status: 308, headers: { location: "https://elsewhere.example/mcp" } };
+        assert.equal(called(await hi()), "x: It's somewhere else now: at elsewhere.example.");
+        x.is.odd = { status: 200, headers: { "content-type": "application/json", location: "/mcp/good", "set-cookie": "a=b", "x-more": "1", "mcp-session-id": "s" }, body: `{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"fine"}]}}` };
+        const fine = await hi();
+        assert.deepEqual([called(fine), fine.headers.location, fine.headers["set-cookie"], fine.headers["x-more"], fine.headers["mcp-session-id"]], ["fine", undefined, undefined, undefined, "s"]);
+        for (const [odd, why] of [["HTTP/1.1 099 Odd\r\ncontent-length: 2\r\n\r\n{}", "It says 99, and that isn't an answer."], ["HTTP/1.1 999 Odd\r\ncontent-length: 2\r\n\r\n{}", "It says 999, and that isn't an answer."], ["HTTP/1.1 101 Switching Protocols\r\nupgrade: x\r\nconnection: upgrade\r\n\r\n", `${new URL(x.at).host} hung up.`]] as const) {
+            x.is.odd = odd;
+            assert.equal(called(await hi()), `x: ${why}`);
+        }
+        // (it goes away in the middle of it)
+        x.is.odd = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n6\r\n: near\r\n";
+        assert.equal(called(await hi()), "x: It hung up in the middle of that. It may have been done all the same: see whether it was before you ask for it again.");
+    } finally { await x.close(); }
+});
+
+test("what's wrong is said in short, and without the key", async () => {
+    const KEY = "3f2a/9c1e+7b4d", x = await serves({ key: KEY }), l = library(), hi = (ms = 0): ReturnType<typeof asks> => asks(l.s, "flow", "tools/call", { name: "slow", arguments: { ms, text: "Hi" } });
+    try {
+        l.has("flow", { at: `${x.at}?key=\${key}`, with: { key: null } }, { key: KEY });
+        assert.deepEqual((await l.tries("flow")).tools, TOOLS);
+        for (const said of [KEY, encodeURIComponent(KEY), KEY.replaceAll("/", "\\/")]) {
+            x.is.odd = { status: 404, headers: { "content-type": "application/json" }, body: `{"code":404,"message":"Nothing is at POST /mcp?key=${said}."}` };
+            const r = await hi();
+            assert.deepEqual([r.status, r.all], [404, [{ code: 404, message: "Nothing is at POST /mcp?key=${key}." }]], said);
+        }
+        // (the same when somebody was already told that it's on its way)
+        x.is.waits = 2200;
+        const late = await hi();
+        assert.deepEqual([late.type, called(late)], ["text/event-stream", "flow: It says no (404): Nothing is at POST /mcp?key=${key}."]);
+        x.is.waits = 0;
+        // (a page is of no use to anybody here. And it may be as long as it likes)
+        x.is.odd = { status: 502, headers: { "content-type": "text/html" }, body: `<html><head><title>Bad gateway</title><style>p{color:red}</style></head><body><p>Nobody at ${KEY}</p>${"<".repeat(400_000)}</body></html>` };
+        const from = Date.now(), page = await hi();
+        assert.ok(Date.now() - from < 2000, "nothing stands still over that");
+        assert.deepEqual([page.status, page.type, page.text.slice(0, 32)], [502, "text/plain; charset=utf-8", "Bad gateway Nobody at ${key} <<<"]);
+        assert.ok(page.text.length <= 200);
+        // (and so is what a program is told when it's let in)
+        x.is.odd = { status: 400, headers: { "content-type": "application/json", "content-encoding": "gzip" }, body: "\x1f\x8b" };
+        assert.deepEqual([(await hi()).status, (await hi()).text], [400, ""]);
+    } finally { await x.close(); }
 });
 
 test("what's asked is passed on, and what comes back as well", async () => {

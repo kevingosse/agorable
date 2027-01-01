@@ -20,10 +20,11 @@ import { pathToFileURL } from "node:url";
 type Json = Record<string, any>;
 interface Signs { /** For how many seconds it's good. */ lasts?: number; /** false: it only knows the app "mine". */ register?: false; /** It doesn't give another one for that. */ refuses?: boolean; /** What the user says there. */ says?: "no"; /** Who it says it is, when it's somebody else. */ iss?: string;
     /** It has too much to do for that: to let an app make itself known, or to give what it's asked for. */ busy?: "register" | "token"; /** It's from before 2025-06-18, and names that one. */ older?: string; /** Where it says that more is to be read, there's nothing. */ lost?: boolean;
-    /** What it has given is good for nothing. */ empty?: boolean; /** How long it takes to give another one, in ms. */ slow?: number; /** It doesn't say what it's called itself. */ nameless?: boolean; /** Who does that for it, when it's another one. */ by?: string; /** echo wants that too. */ more?: string }
+    /** What it has given is good for nothing. */ empty?: boolean; /** How long it takes to give another one, in ms. */ slow?: number; /** It gives nothing to get another one with. */ once?: boolean; /** Giving another one ends what it gave before. */ turns?: boolean; /** It doesn't say what it's called itself. */ nameless?: boolean; /** Who does that for it, when it's another one. */ by?: string; /** echo wants that too. */ more?: string }
 /** newer: as in what "newer" says above. sse: it answers as it comes, and when that's "first", it begins before it has anything to say, and stops in the middle of a line. session: it
  *  wants to hear again which one that is. key: what it wants to be shown, or to find in its address. signs: the user signs in there. */
-export interface Is { newer?: boolean; sse?: boolean | "first"; session?: boolean; key?: string; signs?: Signs; /** How often echo and slow were used. */ count?: number; /** How many more tools it has, that take long to read. */ more?: number; /** How long it takes for anything, in ms. */ waits?: number }
+export interface Is { newer?: boolean; sse?: boolean | "first"; session?: boolean; key?: string; signs?: Signs; /** How often echo and slow were used. */ count?: number; /** How many more tools it has, that take long to read. */ more?: number; /** How long it takes for anything, in ms. */ waits?: number;
+    /** It wants the key as it is, without a word in front. */ bare?: boolean; /** How long a no takes, in ms. */ late?: number; /** What it says whenever it's asked to do something: a status, or all of it as it goes over the line. */ odd?: { status: number; body?: string; headers?: Record<string, string> } | string }
 /** What it was asked. */
 export interface Asked { method?: string; /** What was in the address besides. */ q?: string; headers: http.IncomingHttpHeaders; params?: Json; isIn?: boolean; register?: Json; token?: Json; over?: string }
 
@@ -51,7 +52,7 @@ export async function serves(is: Is = {}, port = 0) {
         let text = "";
         for await (const d of req.setEncoding("utf8")) text += d;
         const { signs } = is, { pathname, searchParams: q } = new URL(req.url!, at), { headers } = req, json = (status: number, body?: unknown, more: Record<string, string> = {}): void => { res.writeHead(status, { "content-type": "application/json", ...more }); res.end(body === undefined ? undefined : JSON.stringify(body)); };
-        if (pathname === "/moved") { res.writeHead(307, { location: `/mcp${new URL(req.url!, at).search}` }); res.end(); return; }
+        if (["/moved", "/for-now", "/moved-too"].includes(pathname)) { res.writeHead(pathname === "/moved" ? 308 : pathname === "/for-now" ? 307 : 301, { location: `/mcp${new URL(req.url!, at).search}` }); res.end(); return; }
         if (signs) {
             const form = Object.fromEntries(new URLSearchParams(text));
             if (pathname === "/.well-known/oauth-protected-resource/mcp" && !signs.older) return json(200, { ...(signs.nameless ? {} : { resource: `${at}/mcp` }), authorization_servers: [signs.by ?? at], scopes_supported: ["read"] });
@@ -73,11 +74,12 @@ export async function serves(is: Is = {}, port = 0) {
                     : was && codes.delete(form.code) && was.redirect_uri === form.redirect_uri && was.client_id === form.client_id && was.resource === form.resource && createHash("sha256").update(form.code_verifier!).digest("base64url") === was.code_challenge && (form.client_id !== "mine" || form.client_secret === "s");
                 if (!fine) return json(400, { error: "invalid_grant", error_description: "That isn't good any more" });
                 const token = randomUUID(), more = randomUUID();
+                if (signs.turns) good.clear();
                 if (!signs.empty) good.add(token);
                 if (was?.scope) scopes.set(token, was.scope);
                 again.add(more);
                 if (signs.lasts) setTimeout(() => good.delete(token), signs.lasts * 1000).unref();
-                return json(200, { access_token: token, token_type: "Bearer", refresh_token: more, ...(signs.lasts ? { expires_in: signs.lasts } : {}) });
+                return json(200, { access_token: token, token_type: "Bearer", ...(signs.once ? {} : { refresh_token: more }), ...(signs.lasts ? { expires_in: signs.lasts } : {}) });
             }
         }
         if (pathname !== "/mcp") return json(404, { error: "Nothing here" });
@@ -85,15 +87,17 @@ export async function serves(is: Is = {}, port = 0) {
         if (req.method !== "POST") return json(405);
         let m: Json;
         try { m = JSON.parse(text) as Json; } catch { return json(400, { error: "That isn't JSON" }); }
-        const shown = /^Bearer (.+)$/.exec(headers.authorization ?? "")?.[1], isIn = signs && good.has(shown) || !signs && !is.key || !!is.key && ( shown === is.key || q.get("key") === is.key);
+        const shown = is.bare ? headers.authorization : /^Bearer (.+)$/.exec(headers.authorization ?? "")?.[1], isIn = signs && good.has(shown) || !signs && !is.key || !!is.key && ( shown === is.key || q.get("key") === is.key);
         asked.push({ method: m.method, headers, params: m.params, isIn, q: String(q) });
         if (is.sse === "first" && isIn && m.id !== undefined && m.method !== "initialize") res.writeHead(200, { "content-type": "text/event-stream" }).write(": here\n\n: near");
         if (is.waits) await wait(is.waits);
+        if (!isIn && is.late && shown) await wait(is.late);
         if (!isIn) return json(401, { error: { message: "Who are you?" } }, signs ? { "www-authenticate": `Bearer error="invalid_token"${signs.older ? "" : `, resource_metadata="${at}/.well-known/${signs.lost ? "nothing" : "oauth-protected-resource/mcp"}"`}, scope="read"` } : {});
         if (signs?.more && m.params?.name === "echo" && !scopes.get(shown)?.split(" ").includes(signs.more)) return json(403, { error: { message: "Not that" } }, { "www-authenticate": `Bearer error="insufficient_scope", scope="${signs.more}"` });
         if (is.newer && m.method !== "initialize" && (headers["mcp-protocol-version"] !== "2026-07-28" || headers["mcp-method"] !== m.method)) return json(400, { jsonrpc: "2.0", id: null, error: { code: -32020, message: "Header mismatch" } });
         if (is.session && m.method !== "initialize" && !sessions.has(headers["mcp-session-id"])) return json(404, { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Session not found" } });
         if (m.id === undefined) return json(202);
+        if (is.odd && m.method === "tools/call") { if (typeof is.odd === "string") res.socket!.end(is.odd); else res.writeHead(is.odd.status, is.odd.headers ?? {}).end(is.odd.body); return; }
         const r = await answers(m, is), session: Record<string, string> = is.session && m.method === "initialize" ? { "mcp-session-id": randomUUID() } : {};
         if (session["mcp-session-id"]) sessions.add(session["mcp-session-id"]);
         if (!is.sse || r.error) return json(r.error && is.newer ? 404 : 200, r, session);
