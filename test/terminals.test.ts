@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The process that holds all the terminals: what happens to one of them isn't felt by the others.
+// The process that holds all the terminals: what happens to one of them isn't felt by the others. And the programs in there that have
+// none: what they say isn't lost.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -10,8 +11,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { Terminals } from "../src/core/terminals.ts";
-import type { Port } from "../src/core/terminals.ts";
-import { folder, manyEnds, port, remove, run, until } from "./help.ts";
+import type { FromHost, Port } from "../src/core/terminals.ts";
+import { bare } from "../src/host/bare.ts";
+import { folder, manyEnds, port, remove, run, runs, until } from "./help.ts";
 
 test("however one of them ends, the others go on", () => manyEnds(() => port()));
 
@@ -89,5 +91,98 @@ test("when they're all lost, that's said, and the next one is there again", asyn
         const two = run(t, "two", "console.log('here again'); setInterval(() => {}, 1000)");
         await two.shows("here again");
         assert.equal(made.length, 2);
+    } finally { await t.close(); }
+});
+
+// ---------- those that have none ----------
+
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** One that says back what it's told, and what became of it. */
+function speaks(t: Terminals, how: "begins" | "goes on" = "begins") {
+    const js = 'const { createInterface } = require("readline"); console.error("cold in here"); console.log(process.pid); createInterface({ input: process.stdin }).on("line", (l) => { if (l === "die") process.exit(3); console.log("got " + l); }).on("close", () => process.exit(0));';
+    const said: string[] = [], it = { said, over: null as [number | null, string | undefined] | null }, hears = { line: (l: string, aside: boolean) => { said.push(aside ? `(${l})` : l); }, over: (code: number | null, why?: string) => { it.over = [code, why]; } };
+    return Object.assign(it, { at: how === "goes on" ? t.goesOn("one")(hears) : t.speaks("one", { file: process.execPath, args: ["-e", js], cwd: import.meta.dirname, env: process.env as Record<string, string> }, hears) });
+}
+
+/** Several that come one after the other, and find the same process there. */
+async function inTurn(does: (next: () => Promise<Terminals>) => Promise<void>): Promise<void> {
+    const home = folder(), all: Terminals[] = [];
+    try { await does(async () => { const t = new Terminals(() => port({ home })); all.push(t); await t.there; return t; }); } finally { await Promise.all(all.map((t) => t.close())); await remove(home); }
+}
+
+test("one without a terminal goes on by itself, and whoever comes next hears all that wasn't in what was noted, once", () => inTurn(async (comes) => {
+    const first = await comes(), one = speaks(first);
+    one.at.write("a");
+    await until(() => one.said.includes("got a"));
+    const pid = Number(one.said.find((l) => Number(l)));
+    first.note("its", "a", one.at.heard);
+    one.at.write("b");
+    await until(() => one.said.includes("got b"));
+    one.at.write("c");
+    await first.leave();
+    await wait(300);
+    const next = await comes(), { open, notes } = await next.there, two = speaks(next, "goes on");
+    assert.deepEqual([open, notes], [[{ id: "one" }], { its: "a" }]);
+    await until(() => two.said.includes("got c"));
+    two.at.write("d");
+    await until(() => two.said.includes("got d"));
+    assert.deepEqual(two.said, ["got b", "got c", "got d"]);
+    assert.ok(runs(pid));
+    two.at.write("die");
+    await until(() => two.over);
+    assert.deepEqual([two.over, runs(pid)], [[3, undefined], false]);
+}));
+
+test("one that ended meanwhile says all it had to say first, and one that nobody takes ends", () => inTurn(async (comes) => {
+    const first = await comes(), one = speaks(first);
+    await until(() => one.said.length === 2);
+    first.note("its", "", one.at.heard);
+    one.at.write("a");
+    one.at.write("die");
+    await first.leave();
+    await wait(400);
+    const second = await comes(), two = speaks(second, "goes on");
+    assert.deepEqual((await second.there).open, [{ id: "one", over: { code: 3 } }]);
+    await until(() => two.over);
+    assert.deepEqual([two.said, two.over], [["got a"], [3, undefined]]);
+    // (whoever was told may be gone before that makes a difference: it's there until they say that they don't need it any more)
+    await second.leave();
+    const third = await comes();
+    assert.equal((await third.there).open.length, 1);
+    third.note("its", null);
+    const three = speaks(third);
+    await until(() => three.said.length === 2);
+    const pid = Number(three.said.find((l) => Number(l)));
+    await third.leave();
+    const last = await comes();
+    assert.deepEqual((await last.there).open, [{ id: "one" }]);
+    await last.drop(() => false);
+    assert.ok(!runs(pid));
+    const gone = speaks(last, "goes on");
+    await until(() => gone.over);
+    assert.deepEqual([gone.said, gone.over], [[], [null, "nobody knows why."]]);
+}));
+
+test("one that says too much while nobody's there waits with the rest of it, and nothing is lost", async () => {
+    const all: FromHost[] = [], some = bare((m) => all.push(m), 1000), lines = (): number[] => all.flatMap((m) => (m.t === "line" ? [Number(m.line)] : []));
+    some.tell({ t: "begin", id: "one", launch: { file: process.execPath, args: ["-e", "for (let i = 1; i <= 100000; i++) console.log(i)"], cwd: import.meta.dirname, env: process.env as Record<string, string> } });
+    some.alone();
+    await wait(700);
+    const before = all.length;
+    some.tell({ t: "watch", id: "one", on: true });
+    const had = lines().length;
+    await until(() => all.at(-1)!.t === "exit");
+    assert.ok(!before && had > 100 && had < 90_000, `${before}, ${had}`);
+    assert.ok(lines().length === 100_000 && lines().every((n, i) => n === i + 1));
+    assert.deepEqual(some.all(), []);
+});
+
+test("one that can't be started says so", async () => {
+    const t = new Terminals(() => port()), over: unknown[] = [];
+    try {
+        await t.there;
+        t.speaks("one", { file: "C:/no/such/program.exe", args: [], cwd: import.meta.dirname, env: {} }, { line: () => {}, over: (...how) => over.push(how) });
+        await until(() => over.length);
+        assert.match(JSON.stringify(over), /ENOENT/);
     } finally { await t.close(); }
 });

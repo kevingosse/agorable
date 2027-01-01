@@ -9,11 +9,10 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { pathToFileURL } from "node:url";
 import { KEPT } from "../src/core/session.ts";
 import { Terminals } from "../src/core/terminals.ts";
 import { crashing } from "./crashing.ts";
-import { agora, folder, port, runs, until } from "./help.ts";
+import { agora, keeperWith, port, runs, until } from "./help.ts";
 
 /** How often its program was started. */
 const starts = (t: Awaited<ReturnType<typeof agora>>, name: string): number => t.entries(name).filter((e) => e.args).length;
@@ -177,7 +176,7 @@ test("whatever is known of a session is kept, or there's a reason why it isn't",
     await t.idle(boo);
     const s = (t.a as unknown as { awake: Map<string, object> }).awake.get(boo)!, NOT = Object.entries({
         "it's kept in another way": "key tools may theirs asks",
-        "it's what a session is made of, each time": "who harness terminal doors trust link served screen anew lends clock keeping",
+        "it's what a session is made of, each time": "who harness terminal doors trust link served spoken screen anew lends clock keeping",
         "only one that's there and that goes on is kept": "ready ended stopping ending leaving",
         "it's what's going on at this moment, and that's waited for, or it begins again": "reading typing pumping watching choosing holds later",
         "that's seen again on its screen": "setting frozen lately about gone",
@@ -224,14 +223,8 @@ test("a program that hasn't asked anything for a while is still heard", async ()
     s.destroy();
 });
 
-/** The process that holds the terminals, as another version of Agorable may bring it: only the one that has started it knows how it speaks. */
-function other(): string {
-    const file = path.join(folder(), "keeper.mjs"), real = JSON.stringify(pathToFileURL(path.join(import.meta.dirname, "../src/host/keeper.ts")).href);
-    fs.writeFileSync(file, `import { registerHooks } from "node:module";
-registerHooks({ load(url, context, next) { const r = next(url, context); return url === ${real} ? { ...r, source: String(r.source).replace("speaks: SPEAKS", "speaks: globalThis.met ? 0 : (globalThis.met = SPEAKS)") } : r; } });
-await import(${real});`);
-    return file;
-}
+/** One where only the Agorable that has started it knows how it speaks. */
+const other = (): string => keeperWith("speaks: SPEAKS", "speaks: globalThis.met ? 0 : (globalThis.met = SPEAKS)");
 
 test("a newer version goes on with the process that holds them, for as long as somebody's in there", async () => {
     const t = await agora({ keeper: { made: "older" } }), boo = t.a.hatch({ name: "Boo" }), keeper = t.keeper(), url = door(t.home);

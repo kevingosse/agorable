@@ -13,9 +13,11 @@ import { test } from "node:test";
 import { asRunsOn, decided, fresh, isOurs, means, pick, trimmed, wonders } from "../src/core/acp.ts";
 import type { Known, Message } from "../src/core/acp.ts";
 import type { Harness, Report } from "../src/core/harness.ts";
+import { Terminals } from "../src/core/terminals.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import type { Permissions } from "../src/shared/types.ts";
-import { agora, extension, folder, fromGuide, until } from "./help.ts";
+import { crashing } from "./crashing.ts";
+import { agora, extension, folder, fromGuide, keeperWith, port, runs, until } from "./help.ts";
 import { linesOf, standIn, works } from "./others.ts";
 
 const NOVA = { name: "Nova", icon: "prompt", what: "Assistants and chats can run on Nova.", runsOn: { command: ["node", standIn("acp")], plan: "Your Nova plan", site: "https://example.com/nova", reads: ["NOVA.md"], config: "NOVA_HOME", levels: { ask: { set: { mode: "Careful" } }, edits: { set: { mode: "quick" } }, auto: { args: ["--judge"], env: { MY_LEVEL: "auto" }, set: { how: "Free", loud: true } }, never: { set: { mode: "Free" } } } } };
@@ -410,6 +412,116 @@ test("it ends by itself: that's said, with why, and the next message starts it a
     t.a.write(boo, "!say two");
     await says(t, boo, "two");
     assert.ok(!t.a.awake.get(boo)!.live.stuck);
+});
+
+// ---------- when Agorable is replaced ----------
+
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)), texts = (t: { lines(where: string): { text: string }[] }, where: string): string[] => t.lines(where).map((l) => l.text);
+/** What it's writing there. */
+const writes = (t: Awaited<ReturnType<typeof agora>>, where: string): string | undefined => t.a.awake.get(where)?.saying?.text;
+/** Those of all its processes that somebody runs on. */
+const theirs = (t: { entries(): object[] }): number[] => { const all = t.entries() as Entry[]; return all.flatMap((e, i) => (e.pid && !(all.slice(i).find((x) => x.tried || x.started)?.tried) ? [e.pid as number] : [])); };
+
+test("when Agorable is replaced it goes on with what it's at, and what it says meanwhile is neither lost nor said twice", async () => {
+    const t = await begin(), boo = t.hatch(), chat = t.chat("!text One.\n!busy 900\n!text Two.\n!busy 1500\n!text Three.");
+    t.a.write(boo, "!say Here.\n!busy 2500\n!say Done.");
+    await until(() => writes(t, chat) === "One." && [boo, chat].every((w) => t.a.live(w).status === "working"));
+    assert.deepEqual(t.a.cut(), [], "nobody would be cut off");
+    await using u = await t.next(() => wait(1300));
+    await until(() => u.a.live(boo).status === "working");
+    assert.equal(u.a.live(boo).line, "Running `sleep`");
+    await until(() => texts(u, chat).includes("Three.") && texts(u, boo).includes("Done."));
+    await Promise.all([u.idle(boo), u.idle(chat)]);
+    assert.deepEqual([texts(u, chat).slice(1), texts(u, boo).slice(2)], [["One.", "Two.", "Three."], ["Here.", "Done."]]);
+    assert.deepEqual(u.lines(chat).slice(1).map((l) => [l.onTheWay, l.did]), [[true, undefined], [true, ["Running `sleep`"]], [undefined, ["Running `sleep`"]]]);
+    // (it still knows Agorable's tools, and what it was told about itself)
+    u.a.write(boo, "!say Still here.");
+    u.a.chats.write(chat.slice(5), "!text And again.");
+    await until(() => texts(u, boo).at(-1) === "Still here." && texts(u, chat).at(-1) === "And again.");
+    const all = u.entries() as unknown as Entry[];
+    assert.deepEqual([all.filter((e) => e.started).length, all.filter((e) => e.prompt).at(-1)!.prompt.length, all.filter((e) => e.left).length], [2, 1, 1], "only the one that was tried out has ended");
+});
+
+test("what it asks is still asked, also when nobody was there to hear it, and is answered once", async () => {
+    const t = await begin(), [boo, pip] = [t.hatch(), t.hatch({ name: "Pip" })];
+    t.a.write(boo, "!run make cake\n!say Baked.");
+    t.a.write(pip, "!busy 400\n!run brew tea\n!say Brewed.");
+    const before = await until(() => t.a.live(boo).ask);
+    await until(() => t.a.live(pip).status === "working");
+    await using u = await t.next(() => wait(900));
+    const [cake, tea] = [await until(() => u.a.live(boo).ask), await until(() => u.a.live(pip).ask)];
+    assert.deepEqual([cake.what, cake.detail, cake.says], [before.what, before.detail, before.says]);
+    assert.deepEqual([tea.what, tea.detail], ["Run a command", "brew tea"]);
+    u.a.answer(boo, cake.id, "yes");
+    u.a.answer(pip, tea.id, "no");
+    await until(() => texts(u, boo).at(-1) === "Baked.");
+    await Promise.all([u.idle(boo), u.idle(pip)]);
+    const all = u.entries() as unknown as Entry[];
+    assert.deepEqual([all.filter((e) => e.ran).map((e) => `${e.ran}: ${e.yes}`).sort(), all.filter((e) => e.started).length], [["brew tea: false", "make cake: true"], 2]);
+});
+
+test("what's kept for that is little, however much it has written in its turn", async () => {
+    const t = await begin(), boo = t.hatch({ permissions: "never" }), much = "x".repeat(300_000);
+    t.a.write(boo, `!write tea.txt ${much}\n!busy 1500\n!say Written.`);
+    await until(() => t.a.live(boo).line === "Running `sleep`");
+    let notes: string[] = [];
+    await using u = await t.next(async () => { const x = new Terminals(() => port({ home: t.home })); notes = Object.values((await x.there).notes); await x.leave(); });
+    await until(() => texts(u, boo).at(-1) === "Written.");
+    const kept = notes.map((n) => (JSON.parse(n) as { is?: { joined: object } }).is?.joined).filter((x) => x).map((x) => JSON.stringify(x));
+    assert.ok(kept.length === 1 && kept[0]!.includes("tea.txt") && !kept[0]!.includes(much));
+});
+
+test("when Agorable crashes, too", async () => {
+    const home = folder();
+    extension(home, "nova", { "extension.json": NOVA });
+    const c = await crashing({ home, env: { PRETEND_ACP: "{}" }, on: [] });
+    await c.does((t) => t.turnOn("nova"));
+    await until(() => c.does((t) => t.a.harnesses.length));
+    const chat = `chat:${await c.does((t) => t.a.begins("!text One.\n!busy 1500\n!text Two.", [], { harness: "nova" }))}`;
+    await until(() => c.does((t, chat) => t.a.awake.get(chat)?.saying?.text === "One." && t.a.live(chat).status === "working", chat));
+    await wait(300);
+    await c.crash();
+    await using u = await agora({ home, on: [] });
+    await until(() => u.a.live(chat).status === "working");
+    await until(() => texts(u, chat).at(-1) === "Two.");
+    await u.idle(chat);
+    assert.deepEqual(texts(u, chat).slice(1), ["One.", "Two."]);
+    assert.equal((u.entries() as unknown as Entry[]).filter((e) => e.started).length, 1);
+});
+
+test("one that has ended meanwhile did so as if somebody had been there, after all that it had said", async () => {
+    const t = await begin(), boo = t.hatch(), chat = t.chat("!text Hello.");
+    t.a.write(boo, "!say Here.");
+    await Promise.all([says(t, chat, "Hello."), says(t, boo, "Here.")]);
+    await Promise.all([t.idle(chat), t.idle(boo)]);
+    t.a.chats.write(chat.slice(5), "!text One.\n!busy 700\n!text Two.\n!die");
+    await until(() => writes(t, chat) === "One.");
+    await using u = await t.next(() => wait(2500));
+    await until(() => !u.a.awake.has(chat));
+    assert.deepEqual(texts(u, chat).slice(3, 5), ["One.", "Two."]);
+    assert.match(texts(u, chat)[5]!, /^Nova isn't there any more: it ended by itself \(code 3\)/);
+    assert.equal(u.a.live(boo).status, "idle");
+    u.a.chats.write(chat.slice(5), "!text Back.");
+    await until(() => texts(u, chat).at(-1) === "Back.");
+    assert.deepEqual((u.entries() as unknown as Entry[]).filter((e) => e.started).map((e) => e.asked).sort(), ["session/load", "session/new", "session/new"]);
+});
+
+test("an older process that can only hold terminals: it ends with Agorable, which says so before, and goes on where it was", async () => {
+    const t = await begin({ keeper: { script: keeperWith(", bare: true });", " });") } }), boo = t.hatch();
+    t.a.write(boo, "!say Here.");
+    await says(t, boo, "Here.");
+    await t.idle(boo);
+    const pids = theirs(t);
+    assert.equal(pids.length, 1);
+    t.a.write(boo, "!busy 2000");
+    await until(() => t.a.live(boo).status === "working");
+    assert.deepEqual(t.a.cut(), ["Boo"]);
+    await using u = await t.next();
+    assert.ok(!pids.some(runs));
+    await u.idle(boo);
+    u.a.write(boo, "!say Back.");
+    await until(() => texts(u, boo).at(-1) === "Back.");
+    assert.deepEqual((u.entries() as unknown as Entry[]).filter((e) => e.started).map((e) => e.asked), ["session/new", "session/load"]);
 });
 
 test("a task only does what needs no question", async () => {

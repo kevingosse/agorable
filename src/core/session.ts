@@ -29,6 +29,8 @@ import type { Answer, Ask, Context, Live, Permissions, Saying } from "../shared/
 import type { Behind, Gate, Harness, Inbox, Joined, Launch, Link, On, Report, Seen, Served, Way } from "./harness.ts";
 import type { Up } from "./home.ts";
 import { paste, plain, short, typing } from "./running.ts";
+import type { Heard, Hears, Spoken } from "./running.ts";
+import type { Tool } from "./server.ts";
 import type { Ears, Terminal, Terminals } from "./terminals.ts";
 
 export interface Letter {
@@ -87,8 +89,9 @@ const NOBODY: Doors = { changed: () => {}, done: () => {}, failed: () => {}, dat
 
 /** Something that it has asked for in Agorable, as it did: so it can be asked for again (see Agora.call). */
 export interface Again { tool: string; args: Record<string, unknown> }
-/** What's known of one that runs. is: those below, by their names. joined: for one that has a server (see Link.keeps). */
-export interface Kept { key: string; is: Record<string, unknown>; tools: [string, string | null][]; may: [string, Seen][]; theirs: string[]; wants: Again[]; joined: Joined | null }
+/** What's known of one that runs. is: those below, by their names. joined: for one that has a server, or that's spoken to (see Link.keeps).
+ *  heard: how far that one was listened to until then. */
+export interface Kept { key: string; is: Record<string, unknown>; tools: [string, string | null][]; may: [string, Seen][]; theirs: string[]; wants: Again[]; joined: Joined | null; heard?: Heard }
 /** (Whoever adds something to a session says whether that's part of it. There's a test for that) */
 export const KEPT = ["file", "did", "sleepy", "stale", "chosen", "told", "warned", "turns", "given", "called", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
 /** How long that may wait, in milliseconds. (What one of its hooks tells doesn't: it's kept before that's answered) */
@@ -175,6 +178,8 @@ export class Session {
     private link: Link | null = null;
     /** Whether it's one of those, also before it's joined. */
     private served: boolean;
+    /** The program itself, for one that's spoken to. */
+    private spoken: Spoken | null = null;
     /** Whether it has a terminal of its own. */
     private screen: boolean;
     /** Starts its terminal again, if it's shown. */
@@ -244,8 +249,8 @@ export class Session {
     private keeping: NodeJS.Timeout | null = null;
 
     /** trusted: whether its folder is Agorable's own, or one that the user has agreed to before, so that nobody has to be asked about
-     *  it. trust: they do now. was: it runs already, and that's what was known of it. */
-    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch & { served?: Served }, { chosen, trusted, trust, talk = null, was = null }: { chosen: Runs & { permissions: Permissions }; trusted: boolean; trust: () => void; talk?: string | null; was?: Kept | null }, doors: Doors) {
+     *  it. trust: they do now. tools: what it finds on Agorable's server. was: it runs already, and that's what was known of it. */
+    constructor(who: { id: string; folder: string | null }, harness: Harness, terminals: Terminals, launch: (key: string) => Launch & { served?: Served }, { chosen, trusted, trust, tools, talk = null, was = null }: { chosen: Runs & { permissions: Permissions }; trusted: boolean; trust: () => void; tools: () => Tool[]; talk?: string | null; was?: Kept | null }, doors: Doors) {
         this.who = who;
         this.harness = harness;
         this.chosen = chosen;
@@ -256,7 +261,7 @@ export class Session {
         this.doors = { ...doors, changed: () => { this.keepSoon(); doors.changed(); } };
         this.key = was?.key ?? randomUUID();
         if (was) Object.assign(this, was.is, { tools: new Map(was.tools), may: new Map(was.may), theirs: new Set(was.theirs) });
-        const { served, ...how } = was ? { file: this.file, args: [], cwd: this.cwd, env: this.env, ...(was.joined ? { served: harness.again!(was.joined, { cwd: this.cwd, env: this.env }) } : {}) } : launch(this.key), ears: Ears = {
+        const { served, ...how } = was ? { file: this.file, args: [], cwd: this.cwd, env: this.env, ...(was.joined ? { served: harness.again!(was.joined, { cwd: this.cwd, env: this.env, tools }) } : {}) } : launch(this.key), ears: Ears = {
             data: (d, whole) => doors.data(d, whole),
             title: (t) => { const about = harness.title(t); if (about) doors.titled?.(about); },
             // (one that has never got as far as listening usually says why)
@@ -286,7 +291,7 @@ export class Session {
     private get kept(): Kept | null {
         const joined = this.link?.keeps?.() ?? null, me = this as unknown as Record<string, unknown>;
         if (!this.ready || this.stopping || this.ended || this.served && !joined) return null;
-        return { key: this.key, is: Object.fromEntries(KEPT.map((k) => [k, me[k]])), tools: [...this.tools], may: [...this.may], theirs: [...this.theirs], wants: this.asks.flatMap((a) => a.again ?? []), joined };
+        return { key: this.key, is: Object.fromEntries(KEPT.map((k) => [k, me[k]])), tools: [...this.tools], may: [...this.may], theirs: [...this.theirs], wants: this.asks.flatMap((a) => a.again ?? []), joined, ...(this.spoken?.heard ? { heard: this.spoken.heard } : {}) };
     }
     private keepSoon(): void { this.keeping ??= setTimeout(() => this.keepNow(), SOON).unref(); }
     private keepNow(): void {
@@ -315,8 +320,8 @@ export class Session {
     get stays(): boolean { return !!this.kept; }
     /** What it's writing now. */
     get saying(): Saying | null { return this.writing; }
-    /** Whether it ever got as far as listening. */
-    get listened(): boolean { return this.ready; }
+    /** Whether it ever got as far as listening. (One that's joined may have been lost since) */
+    get listened(): boolean { return this.ready || !!this.link && this.took > 0; }
     get working(): boolean { return this.busy; }
     /** Where it is, to go on with that another time. */
     get up(): Up { return { talk: this.talk, config: this.config, busy: this.busy || this.wondering, ...(this.behind.length ? { behind: this.behind.filter((b) => !b.keeps).map((b) => b.what) } : {}) }; }
@@ -568,6 +573,7 @@ export class Session {
         let view: Terminal | null = null, shown = false, size: [number, number] = [110, 34], said = "", coming = false, gone: string | undefined;
         const its: Ears = { data: () => {}, title: () => {}, exit: (code, why) => ears.exit(code, why ?? (this.link ? undefined : said.split("\n").find((l) => /error/i.test(l))?.trim())) }, id = `${this.key}:server`;
         const server = !served.at ? null : still ? terminals.take(id, its, `${this.harness.info.program} isn't there any more.`) : terminals.start(id, how, its);
+        const starts = server ? null : still ? terminals.goesOn(id) : (hears: Hears): Spoken => terminals.speaks(id, how, hears);
         const opens = (it: Launch, over: (code: number) => void): Terminal => {
             const t: Terminal = terminals.start(this.key, it, { ...ears, exit: (code) => { if (view !== t) return; view = null; over(code); } }, ...size);
             view = t;
@@ -600,7 +606,7 @@ export class Session {
             while (at === null && !this.ended) if ((at = served.at!(said = (await server!.look()) || said)) === null) await wait(100);
             if (at === null || this.ended) return;
             try {
-                const link = await served.join(at, { tell: (r, gone = new AbortController().signal) => this.hears(r, gone), lost });
+                const link = await served.join(at, { tell: (r, gone = new AbortController().signal) => this.hears(r, gone), lost }, (hears) => (this.spoken = starts!(hears)));
                 if (this.ended) return link.close();
                 this.link = link;
                 this.called = link.talk || null;

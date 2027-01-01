@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { Agora } from "../src/core/agora.ts";
 import { claude } from "../src/core/claude.ts";
 import { guide } from "../src/core/drawing.ts";
@@ -32,6 +33,16 @@ for (const k of Object.keys(process.env)) if (/^(TERM|COLORTERM|TERM_PROGRAM|WT_
 export function port({ home = folder(), stays = 30_000, electron, script = path.join(ROOT, electron ? "dist/host/keeper.cjs" : "src/host/keeper.ts"), made = "test", here }: { home?: string; stays?: number; electron?: string; script?: string; made?: string; here?: (pid: number) => void } = {}): Port & { pid(): number } {
     const file = path.join(home, "keeper.json");
     return { ...keeper({ file, made, here, start: (f) => started(electron ?? process.execPath, [script, f, String(stays)], ROOT), trouble: (what) => console.error(what) }), pid: () => doorIn(file)?.pid ?? 0 };
+}
+
+/** That process as another version of Agorable may bring it: with something else in what it's made of. */
+export function keeperWith(from: string, to: string): string {
+    const file = path.join(folder(), "keeper.mjs"), real = JSON.stringify(pathToFileURL(path.join(ROOT, "src/host/keeper.ts")).href);
+    if (!fs.readFileSync(path.join(ROOT, "src/host/keeper.ts"), "utf8").includes(from)) throw new Error(`There's no ${from} in there.`);
+    fs.writeFileSync(file, `import { registerHooks } from "node:module";
+registerHooks({ load(url, context, next) { const r = next(url, context); return url === ${real} ? { ...r, source: String(r.source).replace(${JSON.stringify(from)}, ${JSON.stringify(to)}) } : r; } });
+await import(${real});`);
+    return file;
 }
 
 const LONG = 25_000;

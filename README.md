@@ -82,7 +82,7 @@ says how a mascot is drawn: a fox, from its ears to its tail.
 | | |
 |---|---|
 | `src/core` | Who's there, who's awake, what's said. It knows nothing about Electron, or about windows |
-| `src/host` | The process that holds the terminals. It's still there while Agorable is replaced |
+| `src/host` | The process that holds the terminals, and the programs without one. It's still there while Agorable is replaced |
 | `src/app` | The Electron app: its window, and what that window may ask for |
 | `src/ui` | What's in the window |
 | `resources` | What comes with the app: the `agorable` command, and what extensions are made with |

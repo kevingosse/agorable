@@ -114,6 +114,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
   - Anthropic doesn't support Claude Code on other models than its own. Ollama and LM Studio both say how it's done
 - [x] Any other program that speaks the Agent Client Protocol: an extension says what starts it and how it's made to ask, and nothing has to be written for it. Tried with a real one, GitHub Copilot CLI over that protocol, on a small model of this computer: assistants, a chat, a room, its questions at each of the four levels, stopping it, going on where it was, tasks. With Gemini CLI, only what it says while nobody's signed in. Goose, Kimi Code and the others are only known from their documentation
   - They have no terminal to look at, except to sign in. What comes while one of them works waits until it's done
+  - They go on while Agorable is updated or restarted, and when it crashes, as those in a terminal do
   - "Auto" is only offered for those that have something to judge what's risky. How much they ask is up to them: what they don't ask about can't be shown
   - On Windows, what such a program leaves running behind it when it ends may stay
 - [x] Such a program out of the public list of them, from the menu of what a chat runs on, the settings, and the first screen. The one that's on the computer is used, and otherwise it's downloaded and checked. Tried with the real Mistral Vibe and Gemini CLI, up to where they say that nobody's signed in

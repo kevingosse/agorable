@@ -70,10 +70,9 @@ const asIs = ({ args }: Run): { windowsHide: true; windowsVerbatimArguments: boo
 
 /** One that's spoken to on its input and its output. It leads a group of its own, where there's such a thing: it's ended with all that
  *  it has started. */
-export function piped({ file, args, cwd, env }: Omit<Launch, "cwd"> & { cwd?: string }): cp.ChildProcessWithoutNullStreams {
-    const run = runWith(file, args);
-    return cp.spawn(run.file, [run.args].flat(), { ...asIs(run), ...(cwd ? { cwd } : {}), env, stdio: ["pipe", "pipe", "pipe"], detached: !WINDOWS });
-}
+export const piped = ({ file, args, ...where }: Omit<Launch, "cwd"> & { cwd?: string }): cp.ChildProcessWithoutNullStreams => pipedAs({ ...where, ...runWith(file, args) });
+/** The same, when it's known already what runs it. */
+export const pipedAs = ({ file, args, cwd, env }: Run & { cwd?: string; env: Record<string, string> }): cp.ChildProcessWithoutNullStreams => cp.spawn(file, [args].flat(), { ...asIs({ file, args }), ...(cwd ? { cwd } : {}), env, stdio: ["pipe", "pipe", "pipe"], detached: !WINDOWS });
 /** What it prints when it's asked something, and nothing if that goes wrong. code: what it ended with, if it did by itself. */
 export function printed(file: string, args: string[], { env = {}, ms = 15_000 }: { env?: Record<string, string>; ms?: number } = {}): Promise<{ ok: boolean; out: string; code: number | null }> {
     const run = runWith(file, args);
@@ -129,7 +128,6 @@ export function reason(lines: string[]): string {
     const mine = lines.filter((l) => !/^Node\.js v|\((node:|.*[\\/]node_modules[\\/])|^\s+at node:|^\s*$/.test(l)), at = mine.findLastIndex((l) => /^\s*(Uncaught )?[\w.]*(Error|Exception)\b/.test(l));
     return (at < 0 ? mine.slice(-6) : mine.slice(at, at + 5)).join("\n").trim();
 }
-/** Ends a program, and those it started. */
 /** Once a program has ended, and all that it wrote is here. (One that has left something running in the background never closes its
  *  output: whoever waited for that would wait for as long as that runs) */
 export function whenOver(child: cp.ChildProcess, then: (code: number | null) => void): void {
@@ -137,9 +135,44 @@ export function whenOver(child: cp.ChildProcess, then: (code: number | null) => 
     const over = (code: number | null): void => { if (told) return; told = true; then(code); };
     child.on("close", over).on("exit", (code) => { setTimeout(() => { if (!told) for (const s of [child.stdout, child.stderr]) s?.destroy(); over(code); }, 1000); });
 }
+/** Ends a program, and those it started. */
 export function endAll(pid: number): void {
     if (WINDOWS) { cp.spawn(inWindows("taskkill.exe"), ["/pid", String(pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" }).on("error", () => {}); return; }
     try { process.kill(-pid, "SIGKILL"); } catch { /* it ended meanwhile */ }
+}
+
+/** So much of what one of them has said has got here. */
+export interface Heard { id: string; n: number }
+/** One of them, wherever it's held. */
+export interface Spoken {
+    write(line: string): void;
+    /** Nobody needs it any more. With its input closed most of them end by themselves. One that doesn't is ended, with all that it has
+     *  started. */
+    leave(): void;
+    /** For one that goes on without Agorable: how far it was listened to. */
+    heard?: Heard;
+}
+/** What comes from there. aside: that's on its other output, where programs say what goes wrong. why: when it's known before anybody has
+ *  looked at what it said. */
+export interface Hears { line(line: string, aside: boolean): void; over(code: number | null, why?: string): void }
+/** How long it has to end by itself, once nobody needs it. */
+const LEAVES = 2500;
+/** One that was started here. rests: it isn't listened to for a while, and waits with what it has to say. */
+export function spoken(child: cp.ChildProcess, { line, over }: Hears): Spoken & { rests(on: boolean): void; end(): void } {
+    let gone = false, late: NodeJS.Timeout | undefined;
+    const ends = (code: number | null, why?: string): void => { if (gone) return; gone = true; clearTimeout(late); over(code, why); }, end = (): void => { if (!gone && child.pid) endAll(child.pid); };
+    // (what's still on its way once it has ended isn't much, and it's lost if nobody takes it)
+    const rests = (on: boolean): void => { for (const s of [child.stdout!, child.stderr!]) if (on && child.exitCode === null && child.signalCode === null) s.pause(); else s.resume(); };
+    child.on("error", (err) => ends(null, err.message)).on("exit", () => rests(false));
+    whenOver(child, (code) => ends(code));
+    child.stdin!.on("error", () => {});
+    byLine(child.stderr!, (l) => line(l, true));
+    byLine(child.stdout!, (l) => line(l, false));
+    return {
+        write: (l) => { if (child.stdin!.writable) child.stdin!.write(`${l}\n`); },
+        leave: () => { child.stdin!.end(); late ??= setTimeout(end, LEAVES); },
+        rests, end,
+    };
 }
 
 // ---------- words ----------

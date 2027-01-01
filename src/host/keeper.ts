@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The keeper: a process that holds the terminals, and that's still there when Agorable went away without having been quit,
-// because a newer version takes its place or because it crashed. Whoever runs in here goes on, and doesn't notice. What they ask
-// Agorable waits, and the next one finds them all here, with what the last one has noted about them. If none comes for a few
-// minutes, they all end, as when Agorable is quit.
+// The keeper: a process that holds the terminals, and the programs that have none, and that's still there when Agorable went away
+// without having been quit, because a newer version takes its place or because it crashed. Whoever runs in here goes on, and doesn't
+// notice. What they ask Agorable waits, and the next one finds them all here, with what the last one has noted about them. If none
+// comes for a few minutes, they all end, as when Agorable is quit.
 //
 // That's also why programs only know this one's address: it's the same before and after.
 //
@@ -20,6 +20,7 @@ import { doorIn } from "../core/keeper.ts";
 import { byLine } from "../core/running.ts";
 import { SPEAKS } from "../core/terminals.ts";
 import type { FromHost, Over, ToHost } from "../core/terminals.ts";
+import { bare } from "./bare.ts";
 import { host } from "./pty.ts";
 
 /** file: where it's written down how to get in here. ms: how long it stays when nobody's there. */
@@ -27,7 +28,7 @@ const [file = "", ms = "300000"] = process.argv.slice(2);
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const door = doorIn(file) ?? process.exit();
 
-// ---------- the terminals ----------
+// ---------- the terminals, and those that have none ----------
 
 /** Agorable, while it's there. */
 let core: net.Socket | null = null, url = "", late: NodeJS.Timeout | undefined;
@@ -49,12 +50,13 @@ const terminals = host((m) => {
         if (!core || notes.has(id)) over.set(id, how);
     }
     say(m);
-});
+}), others = bare(say);
 
 /** Nobody's there. */
 function alone(): void {
     core = at = null;
     for (const id of terminals.open()) terminals.tell({ t: "watch", id, on: false });
+    others.alone();
     late = setTimeout(() => void ends(), Number(ms));
 }
 /** They all end, with a moment for it, and then this does. Whoever comes from now on is too late: there's nobody to go on with. */
@@ -62,7 +64,8 @@ async function ends(): Promise<void> {
     if (mine()) fs.rmSync(file, { force: true });
     ways.close();
     for (const id of terminals.open()) terminals.tell({ t: "kill", id });
-    for (let left = 40; left && terminals.open().length; left--) await wait(50);
+    for (const { id } of others.all()) others.tell({ t: "kill", id });
+    for (let left = 40; left && (terminals.open().length || others.all().length); left--) await wait(50);
     process.exit();
 }
 /** Somebody is. */
@@ -72,18 +75,23 @@ function here(s: net.Socket): void {
     at = null;
     clearTimeout(late);
     before?.destroy();
-    say({ t: "hello", speaks: SPEAKS, made: door.made, pid: process.pid, url, notes: Object.fromEntries(notes), open: [...terminals.open().map((id) => ({ id, title: titles.get(id) })), ...[...over].map(([id, how]) => ({ id, over: how }))] });
+    say({ t: "hello", speaks: SPEAKS, made: door.made, pid: process.pid, url, notes: Object.fromEntries(notes), open: [...terminals.open().map((id) => ({ id, title: titles.get(id) })), ...[...over].map(([id, how]) => ({ id, over: how })), ...others.all()], bare: true });
     for (const id of over.keys()) if (!notes.has(id)) over.delete(id);
     for (const t of troubles.splice(0)) trouble(t);
 }
 function hear(m: ToHost): void {
     switch (m.t) {
-        case "note": if (m.note === null) { notes.delete(m.id); over.delete(m.id); } else notes.set(m.id, m.note); break;
+        case "note":
+            if (m.note === null) { notes.delete(m.id); over.delete(m.id); others.forget(m.id); } else notes.set(m.id, m.note);
+            if (m.heard) others.heard(m.id, m.heard);
+            break;
         case "sync": say({ t: "synced", q: m.q }); break;
         case "serve": at = m.at; if (at) for (const one of [...waiting].sort((a, b) => a.n - b.n)) { waiting.delete(one); pass(one); } break;
         case "close": void ends(); break;
         case "open": over.delete(m.id); terminals.tell(m); break;
-        case "write": case "size": case "look": case "watch": case "kill": terminals.tell(m); break;
+        case "begin": others.tell(m); break;
+        case "write": case "watch": case "kill": (others.has(m.id) ? others : terminals).tell(m); break;
+        case "size": case "look": terminals.tell(m); break;
     }
 }
 

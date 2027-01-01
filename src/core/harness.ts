@@ -13,7 +13,7 @@
 
 import type { ChildProcess } from "node:child_process";
 import type { Ask, Context, HarnessInfo, Permissions } from "../shared/types.ts";
-import type { Own } from "./running.ts";
+import type { Hears, Own, Spoken } from "./running.ts";
 import type { Tool } from "./server.ts";
 import type { Lent, Speech } from "./sources.ts";
 
@@ -156,8 +156,9 @@ export interface Served {
      *  nobody but Agorable speaks with it, on its input and its output. */
     at?(screen: string): string | null;
     /** tell: for all that it tells and all that it asks, and resolves to the answer. gone: that was answered in its terminal, or
-     *  nobody waits for it any more. lost: the connection is broken, with why when that's known. What's in the way is thrown. */
-    join(at: string, ears: { tell(r: Report, gone?: AbortSignal): Promise<unknown>; lost(why?: string): void }): Promise<Link>;
+     *  nobody waits for it any more. lost: the connection is broken, with why when that's known. What's in the way is thrown.
+     *  starts: for one that has no server. It gives the program itself, or the one that has gone on. */
+    join(at: string, ears: { tell(r: Report, gone?: AbortSignal): Promise<unknown>; lost(why?: string): void }, starts: (hears: Hears) => Spoken): Promise<Link>;
     /** Ends what was started to be joined, however far that got. */
     leave?(): Promise<void>;
 }
@@ -184,8 +185,8 @@ export interface Link {
     /** Stops what it's doing. */
     stop(): void;
     close(): void;
-    /** What it takes to join it again, when it goes on without Agorable for a while (see Harness.again). Left out: it can't. */
-    keeps?(): Joined;
+    /** What it takes to join it again, when it goes on without Agorable for a while (see Harness.again). Left out, or null: it can't. */
+    keeps?(): Joined | null;
 }
 
 /** One task, and nothing else. lent: as in Start, with the key for it. */
@@ -215,7 +216,7 @@ export interface Harness {
     launch(start: Start): Launch & { served?: Served };
     /** To join one again that has gone on by itself: with what was kept of it, and how it was started. What happened in the meantime
      *  is told as if it happened then. */
-    again?(was: Joined, how: Pick<Launch, "cwd" | "env">): Served;
+    again?(was: Joined, how: Pick<Start, "cwd" | "env" | "tools">): Served;
     /** Writes to one that's running, where it has said that others can. */
     push?(to: Inbox, text: string): Promise<void>;
     /** Whether its screen is for the user: it's being set up for the first time, or somebody signs in. That's between the two of

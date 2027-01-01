@@ -515,7 +515,7 @@ export class Agora {
     }
     /** It's started again, and whoever is awake goes on meanwhile. */
     restart(how: Restart = {}): void { if (!this.o.restart) throw new Error("There's nobody here to start it again."); this.o.restart(how); }
-    /** Those who'd be cut off if Agorable started again now: whatever isn't in a terminal ends with it. */
+    /** Those who'd be cut off if Agorable started again now: they can't go on without it, or have only just begun. */
     cut(): string[] { return [...new Set([...[...this.awake].filter(([, s]) => s.working && !s.stays).map(([id]) => this.name(id)), ...this.extensions.busy(), ...this.tasks.values(), ...this.awaited])]; }
     /** The names of those who are in the middle of something. */
     busy(): string[] { return [...new Set([...[...this.awake].filter(([, s]) => s.working || s.live.behind.length || s.live.status === "asking").map(([id]) => this.name(id)), ...this.extensions.busy(), ...this.tasks.values(), ...this.awaited])]; }
@@ -1192,9 +1192,9 @@ export class Agora {
         let noted: string | null = null;
         const keeps = (is: Kept | null): void => {
             const up: Up = { ...s.up, ...(x.falls ? { falls: x.falls } : {}) }, now = is && s.who.id !== chatKey("") ? JSON.stringify({ as: STAYED, where: s.who.id, harness: x.harness, lent: its, run: x.start.run, up, is } satisfies Stayed) : null;
-            if (now !== noted) this.o.terminals.note(s.key, noted = now);
+            if (now !== noted) this.o.terminals.note(s.key, noted = now, is?.heard);
         };
-        const s: Session = new Session({ id: where, folder: x.folder }, harness, this.o.terminals, start, { chosen, trusted, trust: () => this.home.trust(cwd), talk: x.start.resume, was: still?.is ?? null }, { ...!its ? hears : { ...doors, trouble: () => { const b = this.borrows.get(s.key); return b?.wrong ? { text: b.wrong, starts: b.starts ?? null } : null; }, over: (...how) => { this.borrows.delete(s.key); doors.over(...how); } }, keeps });
+        const s: Session = new Session({ id: where, folder: x.folder }, harness, this.o.terminals, start, { chosen, trusted, trust: () => this.home.trust(cwd), tools: () => this.toolsOf(where), talk: x.start.resume, was: still?.is ?? null }, { ...!its ? hears : { ...doors, trouble: () => { const b = this.borrows.get(s.key); return b?.wrong ? { text: b.wrong, starts: b.starts ?? null } : null; }, over: (...how) => { this.borrows.delete(s.key); doors.over(...how); } }, keeps });
         if (its) this.borrows.set(s.key, { model: its, wrong: null });
         this.awake.set(where, s);
         return s;

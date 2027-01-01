@@ -9,7 +9,7 @@ import { agora, folder } from "./help.ts";
 
 type Its = Awaited<ReturnType<typeof agora>>;
 /** Does something in there: what's given has to stand for itself. */
-export async function crashing(o: { home?: string; env?: Record<string, string>; stays?: number } = {}) {
+export async function crashing(o: { home?: string; env?: Record<string, string>; stays?: number; on?: [] } = {}) {
     const home = o.home ?? folder(), child = fork(import.meta.filename, [JSON.stringify({ ...o, home })], { stdio: ["ignore", "inherit", "inherit", "ipc"] }), waits = new Map<number, { done(x: never): void; fail(err: Error): void }>();
     let n = 0, ready = (): void => {};
     const is = new Promise<void>((r) => { ready = r; });
