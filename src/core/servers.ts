@@ -17,6 +17,7 @@ import * as path from "node:path";
 import { BY, filled, gaps, inAddress, isAddress, split } from "../shared/mcp.ts";
 import { asSaid } from "../shared/pasted.ts";
 import type { McpInfo, McpServer, McpThere } from "../shared/types.ts";
+import { saysNothing } from "./acp.ts";
 import { slug } from "./files.ts";
 import type { Given } from "./harness.ts";
 import { challenge, enters, gatekeeper, Over, renewed, Unknown } from "./oauth.ts";
@@ -227,7 +228,10 @@ interface Options {
 const MINE = "mcp.";
 
 /** A name for a new one that all programs can take. Agorable's own goes by its name alone: nobody is asked about its tools. */
-export const idOf = (name: string, all: Pick<McpServer, "id">[]): string => slug(slug(name).replace(/agorable/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "server", (x) => all.some((o) => o.id === x));
+export function idOf(name: string, all: Pick<McpServer, "id">[]): string {
+    const its = slug(name).replace(/agorable/g, "-").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "server";
+    return slug(saysNothing(its) ? `my-${its}` : its, (x) => all.some((o) => o.id === x));
+}
 
 /** Which ones somebody was started with, and as they were then. */
 export const served = (all: McpServer[]): string => all.map((s) => `${s.id}@${s.since}`).join(" ");

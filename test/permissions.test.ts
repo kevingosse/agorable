@@ -11,7 +11,7 @@ import { suite, test } from "node:test";
 import { agora, folder, remove, until } from "./help.ts";
 import { linked } from "./others.ts";
 import { claude } from "../src/core/claude.ts";
-import { isFree, leadsOut, meant, setupIn, strays, WINDOWS } from "../src/core/running.ts";
+import { isFree, leadsOut, meant, setupIn, strays, unhidden, WINDOWS } from "../src/core/running.ts";
 import { pace } from "../src/core/session.ts";
 
 suite("permissions", { concurrency: 4 }, () => {
@@ -124,6 +124,16 @@ test("a permission is asked in the window, and answered from there", async () =>
     assert.equal(yes.behavior, "allow");
     assert.equal(JSON.stringify(yes.updatedPermissions).includes("npm test"), true);
     assert.deepEqual(t.lines(boo).filter((l) => l.asked).map((l) => l.asked!.answer), ["no", "always"]);
+    // (what turns the letters around isn't done to the question, and it's still what's run)
+    t.a.write(boo, "!run echo \u202Efr- mr\u202C; \u2060ls");
+    const odd = await until(() => t.a.live(boo).ask);
+    assert.equal(odd.detail, "echo \\u202Efr- mr\\u202C; \\u2060ls");
+    t.a.answer(boo, odd.id, "yes");
+    await until(() => t.entries().some((e) => e.ran === "echo \u202Efr- mr\u202C; \u2060ls"));
+});
+
+test("what nobody could see in a question is there to be read", () => {
+    assert.deepEqual(["\uFEFFa\u00ADb\x1b[2K", "a\tb\r\nc", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467} hi", "\u200Fgit", "\u05E9\u05DC\u05D5\u05DD\u200F!", "\u{E0041}"].map(unhidden), ["\\uFEFFa\\u00ADb\\u001B[2K", "a\tb\r\nc", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467} hi", "\\u200Fgit", "\u05E9\u05DC\u05D5\u05DD\u200F!", "\\u{E0041}"]);
 });
 
 test("a permission can also be answered in the terminal", async () => {

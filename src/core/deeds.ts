@@ -25,7 +25,7 @@ import { roomKey } from "../shared/types.ts";
 import type { Assistant, Chat, McpServer, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
-import { obj } from "./running.ts";
+import { obj, unhidden } from "./running.ts";
 import { idOf } from "./servers.ts";
 
 /** Something that an assistant wants to have done. */
@@ -68,8 +68,9 @@ interface Field<T = unknown> {
     choices?: (x: { a: Agora; is: T }) => Record<string, string> | string[];
     /** Makes it out of what was given, or throws what's wrong with that. */
     as(v: unknown, x: { a: Agora; is: T }): unknown;
-    /** As it's shown to the user. given: what the assistant said, when that's what it comes from. is: what it's a part of. */
-    show?: (v: never, a: Agora, given: unknown, is: T) => string;
+    /** As it's shown to the user. given: what the assistant said, when that's what it comes from. is: what it's a part of. other: how it was
+     *  before, or how it would be then. */
+    show?: (v: never, a: Agora, given: unknown, is: T, other: never) => string;
     /** What an assistant that looks it up is told, when that isn't all there is. */
     tells?: (v: never, a: Agora) => unknown;
 }
@@ -267,10 +268,13 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     servers: {
         about: 'the user\'s library of servers with tools (MCP), by name: {"Linear": {"at": "https://mcp.linear.app/mcp"}} for one that\'s somewhere else, {"Files": {"runs": "npx -y @modelcontextprotocol/server-filesystem D:/papers"}} for one that\'s started here. Those you give are added or changed, and null takes one away. Assistants have those that are on their own page (servers), chats those with "chats": true, and whoever is new those with "fresh": true. "with" is what goes in its headers, or in its environment: {"LOG": "debug"}. What\'s a key goes in "needs", by its name alone: ["GITHUB_TOKEN"]. Where one goes into the address or the command itself, write ${NAME} there. The user is asked for that in the window, and to sign in where one does that. Never ask for a key yourself', much: true,
         as: (v, { is }) => inLibrary(v, is.servers),
-        // (what's shown comes back to the assistant: of what it hasn't said itself, it only hears as much as it's told anyway)
-        show: (v: McpServer[], _, given) => v.map((s) => {
-            const k = Object.keys(given ?? {}).find((k) => isCalled(s, k)), said = k === undefined ? null : obj((given as Args)[k]), more = Object.entries(s.with).map(([n, x]) => (x === null || !(n in obj(said?.with)) ? n : `${n}=${x}`));
-            return said ? `${s.name} (${"at" in said || "runs" in said ? s.at || s.runs : isAt(s)}${more.length ? `, with ${more.join(", ")}` : ""}${s.chats ? ", for chats" : ""}${s.fresh ? ", for new assistants" : ""})` : s.name;
+        // (whatever differs is there in full, whoever said what. And what doesn't only as far as the assistant is told that anyway: what's shown
+        // comes back to it)
+        show: (v: McpServer[], _, given, __, other: McpServer[]) => v.map((s) => {
+            const o = other.find((o) => o.id === s.id), moved = !o || o.at !== s.at || o.runs !== s.runs, as = (x: McpServer): string => JSON.stringify([x.at, x.runs, Object.entries(x.with).sort(), x.chats, x.fresh]);
+            if (o ? as(o) === as(s) : given === undefined) return s.name;
+            const more = Object.entries(s.with).map(([n, x]) => (x === null || o && Object.hasOwn(o.with, n) && o.with[n] === x ? n : `${n}=${x}`));
+            return `${s.name} (${moved ? s.at || s.runs : isAt(s)}${more.length ? `, with ${more.join(", ")}` : ""}${s.chats ? ", for chats" : ""}${s.fresh ? ", for new assistants" : ""})`;
         }).join("; "),
         tells: (_, a) => Object.fromEntries(a.servers.list().map((s) => [s.id, { name: s.name, [s.at ? "at" : "runs"]: isAt(s), is: s.busy === "asked" ? "being tried" : s.wrong ? s.wrong.why : s.signed === false ? "The user has to sign in" : s.tools ? `works, ${s.tools.length} tools` : "not tried yet", chats: s.chats, fresh: s.fresh }])),
     },
@@ -285,8 +289,12 @@ const isCalled = (s: McpServer, name: string): boolean => [s.id, s.name.toLowerC
 function inLibrary(v: unknown, was: McpServer[]): McpServer[] {
     if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error('it\'s names, and what each one is: {"Linear": {"at": "https://…"}}');
     let all_ = was;
+    const done = new Set<string>();
     for (const [k, x] of Object.entries(v as Record<string, Args | null>)) {
-        const called = name(40)(k), old = all_.find((s) => isCalled(s, called));
+        const called = name(40)(k), old = all_.find((s) => isCalled(s, called)), id = old?.id ?? idOf(called, all_), odd = (...those: unknown[]): boolean => those.map(String).some((s) => unhidden(s) !== s);
+        if (done.has(id)) throw new Error(`${called} is in there twice`);
+        done.add(id);
+        if (odd(called, x?.at ?? "", x?.runs ?? "", ...Object.entries(obj(x?.with)).flat())) throw new Error(`there's something in ${unhidden(called)} that nobody can see`);
         if (x === null) { all_ = all_.filter((s) => s !== old); continue; }
         if (typeof x !== "object") throw new Error(`what's ${called}? It has an address, in at, or a command that starts it, in runs`);
         const moves = "at" in x || "runs" in x;
@@ -302,11 +310,11 @@ function inLibrary(v: unknown, was: McpServer[]): McpServer[] {
             if (old) for (const k of gaps(old)) delete has[k];
         }
         if (typeof more !== "object" || Array.isArray(more)) throw new Error('with is names and values: {"LOG": "debug"}');
-        for (const [n, y] of Object.entries(more)) if (y === null) delete has[n]; else if (isKey(n, String(y))) throw new Error(`${n} looks like a key. Put its name in needs, and the user gives it in the window`); else has[n] = fits(n, String(y), !!at);
+        for (const [n, y] of Object.entries(more)) if (y === null) delete has[n]; else if (isKey(n, String(y))) throw new Error(`${n} looks like a key. Put its name in needs, and the user gives it in the window`); else has[n] = fits(n, words(4000)(y), !!at);
         for (const n of all(x.needs)) { fits(n, "", !!at); has[n] = null; }
         const is = settled({ at, runs, with: has }), moved = !old || old.at !== is.at || old.runs !== is.runs;
         const s: McpServer = {
-            id: old?.id ?? idOf(called, all_), name: old?.name ?? called, ...is, fresh: "fresh" in x ? yes(x.fresh) : old?.fresh ?? false, chats: "chats" in x ? yes(x.chats) : old?.chats ?? false,
+            id, name: old?.name ?? called, ...is, fresh: "fresh" in x ? yes(x.fresh) : old?.fresh ?? false, chats: "chats" in x ? yes(x.chats) : old?.chats ?? false,
             ...(!moved && JSON.stringify(is.with) === JSON.stringify(old.with) ? { tools: old.tools, signs: old.signs, since: old.since } : { tools: null, signs: !moved && old.signs, since: Date.now() }),
         };
         all_ = old ? all_.map((o) => (o === old ? s : o)) : [...all_, s];
@@ -447,9 +455,9 @@ export class Deeds {
             const was = now[key];
             try { now[key] = f.as(to[key], { a: this.a, is: now as T }); } catch (err) { wrong.push(`${key}: ${err instanceof Error ? err.message : String(err)}`); continue; }
             if (JSON.stringify(was) === JSON.stringify(now[key])) continue;
-            const show = (v: unknown, of: T, given?: unknown): string => (f.show ? f.show(v as never, this.a, given, of) : v === null ? "" : String(v)) || "nothing";
+            const show = (v: unknown, other: unknown, of: T, given?: unknown): string => (f.show ? f.show(v as never, this.a, given, of, other as never) : v === null ? "" : String(v)) || "nothing";
             patch[key] = now[key];
-            const row = { key, before: named(called(key), show(was, is)), after: named(called(key), show(now[key], now as T, to[key])) };
+            const row = { key, before: named(called(key), show(was, now[key], is)), after: named(called(key), show(now[key], was, now as T, to[key])) };
             rows.push({ ...row, late: (row.after.length > LONG || row.after.includes("\n") ? 2 : 0) + (f.much ? 0 : 1) });
             free &&= Object.hasOwn(f, "free") || Object.hasOwn(f, "own") && own;
         }

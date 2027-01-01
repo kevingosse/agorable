@@ -352,6 +352,8 @@ function tells(c: Call, k: Known, options: Json[] = []): Report[] {
 
 const FILLS = new Set(["mcp", "server", "tool", "tools", "use", "using", "call", "calling", "run", "running", "from", "on", "via", "the"]), WRAPS = new Set(["server", "server_name", "serverName", "tool", "tool_name", "toolName", "name", "arguments", "args", "input", "params"]);
 const split = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** Whether that says nothing about whose tool it is. (Somebody who's called that could have one that passes for Agorable's) */
+export const saysNothing = (name: string): boolean => split(name).every((w) => FILLS.has(w));
 /** Whether that's one of Agorable's own tools. Nobody is asked about those: what they do is seen anyway, and what matters is asked
  *  here. Each program writes that in its own way ("agorable-say", "mcp__agorable__say", "say (agorable MCP Server)", or only in
  *  the names of its answers), and its model may have a word in it. So it's only a yes when there's nothing else in there, and

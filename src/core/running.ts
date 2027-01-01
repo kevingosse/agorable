@@ -213,6 +213,9 @@ export type Json = Record<string, unknown>;
 export const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? v as Json : {}), all = (v: unknown): Json[] => (Array.isArray(v) ? v.map(obj) : []);
 export const str = (v: unknown): string => (typeof v === "string" ? v : "");
 export const short = (s: string, n = 80): string => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one; };
+/** What nobody can see in it, or what turns the letters after it around, as it's written in code: "\u202E". (What a family of emoji is held together by
+ *  does neither, and somebody who writes from right to left needs the marks that say so) */
+export const unhidden = (s: string): string => s.replace(/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/.test(s) ? /[^\P{Cf}\u061C\u200C-\u200F]|[^\P{Cc}\t\n\r]/gu : /[^\P{Cf}\u200C\u200D]|[^\P{Cc}\t\n\r]/gu, (c) => { const is = c.codePointAt(0)!.toString(16).toUpperCase(); return is.length > 4 ? `\\u{${is}}` : `\\u${is.padStart(4, "0")}`; });
 export const base = (file: string): string => file.split(/[\\/]/).pop() ?? file;
 /** Of what it's doing: whoever shows that has room for a line, or for all of it. */
 export const WHOLE = 400;

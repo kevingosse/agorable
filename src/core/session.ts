@@ -29,7 +29,7 @@ import type { Answer, Ask, Context, Live, Permissions, Saying } from "../shared/
 import type { Behind, Gate, Harness, Inbox, Joined, Launch, Link, On, Report, Seen, Served, Way } from "./harness.ts";
 import type { From } from "./handover.ts";
 import type { Up } from "./home.ts";
-import { inShort, paste, plain, short, typing } from "./running.ts";
+import { inShort, paste, plain, short, typing, unhidden } from "./running.ts";
 import type { Heard, Hears, Spoken } from "./running.ts";
 import type { Tool } from "./server.ts";
 import type { Ears, Terminal, Terminals } from "./terminals.ts";
@@ -1127,7 +1127,8 @@ export class Session {
 
     /** again: for something that it has asked for in Agorable. by: for somebody who helps it. */
     ask(what: Omit<Ask, "id">, answer: (a: Answer | number) => void, again?: Again, by?: string): Ask {
-        const ask = { id: randomUUID(), ...what };
+        // (a yes is about what it says)
+        const { says, change, options } = what, ask = { id: randomUUID(), ...what, what: unhidden(what.what), detail: unhidden(what.detail), ...(says ? { says: unhidden(says) } : {}), ...(change ? { change: { before: unhidden(change.before), after: unhidden(change.after) } } : {}), ...(options ? { options: options.map(unhidden) } : {}) };
         this.asks.push({ ask, answer, again, by });
         this.doors.changed();
         return ask;
