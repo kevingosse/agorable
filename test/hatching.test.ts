@@ -56,7 +56,7 @@ test("it's read back by a program that can do nothing else, and what's left once
     assert.equal(task.args![task.args!.indexOf("--tools") + 1], "");
     assert.match(task.got!, /<message from="the user">\nI cook for four[\s\S]*<message from="the AI">\nYou said: I cook for four/);
     const { left: _, notes, ...who } = d, boo = t.a.hatch({ name: "Boo", ...who }, { notes: notes.slice(0, 1), chat: id });
-    assert.match(fs.readFileSync(path.join(t.home, "assistants", boo, "memory", "from-the-chat.md"), "utf8"), /^# What I knew from the start\n\nFrom a chat with the user, "I cook for four, and Ana can't have nuts…", on \d{4}-\d\d-\d\d, before I was there:\n\n- Ana is allergic to nuts\.\n$/);
+    assert.match(fs.readFileSync(path.join(t.home, "assistants", boo, "memory", "MEMORY.md"), "utf8"), /^# What I knew from the start\n\nFrom a chat with the user, "I cook for four, and Ana can't have nuts…", on \d{4}-\d\d-\d\d, before I was there:\n\n- Ana is allergic to nuts\.\n$/);
     assert.deepEqual([t.lines(chatKey(id)).at(-1)!.hatched, t.a.chats.get(id).offer], [boo, null], "the chat stays, and says who hatched");
     assert.equal(t.a.unread()[chatKey(id)] ?? 0, 1, "(only its answer)");
     t.a.write(boo, "hello");
@@ -73,7 +73,7 @@ test("it can be asked for in the chat itself, with what it should know: that's s
     assert.match(ask.detail, /Memory:\n- Ana is allergic to nuts\.\n- Four of you/);
     t.a.answer(where, ask.id, "yes");
     const boo = await until(() => t.a.people().find((p) => p.name === "Boo"));
-    assert.match(fs.readFileSync(path.join(t.home, "assistants", boo.id, "memory", "from-the-chat.md"), "utf8"), /- Ana is allergic to nuts\.\n- Four of you\n$/);
+    assert.match(fs.readFileSync(path.join(t.home, "assistants", boo.id, "memory", "MEMORY.md"), "utf8"), /- Ana is allergic to nuts\.\n- Four of you\n$/);
     assert.ok(t.lines(where).some((l) => l.hatched === boo.id));
 });
 

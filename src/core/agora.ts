@@ -16,7 +16,7 @@ import { apart, fits, gaps, isAddress, nameOf, settled, split } from "../shared/
 import { kept, reads } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { isTime, lastDue } from "../shared/times.ts";
-import { copyNotes, filesIn, Memory } from "./memory.ts";
+import { addNotes, filesIn, INDEX, Memory, pointTo, sweep } from "./memory.ts";
 import { partOf } from "../shared/parts.ts";
 import { checks, comesTo, exactly, isLocal, LOCAL, LOCALS, modelIn, usualOf, worksFor } from "../shared/runs.ts";
 import type { Runs, Used } from "../shared/runs.ts";
@@ -894,7 +894,7 @@ export class Agora {
         this.all.set(id, a);
         this.home.saveAssistant(a);
         const from = chat !== null && this.chats.has(chat) ? this.chats.get(chat) : null;
-        if (notes.length && !a.ownMemory) write(path.join(this.home.memoryOf(id), from ? "from-the-chat.md" : "from-the-start.md"), firstNotes(notes, from?.title ?? null));
+        if (notes.length && !a.ownMemory) write(path.join(this.home.memoryOf(id), INDEX), firstNotes(notes, from?.title ?? null));
         this.setTimes(a, []);
         this.changed(id);
         this.learns(a);
@@ -919,14 +919,33 @@ export class Agora {
         });
     }
     /** What others have learned about the folder it works on goes into its memory: with its own way to remember, it knows that
-     *  already. What was copied once isn't copied again: it may have been corrected since. */
+     *  already. What was copied once isn't copied again: it may have been corrected since. (They're its own notes then, whatever it runs on:
+     *  nothing says which program they came from) */
     private learns(a: Assistant): void {
         if (!a.folder || a.ownMemory) return;
+        const had = this.home.learned(a.id), to = this.home.memoryOf(a.id);
         for (const { from, dir, about } of this.known(a.folder)) {
-            const to = path.join(this.home.memoryOf(a.id), `from-${slug(from)}`, path.basename(about) || "disk");
-            if (fs.existsSync(to)) continue;
-            const n = copyNotes(dir, to);
-            if (n) this.add(a.id, { at: Date.now(), from: "app", text: "", asked: { what: `Copy the memory of ${from} about ${path.basename(to)}`, detail: `${n} file${n > 1 ? "s" : ""}`, answer: "unasked", here: true } });
+            const name = path.basename(about) || "disk";
+            if (had.includes(`${from}: ${about}`) || had.includes(`${from}: ${name}`) || fs.existsSync(path.join(to, `from-${slug(from)}`, name))) continue;
+            const n = addNotes(dir, to, name).size;
+            this.home.learns(a.id, `${from}: ${about}`);
+            if (n) this.add(a.id, { at: Date.now(), from: "app", text: "", asked: { what: `Copy the memory of ${from} about ${name}`, detail: `${n} file${n > 1 ? "s" : ""}`, answer: "unasked", here: true } });
+        }
+    }
+    /** Until 0.9, those were in a folder that was called after the program. */
+    private settles(id: string): void {
+        const to = this.home.memoryOf(id);
+        for (const { info } of this.o.harnesses) {
+            const was = `from-${slug(info.program)}`, from = path.join(to, was);
+            let all: string[];
+            try { all = fs.readdirSync(from, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { continue; }
+            for (const name of all) {
+                const went = [...addNotes(path.join(from, name), to, name, true)].map(([a, b]): [string, string] => [`${was}/${name}/${a}`, b]);
+                pointTo(to, [...went, [`${was}/${name}/`, ""]]);
+                this.written.moved(id, went);
+                this.home.learns(id, `${info.program}: ${name}`);
+            }
+            sweep(from);
         }
     }
     /** Whoever gets another program begins again from their memory, if the user wants that. Without that they're told what happened. */
@@ -1372,6 +1391,8 @@ export class Agora {
         if (before) return before;
         // (what it could look up about a conversation is of no use in another one)
         if (!goes) fs.rmSync(this.home.beforeOf(id), { force: true });
+        // (and nothing is moved around for somebody who's in the middle of something)
+        if (!goes && !still) try { this.settles(id); } catch { /* the next time, then */ }
         const own = this.home.folderOf(id), run = path.join(this.home.run, id), others = [...this.all.values()].filter((o) => o.id !== id);
         const words = instructions(a, { own, memory: this.home.memoryOf(id), others, guide: path.join(this.extensions.dir, "GUIDE.md"), rooms: this.roomsOf(id).map((room) => ({ room, last: this.log(roomKey(room.id)).last, others: others.filter((o) => room.members.includes(o.id)) })) });
         let s: Session;

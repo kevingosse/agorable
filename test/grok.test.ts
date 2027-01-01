@@ -198,7 +198,7 @@ test("what it has learned about a folder: there's one memory for a repository, b
         await using t = await begin(grok);
         assert.deepEqual(t.a.movesIn(deep).known, { from: "Grok Build", many: 1 });
         const boo = t.hatch({ folder: deep });
-        assert.equal(fs.readFileSync(path.join(t.a.home.memoryOf(boo), "from-grok-build", "Copy", "testing.md"), "utf8"), "They need the network.\n");
+        assert.equal(fs.readFileSync(path.join(t.a.home.memoryOf(boo), "testing.md"), "utf8"), "They need the network.\n");
     } finally { if (was === undefined) delete process.env.GROK_HOME; else process.env.GROK_HOME = was; }
 });
 

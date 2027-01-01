@@ -9,7 +9,8 @@
 //                                    and which servers of the library it has
 //   assistants/<id>/assistant.json   its name, its body, what it runs on
 //                   instructions.md  its role and its personality
-//                   memory/          what it wrote down. How that's organized is its own business
+//                   memory/          what it wrote down. It always has MEMORY.md, and how the rest is organized is its own business
+//                   learned.json     what it has had of what programs knew about a folder before it came there
 //                   talk.jsonl       what you and it said
 //                   mail.json        what others wrote to it, until it has read it
 //   rooms/<id>/room.json             its name, and who's in it
@@ -47,6 +48,7 @@ import { reads } from "../shared/scene.ts";
 import type { Assistant, Chat, HarnessInfo, Out, RoomInfo, Settings } from "../shared/types.ts";
 import { isSlug, note, read, readJson, write, writeJson } from "./files.ts";
 import type { From } from "./handover.ts";
+import { isIndex } from "./memory.ts";
 
 /** Something that somebody wrote to one assistant, in private. */
 export interface Mail { id: string; at: number; from: string; name: string; text: string; files?: string[]; /** It was woken up for that. */ wake?: boolean }
@@ -97,10 +99,13 @@ export class Home {
     /** What its memory is about, going by what its files are called and by the one that lists them, if there's one. */
     notes(id: string): string {
         try {
-            const dir = this.memoryOf(id), all = fs.readdirSync(dir).slice(0, 200), list = all.find((f) => /^(memory|readme|index)\.md$/i.test(f));
+            const dir = this.memoryOf(id), all = fs.readdirSync(dir).slice(0, 200), list = all.find(isIndex) ?? all.find((f) => /^(readme|index)\.md$/i.test(f));
             return `${all.map((f) => f.replace(/\.\w+$/, "").replace(/[-_]/g, " ")).join("\n")}\n${list ? fs.readFileSync(path.join(dir, list), "utf8").slice(0, 4000) : ""}`;
         } catch { return ""; }
     }
+    /** What it has had of what programs knew about a folder: that's copied into its memory once, and it's its own from then on. */
+    learned(id: string): unknown[] { const had = readJson<unknown>(path.join(this.folderOf(id), "learned.json")); return Array.isArray(had) ? had : []; }
+    learns(id: string, what: string): void { const had = this.learned(id); if (!had.includes(what)) writeJson(path.join(this.folderOf(id), "learned.json"), [...had, what]); }
     talkOf(id: string): string { return path.join(this.folderOf(id), "talk.jsonl"); }
     roomOf(id: string): string { return path.join(this.root, "rooms", id); }
     chatOf(id: string): string { return path.join(this.root, "chats", id); }

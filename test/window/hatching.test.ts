@@ -59,7 +59,7 @@ test("a chat offers to stay, what it would keep is corrected, and somebody hatch
         assert.deepEqual([kept.job, kept.role, kept.personality, kept.species], [DRAFT.job, DRAFT.role, "Kind and patient. Asks how it went.", "boo"]);
         assert.deepEqual([kept.model, kept.effort, kept.permissions], ["claude-opus-7", "low", null]);
         await chips(page, "Opus 7", "Low", "Auto", ".card");
-        assert.match(fs.readFileSync(path.join(dir, "memory", "from-the-chat.md"), "utf8"), /:\n\n- Ana is allergic to nuts and to eggs\.\n- There are four of you\.\n- Fish on Fridays\.\n$/);
+        assert.match(fs.readFileSync(path.join(dir, "memory", "MEMORY.md"), "utf8"), /:\n\n- Ana is allergic to nuts and to eggs\.\n- There are four of you\.\n- Fish on Fridays\.\n$/);
         // The chat stays as it was, and says who came out of it.
         await page.click(".row.chat");
         await page.waitForSelector(".note >> text=Boo hatched from this chat");

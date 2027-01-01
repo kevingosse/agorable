@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { PICTURE } from "../shared/pictures.ts";
 import type { Leaf, LeafText } from "../shared/types.ts";
-import { readJson, writeJson } from "./files.ts";
+import { readJson, slug, writeJson } from "./files.ts";
 
 const MANY = 1000, LONG = 400_000, DEEP = 12, AT_ONCE = 4_000_000;
 
@@ -22,7 +22,11 @@ type Looked = Record<string, Record<string, Seen>>;
 const mark = (l: string): string => createHash("sha1").update(l.trim()).digest("base64").slice(0, 5);
 const marks = (text: string): string => text.split("\n").filter((l) => l.trim()).map(mark).join("");
 
-/** All that's in a folder, by name. A link isn't followed: it could lead anywhere. */
+/** The file that somebody always has when they wake up: what they need every time, and what's in the others. */
+export const INDEX = "MEMORY.md";
+export const isIndex = (name: string): boolean => name.toLowerCase() === INDEX.toLowerCase();
+
+/** All that's in a folder, by name, and that file first. A link isn't followed: it could lead anywhere. */
 export function filesIn(root: string): { path: string; at: number; size: number }[] {
     const all: { path: string; at: number; size: number }[] = [];
     const into = (dir: string, deep: number): void => {
@@ -37,13 +41,45 @@ export function filesIn(root: string): { path: string; at: number; size: number 
         }
     };
     into("", 0);
-    return all.sort((a, b) => a.path.localeCompare(b.path));
+    return all.sort((a, b) => Number(isIndex(b.path)) - Number(isIndex(a.path)) || a.path.localeCompare(b.path));
 }
-/** Copies what a program has learned about a folder: only what's text, and with the days when it was written. */
-export function copyNotes(from: string, to: string): number {
-    const all = filesIn(from).filter((f) => /\.(md|txt)$/i.test(f.path) && f.size <= LONG);
-    for (const f of all) { const file = path.join(to, f.path); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.copyFileSync(path.join(from, f.path), file); fs.utimesSync(file, f.at / 1000, f.at / 1000); }
-    return all.length;
+/** What was learned somewhere else goes right among the notes that are there: only what's text, and with the days when it was written. What's
+ *  there already stays as it is, and another one that's called the same says what it's about in its name. But there's one list of them all.
+ *  moves: all of it goes there, and nothing stays behind. What comes back is where each one is then. */
+export function addNotes(from: string, to: string, about: string, moves = false): Map<string, string> {
+    const went = new Map<string, string>(), all = filesIn(from).filter((f) => moves || (/\.(md|txt)$/i.test(f.path) && f.size <= LONG)), index = all.find((f) => isIndex(f.path));
+    const same = (a: string, b: string): boolean => { try { return fs.readFileSync(a).equals(fs.readFileSync(b)); } catch { return false; } };
+    const dated = (file: string, at: number): void => fs.utimesSync(file, at / 1000, at / 1000);
+    for (const f of all) if (f !== index) try {
+        const source = path.join(from, f.path), { dir, name, ext } = path.posix.parse(f.path);
+        let at = f.path;
+        for (let n = 1; fs.existsSync(path.join(to, at)) && !same(source, path.join(to, at)); n++) at = path.posix.join(dir, `${name}-${slug(about)}${n > 1 ? `-${n}` : ""}${ext}`);
+        const file = path.join(to, at);
+        if (!fs.existsSync(file)) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.copyFileSync(source, file); dated(file, f.at); }
+        if (moves) fs.rmSync(source);
+        went.set(f.path, at);
+    } catch { /* one that can't be read, or has no place there, stays where it is */ }
+    if (index) try {
+        const source = path.join(from, index.path), at = filesIn(to).find((f) => isIndex(f.path))?.path ?? INDEX, file = path.join(to, at), was = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+        // (what it lists may be called something else by now)
+        const text = [...went].reduce((t, [a, b]) => (a === b ? t : t.replaceAll(`(${a})`, `(${b})`)), fs.readFileSync(source, "utf8"));
+        if (!was.trim()) { fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(file, text); dated(file, index.at); } else if (!was.includes(text.trim())) fs.writeFileSync(file, `${was.trimEnd()}\n\n# ${about}\n\n${text.trim()}\n`);
+        if (moves) fs.rmSync(source);
+        went.set(index.path, at);
+    } catch { /* as above */ }
+    return went;
+}
+/** What's said in there about files that are somewhere else now. That's no news, and so it keeps its days. */
+export function pointTo(dir: string, went: [string, string][]): void {
+    for (const f of filesIn(dir)) if (/\.(md|txt)$/i.test(f.path) && f.size <= LONG) try {
+        const file = path.join(dir, f.path), was = fs.readFileSync(file, "utf8"), is = went.reduce((t, [a, b]) => t.replaceAll(a, b).replaceAll(a.replaceAll("/", "\\"), b.replaceAll("/", "\\")), was);
+        if (is !== was) { fs.writeFileSync(file, is); fs.utimesSync(file, f.at / 1000, f.at / 1000); }
+    } catch { /* then it says where that was */ }
+}
+/** A folder goes when there's nothing in it, and so do those in it. */
+export function sweep(dir: string): void {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) if (d.isDirectory()) sweep(path.join(dir, d.name));
+    try { fs.rmdirSync(dir); } catch { /* something is in there, that nobody looks at here */ }
 }
 
 export class Memory {
@@ -93,6 +129,8 @@ export class Memory {
         if (was?.at !== f.at) this.keep(id, { ...this.seen[id], [at]: { at: f.at, lines: t && !t.more ? marks(t.text) : null } });
         return { file, at: f.at, text: t?.text ?? null, more: !!t?.more, picture: PICTURE.test(at), fresh };
     }
+    /** Those are somewhere else now. The user has seen as much of them as before. */
+    moved(id: string, went: [string, string][]): void { const was = this.seen[id]; if (was) this.keep(id, { ...was, ...Object.fromEntries(went.flatMap(([from, to]) => (was[from] ? [[to, was[from]]] : []))) }); }
     /** For one that's gone: another one could get its name some day. */
     forget(id: string): void { if (this.seen[id]) { const { [id]: _, ...rest } = this.seen; writeJson(this.file, (this.looked = rest)); } }
     private keep(id: string, what: Record<string, Seen>): void {

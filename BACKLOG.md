@@ -47,6 +47,8 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] Its model, how hard that one thinks and how much it asks are always there, by their names, for assistants and for chats, asleep or awake: asked from the program itself, also when nobody has chosen anything. Another one counts at once, and it goes on where it was
 - [x] How full its context is, and where it's summed up: a ring next to the box, and an assistant who's asked can say it. (Antigravity only says how much is used, and not how much fits)
 - [x] Its memory can be looked into: its files, and what's new in them since the last time. When something's wrong in there, it's told, and does the correcting
+- [x] One file of its memory is always there for it, `MEMORY.md`: what it needs every time, and what's in the others. How those are organized is its own business, and what isn't mentioned in there is listed for it
+- [x] What isn't a note, such as scripts, tries and whole projects, has its place in its own folder, next to its memory: it stays, and it isn't listed
 
 ### 4. The `agorable` command
 
@@ -78,7 +80,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 - [x] An installer for Windows, and a package for macOS and Linux (only the first was made so far: the others are made on those). Tried on a Windows with nothing else on it, by somebody who isn't its administrator: installing, a new version over the old one while somebody is at work, starting with the computer, and taking it away. That leaves the user's own files, and nothing else
 - [x] An assistant that already has a folder, with instructions of its own, can be brought in
-- [x] What Claude Code has learned by itself about a folder is copied into the memory of whoever begins to work there
+- [x] What Claude Code has learned by itself about a folder is copied into the memory of whoever begins to work there, right among its own notes: they're as good on any other program
 - [x] Two of them side by side, each with its own folder, name and icon
 - [x] A day with many messages, rooms and assistants: nothing lost, and the window stays quick
 

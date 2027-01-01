@@ -12,6 +12,7 @@ import { counted, mark, pictures } from "../shared/pictures.ts";
 import { which } from "../shared/times.ts";
 import type { Assistant, Line, RoomInfo, Time } from "../shared/types.ts";
 import type { Up } from "./home.ts";
+import { filesIn, isIndex } from "./memory.ts";
 
 // ---------- a message ----------
 
@@ -63,25 +64,25 @@ export const HANDS = `# Your tools
 
 You do things yourself, with your tools: you read, write and change files, look for things in them, and run commands. When the user wants something done, do it. Don't explain how they could do it. Copy a path exactly as you got it. If something goes wrong, read what it says and try another way. If that doesn't work either, say what's in the way. Never say that something is done before you've seen that it is.`;
 
-const SMALL = 12_000;   // characters of memory that are given at once
+/** How much of a memory is given at once, in letters: all of it, when it's that small, and otherwise the file that lists the others. */
+const SMALL = 12_000, LISTS = 25_000;
 
-/** What it wrote down, when there's little enough of it. If not, only what there is. */
+/** What it wrote down. It always has the file that lists the others, and all of them when there's little enough. */
 function memory(dir: string): string {
-    const files: { name: string; size: number; at: Date }[] = [];
-    const walk = (at: string): void => {
-        for (const d of fs.readdirSync(at, { withFileTypes: true })) {
-            const file = path.join(at, d.name);
-            if (d.isDirectory()) walk(file); else if (d.isFile()) { const s = fs.statSync(file); files.push({ name: path.relative(dir, file).replaceAll("\\", "/"), size: s.size, at: s.mtime }); }
-        }
-    };
-    try { walk(dir); } catch { return "There's nothing in it yet."; }
+    const files = filesIn(dir);
     if (!files.length) return "There's nothing in it yet.";
-    files.sort((a, b) => a.name.localeCompare(b.name));
-    if (files.reduce((n, f) => n + f.size, 0) <= SMALL && files.every((f) => /\.(md|txt|json|ya?ml|csv)$/i.test(f.name))) {
-        return `This is all that's in it:\n\n${files.map((f) => `<file name="${f.name}">\n${fs.readFileSync(path.join(dir, f.name), "utf8").trim()}\n</file>`).join("\n\n")}`;
-    }
-    const shown = files.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 80);
-    return `These files are in it, the last written first. Read what you need before you answer from it:\n${shown.map((f) => `- ${f.name} (${f.size < 1024 ? `${f.size} bytes` : `${Math.round(f.size / 1024)} KB`}, ${f.at.toISOString().slice(0, 10)})`).join("\n")}${files.length > shown.length ? `\n- and ${files.length - shown.length} older ones` : ""}`;
+    const text = (name: string): string => fs.readFileSync(path.join(dir, name), "utf8").trim(), given = (name: string, text: string): string => `<file name="${name}">\n${text}\n</file>`;
+    if (files.reduce((n, f) => n + f.size, 0) <= SMALL && files.every((f) => /\.(md|txt|json|ya?ml|csv)$/i.test(f.path))) return `This is all that's in it:\n\n${files.map((f) => given(f.path, text(f.path))).join("\n\n")}`;
+    const index = files.find((f) => isIndex(f.path))?.path, whole = index ? text(index) : "", lists = whole.length > LISTS ? whole.slice(0, whole.lastIndexOf("\n", LISTS) + 1 || LISTS) : whole;
+    const says = (what: string, before = /[\p{L}\p{N}_-]/u): boolean => { for (let i = lists.indexOf(what); i >= 0; i = lists.indexOf(what, i + 1)) if (!before.test(lists[i - 1] ?? "") && !/[\p{L}\p{N}_-]/u.test(lists[i + what.length] ?? "")) return true; return false; };
+    // (by where it is, by its name alone, or by a folder that it's in)
+    const isListed = (at: string): boolean => { const way = at.split("/"), name = way.at(-1)!; return says(at) || says(encodeURI(at)) || says(name, /[\p{L}\p{N}_/-]/u) || [at, name].some((n) => says(`[[${n.replace(/\.\w+$/, "")}`)) || way.slice(1).some((_, i) => says(`${way.slice(0, i + 1).join("/")}/`)); };
+    const others = files.filter((f) => f.path !== index && !isListed(f.path)).sort((a, b) => b.at - a.at), shown = others.slice(0, 80);
+    return [
+        index ? given(index, lists.trim()) : "",
+        lists === whole ? "" : `That's only the beginning of ${index}: it's too long for you to have all of it. Make it shorter.`,
+        others.length ? `${index ? `${index} doesn't mention these, the last written first` : "It has no MEMORY.md yet. These files are in it, the last written first. Read what you need before you answer from it"}:\n${shown.map((f) => `- ${f.path} (${f.size < 1024 ? `${f.size} bytes` : `${Math.round(f.size / 1024)} KB`}, ${new Date(f.at).toISOString().slice(0, 10)})`).join("\n")}${others.length > shown.length ? `\n- and ${others.length - shown.length} older ones` : ""}` : "",
+    ].filter(Boolean).join("\n\n");
 }
 
 export interface Around {
@@ -153,9 +154,13 @@ Agorable can also be given more: pages of its own for the user, something to see
 You work in ${a.folder}, a folder of the user's. That's the one they mean when they say "your folder", or name a file without saying where it is. The one that you have in Agorable is another: it's yours, and they seldom look there.` : "",
         a.ownMemory ? `# Your memory
 
-You only remember what you write down. You have a way of your own to do that, with instructions for it: go on with those. Agorable keeps no memory for you. If you need a place for something else, you have a folder in Agorable: ${around.own}` : `# Your memory
+You only remember what you write down. You have a way of your own to do that, with instructions for it: go on with those. Agorable keeps no memory for you. If you need a place for something else, such as scripts, tries or whole projects, you have a folder in Agorable, and what's in there stays: ${around.own}` : `# Your memory
 
-You only remember what you write down. Your own folder${a.folder ? " in Agorable" : ""} is ${around.own}, and your memory is ${around.memory}: plain files, organized however you like. Write there what you'll need another day, when you learn it: what the user likes, what was decided and why, where things are. Keep it short and current, and correct what's no longer true. You don't need to ask before writing there. Don't use any other memory you may have.
+You only remember what you write down. Your own folder${a.folder ? " in Agorable" : ""} is ${around.own}, and all that's in there stays. Your memory is one folder in it, ${around.memory}: plain files, and only notes. Write there what you'll need another day, when you learn it: what the user likes, what was decided and why, where things are. Keep it short and current, and correct what's no longer true. You don't need to ask before writing there. Don't use any other memory you may have.
+
+Whatever else you want to keep, such as scripts, tries or whole projects, goes in other folders, next to your memory. You don't need to ask there either. Nobody tells you what's in those when you wake up, so note what's worth finding again.
+
+MEMORY.md is the one note that you always have when you wake up. Keep in it what you need every time, and a line for each other file that says what's in there, so that you know when to read it. How you organize those is up to you.
 
 ${memory(around.memory)}`,
         a.always ? "" : `# Sleep
