@@ -341,6 +341,7 @@ test("nothing that's pasted gets further than it should, or takes long", () => {
     // (a name like any other)
     for (const text of ["[__proto__]\nfree = true", "__proto__.free = true", "[constructor.prototype]\nfree = true", "a = { __proto__ = { free = true } }", '{"__proto__": {"free": true}}', '{"mcpServers": {"__proto__": {"url": "https://x.example/mcp"}}}']) try { serversIn(text); } catch { /* there's none in there */ }
     assert.equal(({} as { free?: unknown }).free, undefined);
+    assert.equal(filled("https://x.example/${toString}?key=${key}", { key: "s3cret" }), "https://x.example/${toString}?key=s3cret");
     const from = performance.now(), many = (s: string): string => s.repeat(Math.floor(190_000 / s.length)), all = (v: string): string => json({ command: "npx", args: ["some-mcp", v], env: { X: v, API_KEY: v } });
     for (const text of ["<", "my ", "/*", "'\"\\", '"\\', `,${" ".repeat(40_000)}`, "{", "[", "[a.", "a<", "`", "```\n", "$(", "${", "\\\n", "x=", "-e ", "a:b;", "\u201C", "- "].flatMap((s) => [many(s), all(many(s).slice(0, 60_000)), `npx some-mcp ${many(s)}`])) try { serversIn(text); } catch { /* most of it says nothing */ }
     assert.ok(performance.now() - from < 8000, `it took ${Math.round(performance.now() - from)} ms`);

@@ -20,12 +20,12 @@ import { pathToFileURL } from "node:url";
 type Json = Record<string, any>;
 interface Signs { /** For how many seconds it's good. */ lasts?: number; /** false: it only knows the app "mine". */ register?: false; /** It doesn't give another one for that. */ refuses?: boolean; /** What the user says there. */ says?: "no"; /** Who it says it is, when it's somebody else. */ iss?: string;
     /** It has too much to do for that: to let an app make itself known, or to give what it's asked for. */ busy?: "register" | "token"; /** It's from before 2025-06-18, and names that one. */ older?: string; /** Where it says that more is to be read, there's nothing. */ lost?: boolean;
-    /** What it has given is good for nothing. */ empty?: boolean; /** How long it takes to give another one, in ms. */ slow?: number; /** It gives nothing to get another one with. */ once?: boolean; /** Giving another one ends what it gave before. */ turns?: boolean; /** It doesn't say where it is that one signs in. */ silent?: boolean;
+    /** What it has given is good for nothing. */ empty?: boolean; /** How long it takes to give another one, in ms. */ slow?: number; /** It gives nothing to get another one with. */ once?: boolean; /** Giving another one ends what it gave before. */ turns?: boolean; /** It doesn't say where it is that one signs in. */ silent?: boolean; /** How long it takes to say that, in ms. */ thinks?: number;
     /** It doesn't say how an app has to say which one it is, and only takes it like that. */ way?: "basic" | "post"; /** It doesn't say what it's called itself. */ nameless?: boolean; /** Who does that for it, when it's another one. */ by?: string; /** echo wants that too. */ more?: string }
 /** newer: as in what "newer" says above. sse: it answers as it comes, and when that's "first", it begins before it has anything to say, and stops in the middle of a line. session: it
  *  wants to hear again which one that is. key: what it wants to be shown, or to find in its address. signs: the user signs in there. */
 export interface Is { newer?: boolean; sse?: boolean | "first"; session?: boolean; key?: string; signs?: Signs; /** How often echo and slow were used. */ count?: number; /** How many more tools it has, that take long to read. */ more?: number; /** How long it takes for anything, in ms. */ waits?: number;
-    /** It wants the key as it is, without a word in front. */ bare?: boolean; /** How long a no takes, in ms. */ late?: number; /** What it says whenever it's asked to do something: a status, or all of it as it goes over the line. */ odd?: { status: number; body?: string; headers?: Record<string, string> } | string }
+    /** It wants the key as it is, without a word in front. */ bare?: boolean; /** How long a no takes, in ms. */ late?: number; /** What it says whenever it's asked to do something (or for what's in on): a status, or all of it as it goes over the line. */ odd?: { status: number; body?: string; headers?: Record<string, string>; on?: string } | string; /** One more of its tools. */ named?: string }
 /** What it was asked. */
 export interface Asked { method?: string; /** What was in the address besides. */ q?: string; headers: http.IncomingHttpHeaders; params?: Json; isIn?: boolean; register?: Json; token?: Json; over?: string }
 
@@ -39,7 +39,7 @@ async function answers({ id, method, params = {} }: Json, is: Is): Promise<Json>
     if (is.newer && params._meta?.[VERSION] !== "2026-07-28") return no(-32602, "It doesn't say which version it speaks");
     if (method === "initialize") return result({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "pretending", version: "1" } });
     // (on two pages)
-    if (method === "tools/list") return result(params.cursor ? { tools: TOOLS.slice(2) } : { tools: [...TOOLS.slice(0, 2), ...Array.from({ length: is.more ?? 0 }, (_, i) => ({ ...tool(`more_${i}`, "text"), description: "It does one more thing. ".repeat(40) }))], nextCursor: "more" });
+    if (method === "tools/list") return result(params.cursor ? { tools: TOOLS.slice(2) } : { tools: [...TOOLS.slice(0, 2), ...(is.named ? [tool(is.named)] : []), ...Array.from({ length: is.more ?? 0 }, (_, i) => ({ ...tool(`more_${i}`, "text"), description: "It does one more thing. ".repeat(40) }))], nextCursor: "more" });
     if (method !== "tools/call") return result({});
     const { name, arguments: a = {} } = params;
     if (name === "echo" || name === "slow") { is.count = (is.count ?? 0) + 1; await wait(Number(a.ms) || 0); return says(`Echo: ${a.text}`); }
@@ -56,6 +56,7 @@ export async function serves(is: Is = {}, port = 0) {
         if (["/moved", "/for-now", "/moved-too"].includes(pathname)) { res.writeHead(pathname === "/moved" ? 308 : pathname === "/for-now" ? 307 : 301, { location: `/mcp${new URL(req.url!, at).search}` }); res.end(); return; }
         if (signs) {
             const form = Object.fromEntries(new URLSearchParams(text));
+            if (pathname.startsWith("/.well-known/") && signs.thinks) await wait(signs.thinks);
             if (pathname.startsWith("/.well-known/") && signs.silent) return json(404);
             if (pathname === "/.well-known/oauth-protected-resource/mcp" && !signs.older) return json(200, { ...(signs.nameless ? {} : { resource: `${at}/mcp` }), authorization_servers: [signs.by ?? at], scopes_supported: ["read"] });
             if (pathname === "/.well-known/oauth-authorization-server") return json(200, { issuer: signs.older ?? at, authorization_endpoint: `${at}/authorize`, token_endpoint: `${at}/token`, ...(signs.register === false ? {} : { registration_endpoint: `${at}/register` }), code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: signs.way ? undefined : ["none", "client_secret_post"], authorization_response_iss_parameter_supported: true });
@@ -102,7 +103,7 @@ export async function serves(is: Is = {}, port = 0) {
         if (is.newer && m.method !== "initialize" && (headers["mcp-protocol-version"] !== "2026-07-28" || headers["mcp-method"] !== m.method)) return json(400, { jsonrpc: "2.0", id: null, error: { code: -32020, message: "Header mismatch" } });
         if (is.session && m.method !== "initialize" && !sessions.has(headers["mcp-session-id"])) return json(404, { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Session not found" } });
         if (m.id === undefined) return json(202);
-        if (is.odd && m.method === "tools/call") { if (typeof is.odd === "string") res.socket!.end(is.odd); else res.writeHead(is.odd.status, is.odd.headers ?? {}).end(is.odd.body); return; }
+        if (is.odd && m.method === (typeof is.odd === "object" && is.odd.on || "tools/call")) { if (typeof is.odd === "string") res.socket!.end(is.odd); else res.writeHead(is.odd.status, is.odd.headers ?? {}).end(is.odd.body); return; }
         const r = await answers(m, is), session: Record<string, string> = is.session && m.method === "initialize" ? { "mcp-session-id": randomUUID() } : {};
         if (session["mcp-session-id"]) sessions.add(session["mcp-session-id"]);
         if (!is.sse || r.error) return json(r.error && is.newer ? 404 : 200, r, session);

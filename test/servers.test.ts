@@ -88,6 +88,13 @@ test("what each kind of server has, whenever it was made", async () => {
         // (a list of a hundred tools is long, with all that's said about them)
         all[0]!.is.more = 150;
         assert.equal((await l.tries("s0")).tools!.length, 154);
+        // (but there's an end to that, and to what any of them is called. Nobody could read more, and it would all have to be kept)
+        Object.assign(all[0]!.is, { more: 1200, named: "x".repeat(400) });
+        assert.deepEqual([(await l.tries("s0")).tools!.length, l.is("s0").tools![2]!.length], [1000, 128]);
+        all[0]!.is.more = all[1]!.is.more = 24_000;
+        for (const id of ["s0", "s1"]) assert.deepEqual((await l.tries(id)).wrong, { why: "It has more to say than anybody could read." }, id);
+        all[0]!.is.odd = { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: 1, message: "Not today. ".repeat(50_000) } }), on: "tools/list" };
+        assert.deepEqual([(await l.tries("s0")).wrong!.why.length, l.is("s0").wrong!.why.slice(0, 12)], [400, "Not today. N"]);
         l.has("gone", { at: "http://127.0.0.1:9/mcp" });
         assert.deepEqual((await l.tries("gone")).wrong, { why: "Nothing answers at 127.0.0.1:9." });
     } finally { for (const x of all) await x.close(); }
@@ -188,11 +195,13 @@ test("a key that's in its address, or in its command, is put there when it's nee
 });
 
 test("what starts one is looked for where nobody has put anything", async () => {
-    const l = library(), bin = folder(), work = folder(), PATH = process.env.PATH, starts = (id: string): any => l.s.starts(id, { cwd: work, env: {} });
+    const l = library(), bin = folder(), work = folder(), { PATH, NoDefaultCurrentDirectoryInExePath: IN } = process.env, starts = (id: string): any => l.s.starts(id, { cwd: work, env: {} });
     const ALL = ["npx", "npm", "python", "node-too", "uvx", "uv", "pnpm", "bunx", "pipx", "bash", "op", "some-mcp"];
     for (const name of ALL) fs.writeFileSync(path.join(bin, process.platform === "win32" ? `${name}.exe` : name), "");
     try {
         process.env.PATH = [bin, PATH].join(path.delimiter);
+        // (Claude Code sets that for all that it starts, these tests too)
+        delete process.env.NoDefaultCurrentDirectoryInExePath;
         for (const [id, runs] of Object.entries({ npx: "npx -y some-mcp", npm: "npm exec -- some-mcp", run: "npm run mine", python: "python -m some_mcp", script: "python C:/some/mcp.py", other: "node-too npx" })) l.has(id, { runs });
         const { args, cwd } = starts("npx"), nowhere = args[1];
         assert.deepEqual([args, cwd, fs.readdirSync(nowhere)], [["--prefix", nowhere, "-y", "some-mcp"], work, []]);
@@ -215,7 +224,7 @@ test("what starts one is looked for where nobody has put anything", async () => 
         fs.mkdirSync(path.join(nowhere, "node_modules"));
         const next = starts("npx").args[1];
         assert.deepEqual([next === nowhere, fs.readdirSync(next), fs.readdirSync(nowhere), starts("npx").args[1]], [false, [], ["node_modules"], next]);
-    } finally { process.env.PATH = PATH; }
+    } finally { process.env.PATH = PATH; if (IN) process.env.NoDefaultCurrentDirectoryInExePath = IN; }
     // (it's tried in a folder of its own, and that's gone then)
     l.has("here", { runs: joined([process.execPath, script(`import fs from "node:fs"; fs.writeFileSync("mine.txt", ""); console.error("Error: " + process.cwd()); process.exit(1);`)]) });
     const why = (await l.tries("here")).wrong!.why, at = why.split("Error: ")[1]!;
@@ -518,6 +527,16 @@ test("nobody is signed out while what they have is good", async () => {
         await pause(150);
         await l.s.signIn("once");
         assert.deepEqual([await hi("once"), await before, l.is("once").signed, l.is("once").wrong], ["Echo: Hi", "Echo: before", true, null]);
+        // (or while it's only found out that they have to)
+        once.out();
+        Object.assign(once.is, { late: 0, signs: { once: true, thinks: 300 } });
+        const again = l.s.signIn("once");
+        await pause(450);
+        const late = hi("once");
+        await again;
+        once.is.signs!.thinks = 0;
+        assert.match(await late, /^once: Nobody's signed in there/);
+        assert.deepEqual([await hi("once"), l.is("once").signed], ["Echo: Hi", true]);
         // (and when there's nothing else to show, they have to)
         once.out();
         assert.match(await hi("once"), /^once: Nobody's signed in there/);

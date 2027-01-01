@@ -127,6 +127,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
   - What's at an address is asked by Agorable, so no assistant can get at its key. One that's started here has its key in its environment: another program of the user's could find it there
   - A service that only lets in apps that it knows wants the user to make one there by hand. That could be spared them for some, with a small file about Agorable on a website
   - One that only speaks the way from before 2025 (SSE) has to have a newer address
+  - One that's started with pnpm, pipx, `uv run` and the like is started in an empty folder: they read in the one that they're in how they have to work, and whoever can write there would have a say in it. So it has to be told where somebody works. With npx or uvx, it's started there
 - [x] Any other program that speaks the Agent Client Protocol: an extension says what starts it and how it's made to ask, and nothing has to be written for it. Tried with a real one, GitHub Copilot CLI over that protocol, on a small model of this computer: assistants, a chat, a room, its questions at each of the four levels, stopping it, going on where it was, tasks. With Gemini CLI, only what it says while nobody's signed in. Goose, Kimi Code and the others are only known from their documentation
   - They have no terminal to look at, except to sign in. What comes while one of them works waits until it's done
   - They go on while Agorable is updated or restarted, and when it crashes, as those in a terminal do
@@ -160,7 +161,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 
 ### 13. Made sure of, before anybody relies on it
 
-Three reviews went over all of it: what a program or an assistant could do without being asked, what could get lost, and the window.
+Three reviews went over all of it: what a program or an assistant could do without being asked, what could get lost, and the window. Two more went over the servers with tools.
 
 - [x] What's written is read, and only once: also when the computer goes off, when a program ends by itself or doesn't start, when nobody's signed in, when the disk is full, or when Agorable is closed at that very moment
 - [x] What the user writes to somebody at work reaches them between two things that they do, also when a rule has said no to one of those: no program tells with a hook that such a call is over. What does tell it was found with the real Claude Code, and when nothing does, that's waited for no longer than half a minute
@@ -172,7 +173,11 @@ Three reviews went over all of it: what a program or an assistant could do witho
 - [x] A question begins with what a yes gives away, and long texts come last. A yes to an extension is a yes to what was shown. Nobody can be called like somebody else, or "You"
 - [x] No message can hold up the window, whatever it's made of
 - [x] What nobody expected to go wrong in Agorable itself stops nobody who's at work, and doesn't keep it from being closed: it's said once, and written down
-- [x] What's started is what's meant: Windows' own programs from its own folder, whatever somebody has put under their name in the one where an assistant works
+- [x] What's started is what's meant: Windows' own programs from its own folder, whatever somebody has put under their name in the one where an assistant works. The same goes for a server with tools, and its key only goes to that one
+- [x] Nothing is started in a folder of the user's before they've said that it can be trusted, whatever program it is: what's in there may start something by itself
+- [x] A server with tools gets no further than it should. It can't send a program on to another one, what it says is wrong comes without the key in it, and however much it says, nothing stands still. What it was asked to do isn't done twice, not even when Agorable crashes in the middle of it
+- [x] What's pasted from the website of a server only says what to start or to ask, in any of the ways that they write it. A key in there is seen wherever it is, and locked up
+- [x] A question hides nothing: what somebody wants to change is there in full, whatever they call it, and so is what nobody could see, or what would turn the letters around
 - [x] A question takes no answer before anybody could have read it: not from the click that answered the one before, nor before a long one was read to its end
 - [x] What's typed stays where it's typed, whoever wakes up or asks something meanwhile. What's half typed is still there once the window has been closed. What an extension or a program puts in a box says so, and isn't sent by whoever was just typing
 - [x] A page of an extension reaches the sites that were agreed to, and nothing else
