@@ -9,8 +9,8 @@ import { Body, still } from "./bodies.ts";
 import type { Doing, Who } from "./bodies.ts";
 import { arrows, h, icon } from "./dom.ts";
 import type { Icon } from "./dom.ts";
-import { face, owl } from "./look.ts";
-import { awake, people } from "./state.ts";
+import { face, owl, stamp } from "./look.ts";
+import { awake, people, rooms } from "./state.ts";
 import type { Permissions, Settings } from "../shared/types.ts";
 
 /** A piece of a page that follows what's set. starts: where one goes on in there. */
@@ -182,17 +182,20 @@ export function stands(perch: Settings["perch"]): Drawn {
         return { rests: () => { b.is(perch === "up" ? "working" : "idle"); }, ...(perch === "up" ? { beats: [[0, () => b.is("working")], [1700, () => { b.is("idle"); b.talk(1); }], [2700, () => b.play("wave")]], lasts: 4600 } as const : { beats: [[0, () => {}]], lasts: 4000 }) } as Play;
     };
 }
-/** Of three who are at work, who's heard when they say something. */
+/** Somebody on their own, and others in a room: which of them is heard. */
 export function tells(what: Settings["tell"]): Drawn {
     return (s) => {
         screen(s);
-        const all = cast(), many = { mine: 1, all: 3, nothing: 0 }[what], bodies = all.map((w, i) => s.body(w, 30 + i * 42, GROUND, 1, "working"));
-        const notes = all.slice(0, many).map((w, i) => s.add(note(face(w, 15), 82 - i * 32)));
-        if (!many) s.add(h("i.s-hush", icon("bell", 22)));
-        const quiet = (): void => { for (const n of notes) on(n, "gone"); };
+        const all = cast(), own = [...rooms.values()][0], look = [own?.scene ?? "quay", own?.color ?? "#4E73D2"] as const;
+        s.add(h("i.s-room", stamp(...look, 84)));
+        const alone = s.body(all[0], 26, GROUND, 1), there = [all[1], all[2]].map((w, i) => s.body(w, 72 + i * 37, GROUND - 4, 1));
+        const notes = what === "nothing" ? [] : [face(all[0], 15), ...(what === "all" ? [stamp(...look, 15)] : [])].map((from, i) => s.add(note(from, 82 - i * 32)));
+        if (!notes.length) s.add(h("i.s-hush", icon("bell", 22)));
+        const comes = (i: number, is = true): void => { if (notes[i]) on(notes[i], "gone", !is); };
+        there[1]!.acting.face(-1, 0);
         return {
-            rests: () => { for (const n of notes) on(n, "gone", false); },
-            beats: [[0, quiet], ...bodies.map((b, i): [number, () => void] => [500 + i * 700, () => { b.talk(0.8); if (notes[i]) on(notes[i], "gone", false); }])], lasts: 4600,
+            rests: () => { comes(0); comes(1); },
+            beats: [[0, () => { comes(0, false); comes(1, false); }], [400, () => alone.talk(1)], [1000, () => comes(0)], [1700, () => there[0]!.talk(0.8)], [2300, () => there[1]!.talk(0.8)], [2700, () => comes(1)]], lasts: 5000,
         };
     };
 }

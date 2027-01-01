@@ -87,7 +87,7 @@ const notifications = (): Part[] => {
     const update = (): void => { how.hidden = settings.tell === "nothing"; by.update(); heard.update(); };
     update();
     return [
-        pictured<Settings["tell"]>("Notifications", [{ is: "mine", name: "For me", scene: tells("mine") }, { is: "all", name: "All", scene: tells("all") }, { is: "nothing", name: "None", scene: tells("nothing") }], () => settings.tell, (tell) => ask.set({ tell })),
+        pictured<Settings["tell"]>("Notifications", [{ is: "mine", name: "Conversations", scene: tells("mine") }, { is: "all", name: "Rooms too", scene: tells("all") }, { is: "nothing", name: "None", scene: tells("nothing") }], () => settings.tell, (tell) => ask.set({ tell })),
         { el: how, update, dispose: by.dispose },
     ];
 };
