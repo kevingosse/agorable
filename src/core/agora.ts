@@ -875,8 +875,23 @@ export class Agora {
         if (!s || !k) return;
         const now = this.runs(k, s), is = this.comesTo(k), asks = this.asks(k);
         if (s.on !== k.harness || s.chosen.model !== k.model || s.chosen.effort !== k.effort || s.chosen.permissions !== asks
-            || picked.model !== undefined && now.model?.id !== is.model?.id || picked.effort !== undefined && now.effort !== is.effort || picked.permissions !== undefined && now.permissions !== asks) s.renew();
+            || picked.model !== undefined && now.model?.id !== is.model?.id || picked.effort !== undefined && now.effort !== is.effort || picked.permissions !== undefined && now.permissions !== asks) {
+            if (picked.model === undefined && picked.harness === undefined) this.staysOn(s);
+            s.renew();
+        }
         else if (s.servers !== served(this.serversOf(id))) { clearTimeout(this.soon.get(id)); this.soon.set(id, setTimeout(() => this.serves(id), pace.soon).unref()); }
+    }
+    /** Whoever has nothing chosen was started with what its program is set up for, and that may be another model by now. It's in the middle of
+     *  something, so it stays on the one that it has, and that the user sees, until they pick another one. (A chat always has one) */
+    private staysOn(s: Session): void {
+        const a = this.all.get(s.who.id), its = s.told.model;
+        if (!a || !its || s.on !== a.harness || a.model !== "default" || s.chosen.model !== "default") return;
+        const was = { ...a, model: its }, is = this.comesTo(was).model;
+        if (!is || is.id === this.comesTo(a).model?.id) return;
+        const now = { ...a, model: this.startsAs(was) };
+        this.all.set(a.id, now);
+        this.home.saveAssistant(now);
+        this.changed(a.id);
     }
     name = (id: string): string => (id === "you" ? "the user" : isChat(id) ? (this.chats.has(id.slice(5)) ? `“${this.chats.get(id.slice(5)).title}”` : "a chat that's gone") : this.all.get(id)?.name ?? "somebody who left");
     /** Whether that's somebody, or a chat, that's still there. */

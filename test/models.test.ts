@@ -147,6 +147,30 @@ test("another model, effort or permission counts at once, and it goes on where i
     assert.deepEqual([shown(t, boo).slice(0, 2), on(starts(t, "Boo").at(-1)!).slice(0, 2)], [["Opus 7", "high"], ["claude-opus-7", "high"]]);
 });
 
+test("with another effort, it stays on the model that it has, also when its program is set up for another one by now", async () => {
+    const config = setUp({ model: "sonnet" });
+    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: config } });
+    const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" });
+    await known(t);
+    for (const id of [boo, pip]) { t.a.write(id, "!say One."); await until(() => t.lines(id).some((l) => l.text === "One.")); await t.idle(id); }
+    setUp({ model: "haiku" }, config);
+    t.a.clock();
+    await until(() => t.a.harnesses[0]!.usual!.model === "claude-haiku-6");
+    assert.equal(shown(t, boo)[0], "Sonnet 7");
+    t.a.change(boo, { effort: "low" });
+    assert.deepEqual(shown(t, boo).slice(0, 2), ["Sonnet 7", "low"], "at once");
+    await until(() => starts(t, "Boo").length === 2);
+    assert.deepEqual(on(starts(t, "Boo").at(-1)!).slice(0, 2), ["claude-sonnet-7", "low"]);
+    // (the same when it's about what it may do)
+    t.a.set({ permissions: "ask" });
+    await until(() => starts(t, "Pip").length === 2);
+    assert.equal(on(starts(t, "Pip").at(-1)!)[0], "claude-sonnet-7");
+    // and back to what's set up, when that's what the user wants
+    await t.idle(boo);
+    t.a.change(boo, { model: "default" });
+    await until(() => shown(t, boo)[0] === "Haiku 6" && t.a.live(boo).status === "idle");
+});
+
 test("what the user picks in its terminal is what's shown, and stays", async () => {
     await using t = await agora({ env: { CLAUDE_CONFIG_DIR: setUp({}) } });
     const boo = t.a.hatch({ name: "Boo" });
