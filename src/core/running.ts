@@ -31,7 +31,7 @@ export function locate(name: string, said: string, more: string[] = [], own: Own
     const told = process.env[said];
     if (told && fs.existsSync(told)) return told;
     if (told || own) return own?.file ?? null;
-    const names = WINDOWS ? [`${name}.exe`, `${name}.cmd`] : [name], home = os.homedir();
+    const names = WINDOWS ? [`${name}.exe`, `${name}.cmd`, `${name}.bat`] : [name], home = os.homedir();
     const dirs = [...(process.env.PATH ?? "").split(path.delimiter), path.join(home, ".local", "bin"), ...more, ...(WINDOWS ? [path.join(process.env.APPDATA ?? home, "npm"), path.join(process.env.LOCALAPPDATA ?? home, "Microsoft", "WinGet", "Links")] : ["/opt/homebrew/bin", "/usr/local/bin"])];
     return dirs.filter(Boolean).flatMap((d) => names.map((n) => path.join(d, n))).find((f) => fs.existsSync(f)) ?? null;
 }

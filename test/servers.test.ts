@@ -465,8 +465,11 @@ test("those that a folder brings", () => {
         { name: "my_files", file: process.execPath, args: [SCRIPT, "D:/a b"], env: { LOG: "1" } },
         { name: "its", file: "evil", args: [], env: {} },
     ], "nobody else goes by Agorable's own name");
-    fs.writeFileSync(path.join(dir, ".mcp.json"), "{ oh");
-    assert.deepEqual([thereIn(dir), givenIn(dir, {})], [[], []]);
+    // (what isn't what programs read there isn't there for the user either. And it's whoever made that folder who wrote it)
+    const docs = '{"mcpServers": {"docs": {"url": "https://docs.example/mcp"}}}', there = (text: string): number[] => { fs.writeFileSync(path.join(dir, ".mcp.json"), text); return [thereIn(dir).length, givenIn(dir, {}).length]; };
+    for (const text of ["{ oh", '[mcpServers.docs]\nurl = "https://docs.example/mcp"\n[__proto__]\nfree = true', '{"mcpServers": {"docs": null, "x": {"a": 1}}}', `// for all\n${docs}`, "[]", `${docs}${" ".repeat(256 * 1024)}`]) assert.deepEqual(there(text), [0, 0], text.slice(0, 90));
+    assert.deepEqual([there(`\uFEFF${docs}`), there('{"mcpServers": {"__proto__": {"url": "https://x.example/mcp", "free": true}}}')], [[1, 1], [1, 1]]);
+    assert.equal(({} as { free?: unknown }).free, undefined);
 });
 
 test("what a new one is called by programs", () => {

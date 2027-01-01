@@ -11,7 +11,8 @@ import { tile } from "./look.ts";
 import { close, open, sure, whenClosed } from "./sheets.ts";
 import { ask, on, people, servers } from "./state.ts";
 import type { Person } from "./state.ts";
-import { apart, BACK, gaps, isKey, serversIn } from "../shared/mcp.ts";
+import { apart, BACK, gaps, isKey } from "../shared/mcp.ts";
+import { serversIn } from "../shared/pasted.ts";
 import type { Said } from "../shared/mcp.ts";
 import type { McpInfo } from "../shared/types.ts";
 
@@ -100,7 +101,7 @@ function serverSheet(s: McpInfo | null, said: Said | null, whose: string | null,
     /** A key that's typed right into the address, or into the command, is one of those below then. And one that isn't in there any more goes. */
     function sorts(): void {
         const now = { at: far ? at.value.trim() : "", runs: far ? "" : runs.value.trim() }, stay = all.filter((w) => !gaps(text).includes(w.name) || gaps(now).includes(w.name)), out = apart({ name: "", ...now, with: Object.fromEntries(stay.map((w) => [w.name, w.value])) });
-        all.splice(0, all.length, ...stay, ...Object.entries(out.with).filter(([k]) => !stay.some((w) => w.name === k)).map(([name, value]) => ({ name, value, locked: true, there: false })));
+        all.splice(0, all.length, ...stay, ...Object.entries(out.with).filter(([k]) => !stay.some((w) => w.name === k)).map(([name, value]) => ({ name, value, locked: isKey(name, value), there: false })));
         text = { at: at.value = out.at, runs: runs.value = out.runs };
         drawKeys();
         fit();

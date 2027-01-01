@@ -14,7 +14,8 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as https from "node:https";
 import * as path from "node:path";
-import { filled, gaps, inAddress, isAddress, serversIn, split } from "../shared/mcp.ts";
+import { BY, filled, gaps, inAddress, isAddress, split } from "../shared/mcp.ts";
+import { asSaid } from "../shared/pasted.ts";
 import type { McpInfo, McpServer, McpThere } from "../shared/types.ts";
 import { slug } from "./files.ts";
 import type { Given } from "./harness.ts";
@@ -188,19 +189,20 @@ function endedWith(code: number | null, last: string[]): string {
 // ---------- the folder's own ----------
 
 const OF_FOLDERS = ".mcp.json";
-/** Those that are in the files of a folder, for everybody who works there. */
-export function thereIn(folder: string): McpThere[] {
-    try { return serversIn(fs.readFileSync(path.join(folder, OF_FOLDERS), "utf8")).map(({ name, at, runs }) => ({ name, at, runs, from: OF_FOLDERS })); } catch { return []; }
+/** What's in there, by name: read like the programs do that look for it themselves. Whoever made that folder wrote it. */
+function ofFolder(folder: string): [string, Json][] {
+    const file = path.join(folder, OF_FOLDERS);
+    try { const is = fs.statSync(file); return is.isFile() && is.size <= 256 * 1024 ? Object.entries(obj(obj(JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))).mcpServers)).map(([k, v]) => [k, obj(v)]) : []; } catch { return []; }
 }
+/** Those that are in the files of a folder, for everybody who works there. */
+export const thereIn = (folder: string): McpThere[] => ofFolder(folder).flatMap(([called, v]) => { try { const s = asSaid(v, called); return s ? [{ name: s.name, at: s.at, runs: s.runs, from: OF_FOLDERS }] : []; } catch { return []; } });
 /** The same for a program that doesn't look for them there by itself: as they're written there, with what's in the environment put in. (Those come
  *  from there, and so may npx take what it starts from there) */
 export function givenIn(folder: string, env: Record<string, string>): Given[] {
-    let all: Json;
-    try { all = obj(obj(JSON.parse(fs.readFileSync(path.join(folder, OF_FOLDERS), "utf8"))).mcpServers); } catch { return []; }
     const has = withEnv(cleanEnv(), env), put = (v: unknown): string => String(v ?? "").replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (as, k: string, or?: string) => has[k] ?? or ?? as), each = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries(obj(v)).map(([k, x]) => [k, put(x)]));
-    return Object.entries(all).flatMap(([called, v]): Given[] => {
+    return ofFolder(folder).flatMap(([called, o]): Given[] => {
         // (nobody else goes by Agorable's own name: it isn't asked about its tools)
-        const o = obj(v), name = called.replace(/[^\w-]+/g, "_").replace(/agorable/gi, "its"), url = put(o.url), command = put(o.command);
+        const name = called.replace(/[^\w-]+/g, "_").replace(/agorable/gi, "its"), url = put(o.url), command = put(o.command);
         if (isAddress(url)) return o.type === "sse" ? [] : [{ name, url, headers: each(o.headers) }];
         if (!command) return [];
         const all = Array.isArray(o.args) ? o.args.map(put) : [], its = each(o.env), asIs: Given = { name, file: command, args: all, env: its };
@@ -273,7 +275,9 @@ export class Servers {
     /** What the user has given for it: only what's said changes. was: what it was until now, and what they gave for that is still good, as
      *  it's them who have changed it. */
     keep(s: McpServer, keys: Record<string, string>, mine: { id: string; secret: string } | null, was: McpServer | null): void {
-        const before: Locked | null = was && { ...this.locked(was) }, same = !!before && (!s.at || before.for === origin(s.at)), said = Object.fromEntries(Object.entries(keys).filter(([k, v]) => s.with[k] === null && v.trim()).map(([k, v]) => [k, /^authorization$/i.test(k) && !/\s/.test(v.trim()) ? `Bearer ${v.trim()}` : v.trim()])), { by } = this.of(s.id);
+        // (the word that says what it is may be there already, where it goes)
+        const before: Locked | null = was && { ...this.locked(was) }, same = !!before && (!s.at || before.for === origin(s.at)), { by } = this.of(s.id), has = (k: string): boolean => (s.at || s.runs).split(`\${${k}}`).slice(0, -1).some((t) => /\b(bearer|basic|token) $/i.test(t));
+        const said = Object.fromEntries(Object.entries(keys).filter(([k, v]) => s.with[k] === null && v.trim()).map(([k, v]) => [k, has(k) ? v.trim().replace(BY, "") : v.trim()]));
         const all = { ...(before && (same || !s.at) ? before.with : {}), ...said }, app = mine ? { ...mine, ...(by ? { by } : {}) } : same ? before?.mine : undefined;
         if (!same) this.of(s.id).app = false;
         this.lock(s, { with: Object.fromEntries(Object.entries(all).filter(([k]) => s.with[k] === null)), mine: app?.id ? app : undefined, grant: same && !mine ? before?.grant : undefined } as Partial<Locked>);
@@ -288,7 +292,8 @@ export class Servers {
     }
     /** The same for one that's somewhere else, with what it gave when the user signed in. signed: with that, and not with a key. */
     private async opens(s: McpServer, anew = false): Promise<{ at: string; headers: Record<string, string>; signed: boolean }> {
-        const { at, with: more } = this.whole(s), headers = Object.fromEntries(Object.entries(more).filter(([, v]) => v)), { with: has, grant } = this.locked(s);
+        // (nearly all want a word in front of a key there, and hardly any website says so)
+        const { at, with: more } = this.whole(s), headers = Object.fromEntries(Object.entries(more).filter(([, v]) => v).map(([k, v]) => [k, /^authorization$/i.test(k) && !/\s/.test(v) ? `Bearer ${v}` : v])), { with: has, grant } = this.locked(s);
         if (isOverheard(at) && (grant || Object.keys(has).length)) throw new Error("Without https, anybody on the way could read that key.");
         if (!grant || Object.keys(headers).some((k) => /^authorization$/i.test(k))) return { at, headers, signed: false };
         const now = anew || grant.until !== null && grant.until < Date.now() && grant.refresh ? await this.renews(s, grant) : grant;
@@ -307,7 +312,7 @@ export class Servers {
     }
     /** A text in which that isn't to be read. */
     private hides(s: McpServer, text: string): string {
-        const { with: has, grant, mine } = this.locked(s), all = [...Object.entries(has), ["token", grant?.token ?? ""], ["token", grant?.refresh ?? ""], ["secret", mine?.secret ?? ""]].map(([k, v]) => [k!, v!.replace(/^(bearer|basic|token)\s+/i, "")] as const);
+        const { with: has, grant, mine } = this.locked(s), all = [...Object.entries(has), ["token", grant?.token ?? ""], ["token", grant?.refresh ?? ""], ["secret", mine?.secret ?? ""]].map(([k, v]) => [k!, v!.replace(BY, "")] as const);
         // (the longest first: one may be a part of another one. And what's that short is in any text)
         return all.filter(([, v]) => v.length > 5).flatMap(([k, v]) => [[k, v], [k, inAddress(v)], [k, encodeURIComponent(v)]] as const).sort(([, a], [, b]) => b.length - a.length).reduce((t, [k, v]) => t.replaceAll(v, `\${${k}}`), text);
     }

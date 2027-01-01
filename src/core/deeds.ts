@@ -440,10 +440,10 @@ export class Deeds {
     private patch<T extends object>(from: Record<string, Field<T>>, is: T, to: Args, own: boolean, what: string, also: string[] = []): { patch: Partial<T>; before: string; after: string; rows: Row[]; free: boolean } {
         const now = { ...is } as Record<string, unknown>, patch: Record<string, unknown> = {}, wrong: string[] = [], rows: Row[] = [];
         let free = true;
-        for (const key of Object.keys(to)) if (!from[key]) throw new Error(`${what} has no "${key}". It has: ${[...Object.keys(from), ...also].join(", ")}.${key === "times" ? " For something at a set time, there's set_time." : ""}`);
+        for (const key of Object.keys(to)) if (!Object.hasOwn(from, key)) throw new Error(`${what} has no "${key}". It has: ${[...Object.keys(from), ...also].join(", ")}.${key === "times" ? " For something at a set time, there's set_time." : ""}`);
         // (in the order of the table: a colour depends on the body, a model on the program)
         for (const [key, f] of Object.entries(from)) {
-            if (!(key in to)) continue;
+            if (!Object.hasOwn(to, key)) continue;
             const was = now[key];
             try { now[key] = f.as(to[key], { a: this.a, is: now as T }); } catch (err) { wrong.push(`${key}: ${err instanceof Error ? err.message : String(err)}`); continue; }
             if (JSON.stringify(was) === JSON.stringify(now[key])) continue;
@@ -451,7 +451,7 @@ export class Deeds {
             patch[key] = now[key];
             const row = { key, before: named(called(key), show(was, is)), after: named(called(key), show(now[key], now as T, to[key])) };
             rows.push({ ...row, late: (row.after.length > LONG || row.after.includes("\n") ? 2 : 0) + (f.much ? 0 : 1) });
-            free &&= !!f.free || (!!f.own && own);
+            free &&= Object.hasOwn(f, "free") || Object.hasOwn(f, "own") && own;
         }
         rows.sort((x, y) => x.late - y.late);
         if (wrong.length) throw new Error(`Nothing was changed. ${wrong.join(". ")}.`);
