@@ -7,7 +7,8 @@
 
 import { button, fill, h, hasIcon, icon, menu, near, paint, redraws } from "./dom.ts";
 import type { Icon } from "./dom.ts";
-import { accentOf, owl, stamp, tile } from "./look.ts";
+import { Body } from "./bodies.ts";
+import { accentOf, footing, owl, stamp, tile } from "./look.ts";
 import { lifts, takes } from "./drag.ts";
 import { follow, its } from "./extensions.ts";
 import { find } from "./find.ts";
@@ -28,7 +29,7 @@ export function build(): HTMLElement {
     side = h("aside.side");
     dress();
     on("cast unread look", dress);
-    on("person", (id) => { const p = people.get(id), c = chatAt(id), row = list.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`); if (row && (p || c)) redraws(list, () => row.replaceWith(p ? personRow(p) : chatRow(c!))); });
+    on("person", (id) => { tidy(); const p = people.get(id), c = chatAt(id), row = list.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`); if (row && (p || c)) redraws(list, () => row.replaceWith(p ? personRow(p) : chatRow(c!))); });
     // (they tell each time that anything about them changes: most of that isn't in here)
     on("extensions", () => { if (JSON.stringify(theirs()) !== rowsWere) dress(); });
     // (those of yesterday go away by themselves)
@@ -39,6 +40,7 @@ export const fold = (): void => ask.set({ side: settings.side === "rail" ? "wide
 
 export function dress(): void { redraws(side, draw); }
 function draw(): void {
+    tidy();
     const rail = settings.side === "rail", at = list?.scrollTop ?? 0, arrow = button(`${rail ? "Unfold" : "Fold"} the list (${cmd("B")})`, "sidebar", fold, "fold");
     side.classList.toggle("rail", rail);
     fill(side,
@@ -113,10 +115,29 @@ takes((what, at) => {
 const outside = (id: string): SVGSVGElement | null => { if (!(id in out)) return null; const i = icon("out", 12); i.classList.add("is-out"); return i; };
 const count = (id: string): HTMLElement => h("i.unread", unread.has(id) ? String(unread.get(id)) : "");
 
+/** Those who are at work, and it shows: they move. They're kept, as a row is made anew each time something about it changes. */
+const busy = new Map<string, Body>();
+const atWork = (p?: Person): boolean => p?.live.status === "working" || p?.live.status === "thinking";
+function portrait(p: Person): HTMLElement {
+    const el = tile(p, 26, p.live.status);
+    if (!atWork(p)) return el;
+    // (folded, each has a little more room, and is as large)
+    const body = busy.get(p.id) ?? new Body(p), { x, y, k } = footing(p, 26), more = settings.side === "rail" ? 3 : 0;
+    busy.set(p.id, body);
+    body.small = true;
+    body.dress(p);
+    body.is("working");
+    body.stand(el, x + more, y + more, k);
+    el.classList.add("moves");
+    return el;
+}
+/** Nobody is kept who has nothing to do any more, or who's gone. */
+const tidy = (): void => { for (const [id, body] of busy) if (!atWork(people.get(id))) { body.leave(); busy.delete(id); } };
+
 function personRow(p: Person): HTMLElement {
     const items = (e: MouseEvent): void => menu(home.personMenu(p), e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : near(e));
     const el = row(p.id, "agent", () => home.show(p.id), items,
-        h("span.row-pic", tile(p, 26, p.live.status)), h("span.row-words", h("b.row-name", { dir: "auto" }, p.name), h("span.row-line", { dir: "auto" }, awake(p) ? uncoded(p.live.line) : p.job)),
+        h("span.row-pic", portrait(p)), h("span.row-words", h("b.row-name", { dir: "auto" }, p.name), h("span.row-line", { dir: "auto" }, awake(p) ? uncoded(p.live.line) : p.job)),
         h("span.row-end", outside(p.id), count(p.id)), h("span.row-more", button("More", "dots", items)));
     el.dataset.is = p.live.status;
     el.title = settings.side === "rail" ? `${p.name}: ${awake(p) ? uncoded(p.live.line) : p.job}` : p.job;

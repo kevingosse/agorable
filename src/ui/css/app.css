@@ -56,6 +56,7 @@ body:has(.sheet-wrap, .menus:not(:empty)) [data-drag] { -webkit-app-region: no-d
 [data-look="dark"] .row[data-is="asking"] .row-line { color: #F2C766; }
 /* asleep: still there, a little further away */
 .row[data-is="asleep"] .tile { opacity: .55; }
+.tile.moves { position: relative; } .tile.moves > .face { visibility: hidden; }
 .row[data-is="asleep"] .row-name { color: var(--t2); }
 .row-end { display: flex; align-items: center; gap: 6px; }
 .row-out { color: var(--t3); }

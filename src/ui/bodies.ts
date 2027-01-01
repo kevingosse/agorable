@@ -154,6 +154,8 @@ export class Body {
     speaking = false;
     /** On which side of its head its sign is: 1 for the right, -1 for the left. */
     signSide = 1;
+    /** It's where its picture would be (see look.ts), and looks like that: exactly as large, without a shadow, and it minds nobody. */
+    small = false;
     /** Of the page, for each of its own pixels. */
     k = 1;
     private canvas = h("canvas", { width: W, height: H }) as HTMLCanvasElement;
@@ -189,7 +191,7 @@ export class Body {
         this.who = { species, coat };
         this.accent = kit.accentOf(species, coat);
         this.mascot = { ...cut.mascot, draw: (f, x, y, pose, t) => {
-            const info = draw(f, x, y, pose, t), crack = CRACKS[this.cracked];
+            const info = draw(f, x, y, this.small ? { ...pose, noShadow: true } : pose, t), crack = CRACKS[this.cracked];
             if ((pose.view ?? "front") !== "front") return info;
             if (crack) C.glyphAt(f, info.xf, ...crack, false);
             const k = less.matches ? 1 : seg(t, this.laptop.t, this.laptop.t + SLIDE), up = this.laptop.on ? k : 1 - k;
@@ -215,7 +217,7 @@ export class Body {
     leave(): void { seeing.unobserve(this.canvas); this.el.remove(); see(this, false); }
     get here(): boolean { return this.el.isConnected; }
     scaleTo(scale: number): void {
-        const d = ratio(), k = this.k = Math.max(1, Math.round(scale * d)) / d, half = this.mascot.halfWidth + 1, top = this.mascot.top - 2;
+        const d = ratio(), k = this.k = this.small ? scale : Math.max(1, Math.round(scale * d)) / d, half = this.mascot.halfWidth + 1, top = this.mascot.top - 2;
         this.scale = scale;
         this.sized = d;
         Object.assign(this.canvas.style, { width: `${W * k}px`, height: `${H * k}px`, left: `${-GX * k}px`, top: `${-GY * k}px` });
@@ -289,7 +291,7 @@ export class Body {
         // (another screen, or a zoom)
         if (this.sized !== ratio()) return this.scaleTo(this.scale);
         const still = less.matches || this.acting.calm;
-        if (!still) this.eyes(t);
+        if (!still && !this.small) this.eyes(t);
         C.useMascot(this.mascot);
         frame.clear();
         const info = this.acting.render(frame, GX + (this.shaking && !still && Math.floor(t * FPS) % 2 ? 1 : 0), GY, t);

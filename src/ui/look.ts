@@ -67,11 +67,13 @@ function faceOf(mood: string): object {
     const { eyes, mouth, blush, tint, tintK, lookX, lookY } = engine().feel(mood, 0);
     return { eyes, mouth, blush, tint, tintK, lookX, lookY };
 }
-const stills = new Map<string, { url: string; w: number; h: number }>();
+/** x, y: where its feet are in there. All of it in art pixels. */
+interface Still { url: string; w: number; h: number; x: number; y: number }
+const stills = new Map<string, Still>();
 let frame: InstanceType<ReturnType<typeof engine>["Frame"]> | null = null;
 
-/** Its picture, whole, with its size in art pixels. */
-export function still(species: string, coat: string, mood = "idle"): { url: string; w: number; h: number } {
+/** Its picture, whole. */
+export function still(species: string, coat: string, mood = "idle"): Still {
     const key = [species, coat, mood].join(), had = stills.get(key);
     if (had) return had;
     frame ??= new (engine().Frame)(W, H);
@@ -87,7 +89,7 @@ export function still(species: string, coat: string, mood = "idle"): { url: stri
     const big = h("canvas", { width: r.w * 4, height: r.h * 4 }) as HTMLCanvasElement, on = big.getContext("2d")!;
     on.imageSmoothingEnabled = false;
     on.drawImage(small, 0, 0, big.width, big.height);
-    const pic = { url: big.toDataURL(), w: r.w, h: r.h };
+    const pic = { url: big.toDataURL(), w: r.w, h: r.h, x: GX - r.x, y: GY - r.y };
     stills.set(key, pic);
     return pic;
 }
@@ -96,6 +98,11 @@ interface Body { species: string; coat: string }
 export const face = (b: Body, size = 22, mood = "idle"): HTMLElement => h("img.face", { src: still(b.species, b.coat, mood).url, alt: "", width: String(size), height: String(size), draggable: "false" });
 /** The same, in a place that's as large for everybody. */
 export const tile = (b: Body, size = 32, mood = "idle"): HTMLElement => h("span.tile", { style: { width: `${size}px`, height: `${size}px` } }, face(b, size, mood));
+/** For one that moves, in the place of its picture in such a square: where its feet are, and how large each of its own pixels is. */
+export function footing(b: Body, size: number): { x: number; y: number; k: number } {
+    const { w, h, x, y } = still(b.species, b.coat), k = size / Math.max(w, h);
+    return { x: size / 2 + (x - w / 2) * k, y: size / 2 + (y - h / 2) * k, k };
+}
 export function standing(b: Body, mood: string, scale: number): HTMLElement {
     const pic = still(b.species, b.coat, mood), k = pic.h * scale > 100 ? (scale * 100) / (pic.h * scale) : scale;
     return h("img.standing", { src: pic.url, alt: "", width: String(Math.round(pic.w * k)), height: String(Math.round(pic.h * k)), draggable: "false" });

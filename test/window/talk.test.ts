@@ -84,10 +84,33 @@ test("for as long as it's at its turn, that can be seen, and how long that has b
     const t = await start(), { page } = t, line = page.locator(".now-line"), took = async (): Promise<number> => Number(/^(\d+)s$/.exec(await line.locator(".since").innerText())?.[1] ?? NaN);
     try {
         await t.call("hatch", { name: "Boo" });
+        await t.call("hatch", { name: "Pip" });
         await page.click('.row[data-id="boo"]');
+        assert.equal(await page.locator(".tile.moves").count(), 0);
         await t.write("!busy 3500\n!busy 1500\n!say There.");
         await page.waitForSelector(".now-line:has(.now-what:text-is('Wait a little')) .dots3");
         const first = await took();
+        // In the list too: it moves, where its picture was and as large as that, and goes on moving when something about it changes.
+        const small = page.locator(".side .tile.moves canvas"), seen = (): Promise<string> => small.evaluate((c: HTMLCanvasElement) => c.toDataURL());
+        assert.deepEqual([await small.count(), await page.locator('.row[data-id="boo"] .tile.moves canvas').count()], [1, 1]);
+        const fits = async (): Promise<void> => {
+            const at = await small.evaluate((c: HTMLCanvasElement) => {
+                const px = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data, r = c.getBoundingClientRect(), k = r.width / c.width, pic = c.closest(".tile")!.querySelector(".face")!.getBoundingClientRect(), xs: number[] = [], ys: number[] = [];
+                for (let i = 3; i < px.length; i += 4) if (px[i]! > 200) { xs.push((i >> 2) % c.width); ys.push(Math.floor((i >> 2) / c.width)); }
+                return { left: r.left + Math.min(...xs) * k - pic.left, right: pic.right - r.left - (Math.max(...xs) + 1) * k, over: pic.top - r.top - Math.min(...ys) * k, under: r.top + (Math.max(...ys) + 1) * k - pic.bottom };
+            });
+            assert.ok(Math.min(at.left, at.right) > -2 && Math.max(at.left, at.right) < 6 && at.over < 3 && at.under < 3, JSON.stringify(at));
+        };
+        await fits();
+        const one = await seen();
+        await t.until(async () => await seen() !== one);
+        await small.evaluate((c) => { (window as any).one = c; });
+        for (const side of ["rail", "wide"]) {
+            await t.call("set", { side });
+            await page.waitForSelector(`.side${side === "rail" ? ".rail" : ":not(.rail)"} .tile.moves canvas`);
+            await fits();
+        }
+        assert.ok(await small.evaluate((c) => c === (window as any).one));
         assert.ok(first <= 2, String(first));
         await page.waitForFunction((n) => parseInt(document.querySelector(".now-line .since")?.textContent ?? "") >= n, first + 2);
         // (it's still the same turn when the window is opened again)
@@ -98,6 +121,7 @@ test("for as long as it's at its turn, that can be seen, and how long that has b
         await page.waitForSelector(".msg.it >> text=There.");
         await t.idle("boo");
         await page.waitForSelector(".now-line .since", { state: "detached" });
+        assert.equal(await small.count(), 0);
         assert.ok(since > Date.now() - 60_000);
         assert.equal((await t.call("snapshot")).assistants[0].live.since, null);
         // The mouse says that what's written there can be selected, and that a button is one. (An arrow is called "pointer" here)
