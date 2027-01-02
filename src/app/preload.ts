@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld("agorable", {
         void ipcRenderer.invoke("watch", id, true);
         return () => { if (!all.delete(fn) || all.size) return; watching.delete(id); void ipcRenderer.invoke("watch", id, false); };
     },
-    pickFolder: (settings?: boolean) => ipcRenderer.invoke("pick-folder", settings),
+    pickFolder: (what?: string) => ipcRenderer.invoke("pick-folder", what),
     pickFiles: () => ipcRenderer.invoke("pick-files"),
     pathOf: (file: File) => webUtils.getPathForFile(file),
     openPath(path: string) { void ipcRenderer.invoke("open-path", path); },

@@ -235,6 +235,7 @@ button.who:hover { background: var(--hover); color: var(--t1); }
 .mcp-found { margin-bottom: 18px; } .mcp-one-found { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 48px; padding: 5px 13px; text-align: left; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line2); } .mcp-one-found + .mcp-one-found { margin-top: -1px; } .mcp-one-found:first-child { border-radius: 12px 12px 0 0; } .mcp-one-found:last-child { border-radius: 0 0 12px 12px; } .mcp-one-found:only-child { border-radius: 12px; }
 .mcp-one-found:hover { background: var(--hover); } .mcp-one-found > * { flex: none; } .mcp-one-found > .tick { margin: 0; } .mcp-one-found > .mcp-mark { display: grid; place-items: center; width: 20px; color: var(--t2); } .mcp-one-found > span:not([class]) { flex: 1; min-width: 0; } .mcp-one-found b, .mcp-one-found small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mcp-one-found small { color: var(--t3); font-size: 12.5px; }
 .mcp-only, .mcp-from { display: flex; align-items: center; gap: 6px; color: var(--t2); font-size: 12.5px; } .btn.quiet { display: inline-flex; align-items: center; gap: 6px; box-shadow: none; background: none; color: var(--t2); padding: 0 8px; margin-left: -8px; } .btn.quiet:hover { color: var(--t1); }
+.along { display: grid; gap: 7px; } .along > :first-child { margin-top: 9px; } .along:empty { display: none; } .prov-offer .icon { display: inline-block; margin-right: 6px; vertical-align: -2px; } .card .prov-offer { flex-wrap: wrap; justify-content: flex-end; margin: 9px 0 3px; } .card .prov-offer > span { flex-basis: 100%; } .card .card-line + .prov-offer { margin-top: -9px; } .btn.small.quiet { margin-left: 0; }
 .prov-offer { display: flex; align-items: center; gap: 8px; } .prov-offer > span { flex: 1; min-width: 0; color: var(--t2); font-size: 12.5px; } .prov-offer .btn { flex: none; }
 .its-servers .chip .icon { flex: none; } .its-servers .chip.ails:not(.on) .icon { color: #9A6408; } [data-look="dark"] .its-servers .chip.ails:not(.on) .icon { color: #F2C766; } .card .its-servers .still { max-width: 100%; margin-top: 4px; padding: 0 3px; background: none; box-shadow: none; } .its-servers .still span { overflow: hidden; text-overflow: ellipsis; }
 
@@ -292,6 +293,7 @@ button.who:hover { background: var(--hover); color: var(--t1); }
 .tree button:focus-visible { outline-offset: -2px; }
 .tree span { overflow: hidden; text-overflow: ellipsis; }
 .tree .icon { flex: none; color: var(--t3); }
+.tree .from { height: 32px; gap: 8px; color: var(--t1); font-weight: 500; } .tree .from .tick { margin: 0; width: 16px; height: 16px; } .tree .from .tick .icon { color: inherit; } .tree .from small { font-size: 11.5px; font-weight: 400; color: var(--t2); } .tree * + .from { margin-top: 6px; } .tree .from > :nth-child(2) { flex: none; }
 .tree p { padding: 4px 8px; font-size: 12.5px; }
 .new-dot { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--a); flex: none; }
 .sheet-of { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--raised); }

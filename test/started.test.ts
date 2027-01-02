@@ -12,7 +12,7 @@ import { piped } from "../src/core/running.ts";
 import { Terminals } from "../src/core/terminals.ts";
 import { split } from "../src/shared/mcp.ts";
 import { chatKey } from "../src/shared/types.ts";
-import { agora, folder, port, remove, settingsOf, until } from "./help.ts";
+import { agora, folder, learnedAt, learns, port, remove, settingsOf, until } from "./help.ts";
 
 suite("started", { concurrency: 4 }, () => {
 
@@ -96,7 +96,7 @@ function as13(home: string, config: string | null, usual: { model: string; effor
     edit(home, "agorable.json", ({ looksIn: _, ...is }) => ({ ...is, configs: config ? { claude: config } : {} }));
     edit(home, "models.json", (all) => ({ ...all, claude: { ...all.claude, usual } }));
     edit(home, "awake.json", (all) => Object.fromEntries(Object.entries(all).map(([id, up]) => [id, { ...up, config }])));
-    for (const id of fs.readdirSync(path.join(home, "chats"))) edit(home, `chats/${id}/chat.json`, ({ config: _, ...is }) => is);
+    for (const id of fs.existsSync(path.join(home, "chats")) ? fs.readdirSync(path.join(home, "chats")) : []) edit(home, `chats/${id}/chat.json`, ({ config: _, ...is }) => is);
 }
 
 const answers = (t: Awaited<ReturnType<typeof agora>>, chat: string): number => t.lines(chat).filter((l) => l.from === "it").length;
@@ -133,6 +133,21 @@ test("whoever was there before programs had those goes on where they were, on th
     v.a.write(two, "And more");
     await until(() => answers(v, two) === 2);
     assert.deepEqual([on(v, boo), configs(v, "chat").at(-1)], [[["default", null]], [its, true]]);
+});
+
+test("whoever remembered in its program's own way still knows that", async () => {
+    const t = await agora(), work = path.join(t.home, "work"), pots = path.join(t.home, "pots"), its = learnedAt(settingsOf(t.home), pots);
+    learns(work, pots, { "MEMORY.md": "- Clay\n" });
+    fs.mkdirSync(pots);
+    const [own, boo] = [true, false].map((ownMemory) => t.a.hatch({ name: ownMemory ? "Own" : "Boo", folder: pots, ownMemory })) as [string, string];
+    await t.a.close();
+    as13(t.home, work, { model: "claude-sonnet-7", effort: null });
+    await using u = await agora({ home: t.home });
+    assert.deepEqual([fs.readFileSync(path.join(its, "MEMORY.md"), "utf8"), [own, boo].map((id) => u.a.foundFor(id).known.map((n) => n.dir))], ["- Clay\n", [[], [learnedAt(work, pots)]]]);
+    u.a.change(own, { ownMemory: false });
+    assert.deepEqual(u.a.foundFor(own).known, [], "until it has learned something since");
+    fs.writeFileSync(path.join(its, "glaze.md"), "Blue\n");
+    assert.deepEqual(u.a.foundFor(own).known.map((n) => n.dir), [its]);
 });
 
 test("the folders that were on each card until 0.3 are where the user has more of it", async () => {
@@ -220,7 +235,7 @@ test("one that had a folder before keeps its instructions and its own way to rem
     const before = folder(), dir = path.join(before, "old-friend");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "CLAUDE.md"), "You keep the bees.");
-    assert.deepEqual(t.a.movesIn(dir), { folder: dir, name: "Old friend", says: ["CLAUDE.md"], harness: "claude", known: null, there: [] });
+    assert.deepEqual(t.a.movesIn(dir), { folder: dir, name: "Old friend", says: ["CLAUDE.md"], harness: "claude", known: [], renames: "CLAUDE.md", there: [] });
     t.a.home.trust(dir);
     const bee = t.a.hatch({ name: "Old friend", folder: dir, ownMemory: true }), boo = t.a.hatch({ name: "Boo" });
     for (const id of [bee, boo]) { t.a.wake(id); await t.idle(id); }

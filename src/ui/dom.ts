@@ -166,7 +166,7 @@ export const ahead = (at: number): string => `${sameDay(at, Date.now()) ? "today
 /** The letter that's pressed along with Ctrl or ⌘. Where the keys write others (Russian, Greek), it's the one at that place. */
 export const letter = (e: KeyboardEvent): string => (/^Key[A-Z]$/.test(e.code) && !/^[ -~]$/.test(e.key) ? e.code.slice(3) : e.key).toLowerCase();
 export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-export const list = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+export { list } from "../shared/names.ts";
 
 // ---------- menus ----------
 

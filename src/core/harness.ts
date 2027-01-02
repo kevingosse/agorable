@@ -239,7 +239,7 @@ export type Once = Launch & {
 };
 
 export interface Harness {
-    info: Omit<HarnessInfo, "version" | "used" | "signed" | "brings" | "signing" | "getting" | "own">;
+    info: Omit<HarnessInfo, "version" | "used" | "signed" | "brings" | "signing" | "getting" | "own" | "knows">;
     /** The ways it can ask a model something that isn't on its own plan, the best first. None: it only runs on its own. */
     asks?: Speech[];
     /** What's in the folder that `info.config` is about. */
@@ -267,9 +267,11 @@ export interface Harness {
     refuses(options: string[]): string | null;
     /** The files of a folder that this program reads by itself when it starts there. */
     reads: string[];
-    /** Where it keeps what it has learned by itself about a folder, in plain files, and which folder that really is about: it may
-     *  be a larger one. env: what it's started with. Null: nothing. */
-    knows?(folder: string, env: Record<string, string>): { dir: string; about: string } | null;
+    /** The one of those that it only reads when none of the others is there. */
+    alone?: string;
+    /** Where it keeps what it has learned by itself about a folder, in plain files (there may be none yet), and which folder that really is
+     *  about: it may be a larger one. env: what it's started with. */
+    knows?(folder: string, env: Record<string, string>): { dir: string; about: string };
     /** What happened in one of its conversations, as it has written that down itself: since it was summed up the last time, when that can
      *  be read, or else from the beginning. at: where it was started, and with what. Null: there's nothing of it. */
     past?(talk: string, at: Place): Promise<Past[] | null>;

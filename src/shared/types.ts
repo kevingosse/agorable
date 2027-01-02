@@ -75,10 +75,23 @@ export interface Brought {
     says: string[];
     /** The program that reads those. */
     harness: string;
-    /** What a program has learned by itself while it worked there: which one, and how many things (0: it doesn't say). */
-    known: { from: string; many: number } | null;
+    /** What programs have learned by themselves while they worked there. */
+    known: Notes[];
+    /** The file in there that only some programs read, when all of them would if it were called AGENTS.md. */
+    renames: string | null;
     /** Those who work there already, by name. */
     there: string[];
+}
+
+/** Notes that are somewhere else, and may come into somebody's memory: what a program has learned by itself about a folder, or what's in one that
+ *  the user has picked. */
+export interface Notes {
+    dir: string;
+    /** The program that they're from, by its id. Null: the user has picked that folder. */
+    from: string | null;
+    /** The folder that they're about: that one, or a larger one around it. */
+    about: string;
+    files: Leaf[];
 }
 
 export interface RoomInfo {
@@ -307,6 +320,8 @@ export interface HarnessInfo {
     getting: Getting | null;
     /** The one that's started is Agorable's own (see core/installed.ts). */
     own: boolean;
+    /** When it remembers in its own way, Agorable knows where that is. */
+    knows: boolean;
     /** What one can sign in to there next to what most people have, by name. */
     accounts?: string[];
     /** Where to get it. */

@@ -15,12 +15,12 @@ import { effortChip, modelChip, permissionsChip } from "./chips.ts";
 import { infoOf, programOf } from "./runs.ts";
 import { ailing, serversSheet } from "./servers.ts";
 import * as sheets from "./sheets.ts";
-import { ask, awake, on, people, rooms, servers, settings, sources } from "./state.ts";
+import { ask, awake, failed, on, people, rooms, servers, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
 import { picks } from "./switching.ts";
 import { which } from "../shared/times.ts";
 import { lentOf } from "../shared/types.ts";
-import type { McpThere } from "../shared/types.ts";
+import type { Brought, McpThere } from "../shared/types.ts";
 
 export class Card {
     /** Who it is; what extensions have about it; and how it's set. Those of the middle would begin again if they were drawn again. */
@@ -35,6 +35,8 @@ export class Card {
     private memory = { files: 0, at: 0 };
     /** The servers that come with its folder. */
     private there: McpThere[] = [];
+    /** What there is in that folder, and the user hasn't said yet whether they want it: see foundFor. */
+    private found: Pick<Brought, "known" | "renames"> = { known: [], renames: null };
     private body: Body;
 
     constructor(id: string, close: () => void) {
@@ -51,14 +53,14 @@ export class Card {
     }
     dispose(): void { this.off(); this.theirs.dispose(); this.el.remove(); }
 
-    private async remember(): Promise<void> { [this.memory, this.there] = await Promise.all([ask.memory(this.id), this.comes()]); this.refresh(); }
+    private async remember(): Promise<void> { [this.memory, this.there, this.found] = await Promise.all([ask.memory(this.id), this.comes(), ask.foundFor(this.id)]); this.refresh(); }
     private comes(): Promise<McpThere[]> { const { folder } = people.get(this.id) ?? {}; return folder ? ask.serversThere(folder).catch(() => []) : Promise.resolve([]); }
     // Only when something on it has changed, and not while somebody's writing in it.
     private refresh(): void {
         const p = people.get(this.id);
         if (!p) return;
         this.body.is(p.live.status);
-        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.model, p.live.effort, p.live.permissions] }, settings.permissions, sources, infoOf(p.harness) ?? null, this.memory, this.there, servers.map((s) => [s.id, s.name, ailing(s)]), [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
+        const is = JSON.stringify([{ ...p, live: [p.live.status, p.live.model, p.live.effort, p.live.permissions] }, settings.permissions, sources, infoOf(p.harness) ?? null, this.memory, this.there, this.found, servers.map((s) => [s.id, s.name, ailing(s)]), [...rooms.values()], people.size, document.documentElement.dataset.look]), at = document.activeElement;
         if (is === this.shown || (at instanceof HTMLTextAreaElement && this.el.contains(at))) return;
         if (JSON.stringify(p.live.status) !== this.status) { this.status = JSON.stringify(p.live.status); void this.remember(); }
         this.shown = is;
@@ -96,8 +98,8 @@ export class Card {
                 this.area(p, "job", "Role", { maxlength: "60", class: "card-job", placeholder: "Role" }),
                 h("section", h("h3", "Instructions"), this.area(p, "role", "Instructions", { placeholder: "None" })),
                 h("section", h("h3", "Personality"), this.area(p, "personality", "Personality", { placeholder: "None" })),
-                p.ownMemory ? h("section.card-line", h("h3", "Memory"), this.keeper(p)) :
-                h("section", h("h3", "Memory"), h("button.its-memory", { onclick: () => void memory.inside(p) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Empty"), files ? h("small", when(at)) : null), icon("right", 12)), p.folder ? this.keeper(p) : null)));
+                p.ownMemory ? [h("section.card-line", h("h3", "Memory"), this.keeper(p)), this.comesAlong(p)] :
+                h("section", h("h3", "Memory"), h("button.its-memory", { onclick: () => void memory.inside(p) }, icon("folder", 16), h("span", h("b", files ? `${files} ${files > 1 ? "files" : "file"}` : "Empty"), files ? h("small", when(at)) : null), icon("right", 12)), this.comesAlong(p), p.folder ? this.keeper(p) : null)));
         const runs = picks(p.id), how = { live: p.live, follows: true };
         fill(this.rest,
             h("section.card-line", h("h3", "Model"), h("div.chips", modelChip(p, runs, how), effortChip(p, runs, how))),
@@ -110,10 +112,17 @@ export class Card {
             rooms.size ? h("section", h("h3", "Rooms"), h("div.chips", [...rooms.values()].map((r) => { const in_ = r.members.includes(p.id); return h("button.chip", { class: in_ ? "on" : "", "aria-pressed": String(in_), onclick: () => (in_ ? ask.leave : ask.join)(r.id, p.id) }, r.name); }))) : null,
             this.has(p, set),
             h("section.card-line", h("h3", "Folder"), sheets.folderChip(p.folder, (folder) => { set({ folder }); setTimeout(() => void this.remember(), 300); }, 22)),
+            this.found.renames ? h("div.prov-offer", h("span", `Rename ${this.found.renames} to AGENTS.md? Other programs read that too.`), h("button.btn.small.quiet", { onclick: () => this.says(ask.rename(p.id, false)) }, "No"), h("button.btn.small", { onclick: () => this.says(ask.rename(p.id, true)) }, "Rename")) : null,
             h("section.card-line", h("h3", "After a restart"), h("button.chip.resumes", { onclick: (e: MouseEvent) => menu([
                 { label: "Goes on", check: p.resumes, act: () => set({ resumes: true }) }, { label: "Begins again", check: !p.resumes, act: () => set({ resumes: false }) }], near(e, { up: true, right: true })) }, p.resumes ? "Goes on" : "Begins again", icon("down", 12))),
             h("section.card-line", h("h3", "In the list"), h("button.chip", { "aria-pressed": String(p.pinned), onclick: () => set({ pinned: !p.pinned }) }, icon("pin", 14), p.pinned ? "Always" : "When awake")),
             h("section.card-line", h("h3", "Launch options"), h("button.chip.started", { onclick: () => sheets.startedWith(p) }, own.length ? own.map((x, i) => (i ? x.charAt(0).toLowerCase() + x.slice(1) : x)).join(", ") : "None")));
+    }
+    private says(done: Promise<unknown>): void { void done.catch(failed).then(() => this.remember()); }
+    /** What programs know about its folder, until the user has said whether it should know that too. */
+    private comesAlong(p: Person): HTMLElement | null {
+        const { known } = this.found;
+        return !known.length ? null : memory.offer(known, () => memory.imports(known, { into: p, folder: p.folder, takes: known.map((n) => n.dir), then: async (from) => { await ask.bringNotes(p.id, from.map((n) => n.dir)); sheets.close(); void this.remember(); } }), () => this.says(ask.bringNotes(p.id, [])));
     }
     /** The servers of the library, on or off, and those that come with its folder. */
     private has(p: Person, set: (patch: Partial<Person>) => void): HTMLElement {

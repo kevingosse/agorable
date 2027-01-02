@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Answer, Assistant, Brought, Chapter, Chat, Draft, ExtensionInfo, Found, Guest, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, McpFound, McpInfo, McpServer, McpThere, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chapter, Chat, Draft, ExtensionInfo, Found, Guest, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, McpFound, McpInfo, McpServer, McpThere, News, Notes, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
 import type { Runs } from "../shared/runs.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { AGORA, chapterKey, chatKey, inAgora, isNews, roomKey, whoseIs } from "../shared/types.ts";
@@ -19,7 +19,8 @@ export interface Bridge {
     news(fn: (n: News) => void): void;
     watch(id: string, fn: (data: string, whole: boolean) => void): () => void;
     /** settings: one that a program has its settings in. Those are often hidden. */
-    pickFolder(settings?: boolean): Promise<string | null>;
+    /** For what: without that, it's one to work on. */
+    pickFolder(what?: "settings" | "notes"): Promise<string | null>;
     pickFiles(): Promise<string[]>;
     /** Where a file is that was dropped here. Empty for one that was only copied. */
     pathOf(file: File): string;
@@ -148,7 +149,7 @@ export const ask = {
     changeChat: call("changeChat") as (id: string, patch: Partial<Chat>) => void,
     dropChat: call("dropChat") as (id: string) => void,
     /** notes: what it knows from the start. chat: where those come from. */
-    hatch: (who: Partial<Assistant>, from: { notes?: string[]; chat?: string } = {}) => bridge.call("hatch", who, from) as Promise<string>,
+    hatch: (who: Partial<Assistant>, from: { notes?: string[]; chat?: string; brings?: string[]; renames?: boolean } = {}) => bridge.call("hatch", who, from) as Promise<string>,
     /** What a chat would be as an assistant. */
     draft: (chat: string) => bridge.call("draft", chat) as Promise<Draft>,
     open: (room: Partial<RoomInfo>) => bridge.call("open", room) as Promise<string>,
@@ -203,6 +204,11 @@ export const ask = {
     stopsSigning: call("stopsSigning") as (program: string) => void,
     stopsGetting: call("stopsGetting") as (program: string) => void,
     movesIn: (folder: string) => bridge.call("movesIn", folder) as Promise<Brought>,
+    foundFor: (id: string) => bridge.call("foundFor", id) as Promise<Pick<Brought, "known" | "renames">>,
+    bringNotes: (id: string, from: string[]) => bridge.call("bringNotes", id, from) as Promise<number>,
+    notesThere: (dir: string, folder: string | null) => bridge.call("notesThere", dir, folder) as Promise<Notes>,
+    noteThere: (dir: string, at: string) => bridge.call("noteThere", dir, at) as Promise<LeafText>,
+    rename: (id: string, yes: boolean) => bridge.call("rename", id, yes) as Promise<void>,
     /** The same as change, for those who want to know why it wasn't. */
     changing: (id: string, patch: Partial<Assistant>) => bridge.call("change", id, patch) as Promise<void>,
     memory: (id: string) => bridge.call("memory", id) as Promise<{ files: number; at: number }>,

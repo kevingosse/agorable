@@ -18,3 +18,8 @@ export function called<T extends { id: string; name: string }>(name: string, all
     const s = name.trim().toLowerCase(), those = [...all], named = those.filter((x) => x.name.toLowerCase() === s);
     return named.length === 1 ? named[0]! : those.find((x) => x.id === s) ?? named[0] ?? null;
 }
+
+/** As one would say them. */
+export const list = (names: string[], and = "and"): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${and} ${names.at(-1)}`);
+/** The same, of as many as fit on a line. */
+export const few = (names: string[]): string => (names.length > 3 ? list([...names.slice(0, 2), `${names.length - 2} more`]) : list(names));

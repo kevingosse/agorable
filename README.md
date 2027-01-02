@@ -27,7 +27,7 @@ its own, and a face.
 - Agorable stays next to the clock when its window is closed. Whoever is awake goes on while it's updated or restarted, and for a few minutes when it has crashed. Only quitting it stops them, and the next time they go on where they were.
 - The `agorable` command, for your own scripts.
 - Extensions: a page of your own in a tab, in its own window or beside what's said in a room, something to see at a glance, in the window or next to the clock, a panel beside a conversation, another way to see a room, a line above the box, rows in the list, more that the search finds, another look, new mascots and places for rooms, new things that assistants can do, answers that are drawn instead of told. You ask an assistant for it, it makes it, and nothing is on before you've seen what it wants and said yes.
-- One that you had before, in a folder with instructions (a `CLAUDE.md`, an `AGENTS.md`) and a memory of its own, moves in as it is. A new one that begins to work in a folder starts with what Claude Code or Grok has learned about it.
+- One that you had before, in a folder with instructions (a `CLAUDE.md`, an `AGENTS.md`) and a memory of its own, moves in. What Claude Code or Grok has learned about a folder comes along if you want that, for a new one too: you can look through it first.
 - Several Agorables on one computer, each with its own folder, name and owl.
 - The terminal behind each one that works in one (Claude Code and Antigravity do), in its "..." menu.
 

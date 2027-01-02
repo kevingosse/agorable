@@ -11,11 +11,12 @@ import type { Icon, Items } from "./dom.ts";
 import { listedSheet } from "./listed.ts";
 import { emblem, sign, starter, without, WORKERS, works, WORKS } from "./runs.ts";
 import { BIN, close, open, removeExtension, sure, turnOn, whenClosed } from "./sheets.ts";
-import { foundSheet, some } from "./servers.ts";
+import { foundSheet } from "./servers.ts";
 import { ails, itsMenu } from "./slot.ts";
 import { sourceSheet } from "./source.ts";
 import { ask, bridge, coming, extensions, harnesses, known, on, settings, sources, theirs } from "./state.ts";
 import { Shell } from "./term.ts";
+import { few } from "../shared/names.ts";
 import { LOCAL, LOCALS } from "../shared/runs.ts";
 import type { Local } from "../shared/runs.ts";
 import { signInKey } from "../shared/types.ts";
@@ -109,7 +110,7 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
         // (one that's in several of them is said once)
         const its = x.used && x.version !== null && x.signed !== false ? (theirs ?? []).filter((s) => !s.folders.length && !settings.declined.includes(s.id) && s.from.find((id) => harnesses.some((y) => y.id === id && y.used)) === x.id) : [];
         if (!its.length) return null;
-        return h("div.prov-offer", h("span", `Your own ${x.program} has ${its.length > 1 ? `${its.length} MCP servers` : "an MCP server"}: ${some(its)}`),
+        return h("div.prov-offer", h("span", `Your own ${x.program} has ${its.length > 1 ? `${its.length} MCP servers` : "an MCP server"}: ${few(its.map((s) => s.name))}`),
             h("button.btn.small", { onclick: () => { ask.set({ declined: [...settings.declined, ...its.map((s) => s.id)] }); } }, "No"), h("button.btn.small.main", { onclick: () => foundSheet(back) }, "Add…"));
     }
     function program(x: HarnessInfo): HTMLElement {

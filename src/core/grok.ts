@@ -524,7 +524,7 @@ export const grok: Harness = {
         const at = path.resolve(folder), whole = repository(at), url = /^\[remote "origin"\][^[]*?^\s*url\s*=\s*(\S+)/m.exec(read(path.join(whole, ".git", "config")) ?? "")?.[1] ?? "";
         const from = /^(?:\w+:\/\/)?(?:[^@/]+@)?[^/:]+(?::\d+)?[:/](.+?)(?:\.git)?\/?$/.exec(url)?.[1], of = from ?? (really(at) || at);
         const dir = path.join(homeOf({ ...process.env, ...env }), "memory-v2", "workspaces", `${plainly(path.basename(of))}-${blake3(of).slice(0, 8)}`, "topics");
-        return fs.existsSync(dir) ? { dir, about: from ? whole : at } : null;
+        return { dir, about: from ? whole : at };
     },
 
     launch(s) {

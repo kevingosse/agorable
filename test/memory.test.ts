@@ -9,7 +9,7 @@ import { suite, test } from "node:test";
 import { Memory } from "../src/core/memory.ts";
 import { instructions } from "../src/core/words.ts";
 import type { Assistant } from "../src/shared/types.ts";
-import { agora, folder, remove, until } from "./help.ts";
+import { agora, folder, learnedAt, learns, remove, settingsOf, until } from "./help.ts";
 
 suite("looking inside of a memory", () => {
 
@@ -69,40 +69,100 @@ test("nothing outside of it can be read from there", async () => {
     for (const at of ["../other/key.txt", "way-out/key.txt", path.join(other, "key.txt"), "", "."]) assert.throws(() => t.memory.leaf("boo", at), /isn't there any more/, at);
 });
 
-test("what Claude Code has learned about a folder is copied into the memory of whoever begins to work there", async () => {
+test("what Claude Code has learned about a folder is offered to whoever works there, and only copied once the user wants that", async () => {
     await using t = await agora();
-    const work = path.join(t.home, "work"), repo = path.join(work, "my repo"), deep = path.join(repo, "src"), tree = path.join(work, "tree"), other = path.join(work, "other");
-    t.a.set({ looksIn: { claude: [path.join(work, "config")] } });
-    const learned = (about: string, files: Record<string, string>): void => { for (const [name, text] of Object.entries(files)) { const f = path.join(work, "config", "projects", about.replace(/[^A-Za-z0-9]/g, "-"), "memory", name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); fs.utimesSync(f, 1_780_000_000, 1_780_000_000); } };
+    const work = path.join(t.home, "work"), config = path.join(work, "config"), repo = path.join(work, "my repo"), deep = path.join(repo, "src"), tree = path.join(work, "tree"), other = path.join(work, "other");
+    t.a.set({ looksIn: { claude: [config] } });
     for (const d of [path.join(repo, ".git", "worktrees", "tree"), deep, tree, other]) fs.mkdirSync(d, { recursive: true });
     for (const d of [repo, deep, tree, other]) t.a.home.trust(d);
     fs.writeFileSync(path.join(tree, ".git"), `gitdir: ${repo.replaceAll("\\", "/")}/.git/worktrees/tree\n`);
-    learned(repo, { "MEMORY.md": "- [Tests](testing.md)\n", "testing.md": "They need the network.\n", "days/monday.md": "Rain\n", "x.png": "\0\0" });
-    learned(other, { "MEMORY.md": "- [Tests](testing.md)\n- Blue\n", "testing.md": "By hand.\n" });
-    assert.deepEqual([repo, deep, tree, other, work].map((f) => t.a.movesIn(f).known), [...Array(3).fill({ from: "Claude Code", many: 2 }), { from: "Claude Code", many: 1 }, null], "a repository has one memory, for all that's in it");
-    const boo = t.a.hatch({ name: "Boo", folder: deep }), at = t.a.home.memoryOf(boo), done = (id: string) => t.lines(id).flatMap((l) => (l.asked ? `${l.asked.what}: ${l.asked.detail}` : []));
-    assert.deepEqual(t.a.memory(boo).files, 3);
+    learns(config, repo, { "MEMORY.md": "- [Tests](testing.md)\n", "testing.md": "They need the network.\n", "days/monday.md": "Rain\n", "x.png": "\0\0" });
+    learns(config, other, { "MEMORY.md": "- [Tests](testing.md)\n- Blue\n", "testing.md": "By hand.\n" });
+    const its = { dir: learnedAt(config, repo), from: "claude", about: repo };
+    assert.deepEqual([repo, deep, tree, other, work].map((f) => t.a.movesIn(f).known.map(({ files, ...n }) => ({ ...n, files: files.map((x) => x.path) }))), [...Array(3).fill([{ ...its, files: ["MEMORY.md", "days/monday.md", "testing.md"] }]), [{ dir: learnedAt(config, other), from: "claude", about: other, files: ["MEMORY.md", "testing.md"] }], []], "a repository has one memory, for all that's in it");
+    const boo = t.a.hatch({ name: "Boo", folder: deep }), at = t.a.home.memoryOf(boo), offered = (id = boo): string[] => t.a.foundFor(id).known.map((n) => path.basename(n.about));
+    assert.deepEqual([t.a.memory(boo).files, offered(), t.a.noteThere(its.dir, "testing.md").text], [0, ["my repo"], "They need the network.\n"], "the user can look at it, and hasn't said anything yet");
+    for (const f of ["x.png", "../memory/testing.md", "nothing.md"]) assert.throws(() => t.a.noteThere(its.dir, f), /isn't there any more/, f);
+    assert.equal(t.a.bringNotes(boo, [its.dir]), 3);
+    assert.deepEqual([t.a.memory(boo).files, offered()], [3, []]);
     assert.deepEqual([fs.readFileSync(path.join(at, "testing.md"), "utf8"), Math.round(fs.statSync(path.join(at, "testing.md")).mtimeMs)], ["They need the network.\n", 1_780_000_000_000]);
-    assert.deepEqual([done(boo), t.a.unread()], [["Copy the memory of Claude Code about my repo: 3 files"], {}]);
     t.a.wake(boo);
     await t.idle(boo);
     assert.match(t.entries("Boo").find((e) => e.args)!.instructions!, /<file name="testing.md">\nThey need the network\./);
     // what was put right since then stays that way, and another folder adds to it: what's called the same there gets another name, but there's one list
     fs.writeFileSync(path.join(at, "testing.md"), "Not any more.\n");
-    for (const f of [other, tree, null, repo]) t.a.change(boo, { folder: f });
-    assert.deepEqual([t.a.leaves(boo).map((f) => f.path), done(boo).slice(1)], [["MEMORY.md", "days/monday.md", "testing-other.md", "testing.md"], ["Copy the memory of Claude Code about other: 2 files"]]);
+    t.a.change(boo, { folder: other });
+    assert.deepEqual([offered(), t.a.memory(boo).files], [["other"], 3]);
+    t.a.bringNotes(boo, [learnedAt(config, other)]);
+    assert.deepEqual([other, tree, null, repo].map((folder) => { t.a.change(boo, { folder }); return offered(); }), [[], [], [], []], "it's asked once");
+    assert.deepEqual(t.a.leaves(boo).map((f) => f.path), ["MEMORY.md", "days/monday.md", "testing-other.md", "testing.md"]);
     assert.deepEqual(["testing.md", "testing-other.md", "MEMORY.md"].map((f) => fs.readFileSync(path.join(at, f), "utf8")), ["Not any more.\n", "By hand.\n", "- [Tests](testing.md)\n\n# other\n\n- [Tests](testing-other.md)\n- Blue\n"]);
-    // with its own way to remember it knows that already, until Agorable keeps its memory
-    const old = t.a.hatch({ name: "Old", folder: repo, ownMemory: true });
-    assert.deepEqual([t.a.memory(old).files, done(old)], [0, []]);
+    // a no counts as long, and it's still there to be had
+    const pip = t.a.hatch({ name: "Pip", folder: repo }, { brings: [] });
+    assert.deepEqual([t.a.memory(pip).files, offered(pip)], [0, []]);
+    t.a.bringNotes(pip, [its.dir]);
+    assert.equal(t.a.memory(pip).files, 3);
+});
+
+test("with a way of its own to remember, notes go where its program looks for them", async () => {
+    await using t = await agora();
+    const config = path.join(t.home, "config"), tides = path.join(t.home, "tides"), its = learnedAt(settingsOf(t.home), tides), from = learnedAt(config, tides), all = (dir: string): string[] => (fs.readdirSync(dir, { recursive: true }) as string[]).sort(), offered = (id: string): string[] => t.a.foundFor(id).known.map((n) => n.dir);
+    t.a.set({ looksIn: { claude: [config] } });
+    fs.mkdirSync(tides);
+    learns(config, tides, { "MEMORY.md": "- [Moon](moon.md)\n", "moon.md": "Until 2030\n" });
+    const old = t.a.hatch({ name: "Old", folder: tides, ownMemory: true }, { brings: [from] });
+    assert.deepEqual([all(its), t.a.memory(old).files, offered(old)], [["MEMORY.md", "moon.md"], 0, []]);
+    // whoever comes next has that too, as it's one for all who work there. And for Agorable's memory, a copy of the same isn't offered twice
+    const next = t.a.hatch({ name: "Next", folder: tides, ownMemory: true }), boo = t.a.hatch({ name: "Boo", folder: tides });
+    assert.deepEqual([offered(next), offered(boo)], [[], [from]]);
+    fs.writeFileSync(path.join(its, "harbour.md"), "An hour late\n");
+    assert.deepEqual(offered(boo), [its], "there's more in that one by now");
+    fs.writeFileSync(path.join(its, "moon.md"), "Until 2031\n");
+    assert.deepEqual(offered(boo), [its, from]);
+    // what it has learned since then is its own, and comes along when Agorable keeps its memory from now on
     t.a.change(old, { ownMemory: false });
-    assert.equal(t.a.memory(old).files, 3);
-    // and it's said before somebody is hatched for that
-    await t.a.write(boo, `!tool hatch ${JSON.stringify({ name: "Pip", folder: repo })}`);
-    const ask = await until(() => t.a.live(boo).ask);
-    assert.match(ask.detail, /^Copies 2 memories of Claude Code$/m);
-    t.a.answer(boo, ask.id, "yes");
-    await until(() => t.a.find("Pip") && t.a.memory("pip").files === 3);
+    assert.deepEqual(offered(old), [its]);
+    t.a.bringNotes(old, [its]);
+    assert.deepEqual([t.a.leaves(old).map((f) => f.path), offered(old)], [["MEMORY.md", "harbour.md", "moon.md"], []]);
+});
+
+test("the user can pick any folder with notes, and one where a program has what it knows", async () => {
+    await using t = await agora();
+    const [tides, bees, none, away] = ["tides", "bees", "none", "away"].map((d) => path.join(t.home, d)) as [string, string, string, string], notes = path.join(bees, "memory"), is = (dir: string, folder: string | null = tides): unknown => { const { files, ...n } = t.a.notesThere(dir, folder); return { ...n, files: files.map((f) => f.path) }; };
+    for (const d of [tides, notes, none]) fs.mkdirSync(d, { recursive: true });
+    for (const f of ["hive.md", "honey.txt", "bee.png"]) fs.writeFileSync(path.join(notes, f), "Behind the shed\n");
+    fs.writeFileSync(path.join(none, "a.json"), "{}");
+    learns(away, tides, { "MEMORY.md": "- Blue\n" });
+    fs.writeFileSync(path.join(away, ".claude.json"), "{}");
+    const its = { dir: learnedAt(away, tides), from: "claude", about: tides, files: ["MEMORY.md"] };
+    assert.deepEqual([is(notes), is(away), is(its.dir)], [{ dir: notes, from: null, about: bees, files: ["hive.md", "honey.txt"] }, its, its]);
+    assert.throws(() => is(none), /no notes in that folder/);
+    assert.throws(() => is(away, bees), /Claude Code knows nothing about .*bees in there/);
+    const boo = t.a.hatch({ name: "Boo", folder: tides }, { brings: [its.dir, notes] });
+    assert.deepEqual([t.a.leaves(boo).map((f) => f.path), fs.readFileSync(path.join(t.a.home.memoryOf(boo), "MEMORY.md"), "utf8")], [["MEMORY.md", "hive.md", "honey.txt"], "- Blue\n"]);
+    // nobody is made when that can't be
+    assert.throws(() => t.a.hatch({ name: "Pip" }, { brings: [none] }), /no notes in that folder/);
+    assert.throws(() => t.a.hatch({ name: "Pip", ownMemory: true }, { brings: [notes] }), /Pip remembers in a way of its own/);
+    assert.deepEqual(t.a.people().map((p) => p.id), [boo]);
+});
+
+test("CLAUDE.md can be called AGENTS.md, where whoever reads the one finds the other too", async () => {
+    await using t = await agora();
+    const root = folder(), at = (name: string, files: Record<string, string>): string => { for (const [f, text] of Object.entries(files)) { const to = path.join(root, name, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, text); } return path.join(root, name); }, is = (dir: string): string | null => t.a.movesIn(dir).renames;
+    const bees = at("bees", { "CLAUDE.md": "You keep the bees. See @docs/hive.md, and write to me@example.com.", "src/CLAUDE.md": "Here too" });
+    assert.equal(is(bees), "CLAUDE.md");
+    for (const [name, files] of Object.entries<Record<string, string>>({ both: { "CLAUDE.md": "1", "AGENTS.md": "2" }, none: { "README.md": "1" }, mine: { "CLAUDE.md": "1", "CLAUDE.local.md": "2" }, hidden: { "CLAUDE.md": "1", ".claude/CLAUDE.md": "2" }, home: { "CLAUDE.md": "See\n@~/rules.md" }, above: { "CLAUDE.md": "As in @../rules.md" } })) assert.equal(is(at(name, files)), null, name);
+    assert.equal(is(path.join(bees, "src")), null, "Claude Code would find the one above, and leave this one out");
+    const boo = t.a.hatch({ name: "Boo", folder: bees }), pip = t.a.hatch({ name: "Pip", folder: bees }, { renames: false }), offered = (): unknown[] => [boo, pip].map((id) => t.a.foundFor(id).renames);
+    assert.deepEqual(offered(), ["CLAUDE.md", null], "Pip's user didn't want that");
+    t.a.rename(boo, true);
+    assert.deepEqual([offered(), fs.readdirSync(bees).sort(), fs.readFileSync(path.join(bees, "AGENTS.md"), "utf8"), t.a.movesIn(bees).says], [[null, null], ["AGENTS.md", "src"], "You keep the bees. See @docs/hive.md, and write to me@example.com.", ["AGENTS.md"]]);
+    // and when somebody is made for that folder
+    const pots = at("pots", { "CLAUDE.md": "Clay" });
+    t.a.hatch({ name: "Moss", folder: pots }, { renames: true });
+    assert.deepEqual(fs.readdirSync(pots), ["AGENTS.md"]);
+    fs.writeFileSync(path.join(pots, "CLAUDE.md"), "More");
+    assert.deepEqual(t.a.movesIn(pots).says, ["CLAUDE.md"], "Claude Code only reads that one then");
 });
 
 test("until 0.9 that was in a folder called after the program, and it goes among the others the next time it wakes up", async () => {
@@ -122,10 +182,10 @@ test("until 0.9 that was in a folder called after the program, and it goes among
     put("from-mom/cake.md", "As in from-claude-code/my repo/tea.md, and [days](<../from-claude-code/my repo/days/>)");
     there();
     put("from-claude-code/my repo/days/monday.md", "Sun", 1_780_000_100);
-    // nothing moves while it's at it, and what it has had of that folder isn't copied once more
+    // nothing moves while it's at it, and what it has had of that folder isn't offered once more
     t.a.change(boo, { folder: repo });
     await using again = await t.again();
-    assert.deepEqual([there(again.a), again.a.live(boo).status !== "asleep"], [was.map((f) => (f.endsWith("monday.md") ? `${f} (new)` : f)), true]);
+    assert.deepEqual([there(again.a), again.a.live(boo).status !== "asleep", again.a.foundFor(boo).known], [was.map((f) => (f.endsWith("monday.md") ? `${f} (new)` : f)), true, []]);
     fs.writeFileSync(path.join(again.a.home.memoryOf(boo), "from-claude-code", "other", ".mine"), "");
     again.a.stop(boo);
     await until(() => again.a.live(boo).status === "asleep");
@@ -134,8 +194,7 @@ test("until 0.9 that was in a folder called after the program, and it goes among
     const now = ["MEMORY.md (new)", "days/monday.md (new)", "from-mom/cake.md", "tea-my-repo.md", "tea.md", "toast.md"];
     assert.deepEqual(there(again.a), now, "those that say the same are one, and the user has seen as much of them as before");
     assert.deepEqual([...["tea-my-repo.md", "MEMORY.md", "from-mom/cake.md"].map((f) => fs.readFileSync(path.join(again.a.home.memoryOf(boo), f), "utf8")), fs.readdirSync(path.join(again.a.home.memoryOf(boo), "from-claude-code"), { recursive: true }).sort()], ["tea of the repo", "MEMORY\n\n# other\n\nMEMORY of the other\n", "As in tea-my-repo.md, and [days](<../days/>)", ["other", path.join("other", ".mine")]], "and what nobody looks at is left where it is");
-    for (const folder of [null, repo]) again.a.change(boo, { folder });
-    assert.deepEqual(there(again.a), now, "it has had that");
+    assert.deepEqual([again.a.movesIn(repo).known.length, again.a.foundFor(boo).known], [1, []], "it has had that");
 });
 
 test("the one that lists the others is always there for it, and all of them when there's little", async () => {

@@ -10,7 +10,7 @@
 //   assistants/<id>/assistant.json   its name, its body, what it runs on
 //                   instructions.md  its role and its personality
 //                   memory/          what it wrote down. It always has MEMORY.md, and how the rest is organized is its own business
-//                   learned.json     what it has had of what programs knew about a folder before it came there
+//                   learned.json     what the user was asked about its folder: whether it should know what programs know about it
 //                   chapters/<when>/   each of its conversations, and now.json says which one it's in
 //                     chapter.json     what that's called, and where its program can go on with it
 //                     talk.jsonl       what you and it said
@@ -121,7 +121,7 @@ export class Home {
             return `${all.map((f) => f.replace(/\.\w+$/, "").replace(/[-_]/g, " ")).join("\n")}\n${list ? fs.readFileSync(path.join(dir, list), "utf8").slice(0, 4000) : ""}`;
         } catch { return ""; }
     }
-    /** What it has had of what programs knew about a folder: that's copied into its memory once, and it's its own from then on. */
+    /** What programs knew about a folder, and the user has said whether it should have that: it's asked once, and not again. */
     learned(id: string): unknown[] { const had = readJson<unknown>(path.join(this.folderOf(id), "learned.json")); return Array.isArray(had) ? had : []; }
     learns(id: string, what: string): void { const had = this.learned(id); if (!had.includes(what)) writeJson(path.join(this.folderOf(id), "learned.json"), [...had, what]); }
     chaptersOf(id: string): string { return path.join(this.folderOf(id), "chapters"); }

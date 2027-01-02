@@ -187,17 +187,18 @@ test("what it has learned about a folder: there's one memory for a repository, b
         fs.writeFileSync(path.join(tree, ".git"), `gitdir: ${repo.replaceAll("\\", "/")}/.git/worktrees/tree\n`);
         const learned = (name: string): string => { const topics = path.join(its, name, "topics"); fs.mkdirSync(topics, { recursive: true }); fs.writeFileSync(path.join(topics, "testing.md"), "They need the network.\n"); fs.writeFileSync(path.join(its, name, "MEMORY.md"), "- made by itself\n"); return topics; };
         const one = learned(`repo-name-${blake3("Some/Repo.Name").slice(0, 8)}`), notes = learned(`my-notes-${blake3(alone).slice(0, 8)}`);
-        assert.equal(grok.knows!(repo, {}), null, "it doesn't come from there");
+        assert.equal(fs.existsSync(grok.knows!(repo, {}).dir), false, "it doesn't come from there");
         for (const url of ["git@git.example.com:Some/Repo.Name.git", "https://git.example.com/Some/Repo.Name", "ssh://me@git.example.com:2222/Some/Repo.Name.git"]) {
             fs.writeFileSync(path.join(repo, ".git", "config"), `[core]\n\tbare = false\n[remote "origin"]\n\turl = ${url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`);
             assert.deepEqual([repo, deep, tree].map((d) => grok.knows!(d, {})), Array(3).fill({ dir: one, about: repo }), url);
         }
         const link = path.join(dir, "link");
         fs.symlinkSync(alone, link, "junction");
-        assert.deepEqual([grok.knows!(alone, {}), grok.knows!(dir, {}), grok.knows!(link, {})], [{ dir: notes, about: alone }, null, { dir: notes, about: link }]);
+        assert.deepEqual([grok.knows!(alone, {}), fs.existsSync(grok.knows!(dir, {}).dir), grok.knows!(link, {})], [{ dir: notes, about: alone }, false, { dir: notes, about: link }]);
         await using t = await begin(grok);
-        assert.deepEqual(t.a.movesIn(deep).known, { from: "Grok Build", many: 1 });
+        assert.deepEqual(t.a.movesIn(deep).known.map(({ dir, from, about, files }) => [dir, from, about, files.map((f) => f.path)]), [[one, "grok", repo, ["testing.md"]]]);
         const boo = t.hatch({ folder: deep });
+        t.a.bringNotes(boo, [one]);
         assert.equal(fs.readFileSync(path.join(t.a.home.memoryOf(boo), "testing.md"), "utf8"), "They need the network.\n");
     } finally { if (was === undefined) delete process.env.GROK_HOME; else process.env.GROK_HOME = was; }
 });

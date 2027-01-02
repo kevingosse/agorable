@@ -209,8 +209,9 @@ What an assistant has and knows comes from Agorable, as far as each program allo
 - [x] So an assistant has the MCP servers that are on in its page, and those of its project's folder. Those that the user has in a program for themselves are offered: which ones were found, in which program, and a yes brings them into Agorable's list. A no is remembered, and the settings have them for later
 - [x] What's brought over is looked for where each program usually has it, and in any other folder that the user points to
 - [x] The connectors of claude.ai come with the sign-in, for those on Claude Code only: a switch for them on the page of each assistant. Whoever switches to another program is told that they stay behind
-- [ ] What a program remembers about a folder isn't copied by itself any more. The user is told what was found, with a preview of it, and asked whether to import it: for somebody new, and when the folder changes
-- [ ] A folder with a CLAUDE.md and no AGENTS.md: offer to rename it, so that what's written there holds on any program. Only with a yes, since it's the user's file
+- [x] What a program remembers about a folder isn't copied by itself any more. The user is told what was found, with a preview of it, and asked whether to import it: for somebody new, and when the folder changes
+- [x] A folder with a CLAUDE.md and no AGENTS.md: offer to rename it, so that what's written there holds on any program. Only with a yes, since it's the user's file. Not where Claude Code would then leave it out: with another CLAUDE.md in there or in a folder above, or when it takes in a file from outside of the folder
+- [ ] When somebody switches to a program that doesn't read the CLAUDE.md of their folder, say so, and offer the same there
 
 ## Animations
 

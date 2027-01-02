@@ -85,3 +85,23 @@ export function serversIn(all: Its[], looksIn: Settings["looksIn"], has: McpServ
     }
     return [...found.values()].sort((a, b) => Number(!!a.is.folders.length) - Number(!!b.is.folders.length));
 }
+
+// ---------- what tells them what to do in a folder ----------
+
+/** Claude Code only reads an AGENTS.md when none of these is there, or in a folder above. */
+export const INSTEAD = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"];
+/** The home of whoever runs this, also where the environment says another one. */
+const its = (): string => { try { return os.userInfo().homedir; } catch { return ""; } };
+/** "@~/rules.md" in there is a file that comes with it. In a CLAUDE.md, Claude Code asks about one that's outside of the folder, and in an AGENTS.md
+ *  it leaves that out without a word. */
+const OUTSIDE = /(^|\s)@(~|\/|\.\.\/|[A-Za-z]:[\\/])/m;
+/** Whether its CLAUDE.md could just as well be called AGENTS.md: more programs read that one, and Claude Code would still find it. */
+export function renames(folder: string): boolean {
+    const at = path.resolve(folder), homes = [os.homedir(), its()];
+    try { if (!fs.lstatSync(path.join(at, "CLAUDE.md")).isFile() || fs.existsSync(path.join(at, "AGENTS.md")) || OUTSIDE.test(fs.readFileSync(path.join(at, "CLAUDE.md"), "utf8"))) return false; } catch { return false; }
+    // (the one in the home is for everything, and doesn't count as one of a folder)
+    for (let dir = at; ; dir = path.dirname(dir)) {
+        if (INSTEAD.some((f) => !(dir === at && f === "CLAUDE.md") && !(homes.includes(dir) && f.startsWith(".claude/")) && fs.existsSync(path.join(dir, f)))) return false;
+        if (path.dirname(dir) === dir) return true;
+    }
+}

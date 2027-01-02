@@ -15,6 +15,7 @@ import type { Person } from "./state.ts";
 import { apart, BACK, gaps, isKey } from "../shared/mcp.ts";
 import { serversIn } from "../shared/pasted.ts";
 import type { Said } from "../shared/mcp.ts";
+import { few } from "../shared/names.ts";
 import type { McpFound, McpInfo } from "../shared/types.ts";
 
 export const has = (p: Pick<Person, "servers">, id: string): boolean => p.servers.includes(id);
@@ -28,8 +29,6 @@ function place(s: Pick<McpInfo, "at" | "runs">): string {
     return `${host}${/^\/((mcp|sse)\/?)?$/.test(pathname) ? "" : pathname.replace(/\$%7B.*?%7D/gi, "…")}`;
 }
 const mark = (s: Pick<McpInfo, "at">): HTMLElement => h("span.mcp-mark", icon(s.at ? "globe" : "prompt", 18));
-/** What those are called, as far as they fit on a line. */
-export const some = (all: Pick<McpFound, "name">[]): string => { const many = all.length > 3 ? 2 : 3; return list([...all.slice(0, many).map((x) => x.name), ...(all.length > many ? [`${all.length - many} more`] : [])]); };
 /** Who's to have it: each of them on or off. Whoever draws it again has them as they are then. */
 function whom(chosen: Set<string>, is: { fresh: boolean; chats: boolean }): HTMLElement {
     const el = h("div.chips"), chip = (on: boolean, pic: Node, name: string, act: () => void): HTMLElement => h("button.chip", { type: "button", class: on ? "on" : "", "aria-pressed": String(on), onclick: () => { act(); draw(); } }, pic, name);
@@ -76,7 +75,7 @@ export function library(back: (at?: string | null) => void, whose: string | null
             s.wrong && !s.busy && !(s.wrong.key && s.lacks.length) ? h("div.prov-more", h("p", { class: s.wrong.key || s.wrong.sign ? "dim" : "wrong", role: "alert" }, s.wrong.why)) : null);
     }
     const other = h("small"), from = h("div.prov-add", h("button.prov-new.mcp-theirs", { type: "button", onclick: () => foundSheet(back, whose) }, h("span.mcp-mark", icon("load", 18)), h("span", h("b", "From your programs…"), other), icon("right", 14)));
-    const draw = (): void => { redraws(rows, () => { fill(rows, servers.map(row)); title.hidden = !servers.length; }); other.textContent = theirs?.length ? some(theirs) : theirs ? "Nothing new in there" : ""; };
+    const draw = (): void => { redraws(rows, () => { fill(rows, servers.map(row)); title.hidden = !servers.length; }); other.textContent = theirs?.length ? few(theirs.map((x) => x.name)) : theirs ? "Nothing new in there" : ""; };
     draw();
     void ask.lookForServers().catch(() => {});
     const off = on("cast", draw);
@@ -210,7 +209,7 @@ export function foundSheet(back: (at?: string | null) => void, whose: string | n
         const [first] = await ask.bringServers([...picked], { to: [...chosen], ...more });
         back(first ?? null);
     });
-    const other = async (): Promise<void> => { const folder = await bridge.pickFolder(true); if (folder) await says(async () => { await ask.looksInto(folder); await ask.lookForServers(); }); };
+    const other = async (): Promise<void> => { const folder = await bridge.pickFolder("settings"); if (folder) await says(async () => { await ask.looksInto(folder); await ask.lookForServers(); }); };
     draw();
     open("From your programs", h("div.mcp", rows, none, who, wrong), [h("button.btn.quiet", { onclick: () => void other() }, icon("folder", 14), "Another folder…"), h("span.grow"), h("button.btn.cancels", { onclick: () => back() }, "Cancel"), go], { width: 560, steps: true });
     whenClosed(on("cast", draw));

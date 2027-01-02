@@ -15,7 +15,8 @@ import { inWords, switching } from "../shared/context.ts";
 import { bodies, COLORS, freshBody, freshColor, PLACES } from "../shared/looks.ts";
 import { keysOf, written } from "../shared/keys.ts";
 import { apart, fits, gaps, isAddress, isKey, settled, split } from "../shared/mcp.ts";
-import { bare } from "../shared/names.ts";
+import { bare, list } from "../shared/names.ts";
+import { aboutOf, howMany, knows, titles } from "../shared/notes.ts";
 import { arranged, partOf, PARTS } from "../shared/parts.ts";
 import { effortName, isLocal, LOCAL, LOCALS, modelIn } from "../shared/runs.ts";
 import type { Runs } from "../shared/runs.ts";
@@ -341,7 +342,7 @@ const CALLED: Record<string, string> = {
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
-const list = (names: string[], and = "and"): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${and} ${names.at(-1)}`);
+const SAME = "That's how it is already: nothing to change.";
 const all = (x: unknown): string[] => (Array.isArray(x) ? x : String(x ?? "").split(",")).map((s) => String(s).trim()).filter(Boolean);
 /** What counts only from the next time it wakes up. */
 const LATER = ["role", "personality", "name", "job", "folder", "options", "env", "ownMemory"];
@@ -429,7 +430,7 @@ export class Deeds {
         if (m.kind === "assistant") {
             const p = a.get(m.id);
             const { context } = a.live(p.id);
-            return [`${p.name} (id: ${p.id})${p.id === me ? ", that's you" : ""}.${context ? ` Its context: ${inWords(context).join(". ")}.` : ""} With change:`, ...this.fields(CARD, p, m.id === me), ...this.fields(PLACE, this.isOut(p.id), false),
+            return [`${p.name} (id: ${p.id})${p.id === me ? ", that's you" : ""}.${context ? ` Its context: ${inWords(context).join(". ")}.` : ""} With change:`, ...this.fields(CARD, p, m.id === me), ...this.fields(PLACE, this.isOut(p.id), false), ...this.hears(p),
                 `With set_time, what it has to do at set times: ${p.times.length ? "" : "nothing yet."}`, ...p.times.map((t) => `- ${t.at}, ${which(t)}: ${t.what} (id: ${t.id})`)].join("\n");
         }
         if (m.kind === "room") {
@@ -494,9 +495,10 @@ export class Deeds {
         return !is ? "" : anew ? "A new conversation will be started: this one won't be carried over." : switching(is).join("\n");
     }
     private async change(me: string, args: Args): Promise<Deed | string> {
-        const { a } = this, m = await this.meant(me, args.what ?? "you"), to = args.to, SAME = "That's how it is already: nothing to change.";
+        const { a } = this, m = await this.meant(me, args.what ?? "you"), to = args.to;
         if (!to || typeof to !== "object" || Array.isArray(to)) throw new Error('Say in "to" what changes, and into what: {"name": "Pip"}. look_up has all there is.');
         if (m.kind === "assistant") {
+            if ("bring" in (to as Args)) return this.notes(a.get(m.id), (to as Args).bring);
             const p = a.get(m.id), { out, new_conversation: forgets, ...given } = { ...to as Args }, own = p.id === me, anew = forgets !== undefined && yes(forgets), o = this.patch(PLACE, this.isOut(p.id), out === undefined ? {} : { out }, own, "");
             // (another body comes in a colour of its own, when nobody says which)
             const coats = "species" in given ? coatsOf(a, given.species) : null;
@@ -580,6 +582,29 @@ export class Deeds {
         };
     }
 
+    /** What the user's programs know about the folder that somebody works on, and how notes get into a memory from somewhere else. */
+    private hears(p: Assistant): string[] {
+        if (!this.a.takesNotes(p.id)) return [];
+        const { known } = this.a.foundFor(p.id);
+        return [`- bring (notes that are somewhere else, for a copy of them to go into its memory: {"bring": ["D:/notes"]} takes all that are in that folder${known.length ? `. And what the user's programs know about its folder, by the program: {"bring": ["${this.program(known[0]!.from!)}"]}, or false when they don't want that` : ""})${known.length ? `: ${known.map((n) => knows([n], this.program)).join("; ")}` : ""}`];
+    }
+    private program = (id: string): string => this.a.nameOf(id) ?? id;
+    private notes(p: Assistant, from: unknown): Deed | string {
+        const { a } = this, { known } = a.foundFor(p.id);
+        if (from === false || from === null) { if (!known.length) return SAME; a.bringNotes(p.id, []); return "It isn't offered any more."; }
+        if (!a.takesNotes(p.id)) throw new Error(`${p.name} remembers in a way of its own (ownMemory), and Agorable doesn't know where that is.`);
+        const those = [...new Map(all(from).flatMap((x) => {
+            const its = known.filter((n) => [n.from!, this.program(n.from!), n.dir].some((y) => y.toLowerCase() === x.toLowerCase()));
+            if (!its.length && !path.isAbsolute(x)) throw new Error(`There's nothing from "${x}" for ${p.name}: ${known.length ? list(known.map((n) => this.program(n.from!))) : "no program knows anything about its folder"}. It can also be a folder, as a full path.`);
+            return its.length ? its : [a.notesThere(x, p.folder)];
+        }).map((n) => [n.dir, n])).values()];
+        if (!those.length) throw new Error('Say from where: {"bring": ["D:/notes"]}.');
+        return {
+            what: `Copy ${howMany(those)} into ${p.name}'s memory`, free: false, detail: those.map((n) => `${n.from ? `${this.program(n.from)}, about ${aboutOf(n)}` : n.dir}: ${list(titles([n])) || "one file"}`).join("\n"),
+            act: () => { const from = those.map((x) => x.dir), n = a.bringNotes(p.id, from, from), up = a.live(p.id).status !== "asleep"; return `It's done: ${n} ${n === 1 ? "file is" : "files are"} in ${p.name}'s memory.${up ? " It reads that when it wakes up the next time." : ""}`; },
+        };
+    }
+
     /** Those that the user has in their programs for themselves, and not here: what an assistant is told, and what it can ask for. */
     private offered(): string[] {
         const all = this.a.serversFound();
@@ -658,12 +683,12 @@ export class Deeds {
         a.check(who);
         if (notes.length && who.ownMemory) throw new Error("It remembers in a way of its own (ownMemory), so what it should know goes in there.");
         // (what it runs on and how much it asks are said in any case, and first)
-        const seen = c.rows.filter((r) => !["name", "species", "coat", "harness", "model", "effort", "permissions"].includes(r.key)), on = named("Model", [a.harnesses.filter((h) => h.used && h.version !== null).length > 1 ? programs(a)[who.harness] : "", says(a, who)].filter(Boolean).join(", ")), known = who.folder && !who.ownMemory ? a.movesIn(who.folder).known : null, long = (r: Row): boolean => r.late > 1;
-        const wakes = first ? named("First message", first) : "", learned = known ? `Copies ${known.many ? `${known.many} ${known.many > 1 ? "memories" : "memory"}` : "the memory"} of ${known.from}` : "", short = wakes.length <= LONG;
+        const seen = c.rows.filter((r) => !["name", "species", "coat", "harness", "model", "effort", "permissions"].includes(r.key)), on = named("Model", [a.harnesses.filter((h) => h.used && h.version !== null).length > 1 ? programs(a)[who.harness] : "", says(a, who)].filter(Boolean).join(", ")), long = (r: Row): boolean => r.late > 1;
+        const wakes = first ? named("First message", first) : "", short = wakes.length <= LONG;
         return {
             what: `Hatch ${who.name}`, free: false,
             detail: [
-                on, named("Permissions", LEVEL[a.asks(who)]), ...seen.filter((r) => !long(r)).map((r) => r.after), learned, into.length ? `Rooms: ${into.map((r) => r.name).join(", ")}` : "", short ? wakes : "",
+                on, named("Permissions", LEVEL[a.asks(who)]), ...seen.filter((r) => !long(r)).map((r) => r.after), into.length ? `Rooms: ${into.map((r) => r.name).join(", ")}` : "", short ? wakes : "",
                 ...(notes.length ? ["Memory:", ...notes.map((n) => `- ${n}`)] : []), short ? "" : wakes, ...seen.filter(long).map((r) => r.after),
             ].filter(Boolean).join("\n"),
             act: () => {
@@ -671,7 +696,8 @@ export class Deeds {
                 for (const r of into) a.join(r.id, id);
                 if (first) a.post(id, { from: me, name: a.name(me), text: first, wake: true });
                 if (first) a.rise(id); else if (who.always) a.wake(id);
-                return `${who.name} is here now (id: ${id}), ${a.live(id).status === "asleep" ? "asleep" : "and waking up"}.`;
+                const { known } = a.foundFor(id);
+                return `${who.name} is here now (id: ${id}), ${a.live(id).status === "asleep" ? "asleep" : "and waking up"}.${known.length ? ` ${knows(known, this.program)}. If the user wants a copy of that in its memory, change ${id} with {"bring": ${JSON.stringify([...new Set(known.map((n) => this.program(n.from!)))])}}.` : ""}`;
             },
         };
     }

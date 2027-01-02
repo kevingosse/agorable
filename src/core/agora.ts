@@ -11,18 +11,18 @@ import * as path from "node:path";
 import { BODIES, freshBody } from "../shared/looks.ts";
 import type { Bodies } from "../shared/looks.ts";
 import { moodOf, MOODS } from "../shared/moods.ts";
-import { bare, called, isMeant } from "../shared/names.ts";
+import { bare, called, isMeant, list } from "../shared/names.ts";
 import { apart, fits, gaps, isAddress, nameOf, settled, split } from "../shared/mcp.ts";
 import { kept, reads } from "../shared/scene.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { isTime, lastDue } from "../shared/times.ts";
-import { addNotes, filesIn, INDEX, Memory, pointTo, sweep } from "./memory.ts";
+import { addNotes, filesIn, INDEX, Memory, noteIn, notesIn, pointTo, sweep } from "./memory.ts";
 import { partOf } from "../shared/parts.ts";
 import { checks, comesTo, exactly, isLocal, LOCAL, LOCALS, modelIn, usualOf, worksFor } from "../shared/runs.ts";
 import type { Runs, Used } from "../shared/runs.ts";
 import { AGORA, AHEAD, BETWEEN, chapterKey, chatKey, inAgora, isNews, isSaid, lentOf, roomKey, whoseIs } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
-import type { Answer, Assistant, Brought, Chapter, Draft, Found, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, McpFound, McpInfo, McpServer, McpThere, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chapter, Draft, Found, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, McpFound, McpInfo, McpServer, McpThere, News, Notes, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
 import { ASKED, Chapters, FOUND, NAMED } from "./chapters.ts";
 import { Chats } from "./chats.ts";
 import { Configs } from "./configs.ts";
@@ -55,7 +55,7 @@ import { SigningIn } from "./signing.ts";
 import { isOverheard, forNow, Shut, Sources } from "./sources.ts";
 import type { Keys } from "./sources.ts";
 import type { Hello, Terminals } from "./terminals.ts";
-import { places, serversIn, whose } from "./theirs.ts";
+import { places, renames, serversIn, whose } from "./theirs.ts";
 import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
 import { Waiting } from "./waiting.ts";
 import type { Waits } from "./waiting.ts";
@@ -89,7 +89,9 @@ const elsewhere = (h: Pick<HarnessInfo, "config">, folder: string | null): Recor
 /** Whether it runs on one of those programs, or on a model from one of those places. (For a model like that, its program only does the
  *  work: whether the user has set that one up makes no difference) */
 const isOn = ({ harness, model }: Pick<Runs, "harness" | "model">, programs: string[], from: string[] = programs.filter(isLocal)): boolean => { const lent = lentOf(model)?.source; return lent ? from.includes(lent) : programs.includes(harness); };
-const list = (names: string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+/** Whether all of those notes are among the others, word for word. */
+const holds = (all: Notes, those: Notes): boolean => those.files.every((f) => all.files.some((x) => x.path === f.path && x.size === f.size) && read(path.join(all.dir, f.path)) === read(path.join(those.dir, f.path)));
 
 /** What's left of a question once it's answered. */
 const told = (q: Pick<Deed, "what" | "detail" | "change"> & { kind?: string }): { what: string; detail: string; here?: true } => ({ what: q.what, detail: q.detail || q.change?.after || "", ...(!q.kind || q.kind === "change" ? { here: true as const } : {}) });
@@ -314,7 +316,7 @@ export class Agora {
         return this.found;
     }
     /** What it said about itself, and whether the user signs in there. */
-    private saysOf(info: Harness["info"]): Pick<HarnessInfo, "models" | "usual" | "signed" | "brings" | "signing" | "getting" | "own"> { return { ...this.models.of(info), signing: this.signing.of(info.id), getting: this.installed.getting(info.id), own: !!this.installed.of(info.id) }; }
+    private saysOf(info: Harness["info"]): Pick<HarnessInfo, "models" | "usual" | "signed" | "brings" | "signing" | "getting" | "own" | "knows"> { return { ...this.models.of(info), signing: this.signing.of(info.id), getting: this.installed.getting(info.id), own: !!this.installed.of(info.id), knows: !!this.runners.find((h) => h.info.id === info.id)?.knows }; }
     /** What a program can run on is known now, or something else than before; or it's about signing in there. */
     private hasNow(id: string): void {
         const h = this.runners.find((x) => x.info.id === id), was = this.found, before = was.find((f) => f.id === id);
@@ -941,11 +943,13 @@ export class Agora {
      *  has the same. */
     private get usualModel(): string { const { model = "" } = this.usually ?? {}; return lentOf(model) ? model : "default"; }
     blank(): Assistant { return { id: "", name: "", job: "", role: "", personality: "", species: "mochi", coat: "ginger", harness: this.usual, model: this.usualModel, effort: null, folder: null, ownMemory: false, always: false, resumes: true, pinned: true, ...NOTHING, servers: this.kept.servers.filter((s) => s.fresh).map((s) => s.id) }; }
-    /** notes: what it knows from the start. chat: where those come from. */
-    hatch(who: Partial<Omit<Assistant, "id">> & { name: string }, { notes = [], chat = null }: { notes?: string[]; chat?: string | null } = {}): string {
+    /** notes: what it knows from the start. chat: where those come from. brings: the notes that come along from somewhere else, and renames:
+     *  whether the CLAUDE.md of its folder gets the other name. Without those, nobody has asked the user yet. */
+    hatch(who: Partial<Omit<Assistant, "id">> & { name: string }, { notes = [], chat = null, brings, renames: named }: { notes?: string[]; chat?: string | null; brings?: string[]; renames?: boolean } = {}): string {
         const id = slug(who.name, (x) => this.all.has(x) || isMeant(x) || fs.existsSync(this.home.folderOf(x)));
         const a: Assistant = { ...this.blank(), ...who, name: who.name.trim() || "Nameless", id };
         a.servers = this.inOrder(a.servers);
+        if (brings?.length) this.placeFor(a, brings);
         this.check(a);
         this.all.set(id, a);
         this.home.saveAssistant(a);
@@ -953,41 +957,92 @@ export class Agora {
         if (notes.length && !a.ownMemory) write(path.join(this.home.memoryOf(id), INDEX), firstNotes(notes, from?.title ?? null));
         this.setTimes(a, []);
         this.changed(id);
-        this.learns(a);
+        if (brings) this.bringNotes(id, brings);
+        if (named !== undefined) this.rename(id, named);
         if (from) this.chats.hatched(from.id, id, a.name);
         return id;
     }
     /** What's in a folder where an assistant worked before. It stays as it is: Agorable only gives it a name and a face. */
     movesIn(folder: string): Brought {
-        const at = path.resolve(folder), words = path.basename(at).replace(/[-_.]+/g, " ").trim(), says = (id: string): string[] => (this.runners.find((h) => h.info.id === id)?.reads ?? []).filter((f) => fs.existsSync(path.join(at, f)));
+        const at = path.resolve(folder), words = path.basename(at).replace(/[-_.]+/g, " ").trim(), says = (id: string): string[] => { const h = this.runners.find((x) => x.info.id === id), all = (h?.reads ?? []).filter((f) => fs.existsSync(path.join(at, f))); return all.length > 1 ? all.filter((f) => f !== h!.alone) : all; };
         // (what's written there may be for another program than the usual one: it goes on with that one, if it's here)
         const harness = [this.usual, ...this.found.filter((f) => f.used && f.version !== null).map((f) => f.id)].find((id) => says(id).length) ?? this.usual;
         const its = (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 18).trim();
         let name = its;
         for (let n = 2; name && this.isTaken(name); n++) name = `${its.slice(0, 17 - String(n).length).trim()} ${n}`;
-        return { folder: at, name, says: says(harness), harness, known: this.known(at).map(({ from, many }) => ({ from, many }))[0] ?? null, there: [...this.all.values()].filter((a) => a.folder && path.resolve(a.folder) === at).map((a) => a.name) };
+        return { folder: at, name, says: says(harness), harness, known: this.known(at), renames: this.renames(at), there: [...this.all.values()].filter((a) => a.folder && path.resolve(a.folder) === at).map((a) => a.name) };
     }
     /** What programs have learned by themselves about a folder, and keep in files of their own: here, or where the user has them set up for
      *  themselves. */
-    private known(folder: string): { from: string; dir: string; about: string; many: number }[] {
-        return this.o.harnesses.flatMap((h) => [...new Set([this.configOf(h.info) ?? [], places(h, this.kept.looksIn)].flat())].flatMap((at) => {
-            const k = h.knows?.(folder, this.startedWith(h.info, at)), all = k ? filesIn(k.dir).filter((f) => /\.md$/i.test(f.path)) : [];
-            return k && all.length ? [{ ...k, from: h.info.program, many: all.filter((f) => f.path !== "MEMORY.md").length }] : [];
+    private known(folder: string): Notes[] {
+        const all = this.o.harnesses.flatMap((h) => [...new Set([this.configOf(h.info) ?? [], places(h, this.kept.looksIn)].flat())].flatMap((at) => {
+            const k = h.knows?.(folder, this.startedWith(h.info, at)), files = k ? notesIn(k.dir) : [];
+            return k && files.length ? [{ ...k, from: h.info.id, files: files.map((f) => ({ ...f, fresh: false })) }] : [];
         }));
+        // (somebody here may have had a copy of them, and learned nothing since)
+        return all.filter((n, i) => !all.some((x, j) => i !== j && x.from === n.from && holds(x, n) && (j > i || !holds(n, x))));
     }
-    /** What others have learned about the folder it works on goes into its memory: with its own way to remember, it knows that
-     *  already. What was copied once isn't copied again: it may have been corrected since. (They're its own notes then, whatever it runs on:
-     *  nothing says which program they came from) */
-    private learns(a: Assistant): void {
-        if (!a.folder || a.ownMemory) return;
-        const had = this.home.learned(a.id), to = this.home.memoryOf(a.id);
-        for (const { from, dir, about } of this.known(a.folder)) {
-            const name = path.basename(about) || "disk";
-            if (had.includes(`${from}: ${about}`) || had.includes(`${from}: ${name}`) || fs.existsSync(path.join(to, `from-${slug(from)}`, name))) continue;
-            const n = addNotes(dir, to, name).size;
-            this.home.learns(a.id, `${from}: ${about}`);
-            if (n) this.add(a.id, { at: Date.now(), from: "app", text: "", asked: { what: `Copy the memory of ${from} about ${name}`, detail: `${n} file${n > 1 ? "s" : ""}`, answer: "unasked", here: true } });
-        }
+    /** Where its notes are: here, or where its program has them when it remembers in its own way. Null: then nobody knows where. */
+    private notesOf(a: Assistant): string | null {
+        const h = this.runners.find((x) => x.info.id === a.harness);
+        return !a.ownMemory ? this.home.memoryOf(a.id) : a.folder && h?.knows ? h.knows(a.folder, { ...this.startedWith(h.info), ...a.env }).dir : null;
+    }
+    /** Whether somebody's notes can come from somewhere else. */
+    takesNotes(id: string): boolean { return !!this.notesOf(this.get(id)); }
+    /** Where those go. It's said before anything is done when that can't be. */
+    private placeFor(a: Assistant, from: string[]): string {
+        const to = this.notesOf(a);
+        if (!to) throw new Error(`${a.name} remembers in a way of its own, and Agorable doesn't know where that is.`);
+        for (const dir of from) this.notesThere(dir, a.folder);
+        return to;
+    }
+    /** What there is for somebody in the folder that they work on, and the user hasn't said yet whether they want that: what programs know about
+     *  it, and a file that more of them would read with another name. */
+    foundFor(id: string): Pick<Brought, "known" | "renames"> {
+        const a = this.get(id), to = this.notesOf(a), had = this.home.learned(id), { folder } = a;
+        if (!folder) return { known: [], renames: null };
+        // (a program has one memory for that folder, whoever works there: what's in it has gone its own way by now. And until 0.9, what was copied
+        // was in a folder of its own)
+        const isNew = (k: Notes): boolean => {
+            const program = this.nameOf(k.from!)!, name = path.basename(k.about) || "disk", as = this.askedAs(k);
+            return k.dir !== to && !had.includes(as) && !(as === `${program}: ${k.about}` && (had.includes(`${program}: ${name}`) || fs.existsSync(path.join(to!, `from-${slug(program)}`, name))));
+        };
+        return { known: !to || a.ownMemory && notesIn(to).length ? [] : this.known(folder).filter(isNew), renames: had.includes(`CLAUDE.md: ${folder}`) ? null : this.renames(folder) };
+    }
+    /** What's written down once the user has said something about that. (What a program has learned in Agorable isn't what it knew before) */
+    private askedAs({ from, dir, about }: Notes): string {
+        const h = this.o.harnesses.find((x) => x.info.id === from)!, here = this.configOf(h.info);
+        return `${h.info.program}${here && within(dir, here) ? " in Agorable" : ""}: ${about}`;
+    }
+    /** A copy of the notes in those folders goes among its own, and nothing says any more where they came from: they're as good on any other program.
+     *  None: the user wants none of them. seen: what they were shown before they said so. Without that, it's all that there was for it. */
+    bringNotes(id: string, from: string[], seen: string[] | null = null): number {
+        const a = this.get(id), to = from.length ? this.placeFor(a, from) : "", { known } = this.foundFor(id);
+        const n = from.reduce((n, dir) => n + addNotes(dir, to, path.basename(this.notesThere(dir, a.folder).about) || "disk").size, 0);
+        for (const k of known) if (!seen || seen.includes(k.dir)) this.home.learns(id, this.askedAs(k));
+        this.changed(id);
+        return n;
+    }
+    /** What's in a folder that the user has picked. It may also be the one where a program has all that it knows, or what it knows about that folder. */
+    notesThere(dir: string, folder: string | null): Notes {
+        const at = path.resolve(dir), its = folder ? this.o.harnesses.flatMap((h): Omit<Notes, "files">[] => {
+            const k = h.knows?.(folder, this.startedWith(h.info, at));
+            return !k ? [] : at.endsWith(path.sep + path.relative(at, k.dir)) ? [{ about: k.about, dir: at, from: h.info.id }] : whose(at, this.o.harnesses) === h.info.id ? [{ ...k, from: h.info.id }] : [];
+        })[0] : undefined, files = notesIn(its?.dir ?? at);
+        if (!files.length) throw new Error(its && its.dir !== at ? `${this.nameOf(its.from!)} knows nothing about ${folder} in there.` : "There are no notes in that folder: no .md, and no .txt.");
+        // (a memory is seldom called after what it's about)
+        return { dir: at, from: null, about: /^(memory|memories|notes)$/i.test(path.basename(at)) ? path.dirname(at) : at, ...its, files: files.map((f) => ({ ...f, fresh: false })) };
+    }
+    noteThere(dir: string, at: string): LeafText { return noteIn(path.resolve(dir), at); }
+    /** The CLAUDE.md in there, if it could be called AGENTS.md: whoever reads the one also has to read the other. */
+    private renames(folder: string): string | null { return renames(folder) && this.o.harnesses.every((h) => !h.reads.includes("CLAUDE.md") || h.reads.includes("AGENTS.md")) ? "CLAUDE.md" : null; }
+    /** That's done for the folder that somebody works on. no: they don't want that, and aren't asked again. */
+    rename(id: string, yes: boolean): void {
+        const { folder } = this.get(id);
+        if (!folder) return;
+        if (!yes) this.home.learns(id, `CLAUDE.md: ${folder}`);
+        else if (this.renames(folder)) fs.renameSync(path.join(folder, "CLAUDE.md"), path.join(folder, "AGENTS.md"));
+        this.changed(id);
     }
     /** Until 0.9, those were in a folder that was called after the program. */
     private settles(id: string): void {
@@ -1023,7 +1078,6 @@ export class Agora {
         this.all.set(id, a);
         this.home.saveAssistant(a);
         if (a.harness !== before.harness) { if (!anew) this.anew.delete(id); else if (this.awake.has(id)) this.anew.add(id); else this.fell.delete(id); }
-        if (a.folder !== before.folder || before.ownMemory) this.learns(a);
         this.setTimes(a, before.times);
         this.fits(id, patch);
         this.changed(id);

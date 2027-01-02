@@ -15,6 +15,7 @@ import type { Harness, Has, Inbox, Past, Place, Report } from "./harness.ts";
 import { write, writeJson } from "./files.ts";
 import { linesOf, Story } from "./handover.ts";
 import { isSmall } from "./sources.ts";
+import { INSTEAD } from "./theirs.ts";
 import type { Lent } from "./sources.ts";
 import { HANDS } from "./words.ts";
 import { A_DAY, A_WHILE, all, around, asking, base, behind, besides, cleanEnv, doing, folderIn, inWindows, locate, MANAGED, menu, obj, paste, piped, printed, repository, settingsIn, setupIn, short, signsIn, since, str, there, versionOf, WINDOWS, withEnv } from "./running.ts";
@@ -42,6 +43,8 @@ const push = ({ at, token }: Inbox, text: string): Promise<void> => new Promise(
 });
 
 /** What it asks about in any folder, or has its judge look at, whatever else is said. (What the other programs go by, it doesn't know) */
+/** What it reads in a folder by itself. Since that version, also an AGENTS.md when none of its own is there. */
+const readsAgents = (): boolean => version === null || since(version, "2.1.281");
 const PROTECTS = /[\\/]\.(git|claude|vscode|idea|husky|envrc|mcp\.json)$/;
 
 /** What it does with a tool, in Agorable's words. */
@@ -265,7 +268,7 @@ export const claude: Harness = {
     // (it has one memory for a whole repository)
     knows(folder, env) {
         const about = repository(folder), dir = path.join(env.CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects", about.replace(/[^A-Za-z0-9]/g, "-"), "memory");
-        return fs.existsSync(dir) ? { dir, about } : null;
+        return { dir, about };
     },
 
     async find(own) {
@@ -341,7 +344,8 @@ export const claude: Harness = {
         return null;
     },
 
-    reads: ["AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
+    get reads() { return [...(readsAgents() ? ["AGENTS.md"] : []), ...INSTEAD]; },
+    alone: "AGENTS.md",
     once({ cwd, model, effort, lent, permissions, options, env, plain }) {
         const file = there(program, "Claude Code"), small = !!lent && isSmall(lent);
         // (with nothing but what it's asked: no server, no memory)

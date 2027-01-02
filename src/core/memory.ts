@@ -43,11 +43,30 @@ export function filesIn(root: string): { path: string; at: number; size: number 
     into("", 0);
     return all.sort((a, b) => Number(isIndex(b.path)) - Number(isIndex(a.path)) || a.path.localeCompare(b.path));
 }
+/** The notes in a folder, of all that's in there. */
+export const notesIn = (root: string): { path: string; at: number; size: number }[] => filesIn(root).filter((f) => /\.(md|txt)$/i.test(f.path) && f.size <= LONG);
+/** What's in one of its files. more: it goes on after that. Null: it isn't text. */
+function textIn(root: string, at: string, size: number): { text: string; more: boolean } | null {
+    const f = fs.openSync(path.join(root, at), "r");
+    try {
+        const buffer = Buffer.alloc(Math.min(size, LONG)), n = fs.readSync(f, buffer, 0, buffer.length, 0), is = buffer.subarray(0, n);
+        if (is.subarray(0, 8000).includes(0)) return null;
+        // (cut at the end of a line, and not in the middle of a letter)
+        const more = size > n, end = more ? Math.max(is.lastIndexOf(10), 0) || n : n;
+        return { text: is.subarray(0, end).toString("utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), more };
+    } finally { fs.closeSync(f); }
+}
+/** One of those notes, to look at before they're copied. */
+export function noteIn(root: string, at: string): LeafText {
+    const f = notesIn(root).find((x) => x.path === at);
+    if (!f) throw new Error(`${at} isn't there any more.`);
+    return { file: path.join(root, at), at: f.at, text: null, more: false, picture: false, fresh: [], ...textIn(root, at, f.size) };
+}
 /** What was learned somewhere else goes right among the notes that are there: only what's text, and with the days when it was written. What's
  *  there already stays as it is, and another one that's called the same says what it's about in its name. But there's one list of them all.
  *  moves: all of it goes there, and nothing stays behind. What comes back is where each one is then. */
 export function addNotes(from: string, to: string, about: string, moves = false): Map<string, string> {
-    const went = new Map<string, string>(), all = filesIn(from).filter((f) => moves || (/\.(md|txt)$/i.test(f.path) && f.size <= LONG)), index = all.find((f) => isIndex(f.path));
+    const went = new Map<string, string>(), all = (moves ? filesIn : notesIn)(from), index = all.find((f) => isIndex(f.path));
     const same = (a: string, b: string): boolean => { try { return fs.readFileSync(a).equals(fs.readFileSync(b)); } catch { return false; } };
     const dated = (file: string, at: number): void => fs.utimesSync(file, at / 1000, at / 1000);
     for (const f of all) if (f !== index) try {
@@ -71,7 +90,7 @@ export function addNotes(from: string, to: string, about: string, moves = false)
 }
 /** What's said in there about files that are somewhere else now. That's no news, and so it keeps its days. */
 export function pointTo(dir: string, went: [string, string][]): void {
-    for (const f of filesIn(dir)) if (/\.(md|txt)$/i.test(f.path) && f.size <= LONG) try {
+    for (const f of notesIn(dir)) try {
         const file = path.join(dir, f.path), was = fs.readFileSync(file, "utf8"), is = went.reduce((t, [a, b]) => t.replaceAll(a, b).replaceAll(a.replaceAll("/", "\\"), b.replaceAll("/", "\\")), was);
         if (is !== was) { fs.writeFileSync(file, is); fs.utimesSync(file, f.at / 1000, f.at / 1000); }
     } catch { /* then it says where that was */ }
@@ -92,18 +111,8 @@ export class Memory {
     private get seen(): Looked { return (this.looked ??= readJson<Looked>(this.file) ?? {}); }
 
     private files(id: string): { path: string; at: number; size: number }[] { return filesIn(this.dirOf(id)); }
-    private text(id: string, at: string, size: number): { text: string; more: boolean } | null {
-        const file = path.join(this.dirOf(id), at), f = fs.openSync(file, "r");
-        try {
-            const buffer = Buffer.alloc(Math.min(size, LONG)), n = fs.readSync(f, buffer, 0, buffer.length, 0), is = buffer.subarray(0, n);
-            if (is.subarray(0, 8000).includes(0)) return null;
-            // (cut at the end of a line, and not in the middle of a letter)
-            const more = size > n, end = more ? Math.max(is.lastIndexOf(10), 0) || n : n;
-            return { text: is.subarray(0, end).toString("utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), more };
-        } finally { fs.closeSync(f); }
-    }
     private saw(id: string, f: { path: string; at: number; size: number }): Seen {
-        const t = PICTURE.test(f.path) || f.size > LONG ? null : this.text(id, f.path, f.size);
+        const t = PICTURE.test(f.path) || f.size > LONG ? null : textIn(this.dirOf(id), f.path, f.size);
         return { at: f.at, lines: t && marks(t.text) };
     }
 
@@ -123,7 +132,7 @@ export class Memory {
         // (one of those that are listed, and so nothing outside of it)
         const f = this.files(id).find((x) => x.path === at);
         if (!f) throw new Error(`${at} isn't there any more.`);
-        const file = path.join(this.dirOf(id), at), t = PICTURE.test(at) ? null : this.text(id, at, f.size), was = this.seen[id]?.[at];
+        const file = path.join(this.dirOf(id), at), t = PICTURE.test(at) ? null : textIn(this.dirOf(id), at, f.size), was = this.seen[id]?.[at];
         const known = was?.lines ? new Set(was.lines.match(/.{5}/g)) : null;
         const fresh = known && t && was!.at !== f.at ? t.text.split("\n").flatMap((l, i) => (l.trim() && !known.has(mark(l)) ? [i] : [])) : [];
         if (was?.at !== f.at) this.keep(id, { ...this.seen[id], [at]: { at: f.at, lines: t && !t.more ? marks(t.text) : null } });

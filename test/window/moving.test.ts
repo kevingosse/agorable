@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { folder } from "../help.ts";
+import { folder, learns } from "../help.ts";
 import { toSettings, start } from "./help.ts";
 
 suite("Moving in", { concurrency: 3 }, () => {
@@ -33,30 +33,80 @@ suite("Moving in", { concurrency: 3 }, () => {
         } finally { await t.close(); }
     });
 
-    test("what Claude Code has learned about a folder is said when it's picked, and copied", async () => {
-        const home = folder(), dir = path.join(home, "tides"), notes = path.join(home, "config", "projects", dir.replace(/[^A-Za-z0-9]/g, "-"), "memory");
-        for (const d of [dir, notes]) fs.mkdirSync(d, { recursive: true });
-        for (const f of ["MEMORY.md", "harbour.md", "moon.md"]) fs.writeFileSync(path.join(notes, f), `# ${f}\n`);
-        const t = await start({ home, env: { CLAUDE_CONFIG_DIR: path.join(home, "config") } }), { page } = t, picks = (f: string) => t.app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [x] })) as never; }, f);
+    test("what Claude Code has learned about a folder can be looked at when it's picked, and is only copied if one wants that", async () => {
+        const home = folder(), dir = path.join(home, "tides"), config = path.join(home, "config"), bees = path.join(home, "bees");
+        for (const d of [dir, bees]) fs.mkdirSync(d, { recursive: true });
+        learns(config, dir, Object.fromEntries(["MEMORY.md", "harbour.md", "moon.md"].map((f) => [f, `# About ${f}\n`])));
+        fs.writeFileSync(path.join(bees, "hive.md"), "Behind the shed");
+        fs.writeFileSync(path.join(dir, "CLAUDE.md"), "You know the tides.");
+        const t = await start({ home, env: { CLAUDE_CONFIG_DIR: config } }), { page } = t, picks = (f: string) => t.app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [x] })) as never; }, f);
         try {
             await page.click("text=Something else");
-            const along = page.locator(".sheet .along"), pick = async (f: string): Promise<void> => { await picks(f); await page.click(".sheet .chip.folder"); await page.click(".menu >> text=Another folder…"); };
+            const along = page.locator(".sheet .along"), offer = along.locator(".prov-offer"), pick = async (f: string): Promise<void> => { await picks(f); await page.click(".sheet .chip.folder"); await page.click(".menu >> text=Another folder…"); }, go = page.locator(".sheet-foot .btn.main");
+            await page.fill('.sheet input[aria-label="Name"]', "Boo");
             assert.equal(await along.isVisible(), false);
             await pick(dir);
-            await along.filter({ hasText: "Copies 2 memories of Claude Code" }).waitFor();
+            await offer.filter({ hasText: "Claude Code has 2 memories about tides: harbour and moon" }).waitFor();
             await pick(home);
             await along.waitFor({ state: "hidden" });
             await pick(dir);
-            await along.waitFor();
-            await page.fill('.sheet input[aria-label="Name"]', "Boo");
-            await page.click(".sheet >> text=Create");
+            await offer.first().locator("button").click();
+            await page.click('.sheet .tree >> text="harbour.md"');
+            await page.locator(".sheet .leaf-body", { hasText: "About harbour.md" }).waitFor();
+            // one more folder, and without the first
+            await picks(bees);
+            await page.click('.sheet >> text="Another folder…"');
+            await page.locator(".sheet .leaf-body", { hasText: "Behind the shed" }).waitFor();
+            assert.equal(await go.innerText(), "Import 3 memories");
+            const from = page.locator(".sheet .tree .from");
+            await from.filter({ hasText: "Claude Code" }).click();
+            assert.deepEqual([await go.innerText(), await from.allInnerTexts()], ["Import 1 memory", ["Claude Code", "bees"]]);
+            await from.filter({ hasText: "Claude Code" }).click();
+            await go.click();
+            await offer.filter({ hasText: "Imports 3 memories" }).waitFor();
+            assert.equal(await page.inputValue('.sheet input[aria-label="Name"]'), "Boo", "it goes on where it was");
+            await page.click('.sheet .along [aria-label="Rename it"]');
+            await go.click();
             await page.waitForSelector(".begin.asleep");
-            await t.write("Good morning");
-            await page.locator(".msg.note", { hasText: "Done: copy the memory of Claude Code about tides. 3 files" }).waitFor();
-            assert.equal(await page.locator(".row .count").count(), 0, "that isn't news");
+            assert.deepEqual([(await t.call("leaves", "boo")).map((f: { path: string }) => f.path), fs.readdirSync(dir)], [["MEMORY.md", "harbour.md", "hive.md", "moon.md"], ["AGENTS.md"]]);
             await page.click(".head >> text=About");
-            await page.click(".card .its-memory");
-            await page.waitForSelector(".sheet .tree >> text=harbour.md");
+            await page.locator(".card .its-memory", { hasText: "4 files" }).waitFor();
+            assert.equal(await page.locator(".card .prov-offer").count(), 0, "that was settled when it was made");
+            assert.deepEqual(t.errors, []);
+        } finally { await t.close(); }
+    });
+
+    test("somebody who was made by another one: what there is for it is on its page", async () => {
+        const home = folder(), dir = path.join(home, "tides"), config = path.join(home, "config");
+        fs.mkdirSync(dir);
+        learns(config, dir, { "MEMORY.md": "- [Moon](moon.md)\n", "moon.md": "Until 2030" });
+        fs.writeFileSync(path.join(dir, "CLAUDE.md"), "You know the tides.");
+        const t = await start({ home, env: { CLAUDE_CONFIG_DIR: config } }), { page } = t, card = page.locator(".card"), offer = card.locator(".prov-offer"), known = offer.filter({ hasText: "Claude Code has 1 memory about tides: moon" }), named = offer.filter({ hasText: "Rename CLAUDE.md to AGENTS.md?" });
+        try {
+            for (const name of ["Boo", "Pip"]) await t.call("hatch", { name, folder: dir });
+            await page.click('.row[data-id="pip"]');
+            await page.click(".head >> text=About");
+            await known.locator("text=No").click();
+            await known.waitFor({ state: "detached" });
+            await named.locator("text=No").click();
+            await named.waitFor({ state: "detached" });
+            assert.deepEqual([await t.call("leaves", "pip"), fs.readdirSync(dir)], [[], ["CLAUDE.md"]]);
+            // it can still be had from there, also when that was a no
+            await card.locator(".its-memory").click();
+            await page.click('.sheet-foot >> text="Import…"');
+            await page.locator(".sheet h2", { hasText: "Import into Pip's memory" }).waitFor();
+            await page.locator(".sheet .tree .from").click();
+            await page.click('.sheet-foot >> text="Import 1 memory"');
+            await page.locator(".sheet .tree >> text=moon.md").waitFor();
+            await page.locator(".sheet h2", { hasText: "Pip's memory" }).waitFor();
+            await page.click('.sheet-foot >> text="Done"');
+            await page.click('.row[data-id="boo"]');
+            await known.locator("text=Import…").click();
+            await page.click('.sheet-foot >> text="Import 1 memory"');
+            await card.locator(".its-memory", { hasText: "2 files" }).waitFor();
+            await named.locator("text=Rename").last().click();
+            await named.waitFor({ state: "detached" });
+            assert.deepEqual([await known.count(), fs.readdirSync(dir)], [0, ["AGENTS.md"]]);
             assert.deepEqual(t.errors, []);
         } finally { await t.close(); }
     });

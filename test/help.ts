@@ -133,6 +133,9 @@ export interface Entry { who: string; pid?: number; comes?: string; during?: boo
 
 /** Where a program has its settings in there. */
 export function settingsOf(home: string, id = "claude"): string { const dir = path.join(home, "installed", "settings", id); fs.mkdirSync(dir, { recursive: true }); return dir; }
+/** Where Claude Code has what it has learned about a folder. config: where it's set up. */
+export const learnedAt = (config: string, about: string): string => path.join(config, "projects", about.replace(/[^A-Za-z0-9]/g, "-"), "memory");
+export const learns = (config: string, about: string, files: Record<string, string>): void => { for (const [name, text] of Object.entries(files)) { const f = path.join(learnedAt(config, about), name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); fs.utimesSync(f, 1_780_000_000, 1_780_000_000); } };
 /** What the user has set up to run on, unless something says so in there already: all that there is in a test. */
 export function setUp(home: string, providers: string[]): void {
     const file = path.join(home, "agorable.json"), is = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) as object : {};

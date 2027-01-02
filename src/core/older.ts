@@ -35,8 +35,19 @@ export function ownFolders(home: Home, harnesses: Harness[]): void {
         const h = runner(harness), its = folder ? h?.settles?.({ cwd: folder, env: {} }).filter((f) => within(f, folder)) ?? [] : [];
         return Object.keys(env).some((k) => k === h?.info.config || /model|effort/i.test(k)) || its.some((f) => /model|effort/i.test(read(f) ?? ""));
     };
-    const looksIn: Settings["looksIn"] = Object.fromEntries(Object.entries(configs).map(([id, dir]) => [id, [dir]])), cards = home.configs();
-    for (const a of home.assistants()) {
+    /** Somebody who remembers in its program's own way has done that in the user's folder until now. It's its own memory, so it comes along. */
+    const remembers = ({ id, harness, folder, ownMemory, env }: Assistant, at: string | null): void => {
+        const h = runner(harness), key = h?.info.config;
+        if (!ownMemory || !folder || !h?.knows || !key) return;
+        const from = h.knows(folder, { ...(at ? { [key]: at } : {}), ...env }), to = h.knows(folder, { [key]: own.at(harness), ...env }).dir;
+        if (from.dir === to || !fs.existsSync(from.dir)) return;
+        try {
+            if (!fs.existsSync(to)) fs.cpSync(from.dir, to, { recursive: true, preserveTimestamps: true });
+            home.learns(id, `${h.info.program}: ${from.about}`);
+        } catch (err) { console.error(err); }
+    };
+    const looksIn: Settings["looksIn"] = Object.fromEntries(Object.entries(configs).map(([id, dir]) => [id, [dir]])), cards = home.configs(), all = home.assistants().map((a) => ({ a, at: cards[a.id] ?? was(a.harness) }));
+    for (const { a } of all) {
         // (until 0.3, each card had a folder of its own)
         const dir = cards[a.id];
         if (dir && !looksIn[a.harness]?.includes(dir)) looksIn[a.harness] = [...(looksIn[a.harness] ?? []), dir];
@@ -48,6 +59,7 @@ export function ownFolders(home: Home, harnesses: Harness[]): void {
         home.saveChat({ ...stays(c), ...(c.talk && c.config === undefined ? { config: was(c.harness) } : {}), ...(from?.talk && from.config === undefined ? { from: { ...from, config: was(from.harness) } } : {}) });
     }
     const on = kept.chatsOn || harnesses.find((h) => kept.providers?.includes(h.info.id))?.info.id, chats = on ? stays({ harness: on, model: kept.chatsModel ?? "default", effort: kept.chatsEffort ?? null }) : null;
+    for (const { a, at } of all) remembers(a, at);
     writeJson(file, { ...kept, ...(chats && chats.model !== "default" ? { chatsOn: chats.harness, chatsModel: chats.model, chatsEffort: chats.effort } : {}), looksIn });
     // (and what each of them is set up for in there isn't known yet)
     home.saveModels(Object.fromEntries(Object.entries(models).map(([id, m]) => [id, { ...m, usual: null }])));

@@ -11,7 +11,7 @@ import { suite, test } from "node:test";
 import { TOOLS } from "../src/core/tools.ts";
 import { joined } from "../src/shared/mcp.ts";
 import { WINDOW } from "../src/shared/window.ts";
-import { agora, extension, until } from "./help.ts";
+import { agora, extension, learnedAt, learns, until } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof agora>>;
 const uses = (t: T, id: string, tool: string, args: object): void => t.a.write(id, `!tool ${tool} ${JSON.stringify(args)}`);
@@ -28,6 +28,37 @@ test("whatever the window can do has a tool, or a reason why not", () => {
         assert.equal(Number(!!w.by) + Number(!!w.only), 1, `${method} needs a tool or a reason`);
         if (w.by) assert.ok(names.includes(w.by), `${method}: there's no tool called ${w.by}`);
     }
+});
+
+test("notes from somewhere else, for somebody's memory: the user sees which, and is only asked about those", async () => {
+    await using t = await agora();
+    const config = path.join(t.home, "config"), [tides, bees] = ["tides", "bees"].map((d) => path.join(t.home, d)) as [string, string], boo = t.a.hatch({ name: "Boo" }), bring = (what: unknown): void => uses(t, boo, "change", { what: "pip", to: { bring: what } });
+    for (const d of [tides, bees]) fs.mkdirSync(d);
+    fs.writeFileSync(path.join(bees, "hive.md"), "Behind the shed\n");
+    t.a.home.trust(tides);
+    t.a.set({ looksIn: { claude: [config] } });
+    learns(config, tides, { "MEMORY.md": "- [Moon](moon.md)\n", ...Object.fromEntries(["moon", "harbour", "tone", "tests"].map((n) => [`${n}.md`, `${n}\n`])) });
+    const yes = async (): Promise<unknown> => { const q = await question(t, boo); t.a.answer(boo, q.id, "yes"); await until(() => t.a.live(boo).ask?.id !== q.id); return [q.what, q.detail]; };
+    uses(t, boo, "hatch", { name: "Pip", folder: tides });
+    await yes();
+    await heard(t, "Boo", /Claude Code has 4 memories about tides: harbour, moon and 2 more\. If the user wants a copy of that in its memory, change pip with \{"bring": \["Claude Code"\]\}/);
+    assert.equal(t.a.memory("pip").files, 0);
+    uses(t, boo, "look_up", { what: "pip" });
+    assert.match((await told(t, "Boo", "look_up")).text!, /- bring \(.*false when they don't want that\): Claude Code has 4 memories about tides/);
+    bring([bees]);
+    assert.deepEqual(await yes(), ["Copy 1 memory into Pip's memory", `${bees}: hive`]);
+    await heard(t, "Boo", /1 file is in Pip's memory/);
+    assert.equal(t.a.foundFor("pip").known.length, 1, "they weren't asked about that one");
+    bring("claude code");
+    assert.deepEqual(await yes(), ["Copy 4 memories into Pip's memory", "Claude Code, about tides: harbour, moon, tests and tone"]);
+    await heard(t, "Boo", /5 files are in Pip's memory/);
+    assert.deepEqual([t.a.leaves("pip").length, t.a.foundFor("pip").known], [6, []]);
+    for (const [what, says] of [[["Grok Build"], /There's nothing from "Grok Build" for Pip: no program knows anything about its folder/], [false, /nothing to change/], [[], /Say from where/]] as const) { const n = t.entries("Boo").filter((e) => e.tool === "change").length + 1; bring(what); assert.match((await told(t, "Boo", "change", n)).text!, says); }
+    // and a no, without a question: nothing comes of that
+    const moss = t.a.hatch({ name: "Moss", folder: tides });
+    uses(t, boo, "change", { what: "moss", to: { bring: false } });
+    await until(() => !t.a.foundFor(moss).known.length);
+    assert.deepEqual([t.a.memory(moss).files, fs.existsSync(path.join(learnedAt(config, tides), "moon.md"))], [0, true]);
 });
 
 test("something for every morning: the user sees it word for word, and says yes", async () => {

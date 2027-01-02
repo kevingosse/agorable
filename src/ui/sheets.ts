@@ -12,16 +12,18 @@ import * as extensions from "./extensions.ts";
 import { around } from "./frames.ts";
 import * as home from "./home.ts";
 import { close as closePicture } from "./large.ts";
+import { imports, offer } from "./memory.ts";
 import { TONES, ideas as unused, ideaTile } from "./ideas.ts";
 import type { Idea } from "./ideas.ts";
 import { freshColor } from "../shared/looks.ts";
 import { accentOf, anyBody, brought as places, choices, know, scenes, standing, still, tile, view } from "./look.ts";
-import { canRun, programOf, usual, without } from "./runs.ts";
+import { canRun, infoOf, programOf, usual, without } from "./runs.ts";
 import { undress } from "./slot.ts";
 import { ask, awake, bridge, harnesses, mac, on, people, rooms } from "./state.ts";
 import type { Person } from "./state.ts";
-import type { Assistant, Brought, Chapter, Chat, ExtensionInfo, RoomInfo, Time } from "../shared/types.ts";
+import type { Assistant, Brought, Chapter, Chat, ExtensionInfo, Notes, RoomInfo, Time } from "../shared/types.ts";
 import type { Drawing } from "../shared/scene.ts";
+import { howMany } from "../shared/notes.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
 import { chapterKey, lentOf, roomKey } from "../shared/types.ts";
 
@@ -225,11 +227,17 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
     // its role first: everything else has a sensible answer already
     const job = text("job", { maxlength: "60", "aria-label": "Its role", placeholder: idea?.project ? "The tide tables" : "Taxes and papers", data: who ? {} : { first: "" } });
     const tones = toneField(() => d.personality, (x) => { d.personality = x; }, () => go.click());
-    const folder = h("div"), model = h("div.chips"), where = h("div.chips"), along = h("p.dim.along");
-    let known = brought?.known ?? null;
-    const drawAlong = (): void => { along.hidden = !known || !d.folder || d.ownMemory; if (known) along.textContent = `Copies ${known.many ? `${known.many} ${known.many === 1 ? "memory" : "memories"}` : "the memory"} of ${known.from}`; };
-    const drawFolder = (): void => { fill(folder, folderChip(d.folder, (f) => { d.folder = f; known = null; if (f) void ask.movesIn(f).then((b) => { if (d.folder === f) { known = b.known; drawAlong(); } }); if (f && !d.job) { d.job = job.value = f.split(/[\\/]/).filter(Boolean).pop() ?? ""; label(); } drawFolder(); })); drawAlong(); };
-    const drawModel = (): void => { const now = h("div", runChips(d, (x) => { Object.assign(d, x); dress(); drawModel(); label(); }, { follows: true })); if (now.innerHTML !== model.innerHTML) fill(model, ...now.childNodes); };
+    const folder = h("div"), model = h("div.chips"), where = h("div.chips"), along = h("div.along");
+    /** What there is in its folder, and what the user wants of that: the notes of its programs, and another name for a file. Without a word from
+     *  them, nothing is copied and nothing is renamed. */
+    let there = brought, brings: Notes[] = [], renames = false;
+    const looks = (): void => { const known = [...there!.known, ...brings.filter((n) => !there!.known.some((k) => k.dir === n.dir))]; leave(); imports(known, { folder: d.folder, takes: (brings.length ? brings : known).map((n) => n.dir), then: (from) => { brings = from; close(); drawAlong(); } }); };
+    const takes = (): boolean => !d.ownMemory || !!infoOf(d.harness)?.knows;
+    const drawAlong = (): void => fill(along,
+        !there?.known.length || !takes() ? null : brings.length ? h("div.prov-offer", h("span", icon("check", 13), `Imports ${howMany(brings)}`), h("button.btn.small", { type: "button", onclick: looks }, "Change…")) : offer(there.known, looks, null),
+        there?.renames ? h("div.prov-offer", h("span", `Rename ${there.renames} to AGENTS.md, which other programs read too`), toggle("Rename it", renames, (is) => { renames = is; drawAlong(); })) : null);
+    const drawFolder = (): void => { fill(folder, folderChip(d.folder, (f) => { d.folder = f; there = null; brings = []; renames = false; if (f) void ask.movesIn(f).then((b) => { if (d.folder === f) { there = b; drawAlong(); } }); if (f && !d.job) { d.job = job.value = f.split(/[\\/]/).filter(Boolean).pop() ?? ""; label(); } drawFolder(); })); drawAlong(); };
+    const drawModel = (): void => { const now = h("div", runChips(d, (x) => { Object.assign(d, x); dress(); drawModel(); drawAlong(); label(); }, { follows: true })); if (now.innerHTML !== model.innerHTML) fill(model, ...now.childNodes); };
     const drawRooms = (): void => fill(where, [...rooms.values()].map((r) => h("button.chip", { type: "button", class: into.has(r.id) ? "on" : "", "aria-pressed": String(into.has(r.id)), onclick: () => { if (!into.delete(r.id)) into.add(r.id); drawRooms(); } }, r.name)));
     dress(); drawFolder(); drawModel(); drawRooms(); label();
 
@@ -253,7 +261,7 @@ export function agent(who: Person | null = null, idea: Idea | null = null, broug
     async function create(): Promise<void> {
         go.disabled = true;
         let id: string;
-        try { id = await ask.hatch({ ...d, role: idea?.brief ?? "" }); } catch (err) { label(); return why.is(err); }
+        try { id = await ask.hatch({ ...d, role: idea?.brief ?? "" }, { ...(there?.known.length ? { brings: takes() ? brings.map((n) => n.dir) : [] } : {}), ...(there?.renames ? { renames } : {}) }); } catch (err) { label(); return why.is(err); }
         for (const r of into) ask.join(r, id);
         if (d.always) ask.wake(id);
         close();

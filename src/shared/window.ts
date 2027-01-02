@@ -24,6 +24,11 @@ export const WINDOW: Record<string, Way> = {
     memory: { only: "It reads and writes its memory by itself.", tells: true },
     leaves: { only: "It reads and writes its memory by itself, and can be asked what's in there.", tells: true },
     leaf: { only: "It reads and writes its memory by itself, and can be asked what's in there.", tells: true },
+    foundFor: { by: "look_up", tells: true },
+    bringNotes: { by: "change", tells: true },
+    notesThere: { only: "An assistant can read what's in a folder by itself.", tells: true },
+    noteThere: { only: "An assistant can read what's in a folder by itself.", tells: true },
+    rename: { only: "An assistant can give a file another name by itself." },
     // rooms
     open: { by: "make_room", tells: true },
     changeRoom: { by: "change" },
