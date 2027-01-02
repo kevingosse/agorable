@@ -159,7 +159,9 @@ suite("Moving in", { concurrency: 3 }, () => {
             fs.writeFileSync(path.join(dir, "log.jsonl"), Array.from({ length: many }, (_, i) => JSON.stringify({ n: i + 1, at: day + i * 60_000, from: people[i % 16], name: people[i % 16], text: `Message ${i + 1}: ${"what was said about it, and why. ".repeat(4 + (i % 30))}` })).join("\n") + "\n");
         }
         // (and one that got so many letters since it was last talked with that what the user said is far back)
-        fs.writeFileSync(path.join(home, "assistants/helper-3/talk.jsonl"), [{ at: day, from: "you", text: "Long ago" }, ...Array.from({ length: 300 }, (_, i) => ({ at: day + (i + 1) * 1000, from: "app", letter: "helper 4", text: `Letter ${i}` })), { at: day + 400_000, from: "app", turn: "down", text: "Went to sleep" }].map((l) => JSON.stringify(l)).join("\n") + "\n");
+        const long = path.join(home, "assistants/helper-3/chapters/2020-01-01-100000");
+        fs.mkdirSync(long, { recursive: true });
+        fs.writeFileSync(path.join(long, "talk.jsonl"), [{ at: day, from: "you", text: "Long ago" }, ...Array.from({ length: 300 }, (_, i) => ({ at: day + (i + 1) * 1000, from: "app", letter: "helper 4", text: `Letter ${i}` })), { at: day + 400_000, from: "app", turn: "down", text: "Went to sleep" }].map((l) => JSON.stringify(l)).join("\n") + "\n");
         // (next to one that has nothing in it: a computer with a lot to do is slow with both)
         const opens = async (o: Parameters<typeof start>[0]) => { const from = Date.now(), t = await start(o); return { t, took: Date.now() - from }; }, none = await opens({});
         await none.t.close();

@@ -10,6 +10,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Agora } from "../src/core/agora.ts";
+import { noted } from "../src/core/chapters.ts";
+import type { KeptChapter } from "../src/core/chapters.ts";
 import { claude } from "../src/core/claude.ts";
 import { guide } from "../src/core/drawing.ts";
 import { doorIn, keeper, started } from "../src/core/keeper.ts";
@@ -17,7 +19,7 @@ import { Terminals } from "../src/core/terminals.ts";
 import type { Port } from "../src/core/terminals.ts";
 import type { Harness } from "../src/core/harness.ts";
 import type { Keys } from "../src/core/sources.ts";
-import type { News } from "../src/shared/types.ts";
+import type { Line, News } from "../src/shared/types.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 /** Nothing on this computer runs models: no test asks what whoever runs this has, or starts it. Nor does any look at the public list of
@@ -115,7 +117,11 @@ export function before(home: string, { people = [], rooms = [], lines = {} }: { 
         if (where.startsWith("room:")) { put(`rooms/${where.slice(5)}/log.jsonl`, text(all)); continue; }
         // (whoever has gone to sleep begins another conversation after that)
         const each = all.reduce<object[][]>((to, l, i) => { if (!i || (all[i - 1] as { turn?: string }).turn === "down") to.push([]); to.at(-1)!.push(l); return to; }, []).map((its, i) => ({ id: `2020-01-01-${String(100_000 + i)}`, its }));
-        for (const { id, its } of each) put(`assistants/${where}/chapters/${id}/talk.jsonl`, text(its));
+        for (const { id, its } of each) {
+            const { id: _, ...c } = (its as Line[]).reduce(noted, { id, title: "", began: 0, at: 0, worth: 0, woke: false, up: null } as KeptChapter);
+            put(`assistants/${where}/chapters/${id}/talk.jsonl`, text(its));
+            put(`assistants/${where}/chapters/${id}/chapter.json`, JSON.stringify(c));
+        }
         put(`assistants/${where}/chapters/now.json`, JSON.stringify({ now: each.at(-1)?.id }));
     }
 }
