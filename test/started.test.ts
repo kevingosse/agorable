@@ -104,7 +104,13 @@ test("whoever was there before programs had those goes on where they were, on th
     const t = await agora(), its = settingsOf(t.home), [work, gone, pots] = ["work", "gone", "pots"].map((d) => path.join(t.home, d)) as [string, string, string], chats = ["One", "Two"].map((text) => t.a.begins(text)), [one, two] = chats.map(chatKey) as [string, string];
     for (const d of [work, path.join(pots, ".claude")]) fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(pots, ".claude", "settings.json"), '{ "model": "haiku" }');
+    // (what somebody allows there says nothing about that. And what can't be read keeps nobody from starting)
+    const [shed, shut] = ["shed", "shut"].map((d) => path.join(t.home, d)) as [string, string];
+    fs.mkdirSync(path.join(shed, ".claude"), { recursive: true });
+    fs.writeFileSync(path.join(shed, ".claude", "settings.json"), '{ "permissions": { "allow": ["Bash(python train_model.py:*)"] } }');
+    fs.mkdirSync(path.join(shut, ".claude", "settings.json"), { recursive: true });
     const [boo, moss, pip, obol] = [{ name: "Boo" }, { name: "Moss", model: "haiku" }, { name: "Pip", folder: pots }, { name: "Obol", env: { CLAUDE_CONFIG_DIR: work } }].map((a) => t.a.hatch(a)) as [string, string, string, string];
+    const [fern, nib] = [{ name: "Fern", folder: shed }, { name: "Nib", folder: shut }].map((a) => t.a.hatch(a)) as [string, string];
     t.a.write(boo, "!say Here.");
     await Promise.all([boo, one, two].map(t.idle));
     await until(() => t.a.harnesses[0]!.usual);
@@ -116,7 +122,7 @@ test("whoever was there before programs had those goes on where they were, on th
     u.a.write(one, "More");
     await until(() => answers(u, one) === 2);
     assert.deepEqual([configs(u, "Boo").slice(1), configs(u, "chat").slice(2)], [[[work, true]], [[work, true]]]);
-    assert.deepEqual(on(u, boo, moss, pip, obol), [["claude-sonnet-7", "medium"], ["haiku", null], ["default", null], ["default", null]], "what their own card or folder says goes on counting");
+    assert.deepEqual(on(u, boo, moss, pip, obol, fern, nib), [["claude-sonnet-7", "medium"], ["haiku", null], ["default", null], ["default", null], ["claude-sonnet-7", "medium"], ["claude-sonnet-7", "medium"]], "what their own card or folder says goes on counting");
     assert.deepEqual([u.a.settings.looksIn, u.a.settings.chatsModel, u.a.settings.chatsEffort], [{ claude: [work] }, "claude-sonnet-7", "medium"]);
     // whatever is new, and whoever begins again, has Agorable's own
     const next = chatKey(u.a.begins("Three"));
@@ -135,19 +141,40 @@ test("whoever was there before programs had those goes on where they were, on th
     assert.deepEqual([on(v, boo), configs(v, "chat").at(-1)], [[["default", null]], [its, true]]);
 });
 
-test("whoever remembered in its program's own way still knows that", async () => {
-    const t = await agora(), work = path.join(t.home, "work"), pots = path.join(t.home, "pots"), its = learnedAt(settingsOf(t.home), pots);
-    learns(work, pots, { "MEMORY.md": "- Clay\n" });
+test("whoever remembered in its program's own way still knows that, and what it learns until that conversation is over", async () => {
+    const t = await agora(), work = path.join(t.home, "work"), pots = path.join(t.home, "pots"), from = learnedAt(work, pots), its = learnedAt(settingsOf(t.home), pots), all = (): string[] => (fs.existsSync(its) ? fs.readdirSync(its, { recursive: true }) as string[] : []).sort();
+    learns(work, pots, { "MEMORY.md": "- Clay\n", "kiln/heat.md": "1200\n", "x.png": "\0\0" });
     fs.mkdirSync(pots);
     const [own, boo] = [true, false].map((ownMemory) => t.a.hatch({ name: ownMemory ? "Own" : "Boo", folder: pots, ownMemory })) as [string, string];
+    t.a.home.trust(pots);
+    t.a.write(own, "!say Here.");
+    await t.idle(own);
     await t.a.close();
+    fs.rmSync(settingsOf(t.home), { recursive: true });
     as13(t.home, work, { model: "claude-sonnet-7", effort: null });
     await using u = await agora({ home: t.home });
-    assert.deepEqual([fs.readFileSync(path.join(its, "MEMORY.md"), "utf8"), [own, boo].map((id) => u.a.foundFor(id).known.map((n) => n.dir))], ["- Clay\n", [[], [learnedAt(work, pots)]]]);
+    const offered = (id: string): string[] => u.a.foundFor(id).known.map((n) => n.dir), anew = async (): Promise<void> => {
+        u.a.stop(own);
+        await until(() => u.a.live(own).status === "asleep");
+        u.a.write(own, "!say Here again.");
+        await u.idle(own);
+    };
+    await u.idle(own);
+    assert.deepEqual([configs(u, "Own").at(-1), all(), offered(own), offered(boo)], [[work, true], [], [], [from]], "it goes on where it was, and that's where it writes");
+    learns(work, pots, { "MEMORY.md": "- Clay\n- Glaze\n", "glaze.md": "Blue\n" });
+    // One of them can't be copied just now: that isn't over then, and nobody is kept from anything.
+    fs.mkdirSync(path.join(its, "glaze.md"), { recursive: true });
+    await anew();
+    assert.deepEqual([configs(u, "Own").at(-1), u.a.home.moves(own)?.to], [[settingsOf(t.home), false], its]);
+    fs.rmdirSync(path.join(its, "glaze.md"));
+    await anew();
+    assert.deepEqual([all(), u.a.home.moves(own), fs.readFileSync(path.join(its, "MEMORY.md"), "utf8"), offered(own)], [["MEMORY.md", "glaze.md", "kiln", path.join("kiln", "heat.md"), "x.png"], null, "- Clay\n- Glaze\n", []]);
+    assert.ok(fs.existsSync(path.join(settingsOf(t.home), ".claude.json")), "and its program has what it begins with");
+    // It can be had for Agorable's memory as well then: as it is by now, and not as it was.
     u.a.change(own, { ownMemory: false });
-    assert.deepEqual(u.a.foundFor(own).known, [], "until it has learned something since");
-    fs.writeFileSync(path.join(its, "glaze.md"), "Blue\n");
-    assert.deepEqual(u.a.foundFor(own).known.map((n) => n.dir), [its]);
+    assert.deepEqual(offered(own), [its]);
+    fs.writeFileSync(path.join(its, "glaze.md"), "Green\n");
+    assert.deepEqual(offered(own), [its]);
 });
 
 test("a program that came from Agorable had a folder already: what one begins with is put in there too, and what's there stays", async () => {

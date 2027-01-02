@@ -30,6 +30,8 @@
 //   listed.json                      the public list of programs to run on, as it was the last time
 //   models.json                      the models that each program had the last time, and what it was set up for
 //   extensions.json                  which ones are on, and what the user agreed to
+//   moves.json                       where the memory of somebody who remembers in its program's own way was until 0.13, as long as that
+//                                    hasn't come along (see older.ts)
 //   trusted.json                     the folders where the user has agreed that programs work: none is started in another one
 //   door.json                        how the "agorable" command gets in, while Agorable runs
 //   keeper.json                      how Agorable gets back in to those who go on without it, when it's started again
@@ -102,6 +104,11 @@ const runs = ({ harness, model, effort, folder, ownMemory, always }: Runs): Runs
 export const NOTHING: Allowed = { permissions: null, wakes: [], first: "", times: [], options: "", env: {}, servers: [], connectors: true };
 type Kept = Omit<Assistant, "id" | "role" | "personality" | keyof Allowed>;
 
+/** about: the folder that it's about. */
+export interface Moves { from: string; to: string; about: string }
+/** In front of what went into what its program keeps for it, and not into what Agorable does. */
+export const ITS_OWN = "own: ";
+
 export class Home {
     readonly root: string;
     constructor(root: string) {
@@ -124,6 +131,10 @@ export class Home {
     /** What programs knew about a folder, and the user has said whether it should have that: it's asked once, and not again. */
     learned(id: string): unknown[] { const had = readJson<unknown>(path.join(this.folderOf(id), "learned.json")); return Array.isArray(had) ? had : []; }
     learns(id: string, what: string): void { const had = this.learned(id); if (!had.includes(what)) writeJson(path.join(this.folderOf(id), "learned.json"), [...had, what]); }
+    /** Whose own memory still has to come along, and from where to where. (Nobody may write that: it's copied for them) */
+    private get moving(): Record<string, Moves> { return readJson<Record<string, Moves>>(path.join(this.root, "moves.json")) ?? {}; }
+    moves(id: string): Moves | null { return this.moving[id] ?? null; }
+    saveMoves(id: string, is: Moves | null): void { const { [id]: was, ...all } = this.moving; if (was || is) note(path.join(this.root, "moves.json"), is ? { ...all, [id]: is } : Object.keys(all).length ? all : null); }
     chaptersOf(id: string): string { return path.join(this.folderOf(id), "chapters"); }
     roomOf(id: string): string { return path.join(this.root, "rooms", id); }
     chatOf(id: string): string { return path.join(this.root, "chats", id); }
@@ -138,7 +149,7 @@ export class Home {
         if (door) fs.writeFileSync(file, JSON.stringify(door), { mode: 0o600 }); else fs.rmSync(file, { force: true });
     }
     /** The files that no assistant may write in, wherever it works. */
-    get guarded(): string[] { return ["agorable.json", "keys.json", "allowed.json", "seen.json", "looked.json", "models.json", "awake.json", "waiting.json", "door.json", "keeper.json", "extensions.json", "times.json", "trusted.json"].map((f) => path.join(this.root, f)); }
+    get guarded(): string[] { return ["agorable.json", "keys.json", "allowed.json", "seen.json", "looked.json", "models.json", "awake.json", "waiting.json", "door.json", "keeper.json", "extensions.json", "times.json", "trusted.json", "moves.json"].map((f) => path.join(this.root, f)); }
     /** What an assistant can't write in its own folder either: who it is, and what was said to it. */
     recordsOf(id: string): string[] { return ["assistant.json", "chapters", "mail.json"].map((f) => path.join(this.folderOf(id), f)); }
     /** Until 0.3, each one had a config folder on its card: those that are still there, by assistant. */
@@ -149,7 +160,7 @@ export class Home {
         if (JSON.stringify(was ?? null) !== JSON.stringify(what)) writeJson(path.join(this.root, "allowed.json"), what ? { ...others, [id]: what } : others);
     }
     /** For one that's gone: another one could get its name some day. */
-    forget(id: string): void { this.allow(id, null); }
+    forget(id: string): void { this.allow(id, null); this.saveMoves(id, null); }
 
     trusts(folder: string): boolean { return (readJson<string[]>(path.join(this.root, "trusted.json")) ?? []).includes(path.resolve(folder)); }
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }

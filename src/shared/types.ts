@@ -470,6 +470,8 @@ export interface McpFound {
     name: string;
     at: string;
     runs: string;
+    /** What comes along with it, by name: its keys, and whatever else is in its environment or in its headers. */
+    with: string[];
     /** The programs that have it, by id. */
     from: string[];
     /** It's only there for whoever works in one of those. Empty: it's for all that they do. */

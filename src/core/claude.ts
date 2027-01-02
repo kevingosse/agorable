@@ -262,8 +262,8 @@ export const claude: Harness = {
         id: "claude", name: "Claude", program: "Claude Code", plan: "Your Claude plan", site: "https://claude.com/claude-code", config: "CLAUDE_CONFIG_DIR",
         ...MEANWHILE, accounts: ["Anthropic Console"],
     },
-    // (its first questions are about its terminal, and nobody has to look at that)
-    inside: { secret: [".credentials.json"], rules: ["settings.json", ".claude.json"], begins: () => ({ ".claude.json": '{ "hasCompletedOnboarding": true }\n' }), usual: ".claude", servers: [".claude.json", "../.claude.json"] },
+    // (its first questions are about its terminal, and nobody has to look at that. A key from the Anthropic Console may be in the other one)
+    inside: { secret: [".credentials.json", ".claude.json"], rules: ["settings.json", ".claude.json"], begins: () => ({ ".claude.json": '{ "hasCompletedOnboarding": true }\n' }), usual: ".claude", servers: [".claude.json", "../.claude.json"] },
 
     // (it has one memory for a whole repository)
     knows(folder, env) {

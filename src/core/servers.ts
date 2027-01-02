@@ -325,6 +325,8 @@ export class Servers {
         if (!same) this.of(s.id).app = false;
         this.lock(s, { with: Object.fromEntries(Object.entries(all).filter(([k]) => s.with[k] === null)), mine: app?.id ? app : undefined, grant: same && !mine ? before?.grant : undefined } as Partial<Locked>);
     }
+    /** What goes along with each of them, as far as the user has given that. */
+    known(): { at: string; runs: string; with: Record<string, string> }[] { return this.o.all().map((s) => ({ at: s.at, runs: s.runs, with: { ...Object.fromEntries(Object.entries(s.with).map(([k, v]) => [k, v ?? ""])), ...this.locked(s).with } })); }
     forget(id: string): void { this.of(id).stop?.abort(); this.states.delete(id); this.o.keys.set(`mcp:${id}`, null); }
     /** All of it, with what's locked up where it goes. What's missing is thrown. */
     private whole(s: McpServer): { at: string; runs: string[]; with: Record<string, string> } {

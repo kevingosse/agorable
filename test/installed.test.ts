@@ -12,6 +12,7 @@ import { suite, test } from "node:test";
 import { antigravity } from "../src/core/antigravity.ts";
 import { claude } from "../src/core/claude.ts";
 import { codex } from "../src/core/codex.ts";
+import { Configs } from "../src/core/configs.ts";
 import { copilot } from "../src/core/copilot.ts";
 import { grok } from "../src/core/grok.ts";
 import { chatKey } from "../src/shared/types.ts";
@@ -252,11 +253,16 @@ test("nobody writes in there but Agorable, or reads who's signed in", async () =
     try {
         await using t = await without(npm);
         await t.a.addProvider("claude");
+        // (also of those that aren't there yet. And of one that nobody knows, it's all that it has)
+        fs.mkdirSync(at(t, "settings", "nova"), { recursive: true });
         const boo = t.a.hatch({ name: "Boo" });
         t.a.write(boo, "Hello");
         await t.idle(boo);
         const { args } = starts(t)[0]!, { deny } = json(args[args.indexOf("--settings") + 1]!).permissions as { deny: string[] }, says = (what: string, ...where: string[]): boolean => deny.some((d) => d.startsWith(`${what}(`) && where.every((w) => d.includes(w)));
         assert.ok(says("Edit", "installed/programs/**") && says("Edit", "installed.json") && says("Read", "installed/settings/claude/.credentials.json"), deny.join("\n"));
+        for (const f of ["claude/.claude.json", "gemini/.gemini/oauth_creds.json", "qwen-code/.env", "nova"]) assert.ok(says("Read", `installed/settings/${f}`), f);
+        const known = new Configs(t.home, [claude]);
+        assert.deepEqual(["claude", "nova"].map((on) => [known.hidden(on), known.guarded(on)].map((all) => all.some((f) => path.basename(f) === "nova"))), [[true, true], [false, false]]);
     } finally { npm.close(); }
 });
 
@@ -287,7 +293,7 @@ test("an assistant can be asked for one that isn't here, or to remove it: the us
         await does("change", { what: "settings", to: { program: "codex" } }, "Download Codex", /^Version 1\.0\.0/);
         await until(() => its(t, "codex").own);
         await t.idle(boo);
-        await does("remove", { what: "codex" }, "Remove Codex", /^The program is deleted, and its settings in Agorable go to the recycle bin$/);
+        await does("remove", { what: "codex" }, "Remove Codex", /^The program is deleted, and its settings in Agorable go to the recycle bin, with its own copies of conversations$/);
         await hears("Codex is gone from Agorable. It can be downloaded again.");
         assert.deepEqual([its(t, "codex").version, t.a.settings.providers], [null, ["grok"]]);
         // Models of this computer need one that can't be the one it runs on itself.

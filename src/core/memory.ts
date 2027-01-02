@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { PICTURE } from "../shared/pictures.ts";
 import type { Leaf, LeafText } from "../shared/types.ts";
-import { readJson, slug, writeJson } from "./files.ts";
+import { readJson, slug, write, writeJson } from "./files.ts";
 
 const MANY = 1000, LONG = 400_000, DEEP = 12, AT_ONCE = 4_000_000;
 
@@ -45,6 +45,10 @@ export function filesIn(root: string): { path: string; at: number; size: number 
 }
 /** The notes in a folder, of all that's in there. */
 export const notesIn = (root: string): { path: string; at: number; size: number }[] => filesIn(root).filter((f) => /\.(md|txt)$/i.test(f.path) && f.size <= LONG);
+/** What's in each of those, in short: it's another one as soon as anything in there has changed. */
+export type Sums = Record<string, string>;
+const sumOf = (is: Buffer): string => createHash("sha256").update(is).digest("hex");
+export const sumsOf = (root: string): Sums => Object.fromEntries(notesIn(root).flatMap((f) => { try { return [[f.path, sumOf(fs.readFileSync(path.join(root, f.path)))]]; } catch { return []; } }));
 /** What's in one of its files. more: it goes on after that. Null: it isn't text. */
 function textIn(root: string, at: string, size: number): { text: string; more: boolean } | null {
     const f = fs.openSync(path.join(root, at), "r");
@@ -64,29 +68,41 @@ export function noteIn(root: string, at: string): LeafText {
 }
 /** What was learned somewhere else goes right among the notes that are there: only what's text, and with the days when it was written. What's
  *  there already stays as it is, and another one that's called the same says what it's about in its name. But there's one list of them all.
- *  moves: all of it goes there, and nothing stays behind. What comes back is where each one is then. */
-export function addNotes(from: string, to: string, about: string, moves = false): Map<string, string> {
+ *  moves: all of it goes there, and nothing stays behind. only: what each of them was when the user said yes, and what isn't that any more stays
+ *  where it is. What comes back is where each one is then. */
+export function addNotes(from: string, to: string, about: string, moves = false, only: Sums | null = null): Map<string, string> {
     const went = new Map<string, string>(), all = (moves ? filesIn : notesIn)(from), index = all.find((f) => isIndex(f.path));
-    const same = (a: string, b: string): boolean => { try { return fs.readFileSync(a).equals(fs.readFileSync(b)); } catch { return false; } };
+    const had = (f: { path: string }): Buffer => { const is = fs.readFileSync(path.join(from, f.path)); if (only && only[f.path] !== sumOf(is)) throw new Error("It's another one now."); return is; };
+    const same = (is: Buffer, b: string): boolean => { try { return is.equals(fs.readFileSync(b)); } catch { return false; } };
     const dated = (file: string, at: number): void => fs.utimesSync(file, at / 1000, at / 1000);
     for (const f of all) if (f !== index) try {
-        const source = path.join(from, f.path), { dir, name, ext } = path.posix.parse(f.path);
+        const source = path.join(from, f.path), is = had(f), { dir, name, ext } = path.posix.parse(f.path);
         let at = f.path;
-        for (let n = 1; fs.existsSync(path.join(to, at)) && !same(source, path.join(to, at)); n++) at = path.posix.join(dir, `${name}-${slug(about)}${n > 1 ? `-${n}` : ""}${ext}`);
+        for (let n = 1; fs.existsSync(path.join(to, at)) && !same(is, path.join(to, at)); n++) at = path.posix.join(dir, `${name}-${slug(about)}${n > 1 ? `-${n}` : ""}${ext}`);
         const file = path.join(to, at);
-        if (!fs.existsSync(file)) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.copyFileSync(source, file); dated(file, f.at); }
+        if (!fs.existsSync(file)) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, is); dated(file, f.at); }
         if (moves) fs.rmSync(source);
         went.set(f.path, at);
     } catch { /* one that can't be read, or has no place there, stays where it is */ }
     if (index) try {
         const source = path.join(from, index.path), at = filesIn(to).find((f) => isIndex(f.path))?.path ?? INDEX, file = path.join(to, at), was = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
         // (what it lists may be called something else by now)
-        const text = [...went].reduce((t, [a, b]) => (a === b ? t : t.replaceAll(`(${a})`, `(${b})`)), fs.readFileSync(source, "utf8"));
+        const text = [...went].reduce((t, [a, b]) => (a === b ? t : t.replaceAll(`(${a})`, `(${b})`)), had(index).toString("utf8"));
         if (!was.trim()) { fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(file, text); dated(file, index.at); } else if (!was.includes(text.trim())) fs.writeFileSync(file, `${was.trimEnd()}\n\n# ${about}\n\n${text.trim()}\n`);
         if (moves) fs.rmSync(source);
         went.set(index.path, at);
     } catch { /* as above */ }
     return went;
+}
+/** All that's in a folder comes along to where that is from now on. What was written there since then stays, and of what was changed in both places
+ *  there are two. Whatever goes wrong is thrown, and it can be done again then. */
+export function follow(from: string, to: string, about: string): void {
+    const both: Sums = {};
+    for (const d of fs.readdirSync(from, { recursive: true, withFileTypes: true })) if (d.isFile()) {
+        const source = path.join(d.parentPath, d.name), at = path.relative(from, source), file = path.join(to, at), is = fs.readFileSync(source), { mtime } = fs.statSync(source);
+        if (!fs.existsSync(file)) { write(file, is); fs.utimesSync(file, mtime, mtime); } else if (!fs.readFileSync(file).equals(is) && fs.statSync(file).mtimeMs < mtime.getTime()) both[at.replaceAll("\\", "/")] = sumOf(is);
+    }
+    if (Object.keys(both).length) addNotes(from, to, about, false, both);
 }
 /** What's said in there about files that are somewhere else now. That's no news, and so it keeps its days. */
 export function pointTo(dir: string, went: [string, string][]): void {

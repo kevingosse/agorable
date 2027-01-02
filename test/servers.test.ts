@@ -682,6 +682,33 @@ test("those that the user has in their programs: each of them once, as it is the
     assert.deepEqual([theirs([copilot], { copilot: [old] }, [], env).length, theirs([copilot], { copilot: [old] }, [here("https://mcp.linear.app/mcp")], env).length], [1, 0]);
     assert.equal(theirs([claude, copilot], { claude: [one], copilot: [old] }, [], env).find((x) => x.is.name === "linear")?.is.from.length, 2);
 });
+test("two that only look the same are two: one with another database, and one with somebody else's key", () => {
+    const [shop, club, yard] = [folder(), folder(), folder()], db = (who: string): object => ({ db: { command: "db-mcp", env: { DB_URL: `postgres://${who}:pw-${who}-123@host/${who}` } } }), hub = (key: string): object => ({ command: "hub-mcp", env: { HUB_TOKEN: `ghp_${key}1234567890` } });
+    const one = has({ ".claude.json": { mcpServers: { hub: hub("mine"), "hub at work": hub("work"), docs: { url: "https://docs.example/mcp" } }, projects: { [shop]: { mcpServers: db("shop") }, [club]: { mcpServers: db("club") }, [yard]: { mcpServers: { ...db("shop"), docs: { url: "https://docs.example/mcp", headers: { "X-Yard": "1" } } } } } } });
+    const two = has({ "config.toml": '[mcp_servers.hub]\ncommand = "hub-mcp"\nenv = { HUB_TOKEN = "ghp_work1234567890" }\n[mcp_servers.docs]\nurl = "https://docs.example/mcp"\nhttp_headers = { Authorization = "Bearer sk-abc123def456ghi789" }' });
+    const all = (here: Parameters<typeof theirs>[2] = []): ReturnType<typeof theirs> => theirs([claude, codex], { claude: [one], codex: [two] }, here, {}), found = all(), id = (n: number): string => found[n]!.is.id;
+    assert.deepEqual(found.map(({ is, copy }) => [is.name, is.from.join(), is.folders, is.with, Object.values(copy.keys)]), [
+        ["hub", "claude", [], ["HUB_TOKEN"], ["ghp_mine1234567890"]], ["hub at work", "claude,codex", [], ["HUB_TOKEN"], ["ghp_work1234567890"]], ["docs", "claude,codex", [], ["Authorization"], ["Bearer sk-abc123def456ghi789"]],
+        ["db", "claude", [shop, yard], ["DB_URL"], ["postgres://shop:pw-shop-123@host/shop"]], ["db", "claude", [club], ["DB_URL"], ["postgres://club:pw-club-123@host/club"]], ["docs", "claude", [yard], ["X-Yard"], []],
+    ], "and what the one doesn't know of the same one, the other may");
+    assert.equal(new Set(found.map((x) => x.is.id)).size, 6);
+    assert.ok(!/ghp_|pw-|sk-abc/.test(JSON.stringify(found.map((x) => x.is))));
+    // Once the first of them is here, the others still are who they were.
+    const here = { at: "", runs: "hub-mcp", with: { HUB_TOKEN: "ghp_mine1234567890" } };
+    assert.deepEqual(all([here]).map((x) => x.is.id), [1, 2, 3, 4, 5].map(id));
+    assert.deepEqual(all([{ ...here, with: { HUB_TOKEN: null } }]).map((x) => x.is.name), ["docs", "db", "db", "docs"], "and one here whose key nobody knows could be any of those");
+});
+test("a key that comes from around it isn't where anybody can read it, however plain it is", () => {
+    const env = { MY_TOKEN: "strawberry", API_KEY: "plum", NOTES: "D:/notes" }, one = has({ ".claude.json": { mcpServers: {
+        a: { command: "a-mcp", args: ["--token", "${MY_TOKEN}", "${NOTES}"] }, b: { url: "https://b.example/mcp?key=${API_KEY}&in=${NOTES}" }, c: { url: "https://c.example/mcp", headers: { "X-Who": "${MY_TOKEN}", "X-Where": "${NOTES}" } },
+        d: { command: "d-mcp", args: ["${MY_TOKEN}"], env: { MY_TOKEN: "${MY_TOKEN}", LOG: "1" } }, e: { command: "e-mcp", args: ["${NO_TOKEN:-none}"] },
+    } } }), all = theirs([claude], { claude: [one] }, [], env);
+    assert.deepEqual(all.map(({ copy: { at, runs, with: more, keys } }) => [at || runs, more, keys]), [
+        ["a-mcp --token ${MY_TOKEN} D:/notes", { MY_TOKEN: null }, { MY_TOKEN: "strawberry" }], ["https://b.example/mcp?key=${API_KEY}&in=D:/notes", { API_KEY: null }, { API_KEY: "plum" }], ["https://c.example/mcp", { "X-Who": null, "X-Where": "D:/notes" }, { "X-Who": "strawberry" }],
+        ["d-mcp ${MY_TOKEN-2}", { MY_TOKEN: null, LOG: "1", "MY_TOKEN-2": null }, { MY_TOKEN: "strawberry", "MY_TOKEN-2": "strawberry" }], ["e-mcp none", {}, {}],
+    ]);
+    assert.ok(!/strawberry|plum/.test(JSON.stringify(all.map((x) => x.is))));
+});
 test("whose folder that is, where the user points to", () => {
     const gemini = { info: { id: "gemini" } as never, inside: insideOf("gemini")! }, all = [claude, codex, grok, copilot, gemini], at = (files: Parameters<typeof has>[0], name = ""): string | null => { const dir = has(Object.fromEntries(Object.entries(files).map(([k, v]) => [path.join(name, k), v]))); return whose(path.join(dir, name), all); };
     assert.deepEqual([at({ ".claude.json": "{}" }), at({ "config.toml": "" }), at({ "config.toml": "" }, ".grok"), at({ "mcp-config.json": "{}" }), at({ ".gemini/settings.json": "{}" }), at({ "notes.md": "" })], ["claude", "codex", "grok", "copilot", "gemini", null]);

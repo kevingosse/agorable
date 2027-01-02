@@ -103,7 +103,7 @@ test("when it goes wrong, that's said where it was, and it's tried again there o
         assert.deepEqual(await labels(page), ["Config folder", "Remove"]);
         await page.click('.menu-item:has-text("Remove")');
         await page.locator('.sheet-wrap h2:text-is("Remove Codex?")').waitFor();
-        assert.match(await page.locator(".sheet-wrap p").innerText(), /^The program is deleted, and its settings in Agorable go to the (recycle bin|Trash)\.$/);
+        assert.match(await page.locator(".sheet-wrap p").innerText(), /^The program is deleted, and its settings in Agorable go to the (recycle bin|Trash), with its own copies of conversations\.$/);
         await page.click('.sheet-wrap .danger');
         await sheet.locator(`.prov-new[data-id="codex"][title="${LOADS}"]`).waitFor();
         assert.deepEqual(await sheet.locator(".prov b").allInnerTexts(), ["Claude Code"]);

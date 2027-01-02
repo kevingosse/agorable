@@ -144,7 +144,7 @@ test("one that's removed isn't in the menu any more, and whoever ran on it can b
         // It's asked when somebody needs it, and one can still change one's mind.
         await removes("codex");
         await sheet.locator('h2:text-is("Remove Codex?")').waitFor();
-        assert.match(await page.locator(".sheet-wrap p").innerText(), /^Boo and Inky run on it, and sleep until you pick something else\. Its settings in Agorable go to the (recycle bin|Trash)\.$/);
+        assert.match(await page.locator(".sheet-wrap p").innerText(), /^Boo and Inky run on it, and sleep until you pick something else\. Its settings in Agorable go to the (recycle bin|Trash), with its own copies of conversations\.$/);
         await sheet.locator('button:has-text("Cancel")').click();
         await row("codex").waitFor();
         await removes("codex");
@@ -154,7 +154,7 @@ test("one that's removed isn't in the menu any more, and whoever ran on it can b
         await sheet.locator('.prov-new[data-id="copilot"]').click();
         await row("copilot").locator("text=Signed in").waitFor();
         await removes("copilot");
-        assert.match(await page.locator(".sheet-wrap p").innerText(), /^Its settings in Agorable go to the (recycle bin|Trash)\.$/);
+        assert.match(await page.locator(".sheet-wrap p").innerText(), /^Its settings in Agorable go to the (recycle bin|Trash), with its own copies of conversations\.$/);
         await sheet.locator('.danger:has-text("Remove")').click();
         await sheet.locator('.prov-new[data-id="copilot"]').waitFor();
         await leave(page);

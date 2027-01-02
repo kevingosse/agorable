@@ -185,7 +185,7 @@ export function foundSheet(back: (at?: string | null) => void, whose: string | n
         const all = theirs ?? [];
         for (const x of all) if (!seen.has(x.id)) { seen.add(x.id); if (near(x)) picked.add(x.id); }
         for (const id of picked) if (!all.some((x) => x.id === id)) picked.delete(id);
-        fill(rows, all.map((x) => h("button.mcp-one-found", { type: "button", role: "checkbox", "aria-checked": String(picked.has(x.id)), title: x.at || x.runs, onclick: () => { if (!picked.delete(x.id)) picked.add(x.id); wrong.textContent = ""; draw(); } },
+        fill(rows, all.map((x) => h("button.mcp-one-found", { type: "button", role: "checkbox", "aria-checked": String(picked.has(x.id)), title: [x.at || x.runs, x.with.length && `With ${list(x.with)}`].filter(Boolean).join("\n"), onclick: () => { if (!picked.delete(x.id)) picked.add(x.id); wrong.textContent = ""; draw(); } },
             h("i.tick", { "aria-checked": String(picked.has(x.id)) }, icon("check", 12)), mark(x), h("span", h("b", x.name), h("small", place(x))),
             x.folders.length ? h("span.mcp-only", { title: x.folders.join("\n") }, icon("folder", 13), h("span", inShort(x.folders[0]!, 24)), x.folders.length > 1 ? `+${x.folders.length - 1}` : null) : null, h("span.mcp-from", { title: list(x.from.map((id) => programOf(id, id))) }, x.from.map((id) => emblem(id, 16))))));
         none.hidden = all.length > 0;

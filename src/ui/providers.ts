@@ -14,10 +14,10 @@ import { BIN, close, open, removeExtension, sure, turnOn, whenClosed } from "./s
 import { foundSheet } from "./servers.ts";
 import { ails, itsMenu } from "./slot.ts";
 import { sourceSheet } from "./source.ts";
-import { ask, bridge, coming, extensions, harnesses, known, on, settings, sources, theirs } from "./state.ts";
+import { ask, bridge, coming, extensions, harnesses, known, on, people, settings, sources, theirs } from "./state.ts";
 import { Shell } from "./term.ts";
 import { few } from "../shared/names.ts";
-import { LOCAL, LOCALS } from "../shared/runs.ts";
+import { leaves, LOCAL, LOCALS } from "../shared/runs.ts";
 import type { Local } from "../shared/runs.ts";
 import { signInKey } from "../shared/types.ts";
 import type { ExtensionInfo, HarnessInfo, Listed, SourceInfo } from "../shared/types.ts";
@@ -116,9 +116,7 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
     function program(x: HarnessInfo): HTMLElement {
         const e = extensions.find((y) => y.id === x.id), here = x.version !== null;
         const others: Items = here && x.signed === false ? (x.accounts ?? []).map((name, i) => ({ label: `Sign in with ${name}`, icon: "key", act: () => ask.signsIn(x.id, i + 1) })) : [];
-        // (what it has in here goes with it. Where nobody was ever signed in, that's nothing)
-        const its = x.config && x.signed !== false ? `ts settings in Agorable go to the ${BIN}.` : "";
-        const goes = works(x.id) ? (x.own ? "The program stays, for models that run on it." : "") : x.own ? `The program is deleted${its ? `, and i${its}` : "."}` : its && `I${its}`;
+        const goes = leaves(x, works(x.id), [...people.values()], BIN).replace(/.$/, "$&.");
         // (one that isn't set up is only there as long as it comes, or until they've seen why it doesn't)
         const is = x.getting ? getting(x) : here ? signedIn(x) : { is: GONE, button: e ? gets(x.site) : h("button.btn.small", { onclick: () => void add(x.id) }, icon("load", 13), "Download") };
         // (there's one button at most: what has to be done comes first)

@@ -211,6 +211,9 @@ What an assistant has and knows comes from Agorable, as far as each program allo
 - [x] What's brought over is looked for where each program usually has it, and in any other folder that the user points to
 - [x] The connectors of claude.ai come with the sign-in, for those on Claude Code only: a switch for them on the page of each assistant. Whoever switches to another program is told that they stay behind
 - [x] What a program remembers about a folder isn't copied by itself any more. The user is told what was found, with a preview of it, and asked whether to import it: for somebody new, and when the folder changes
+- [x] An assistant that remembers in its program's own way keeps what it knows: that comes along to the folder in Agorable once the conversation is over that it was in
+- [ ] But not on Codex, which keeps what it remembers in one place for everything, and only if that's turned on there. Say so, or bring that over too
+- [x] When a program is removed, the question says what goes with it: its settings, its own copies of conversations, and whose memory is in there
 - [x] A folder with a CLAUDE.md and no AGENTS.md: offer to rename it, so that what's written there holds on any program. Only with a yes, since it's the user's file. Not where Claude Code would then leave it out: with another CLAUDE.md in there or in a folder above, or when it takes in a file from outside of the folder
 - [ ] When somebody switches to a program that doesn't read the CLAUDE.md of their folder, say so, and offer the same there
 

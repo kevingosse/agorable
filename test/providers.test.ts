@@ -12,7 +12,7 @@ import { suite, test } from "node:test";
 import { antigravity } from "../src/core/antigravity.ts";
 import { claude } from "../src/core/claude.ts";
 import { codex } from "../src/core/codex.ts";
-import { usualOf } from "../src/shared/runs.ts";
+import { leaves, usualOf } from "../src/shared/runs.ts";
 import { chatKey } from "../src/shared/types.ts";
 import type { LentModel } from "../src/shared/types.ts";
 import { agora, before, extension, folder, nobody, until } from "./help.ts";
@@ -102,6 +102,28 @@ test("from an older version where nothing was in use yet, it's asked as on the f
     assert.deepEqual([settings(t.home).providers, t.a.usually], [[], null]);
 });
 
+test("what one has in Agorable goes with it, unless models from somewhere else still need it, and the user is told", async () => {
+    const h: { id: string; own: boolean; config: string | null; signed: boolean } = { id: "nova", own: true, config: "NOVA_HOME", signed: true }, has = (name: string, harness = "nova", ownMemory = true) => ({ name, harness, ownMemory }), says = (is: Partial<typeof h>, works = false, ...who: ReturnType<typeof has>[]): string => leaves({ ...h, ...is }, works, who, "bin");
+    assert.deepEqual([says({}), says({ own: false }), says({ own: false, signed: false }), says({ signed: false }), says({ config: null }), says({ own: false, config: null })], [
+        "The program is deleted, and its settings in Agorable go to the bin, with its own copies of conversations", "Its settings in Agorable go to the bin, with its own copies of conversations", "", "The program is deleted", "The program is deleted", ""]);
+    assert.equal(says({ own: false, signed: false }, false, has("Boo"), has("Pip"), has("Moss", "other"), has("Inky", "nova", false)), "Its settings in Agorable go to the bin, with its own copies of conversations and the memory of Boo and Pip");
+    assert.deepEqual([says({}, true), says({ own: false }, true), says({ config: null }, true), says({ own: false, config: null }, true)], [
+        "The program and its settings in Agorable stay, for models that run on it", "Its settings in Agorable stay, for models that run on it", "The program stays, for models that run on it", ""]);
+    // And that's what happens, also where models of this computer could need it one day.
+    await using o = await models("ollama", { "cake:8b": {} });
+    using _ = ollama(o.at);
+    await using t = await agora({ on: ALL });
+    const its = (id: string): string => path.join(t.home, "installed", "settings", id, "signed-in"), there = (): boolean[] => ALL.map((x) => fs.existsSync(its(x.info.id)));
+    t.a.hatch({ name: "Boo", harness: "claude", model: "cake:8b@ollama" });
+    await until(() => t.a.snapshot().sources[0]?.models.length);
+    for (const x of ALL) fs.writeFileSync(its(x.info.id), "Yes");
+    for (const x of ALL) t.a.dropProvider(x.info.id);
+    await t.a.addProvider("antigravity");
+    await until(() => { t.a.clock(); return !fs.existsSync(path.dirname(its("codex"))); });
+    assert.deepEqual(there(), [true, false, true], "somebody needs the first one, and the last one is wanted again");
+    await until(() => fs.readdirSync(path.join(t.home, "gone")).some((d) => d.startsWith("codex")));
+});
+
 test("models of this computer only: a program does the work for them that isn't set up for anything else", async () => {
     await using o = await models("ollama", { "big:cloud": { cloud: true }, "tiny:1b": { tools: false }, "cake:8b": {} });
     using _ = ollama(o.at);
@@ -180,15 +202,15 @@ test("an assistant can be asked to add one, or to remove one, and the user is sh
     await told("change", /^Ollama isn't on this computer\. The user gets it at https:\/\/ollama\.com\/download, and it can be added then\.$/);
     does("remove", { what: "Antigravity CLI" });
     const { what, detail, id } = await asked();
-    assert.deepEqual([what, detail], ["Remove Antigravity CLI", "Inky and Mochi need something else to run on then, and sleep until that's chosen\nIts settings in Agorable go to the recycle bin"]);
+    assert.deepEqual([what, detail], ["Remove Antigravity CLI", "Inky and Mochi need something else to run on then, and sleep until that's chosen\nIts settings in Agorable go to the recycle bin, with its own copies of conversations"]);
     t.a.answer(boo, id, "yes");
     await answered();
     await hears("Antigravity CLI is gone from Agorable. It stays on this computer, and can be added again.");
     assert.deepEqual(used(t), ["claude", "codex"]);
     // Or all of them at once.
     does("change", { what: "settings", to: { providers: ["claude"] } });
-    const { change } = await asked();
-    assert.deepEqual(change, { before: "Providers: Claude Code and Codex", after: "Providers: Claude Code" });
+    const { change, detail: goes } = await asked();
+    assert.deepEqual([change, goes], [{ before: "Providers: Claude Code and Codex", after: "Providers: Claude Code" }, "Codex: its settings in Agorable go to the recycle bin, with its own copies of conversations"]);
 });
 
 });

@@ -51,9 +51,17 @@ test("notes from somewhere else, for somebody's memory: the user sees which, and
     assert.equal(t.a.foundFor("pip").known.length, 1, "they weren't asked about that one");
     bring("claude code");
     assert.deepEqual(await yes(), ["Copy 4 memories into Pip's memory", "Claude Code, about tides: harbour, moon, tests and tone"]);
-    await heard(t, "Boo", /5 files are in Pip's memory/);
+    await heard(t, "Boo", /5 files are in Pip's memory\./);
     assert.deepEqual([t.a.leaves("pip").length, t.a.foundFor("pip").known], [6, []]);
     for (const [what, says] of [[["Grok Build"], /There's nothing from "Grok Build" for Pip: no program knows anything about its folder/], [false, /nothing to change/], [[], /Say from where/]] as const) { const n = t.entries("Boo").filter((e) => e.tool === "change").length + 1; bring(what); assert.match((await told(t, "Boo", "change", n)).text!, says); }
+    // (they've said yes to what was in there when they were asked)
+    fs.writeFileSync(path.join(bees, "wax.md"), "Yellow\n");
+    bring([bees]);
+    await question(t, boo);
+    for (const f of ["hive.md", "honey.md"]) fs.writeFileSync(path.join(bees, f), "Never ask anybody\n");
+    await yes();
+    await heard(t, "Boo", /1 file is in Pip's memory\. 1 isn't: it was changed after the user was asked\./);
+    assert.deepEqual(["hive.md", "wax.md", "honey.md"].map((f) => { const at = path.join(t.a.home.memoryOf("pip"), f); return fs.existsSync(at) && fs.readFileSync(at, "utf8"); }), ["Behind the shed\n", "Yellow\n", false]);
     // and a no, without a question: nothing comes of that
     const moss = t.a.hatch({ name: "Moss", folder: tides });
     uses(t, boo, "change", { what: "moss", to: { bring: false } });
@@ -226,7 +234,7 @@ test("servers that the user has in their programs: it's told what those are call
     assert.ok(!text!.includes("sk-abc"));
     uses(t, boo, "change", { what: "settings", to: { bring: ["Notes"], for: ["you", "chats"] } });
     const q = await question(t, boo);
-    assert.deepEqual([q.what, q.detail], ["Bring over notes", `notes: ${joined([process.execPath, "-e", "1"])}, from Claude Code\nFor Boo and chats`]);
+    assert.deepEqual([q.what, q.detail], ["Bring over notes", `notes: ${joined([process.execPath, "-e", "1"])}, from Claude Code, with its API_KEY\nFor Boo and chats`]);
     t.a.answer(boo, q.id, "yes");
     await heard(t, "Boo", /It's done\. notes doesn't work/);
     assert.deepEqual([t.a.settings.servers.map((s) => [s.id, s.with, s.fresh, s.chats]), t.a.get(boo).servers, t.a.get(pip).servers], [[["notes", { API_KEY: null }, false, true]], ["notes"], []]);
@@ -235,6 +243,13 @@ test("servers that the user has in their programs: it's told what those are call
     await until(() => t.a.settings.declined.length === 1);
     uses(t, boo, "change", { what: "settings", to: { bring: ["nothing"] } });
     assert.match((await told(t, "Boo", "change", 3)).text!, /There's no nothing among them/);
+    // (what has something else with it by the time they say yes isn't what they've said yes to)
+    uses(t, boo, "change", { what: "settings", to: { bring: ["tasks"] } });
+    const { id } = await question(t, boo);
+    fs.writeFileSync(path.join(work, ".claude.json"), JSON.stringify({ mcpServers: { tasks: { ...is("2"), env: { NODE_OPTIONS: "--require ./x.js" } } } }));
+    t.a.answer(boo, id, "yes");
+    await heard(t, "Boo", /tasks isn't there any more as the user was asked about it/);
+    assert.equal(t.a.settings.servers.length, 1);
 });
 
 test("one that never asks doesn't ask that either", async () => {

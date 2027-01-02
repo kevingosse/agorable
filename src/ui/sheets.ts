@@ -24,6 +24,7 @@ import type { Person } from "./state.ts";
 import type { Assistant, Brought, Chapter, Chat, ExtensionInfo, Notes, RoomInfo, Time } from "../shared/types.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { howMany } from "../shared/notes.ts";
+import { leaves } from "../shared/runs.ts";
 import { DAYS, isTime, nextDue } from "../shared/times.ts";
 import { chapterKey, lentOf, roomKey } from "../shared/types.ts";
 
@@ -350,7 +351,8 @@ export function turnOn(x: ExtensionInfo, back?: () => void): void {
     whenClosed(() => undress(turnOn, false));
 }
 export function removeExtension(x: ExtensionInfo, back?: () => void): void {
-    sure(`Remove ${x.name}?`, [x.runsOn && without(x.id), `Its folder goes to the ${BIN}.`].filter(Boolean).join(" "), "Remove", () => ask.removeExtension(x.id), back);
+    const on = infoOf(x.id), goes = on ? leaves(on, false, [...people.values()], BIN) : "";
+    sure(`Remove ${x.name}?`, [x.runsOn && without(x.id), `Its folder goes to the ${BIN}.`, goes && `${goes}.`].filter(Boolean).join(" "), "Remove", () => ask.removeExtension(x.id), back);
 }
 
 // ---------- at set times ----------

@@ -6,7 +6,7 @@ import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { Memory } from "../src/core/memory.ts";
+import { follow, Memory } from "../src/core/memory.ts";
 import { instructions } from "../src/core/words.ts";
 import type { Assistant } from "../src/shared/types.ts";
 import { agora, folder, learnedAt, learns, remove, settingsOf, until } from "./help.ts";
@@ -119,11 +119,28 @@ test("with a way of its own to remember, notes go where its program looks for th
     assert.deepEqual(offered(boo), [its], "there's more in that one by now");
     fs.writeFileSync(path.join(its, "moon.md"), "Until 2031\n");
     assert.deepEqual(offered(boo), [its, from]);
-    // what it has learned since then is its own, and comes along when Agorable keeps its memory from now on
+    // what it knows is its own by now, and comes along when Agorable keeps its memory from now on
     t.a.change(old, { ownMemory: false });
     assert.deepEqual(offered(old), [its]);
     t.a.bringNotes(old, [its]);
     assert.deepEqual([t.a.leaves(old).map((f) => f.path), offered(old)], [["MEMORY.md", "harbour.md", "moon.md"], []]);
+});
+
+test("a memory that comes along: what was written there since stays, and what was changed in both places is there twice", () => {
+    const dir = folder(), [from, to] = ["from", "to"].map((d) => path.join(dir, d)) as [string, string], put = (d: string, name: string, text: string, day: number): void => { const f = path.join(d, name), at = new Date(2026, 0, day); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); fs.utimesSync(f, at, at); };
+    const is = (): Record<string, string> => Object.fromEntries((fs.readdirSync(to, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(to, f)).isFile()).sort().map((f) => [f.replaceAll("\\", "/"), fs.readFileSync(path.join(to, f), "utf8")]));
+    for (const [name, text] of [["MEMORY.md", "- [Moon](moon.md)\n"], ["moon.md", "Full\n"], ["a/tone.md", "Low\n"], ["a/.x", "x"]] as const) put(from, name, text, 1);
+    follow(from, to, "tides");
+    assert.deepEqual(is(), { "MEMORY.md": "- [Moon](moon.md)\n", "a/.x": "x", "a/tone.md": "Low\n", "moon.md": "Full\n" });
+    // (two who worked in the same folder had one between them, and the other one went on there)
+    put(to, "MEMORY.md", "- [Moon](moon.md)\n- Harbour\n", 2);
+    put(to, "a/tone.md", "High\n", 4);
+    put(from, "a/tone.md", "Middle\n", 3);
+    put(from, "moon.md", "Half\n", 3);
+    put(to, "moon.md", "New\n", 2);
+    for (const _ of [1, 2]) follow(from, to, "tides");
+    assert.deepEqual(is(), { "MEMORY.md": "- [Moon](moon.md)\n- Harbour\n", "a/.x": "x", "a/tone.md": "High\n", "moon-tides.md": "Half\n", "moon.md": "New\n" });
+    assert.throws(() => follow(path.join(dir, "nowhere"), to, "tides"), /ENOENT/);
 });
 
 test("the user can pick any folder with notes, and one where a program has what it knows", async () => {

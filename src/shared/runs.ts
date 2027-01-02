@@ -5,6 +5,7 @@
 // What something runs on: which model, how hard that one thinks, and how much it asks. What the user hasn't chosen is as they've
 // set up the program itself, and they're shown what that comes down to: never just that it's "the usual one".
 
+import { list } from "./names.ts";
 import { lentOf } from "./types.ts";
 import type { Assistant, HarnessInfo, Model, Permissions, Settings, SourceInfo } from "./types.ts";
 
@@ -50,6 +51,15 @@ export function usualOf(on: Pick<HarnessInfo, "id" | "used" | "version">[], from
 /** Whether models from somewhere else need that program for the work: somebody runs on it with one of those, or nothing else here could.
  *  who: everybody, and what new chats run on. */
 export const worksFor = (id: string, who: Pick<Runs, "harness" | "model">[], from: Pick<SourceInfo, "by" | "used">[]): boolean => who.some((x) => x.harness === id && !!lentOf(x.model)) || from.some((s) => s.used && s.by.length === 1 && s.by[0] === id);
+
+/** What becomes of what a program has in Agorable, once the user doesn't want to run on it any more. works: models from somewhere else still need it.
+ *  who: everybody here. bin: what that's called. */
+export function leaves({ id, own, config, signed }: Pick<HarnessInfo, "id" | "own" | "config" | "signed">, works: boolean, who: Pick<Assistant, "name" | "harness" | "ownMemory">[], bin: string): string {
+    if (works) return own || config ? `${own ? "The program" : "Its settings in Agorable"} ${own && config ? "and its settings in Agorable stay" : own ? "stays" : "stay"}, for models that run on it` : "";
+    // (where nobody was ever signed in, there's nothing in there)
+    const its = who.filter((p) => p.harness === id && p.ownMemory).map((p) => p.name), goes = config && (signed !== false || its.length) ? `ts settings in Agorable go to the ${bin}, with its own copies of conversations${its.length ? ` and the memory of ${list(its)}` : ""}` : "";
+    return own ? `The program is deleted${goes && `, and i${goes}`}` : goes && `I${goes}`;
+}
 
 /** What a choice comes down to. model: null when nobody can say. effort: null when that can't be chosen, or when nobody can say. */
 export interface Used { model: { id: string; name: string } | null; effort: string | null; efforts: string[] }

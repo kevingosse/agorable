@@ -18,7 +18,7 @@ import { apart, fits, gaps, isAddress, isKey, settled, split } from "../shared/m
 import { bare, list } from "../shared/names.ts";
 import { aboutOf, howMany, knows, titles } from "../shared/notes.ts";
 import { arranged, partOf, PARTS } from "../shared/parts.ts";
-import { effortName, isLocal, LOCAL, LOCALS, modelIn } from "../shared/runs.ts";
+import { effortName, isLocal, leaves, LOCAL, LOCALS, modelIn } from "../shared/runs.ts";
 import type { Runs } from "../shared/runs.ts";
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
@@ -26,6 +26,7 @@ import { chapterKey, roomKey } from "../shared/types.ts";
 import type { Assistant, Chapter, Chat, McpFound, McpServer, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
+import { sumsOf } from "./memory.ts";
 import { obj, unhidden } from "./running.ts";
 import { idOf } from "./servers.ts";
 
@@ -454,6 +455,8 @@ export class Deeds {
     }
     /** Who has nothing to run on once those are gone. */
     private left(gone: string[], from?: string[]): string { const who = this.a.needs(gone, from).map((p) => p.name); return who.length ? `${list(who)} ${who.length > 1 ? "need" : "needs"} something else to run on then, and ${who.length > 1 ? "sleep" : "sleeps"} until that's chosen` : ""; }
+    /** What becomes of what that program has in Agorable then. */
+    private goesWith(id: string): string { const h = this.a.harnesses.find((x) => x.id === id); return h ? leaves(h, this.a.isWorker(id), this.a.people(), "recycle bin") : ""; }
     private isOut(who: string): { out: boolean } { return { out: who in this.a.out }; }
     private go(who: string, { out }: { out?: boolean }): void { if (out) this.a.takeOut(who); else if (out === false) this.a.callBack(who); }
     private async isSet(): Promise<Record<keyof System, boolean>> { return { starts: !!await this.system?.starts(), command: !!await this.system?.command() }; }
@@ -570,7 +573,7 @@ export class Deeds {
         const change = { before: [c.before, s.before].filter(Boolean).join("\n"), after: [c.after, s.after].filter(Boolean).join("\n") };
         const { providers, sources } = c.patch, gone = providers ? a.settings.providers.filter((id) => !providers.includes(id)) : [], from = sources ? a.settings.sources.map((s) => s.id).filter((id) => !sources.some((s) => s.id === id)) : [];
         return {
-            what: "Change Agorable's settings", detail: this.left(gone, [...gone.filter(isLocal), ...from]), change, free: c.free && !Object.keys(s.patch).length,
+            what: "Change Agorable's settings", detail: [this.left(gone, [...gone.filter(isLocal), ...from]), ...gone.map((id) => { const goes = this.goesWith(id); return goes && `${a.nameOf(id)}: ${goes.charAt(0).toLowerCase()}${goes.slice(1)}`; })].filter(Boolean).join("\n"), change, free: c.free && !Object.keys(s.patch).length,
             act: async () => {
                 // (there may be others in there by now than when this was asked)
                 for (const k of ["sources", "servers"] as const) if (k in c.patch) Object.assign(c.patch, { [k]: SETTINGS[k].as(given[k], { a, is: a.settings }) });
@@ -599,9 +602,14 @@ export class Deeds {
             return its.length ? its : [a.notesThere(x, p.folder)];
         }).map((n) => [n.dir, n])).values()];
         if (!those.length) throw new Error('Say from where: {"bring": ["D:/notes"]}.');
+        // (what they say yes to is what's in there now, and not what somebody may write there until then)
+        const seen = Object.fromEntries(those.map((n) => [n.dir, sumsOf(n.dir)]));
         return {
             what: `Copy ${howMany(those)} into ${p.name}'s memory`, free: false, detail: those.map((n) => `${n.from ? `${this.program(n.from)}, about ${aboutOf(n)}` : n.dir}: ${list(titles([n])) || "one file"}`).join("\n"),
-            act: () => { const from = those.map((x) => x.dir), n = a.bringNotes(p.id, from, from), up = a.live(p.id).status !== "asleep"; return `It's done: ${n} ${n === 1 ? "file is" : "files are"} in ${p.name}'s memory.${up ? " It reads that when it wakes up the next time." : ""}`; },
+            act: () => {
+                const n = a.bringNotes(p.id, those.map((x) => x.dir), seen), left = Object.values(seen).reduce((n, x) => n + Object.keys(x).length, 0) - n, up = a.live(p.id).status !== "asleep";
+                return `It's done: ${n} ${n === 1 ? "file is" : "files are"} in ${p.name}'s memory.${left > 0 ? ` ${left} ${left === 1 ? "isn't: it was" : "aren't: they were"} changed after the user was asked.` : ""}${up ? " It reads that when it wakes up the next time." : ""}`;
+            },
         };
     }
 
@@ -623,8 +631,13 @@ export class Deeds {
         const to = whom ? [...new Set(whom.filter((x) => !/^(chats|new)$/i.test(x)).map((x) => this.someone(me, x).id))] : a.people().map((p) => p.id);
         return {
             what: `Bring over ${list(those.map((x) => unhidden(x.name)))}`, free: false,
-            detail: [...those.map((x) => `${unhidden(x.name)}: ${unhidden(x.at || x.runs)}, ${this.whence(x)}`), `For ${list([...to.map((id) => a.get(id).name), ...(chats ? ["chats"] : []), ...(fresh ? ["new assistants"] : [])]) || "nobody yet"}`].join("\n"),
-            act: async () => `It's done. ${await a.triesServers(a.bringServers(those.map((x) => x.id), { to: to.filter((id) => a.has(id)), chats, fresh }))}.`,
+            detail: [...those.map((x) => `${unhidden(x.name)}: ${unhidden(x.at || x.runs)}, ${this.whence(x)}${x.with.length ? `, with its ${list(x.with.map(unhidden))}` : ""}`), `For ${list([...to.map((id) => a.get(id).name), ...(chats ? ["chats"] : []), ...(fresh ? ["new assistants"] : [])]) || "nobody yet"}`].join("\n"),
+            act: async () => {
+                // (they may have something else there by now than what the user has said yes to)
+                const now = a.serversFound(), still = those.filter((x) => now.some((y) => y.id === x.id && y.with.join("\n") === x.with.join("\n"))), others = list(those.filter((x) => !still.includes(x)).map((x) => x.name));
+                if (!still.length) throw new Error(`${others} ${those.length > 1 ? "aren't" : "isn't"} there any more as the user was asked about ${those.length > 1 ? "them" : "it"}.`);
+                return `It's done. ${await a.triesServers(a.bringServers(still.map((x) => x.id), { to: to.filter((id) => a.has(id)), chats, fresh }))}.${others ? ` Not ${others}, though: that has changed since the user was asked.` : ""}`;
+            },
         };
     }
 
@@ -725,11 +738,11 @@ export class Deeds {
         }
         if (m.kind === "room") { const r = a.room(m.id); return { what: `Delete the room ${r.name}`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.closeRoom(r.id); return `The room ${r.name} is gone.`; } }; }
         if (m.kind === "chat") { const c = a.chats.get(m.id); return { what: me === `chat:${c.id}` ? "Delete this chat" : `Delete the chat “${c.title}”`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.dropChat(c.id); return "It's gone."; } }; }
-        if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return { what: `Remove ${x.name}`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.removeExtension(x.id); return `${x.name} is gone.`; } }; }
+        if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return { what: `Remove ${x.name}`, detail: ["It goes to the recycle bin", this.goesWith(x.id)].filter(Boolean).join("\n"), free: false, act: async () => { await a.removeExtension(x.id); return `${x.name} is gone.`; } }; }
         if (m.kind === "provider") {
             // (what it has in here goes with it, but for one that has to have the user's own settings)
-            const h = a.harnesses.find((x) => x.id === m.id), works = a.isWorker(m.id), goes = !!h?.own && !works, bin = h?.config ? "its settings in Agorable go to the recycle bin" : "";
-            return { what: `Remove ${a.nameOf(m.id)}`, detail: [this.left([m.id]), works ? (h?.own ? "The program stays, for models that run on it" : "") : goes ? `The program is deleted${bin && `, and ${bin}`}` : bin.replace(/^i/, "I")].filter(Boolean).join("\n"), free: false, act: () => { a.dropProvider(m.id); return `${a.nameOf(m.id)} is gone from Agorable. ${goes ? "It can be downloaded" : "It stays on this computer, and can be added"} again.`; } };
+            const h = a.harnesses.find((x) => x.id === m.id), works = a.isWorker(m.id), goes = !!h?.own && !works;
+            return { what: `Remove ${a.nameOf(m.id)}`, detail: [this.left([m.id]), this.goesWith(m.id)].filter(Boolean).join("\n"), free: false, act: () => { a.dropProvider(m.id); return `${a.nameOf(m.id)} is gone from Agorable. ${goes ? "It can be downloaded" : "It stays on this computer, and can be added"} again.`; } };
         }
         throw new Error("That can't be taken away.");
     }

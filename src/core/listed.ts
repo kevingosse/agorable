@@ -91,6 +91,8 @@ export function wayTo({ id, distribution }: Pick<Entry, "id" | "distribution">, 
 /** Where that one is told to have its settings, and what's in there. (Also for one that was added before that was known) */
 export const configOf = (id: string): string | null => KNOWN[id]?.config ?? null;
 export const insideOf = (id: string): Inside | undefined => KNOWN[id]?.inside;
+/** All of those, whether they're here or not. */
+export const LISTED = Object.entries(KNOWN).map(([id, { config = null, inside }]) => ({ info: { id, config }, inside }));
 export const levelsOf = (id: string): Started["levels"] => Object.fromEntries(Object.entries(KNOWN[id]?.levels ?? {}).map(([p, l]) => [p, { args: [], env: l.env ?? {}, set: l.set ?? {} }]));
 
 /** What it takes of the rest: which extensions there are, and to have one more. */
