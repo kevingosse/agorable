@@ -492,9 +492,30 @@ function sorted(options: string[]): { only: string[]; without: string[]; rest: s
     return { only: only.length ? [...new Set([...only, "use_tool", "search_tool"])] : [], without, rest };
 }
 
+/** What its own folder in Agorable begins with. Without that it would also go by what the user has set up in Claude Code and in Cursor: their
+ *  instructions, hooks, skills and servers, and what they allow there without being asked. What's in the folder that somebody works in counts
+ *  as before, but for a CLAUDE.md in `.claude` and the hooks of other programs: that's the same switch. (Their rules are that too, and those a
+ *  project has more often. The servers of its .mcp.json come from Agorable, and `imported` is what it notes once it has taken all that over) */
+const APART = `# In Agorable, Grok goes by what's in this folder, and not by what you've set up in Claude Code or Cursor.
+[claude_compat]
+imported = true
+
+[compat.claude]
+agents = false
+hooks = false
+mcps = false
+
+[compat.cursor]
+hooks = false
+mcps = false
+
+[skills]
+ignore = ["~/.claude/skills", "~/.claude/commands", "~/.cursor/skills", "~/.cursor/commands"]
+`;
+
 export const grok: Harness = {
     info: { id: "grok", name: "Grok", program: NAME, plan: "Your Grok plan", site: "https://docs.x.ai/build/overview", config: "GROK_HOME", models: [], usual: null },
-    inside: { secret: ["auth.json"], rules: ["config.toml", "hooks"], usual: ".grok", servers: ["config.toml"] },
+    inside: { secret: ["auth.json"], rules: ["config.toml", "hooks"], begins: () => ({ "config.toml": APART }), usual: ".grok", servers: ["config.toml"] },
 
     async find(own) {
         program = locate("grok", "AGORABLE_GROK", [path.join(os.homedir(), ".grok", "bin")], own);

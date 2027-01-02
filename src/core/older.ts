@@ -25,6 +25,8 @@ export function ownFolders(home: Home, harnesses: Harness[]): void {
     const file = path.join(home.root, "agorable.json"), had = readJson<Partial<Settings> & { configs?: Record<string, string> }>(file);
     if (!had || had.looksIn) return;
     const { configs = {}, ...kept } = had, models = home.models(), own = new Configs(home.root), runner = (id: string): Harness | undefined => harnesses.find((h) => h.info.id === id);
+    // (programs that came from Agorable had one already, and some of those have more in it from the start by now)
+    for (const h of harnesses) if (fs.existsSync(own.at(h.info.id))) own.fills(h);
     const was = (id: string): string | null => configs[id] ?? (fs.existsSync(own.at(id)) ? own.at(id) : null);
     const stays = <T extends Chosen>(k: T): T => {
         const on = models[k.harness], is = comesTo(on, k);

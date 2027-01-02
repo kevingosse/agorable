@@ -68,6 +68,7 @@ test("whatever isn't here is downloaded into Agorable's folder, and keeps all it
         // Their settings are in there too.
         assert.deepEqual(there(at(t, "settings")), ["antigravity", "claude", "codex", "copilot", "grok"]);
         assert.deepEqual([json(at(t, "settings/claude/.claude.json")), fs.readFileSync(at(t, "settings/codex/config.toml"), "utf8")], [{ hasCompletedOnboarding: true }, "check_for_update_on_startup = false\n"]);
+        assert.match(fs.readFileSync(at(t, "settings/grok/config.toml"), "utf8"), /\[claude_compat\]\nimported = true\n[^]*\[compat\.claude\]\nagents = false\nhooks = false\nmcps = false\n/, "the user's own Claude Code stays out of it");
         const shares = t.news.flatMap((n) => (n.type === "coming" && n.id === "claude" ? [n.share] : []));
         assert.deepEqual([shares[0], shares.at(-1)], [0, 1]);
         // And whoever runs on it is told so. None of them looks for another one by itself.

@@ -231,7 +231,7 @@ test("it goes on with what's true now, on another model and in another folder", 
     const kept = fs.readdirSync(path.join(home, "sessions")).flatMap((d) => fs.readdirSync(path.join(home, "sessions", d)));
     assert.equal(kept.length, 1, "it's the same conversation, that has moved");
     assert.deepEqual((told.at(-1)!.args as string[]).slice(-2), ["session/resume", kept[0]!]);
-    assert.ok(!fs.existsSync(path.join(home, "config.toml")), "and the user's own usual model is still theirs");
+    assert.doesNotMatch(fs.readFileSync(path.join(home, "config.toml"), "utf8"), /^\[models\]|^default\b/m, "and the user's own usual model is still theirs");
 });
 
 test("where it works is a link: it goes on where it was, and isn't asked about that folder by either of its names", async () => {

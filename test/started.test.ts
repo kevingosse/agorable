@@ -150,6 +150,17 @@ test("whoever remembered in its program's own way still knows that", async () =>
     assert.deepEqual(u.a.foundFor(own).known.map((n) => n.dir), [its]);
 });
 
+test("a program that came from Agorable had a folder already: what one begins with is put in there too, and what's there stays", async () => {
+    for (const had of [null, "{}"]) {
+        const t = await agora(), its = path.join(settingsOf(t.home), ".claude.json");
+        await t.a.close();
+        if (had) fs.writeFileSync(its, had); else fs.rmSync(its, { force: true });
+        as13(t.home, null, { model: "claude-sonnet-7", effort: null });
+        await using u = await agora({ home: t.home });
+        assert.equal(fs.readFileSync(its, "utf8"), had ?? '{ "hasCompletedOnboarding": true }\n');
+    }
+});
+
 test("the folders that were on each card until 0.3 are where the user has more of it", async () => {
     const t = await agora(), [work, other] = ["work", "other"].map((d) => path.join(t.home, d)) as [string, string], all = ["Boo", "Pip", "Moss", "Obol"].map((name) => t.a.hatch({ name }));
     for (const d of [work, other]) fs.mkdirSync(d);

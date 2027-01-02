@@ -22,16 +22,17 @@ export class Configs {
     constructor(home: string) { this.root = path.join(home, "installed", "settings"); }
     at(id: string): string { return path.join(this.root, id); }
     /** That one's. (Some of them want it to be there already) */
-    of({ info: { id, config }, inside }: Its): string | null {
-        const at = this.at(id);
+    of(its: Its): string | null {
+        const { id, config } = its.info, at = this.at(id);
         if (!config) return null;
-        if (!fs.existsSync(at)) {
-            fs.mkdirSync(at, { recursive: true });
-            const began = inside?.begins?.() ?? {};
-            for (const [file, text] of Object.entries(began)) write(path.join(at, file), text);
-            this.began.set(id, began);
-        }
+        if (!fs.existsSync(at)) { fs.mkdirSync(at, { recursive: true }); this.began.set(id, this.fills(its)); }
         return at;
+    }
+    /** Puts in there what one has from the start, as far as that isn't there. */
+    fills({ info: { id }, inside }: Its): Record<string, string> {
+        const began = inside?.begins?.() ?? {};
+        for (const [file, text] of Object.entries(began)) { const f = path.join(this.at(id), file); if (!fs.existsSync(f)) write(f, text); }
+        return began;
     }
     private files(all: Its[], which: "secret" | "rules"): string[] { return all.flatMap(({ info: { id }, inside }) => (inside?.[which] ?? []).map((f) => path.join(this.at(id), f))); }
     /** What no assistant may read in there, and what none may write. (Also where there's nothing yet: whoever is awake then goes on being so) */
