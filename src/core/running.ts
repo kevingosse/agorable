@@ -73,10 +73,12 @@ const asIs = ({ args }: Run): { windowsHide: true; windowsVerbatimArguments: boo
 export const piped = ({ file, args, ...where }: Omit<Launch, "cwd"> & { cwd?: string }): cp.ChildProcessWithoutNullStreams => pipedAs({ ...where, ...runWith(file, args) });
 /** The same, when it's known already what runs it. */
 export const pipedAs = ({ file, args, cwd, env }: Run & { cwd?: string; env: Record<string, string> }): cp.ChildProcessWithoutNullStreams => cp.spawn(file, [args].flat(), { ...asIs({ file, args }), ...(cwd ? { cwd } : {}), env, stdio: ["pipe", "pipe", "pipe"], detached: !WINDOWS });
-/** What it prints when it's asked something, and nothing if that goes wrong. code: what it ended with, if it did by itself. */
-export function printed(file: string, args: string[], { env = {}, ms = 15_000 }: { env?: Record<string, string>; ms?: number } = {}): Promise<{ ok: boolean; out: string; code: number | null }> {
+/** What it prints when it's asked something, and nothing if that goes wrong. code: what it ended with, if it did by itself. cwd: where it's asked
+ *  that. Not where Agorable was started, which is often the user's home: what they've set up for themselves there would count as that of a project,
+ *  and somebody who's only signed in by that as signed in everywhere. */
+export function printed(file: string, args: string[], { env = {}, ms = 15_000, cwd = os.tmpdir() }: { env?: Record<string, string>; ms?: number; cwd?: string } = {}): Promise<{ ok: boolean; out: string; code: number | null }> {
     const run = runWith(file, args);
-    return new Promise((done) => { cp.execFile(run.file, [run.args].flat(), { ...asIs(run), timeout: ms, maxBuffer: 8 * 1024 * 1024, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1", ...env } }, (err, out) => done({ ok: !err, out, code: !err ? 0 : typeof err.code === "number" ? err.code : null })).stdin?.end(); });
+    return new Promise((done) => { cp.execFile(run.file, [run.args].flat(), { ...asIs(run), cwd, timeout: ms, maxBuffer: 8 * 1024 * 1024, env: { ...cleanEnv(), ELECTRON_RUN_AS_NODE: "1", ...env } }, (err, out) => done({ ok: !err, out, code: !err ? 0 : typeof err.code === "number" ? err.code : null })).stdin?.end(); });
 }
 /** Whether that version is one that already has what came with the other one. */
 export const since = (is: string | null, from: string): boolean => { const a = (is ?? "").split(".").map(Number), b = from.split(".").map(Number), i = b.findIndex((n, i) => (a[i] || 0) !== n); return i < 0 || (a[i] || 0) > b[i]!; };

@@ -178,7 +178,7 @@ export class Sources {
         const x = this.local.get(id as Local);
         if (!x?.program) throw new Error("There's nothing to start.");
         // (asked for a list, Ollama's own command starts its app first when that isn't running)
-        await printed(x.program, id === "ollama" ? ["list"] : ["server", "start"], { ms: 60_000 });
+        await printed(x.program, id === "ollama" ? ["list"] : ["server", "start"], { ms: 60_000, cwd: os.homedir() });
         for (let left = 40; left; left--) { await this.look(true); if (this.local.get(id as Local)?.on) return; await new Promise((r) => setTimeout(r, 500)); }
         throw new Error(`${LOCAL[id as Local].name} was started, and doesn't answer yet.`);
     }

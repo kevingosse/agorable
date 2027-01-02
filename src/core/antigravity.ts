@@ -133,8 +133,8 @@ export const antigravity: Harness = {
         return ok ? /\d[\d.]*/.exec(out)?.[0] ?? "" : versionOf(program, own?.env);
     },
     // (how hard one thinks is a part of its name there: "Neon (High)" is neon-high)
-    async has({ env }) {
-        const [{ out }, { code }] = program ? await Promise.all([printed(program, [...inside(env), "models"], { ms: 30_000, env }), printed(program, [...inside(env), "login", "--status"], { env })]) : [{ out: "" }, { code: null }], kinds = new Map<string, { id: string; name: string; effort: string | null }[]>();
+    async has({ cwd, env }) {
+        const [{ out }, { code }] = program ? await Promise.all([printed(program, [...inside(env), "models"], { ms: 30_000, cwd, env }), printed(program, [...inside(env), "login", "--status"], { cwd, env })]) : [{ out: "" }, { code: null }], kinds = new Map<string, { id: string; name: string; effort: string | null }[]>();
         for (const l of out.split("\n")) {
             const [id, name] = l.trim().split("\t"), effort = id && STRENGTH.exec(id)?.[1];
             if (!id || !name) continue;

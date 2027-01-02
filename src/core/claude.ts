@@ -169,9 +169,9 @@ async function past(talk: string, { cwd, env }: Place): Promise<Past[] | null> {
 
 /** Whether somebody's signed in, with a plan, a key, or whatever else it's used with. (An older one would take that for something it's
  *  asked to do) */
-async function isSigned({ env }: Place): Promise<Pick<Has, "signed" | "brings">> {
+async function isSigned({ cwd, env }: Place): Promise<Pick<Has, "signed" | "brings">> {
     if (!since(version, "2.1.41")) return { signed: null };
-    const { out } = await printed(there(program, "Claude Code"), ["auth", "status"], { env });
+    const { out } = await printed(there(program, "Claude Code"), ["auth", "status"], { cwd, env });
     // (what one has connected on claude.ai comes with that account, and with no key)
     try { const is = obj(JSON.parse(out)); return { signed: typeof is.loggedIn === "boolean" ? is.loggedIn : null, brings: is.loggedIn && is.authMethod === "claude.ai" ? "claude.ai" : null }; } catch { return { signed: null }; }
 }

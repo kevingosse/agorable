@@ -524,8 +524,8 @@ export const grok: Harness = {
         const { ok, out } = await printed(program, ["--version"], own ?? {});
         return ok ? /^grok (\d[\w.-]*) \(/m.exec(out)?.[1] ?? null : null;
     },
-    async has({ env }) {
-        const { out } = program ? await printed(program, ["models"], { ms: 30_000, env }) : { out: "" }, home = homeOf({ ...process.env, ...env });
+    async has({ cwd, env }) {
+        const { out } = program ? await printed(program, ["models"], { ms: 30_000, cwd, env }) : { out: "" }, home = homeOf({ ...process.env, ...env });
         const known = (settingsIn(path.join(home, "models_cache.json")).models ?? {}) as Record<string, { info?: { name?: string; reasoning_effort?: string | null; reasoning_efforts?: { value?: string }[]; context_window?: number } }>;
         const level = settingOf(read(path.join(home, "config.toml")) ?? "", "models", "default_reasoning_effort"), usual = /^default model: ([\w.:/-]+)/im.exec(out)?.[1];
         const models = [...out.matchAll(/^\s+[*-] ([\w.:/-]+)/gm)].map(([, id]): Model => {

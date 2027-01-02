@@ -59,9 +59,13 @@ function filled(v: Json, around: NodeJS.ProcessEnv): { is: Json; secret: Record<
 export type Copy = Pick<McpServer, "name" | "at" | "runs" | "with"> & { keys: Record<string, string> };
 /** Which one it is. (An address from before 2025 and the one that came after it are the same one) */
 const which = ({ at, runs }: Pick<McpServer, "at" | "runs">): string => (at ? at.replace(/\/sse\/?(?=$|\?)/, "/mcp").replace(/\/$/, "") : runs);
-/** One of them. Null: it's turned off there, or there's nothing to go by. */
-function copied(name: string, v: Json, env: NodeJS.ProcessEnv): Copy | null {
+/** A part of an app, as the system keeps those. */
+const INSIDE = /[\\/]WindowsApps[\\/]|\.app[\\/]Contents[\\/]/i;
+/** One of them. id: the program that has it. Null: it's turned off there, or there's nothing to go by. */
+function copied(id: string, name: string, v: Json, env: NodeJS.ProcessEnv): Copy | null {
     if (String(v.enabled) === "false" || String(v.disabled) === "true") return null;
+    // (its own app has put that there, and it isn't any good anywhere else)
+    if (INSIDE.test(str(v.command)) && str(v.command).toLowerCase().includes(id)) return null;
     try {
         const { is, secret } = filled(v, env), s = asSaid(is, name);
         if (!s || s.at && !isAddress(s.at)) return null;
@@ -88,7 +92,7 @@ const clash = (a: With, b: With): boolean => Object.entries(a).some(([k, v]) => 
 export function serversIn(all: Its[], looksIn: Settings["looksIn"], has: Pick<McpServer, "at" | "runs" | "with">[], env: NodeJS.ProcessEnv = process.env): { is: McpFound; copy: Copy }[] {
     const found: { is: McpFound; copy: Copy }[] = [];
     for (const x of all) for (const dir of x.inside?.servers ? places(x, looksIn) : []) for (const file of filesOf(dir, x.inside!)) for (const [name, v, folder] of within(file)) {
-        const copy = copied(name, v, env);
+        const copy = copied(x.info.id, name, v, env);
         if (!copy) continue;
         const at = which(copy), its = goes(copy), names = Object.keys(its).sort(), same = found.filter((f) => which(f.copy) === at);
         // (one that's only for a folder may have something there that the others don't)

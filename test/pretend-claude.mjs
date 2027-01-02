@@ -69,7 +69,12 @@ const LEVELS = ["low", "medium", "high", "xhigh", "max"], MODELS = {
     "claude-haiku-6": { supportsAutoMode: true }, "claude-opus-6": { supportedEffortLevels: LEVELS, supportsAutoMode: true, effort: "high" }, "claude-haiku-4-5-20251001": { overflow: true },
 }, KINDS = { opus: "claude-opus-7", sonnet: "claude-sonnet-7", haiku: "claude-haiku-6" };
 if (args[0] === "auth" && process.env.PRETEND_VERSION) { fs.appendFileSync(process.env.PRETEND_JOURNAL, `${JSON.stringify({ took: args })}\n`); process.exit(0); }
-if (args[0] === "auth" && args[1] === "status") { console.log(JSON.stringify({ loggedIn: signed, authMethod: signed ? "claude.ai" : "none", apiProvider: "firstParty" }, null, 2)); process.exit(signed ? 0 : 1); }
+if (args[0] === "auth" && args[1] === "status") {
+    // (what gives it a key may be set up for the folder that it's asked in)
+    const by = signed ? "claude.ai" : /"apiKeyHelper"/.test(fs.existsSync(".claude/settings.json") ? fs.readFileSync(".claude/settings.json", "utf8") : "") ? "api_key_helper" : "none";
+    console.log(JSON.stringify({ loggedIn: by !== "none", authMethod: by, apiProvider: "firstParty" }, null, 2));
+    process.exit(by === "none" ? 1 : 0);
+}
 if (args[0] === "auth") await signsIn("Claude");
 const theirs = () => { try { return JSON.parse(fs.readFileSync(path.join(config, "settings.json"), "utf8")); } catch { return {}; } };
 /** What it runs on: that, or what it's set up for. */

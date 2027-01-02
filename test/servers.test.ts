@@ -698,6 +698,11 @@ test("two that only look the same are two: one with another database, and one wi
     assert.deepEqual(all([here]).map((x) => x.is.id), [1, 2, 3, 4, 5].map(id));
     assert.deepEqual(all([{ ...here, with: { HUB_TOKEN: null } }]).map((x) => x.is.name), ["docs", "db", "db", "docs"], "and one here whose key nobody knows could be any of those");
 });
+test("what a program's own app has put there is a part of that app, and nothing that the user has set up", () => {
+    const own = ["C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1_x64__2p2n\\app\\node_repl.exe", "/Applications/Codex.app/Contents/Resources/node_repl"], others = ["/Applications/Notes.app/Contents/MacOS/notes-mcp", "C:\\codex\\mine.exe"];
+    const dir = has({ "config.toml": [...own, ...others].map((c, i) => `[mcp_servers.s${i}]\ncommand = '${c}'\n`).join("") });
+    assert.deepEqual(theirs([codex], { codex: [dir] }, [], {}).map((x) => x.is.name), ["s2", "s3"]);
+});
 test("a key that comes from around it isn't where anybody can read it, however plain it is", () => {
     const env = { MY_TOKEN: "strawberry", API_KEY: "plum", NOTES: "D:/notes" }, one = has({ ".claude.json": { mcpServers: {
         a: { command: "a-mcp", args: ["--token", "${MY_TOKEN}", "${NOTES}"] }, b: { url: "https://b.example/mcp?key=${API_KEY}&in=${NOTES}" }, c: { url: "https://c.example/mcp", headers: { "X-Who": "${MY_TOKEN}", "X-Where": "${NOTES}" } },

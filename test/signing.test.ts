@@ -6,6 +6,7 @@
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { antigravity } from "../src/core/antigravity.ts";
@@ -13,6 +14,7 @@ import { claude } from "../src/core/claude.ts";
 import { codex } from "../src/core/codex.ts";
 import { copilot } from "../src/core/copilot.ts";
 import { grok } from "../src/core/grok.ts";
+import { printed } from "../src/core/running.ts";
 import { signInKey } from "../src/shared/types.ts";
 import type { HarnessInfo, Signing } from "../src/shared/types.ts";
 import { agora, extension, folder, nobody, runs, until } from "./help.ts";
@@ -56,6 +58,16 @@ test("each program says whether somebody's signed in", async () => {
         if (is === "out") assert.deepEqual(its(t, "copilot").models, copilot.info.models, "what it has isn't known before that");
         assert.ok(!fs.readFileSync(path.join(t.home, "models.json"), "utf8").includes("signed"), "it may be another day when that's read again");
     }
+});
+
+test("who's signed in by what's set up in a folder isn't signed in everywhere: each is asked in the folder that it's about, and never where Agorable was started", async () => {
+    const [work, other] = [folder(), folder()], env = { PRETEND_SIGNED: "out", PRETEND_JOURNAL: path.join(other, "journal") }, says = async (cwd: string): Promise<unknown> => { const { signed, brings } = await claude.has!({ cwd, env }); return [signed, brings]; };
+    fs.mkdirSync(path.join(work, ".claude"));
+    fs.writeFileSync(path.join(work, ".claude", "settings.json"), '{ "apiKeyHelper": "key.cmd" }');
+    await claude.find();
+    assert.deepEqual([await says(work), await says(other)], [[true, null], [false, null]]);
+    const where = async (cwd?: string): Promise<string> => fs.realpathSync((await printed(process.execPath, ["-p", "process.cwd()"], cwd ? { cwd } : {})).out.trim());
+    assert.deepEqual([await where(), await where(work)], [os.tmpdir(), work].map((d) => fs.realpathSync(d)));
 });
 
 test("nobody has to be, where its models are somebody else's; and an older one that can't say it isn't asked", async () => {
