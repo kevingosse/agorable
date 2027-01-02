@@ -17,7 +17,7 @@ import { Terminals } from "../src/core/terminals.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import type { Permissions } from "../src/shared/types.ts";
 import { crashing } from "./crashing.ts";
-import { agora, extension, folder, fromGuide, keeperWith, port, runs, settingsOf, until } from "./help.ts";
+import { agora, extension, folder, fromGuide, port, settingsOf, until } from "./help.ts";
 import { adds, linesOf, RUNS, standIn, used, works } from "./others.ts";
 import { serves } from "./pretend-mcp.ts";
 
@@ -429,8 +429,6 @@ test("it ends by itself: that's said, with why, and the next message starts it a
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)), texts = (t: { lines(where: string): { text: string }[] }, where: string): string[] => t.lines(where).map((l) => l.text);
 /** What it's writing there. */
 const writes = (t: Awaited<ReturnType<typeof agora>>, where: string): string | undefined => t.a.awake.get(where)?.saying?.text;
-/** Those of all its processes that somebody runs on. */
-const theirs = (t: { entries(): object[] }): number[] => { const all = t.entries() as Entry[]; return all.flatMap((e, i) => (e.pid && !(all.slice(i).find((x) => x.tried || x.started)?.tried) ? [e.pid as number] : [])); };
 
 test("when Agorable is replaced it goes on with what it's at, and what it says meanwhile is neither lost nor said twice", async () => {
     const t = await begin(), boo = t.hatch(), chat = t.chat("!text One.\n!busy 900\n!text Two.\n!busy 1500\n!text Three.");
@@ -514,24 +512,6 @@ test("one that has ended meanwhile did so as if somebody had been there, after a
     u.a.chats.write(chat.slice(5), "!text Back.");
     await until(() => texts(u, chat).at(-1) === "Back.");
     assert.deepEqual((u.entries() as unknown as Entry[]).filter((e) => e.started).map((e) => e.asked).sort(), ["session/load", "session/new", "session/new"]);
-});
-
-test("an older process that can only hold terminals: it ends with Agorable, which says so before, and goes on where it was", async () => {
-    const t = await begin({ keeper: { script: keeperWith(", bare: true, sized: true });", " });") } }), boo = t.hatch();
-    t.a.write(boo, "!say Here.");
-    await says(t, boo, "Here.");
-    await t.idle(boo);
-    const pids = theirs(t);
-    assert.equal(pids.length, 1);
-    t.a.write(boo, "!busy 2000");
-    await until(() => t.a.live(boo).status === "working");
-    assert.deepEqual(t.a.cut(), ["Boo"]);
-    await using u = await t.next();
-    assert.ok(!pids.some(runs));
-    await u.idle(boo);
-    u.a.write(boo, "!say Back.");
-    await until(() => texts(u, boo).at(-1) === "Back.");
-    assert.deepEqual((u.entries() as unknown as Entry[]).filter((e) => e.started).map((e) => e.asked), ["session/new", "session/load"]);
 });
 
 test("a task only does what needs no question", async () => {

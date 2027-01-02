@@ -106,31 +106,6 @@ export class Chapters {
     /** Its folder isn't there any more. */
     drop(who: string, id: string): void { const is = this.its(who); is.known.delete(id); if (is.now === id) { is.now = named(Date.now()); if (is.now === id) is.now += "-2"; note(path.join(this.dir(who), "now.json"), { now: is.now }); } }
     forget(who: string): void { this.all.delete(who); }
-
-    /** Until 0.11, all that was ever said to somebody was in one file. There, another conversation began whenever they had been put to
-     *  sleep. (What was cleared, and is back from where it was put, is in a file of its own. That's older than what came after it) Gives
-     *  back those that were made of it. */
-    settle(who: string): string[] {
-        const own = path.dirname(this.dir(who)), cleared = (f: string): number => Number(/^talk-(\d+)\.jsonl$/.exec(f)?.[1] ?? Infinity), old = fs.existsSync(own) ? fs.readdirSync(own).filter((f) => /^talk(-\d+)?\.jsonl$/.test(f)).sort((a, b) => cleared(a) - cleared(b)) : [];
-        return old.flatMap((f) => {
-            const file = path.join(own, f), made = parts(fs.readFileSync(file)).flatMap(({ bytes, lines }) => (lines.every((l) => l.cleared !== undefined) ? [] : [this.adds(who, bytes, lines)]));
-            if (made.length && (f === "talk.jsonl" || !readJson(path.join(this.dir(who), "now.json")))) this.goTo(who, made.at(-1)!);
-            fs.rmSync(file, { force: true });
-            return made;
-        });
-    }
-    private adds(who: string, bytes: Buffer, lines: Line[]): string {
-        const is = named(lines[0]!.at);
-        for (let n = 1; ; n++) {
-            const id = n > 1 ? `${is}-${n}` : is, file = this.file(who, id), there = fs.existsSync(file);
-            if (!there) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(`${file}.new`, bytes); fs.renameSync(`${file}.new`, file); }
-            // (it's there already when this was cut short the last time, and something may have been said since)
-            if (!fs.readFileSync(file).subarray(0, bytes.length).equals(bytes)) { if (there) continue; throw new Error(`${file} isn't what was written there.`); }
-            const c = { ...lines.reduce(noted, BLANK), id };
-            if (there) this.get(who, id); else { this.its(who).known.set(id, c); this.save(who, c); }
-            return id;
-        }
-    }
 }
 
 /** What's known of one from what was said in it. */
@@ -139,20 +114,4 @@ function told(file: string): Partial<KeptChapter> {
     const log = new Log(file), { title, worth, began, woke } = log.page(0, 400, false).lines.reduce(noted, BLANK), last = log.lines.findLast(isSaid) ?? log.lines.at(-1);
     // (what Agorable has noted there before anybody was awake is the beginning of the next one)
     return { title, worth, began, at: last?.at ?? began, woke: woke || log.lines.some((l) => l.turn || l.from !== "app" && l.from !== "you") };
-}
-
-/** A file with all that was ever said, by conversation, each as it's in there. */
-function parts(all: Buffer): { bytes: Buffer; lines: Line[] }[] {
-    const out: { bytes: Buffer; lines: Line[] }[] = [];
-    let from = 0, lines: Line[] = [];
-    for (let at = 0; at < all.length;) {
-        const next = all.indexOf(10, at) + 1 || all.length;
-        let l: Line | null = null;
-        try { l = JSON.parse(all.toString("utf8", at, next)) as Line; } catch { /* (a damaged one goes along) */ }
-        at = next;
-        if (l) lines.push(l);
-        if (at < all.length && !(l?.turn === "down" && /^Went to sleep/.test(l.text))) continue;
-        if (lines.length) { out.push({ bytes: all.subarray(from, at), lines }); from = at; lines = []; }
-    }
-    return out;
 }

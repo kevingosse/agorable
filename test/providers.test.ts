@@ -15,7 +15,7 @@ import { codex } from "../src/core/codex.ts";
 import { leaves, usualOf } from "../src/shared/runs.ts";
 import { chatKey } from "../src/shared/types.ts";
 import type { LentModel } from "../src/shared/types.ts";
-import { agora, before, extension, folder, nobody, until } from "./help.ts";
+import { agora, extension, folder, nobody, until } from "./help.ts";
 import { standIn } from "./others.ts";
 import { pretendList } from "./pretend-list.ts";
 import { models } from "./pretend-models.ts";
@@ -84,22 +84,9 @@ test("one is removed: whoever runs on it sleeps, and says why it can't wake up, 
     await until(() => said(t, boo).endsWith("Here I am."));
 });
 
-test("from an older version: what was in use is set up, and nothing else, once", async () => {
-    await using o = await models("ollama", { "cake:8b": {} });
-    using _ = ollama(o.at);
-    const home = folder();
-    before(home, { people: [{ id: "boo", name: "Boo", harness: "codex" }, { id: "inky", name: "Inky", harness: "claude", model: "cake:8b@ollama" }] });
-    await using t = await agora({ on: ALL, home, providers: null });
-    // (whoever does the work for a model from somewhere else was in use as well)
-    assert.deepEqual([settings(home).providers, used(t), t.a.usual, t.a.snapshot().sources.map((s) => [s.id, s.used])], [["claude", "codex", "ollama"], ["claude", "codex"], "claude", [["ollama", true]]]);
-    t.a.dropProvider("codex");
-    await using again = await t.again();
-    assert.deepEqual([settings(home).providers, used(again)], [["claude", "ollama"], ["claude"]], "it's what they say from then on");
-});
-
-test("from an older version where nothing was in use yet, it's asked as on the first day", async () => {
+test("on the first day nothing is set up, and it's asked", async () => {
     await using t = await agora({ on: ALL, providers: null });
-    assert.deepEqual([settings(t.home).providers, t.a.usually], [[], null]);
+    assert.deepEqual([t.a.settings.providers, t.a.usually], [[], null]);
 });
 
 test("what one has in Agorable goes with it, unless models from somewhere else still need it, and the user is told", async () => {

@@ -53,9 +53,9 @@ interface Entry { id: string; name: string; version: string; what: string; by: s
 
 const HERE = `${{ win32: "windows", darwin: "darwin" }[process.platform as string] ?? "linux"}-${os.arch() === "arm64" ? "aarch64" : "x86_64"}`;
 /** Where one that was downloaded is, in the folder of its extension: each version has a place of its own there, as the one before may still
- *  run. It's called after what its file has to look like, and until 0.5.1 it was only ".program". (Nobody looks for changes in there: see
+ *  run. It's called after what its file has to look like. (Nobody looks for changes in there: see
  *  extensions.ts) */
-const INSIDE = /^\.program(-[0-9a-f]{12})?$/, placeOf = (sha256: string): string => `.program-${sha256.slice(0, 12)}`;
+const INSIDE = /^\.program-[0-9a-f]{12}$/, placeOf = (sha256: string): string => `.program-${sha256.slice(0, 12)}`;
 /** What gets one of them each time that it starts. */
 const GETS = { npx: { args: ["-y"], needs: { name: "Node.js", site: "https://nodejs.org" } }, uvx: { args: [], needs: { name: "uv", site: "https://docs.astral.sh/uv/" } } };
 /** What says which version it is, in what starts one: where it is, or what's got each time. Null: it's the user's own, or whichever is the

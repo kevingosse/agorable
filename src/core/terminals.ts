@@ -9,7 +9,7 @@
 // can't be seen on a screen later. So each line is kept until what came of it is in what's noted about them (see "note").
 
 import type { Launch } from "./harness.ts";
-import { inTerminal, piped, runWith, spoken } from "./running.ts";
+import { inTerminal, runWith } from "./running.ts";
 import type { Heard, Hears, Run, Spoken } from "./running.ts";
 
 /** Which way the two of them speak. The keeper may be of an older Agorable, or of a newer one: when it's another number, neither can
@@ -40,9 +40,8 @@ export type ToHost =
 export interface Over { code: number; why?: string; last?: string }
 /** One that was there before whoever says hello: what its terminal is called, and how it has ended, if it did in the meantime. */
 export interface There { id: string; title?: string; over?: Over }
-/** What's there. made: which keeper that is. url: the address that programs know, for as long as it's there. bare: it can also hold those
- *  that have no terminal. (Until 0.5 it couldn't) sized: also when they say how long each message is. (Until 0.7 it couldn't) */
-export interface Hello { speaks: number; made: string; pid: number; url: string; open: There[]; notes: Record<string, string>; bare?: true; sized?: true }
+/** What's there. made: which keeper that is. url: the address that programs know, for as long as it's there. */
+export interface Hello { speaks: number; made: string; pid: number; url: string; open: There[]; notes: Record<string, string> }
 export type FromHost =
     | { t: "hello" } & Hello
     | { t: "data"; id: string; data: string; whole?: boolean }
@@ -86,8 +85,6 @@ export class Terminals {
     /** Those that have no terminal. */
     private bare = new Map<string, { hears: Hears; heard: Heard }>();
     /** Whether they can be held there. */
-    private takesBare = false;
-    private takesSized = false;
     private asked = new Map<number, (text: string) => void>();
     private q = 0;
     /** Those that were there before, and that nobody has taken yet. */
@@ -115,7 +112,7 @@ export class Terminals {
         const port = this.make();
         let there = false;
         port.listen((m) => {
-            if (m.t === "hello") { const was = this.url; this.url = m.url; this.takesBare = !!m.bare; this.takesSized = !!m.sized; there = true; met(m); if (was) this.anew(was !== m.url); return; }
+            if (m.t === "hello") { const was = this.url; this.url = m.url; there = true; met(m); if (was) this.anew(was !== m.url); return; }
             if (m.t === "seen" || m.t === "synced") { this.asked.get(m.q)?.(m.t === "seen" ? m.text : ""); this.asked.delete(m.q); return; }
             if (m.t === "trouble") return;
             const one = this.bare.get(m.id);
@@ -159,10 +156,8 @@ export class Terminals {
         setImmediate(() => { if (is?.title) ears.title(is.title); if (over) ears.exit(over.code, over.why, over.last); });
         return this.of(id);
     }
-    /** The same for one that has no terminal, and that's spoken to on its input and its output. (With an older keeper it's held here, and
-     *  ends with this one) */
+    /** The same for one that has no terminal, and that's spoken to on its input and its output. */
     speaks(id: string, launch: Launch, hears: Hears): Spoken {
-        if (!(launch.sized ? this.takesSized : this.takesBare)) return spoken(piped(launch), hears, launch.sized);
         const it = this.hears(id, hears);
         if (!this.done) this.port ??= this.begin();
         this.post({ t: "begin", id, launch: { ...launch, ...runWith(launch.file, launch.args) } });

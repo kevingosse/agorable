@@ -226,7 +226,7 @@ test("a chat has the room that the user has set up, and the effort that was chos
     await t.idle(chatKey(id));
 });
 
-test("those from an older version run on what they had, and that has its name now", async () => {
+test("where no model was chosen it's the one that's set up, and a chat stays with what it began with", async () => {
     const home = homeWith({ model: "sonnet" });
     before(home, { people: [{ id: "boo", name: "Boo", harness: "claude", model: "opus" }, { id: "pip", name: "Pip" }] });
     fs.mkdirSync(path.join(home, "chats", "sea"), { recursive: true });

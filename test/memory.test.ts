@@ -6,10 +6,10 @@ import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
-import { follow, Memory } from "../src/core/memory.ts";
+import { Memory } from "../src/core/memory.ts";
 import { instructions } from "../src/core/words.ts";
 import type { Assistant } from "../src/shared/types.ts";
-import { agora, folder, learnedAt, learns, remove, settingsOf, until } from "./help.ts";
+import { agora, folder, learnedAt, learns, remove, settingsOf } from "./help.ts";
 
 suite("looking inside of a memory", () => {
 
@@ -126,23 +126,6 @@ test("with a way of its own to remember, notes go where its program looks for th
     assert.deepEqual([t.a.leaves(old).map((f) => f.path), offered(old)], [["MEMORY.md", "harbour.md", "moon.md"], []]);
 });
 
-test("a memory that comes along: what was written there since stays, and what was changed in both places is there twice", () => {
-    const dir = folder(), [from, to] = ["from", "to"].map((d) => path.join(dir, d)) as [string, string], put = (d: string, name: string, text: string, day: number): void => { const f = path.join(d, name), at = new Date(2026, 0, day); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); fs.utimesSync(f, at, at); };
-    const is = (): Record<string, string> => Object.fromEntries((fs.readdirSync(to, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(to, f)).isFile()).sort().map((f) => [f.replaceAll("\\", "/"), fs.readFileSync(path.join(to, f), "utf8")]));
-    for (const [name, text] of [["MEMORY.md", "- [Moon](moon.md)\n"], ["moon.md", "Full\n"], ["a/tone.md", "Low\n"], ["a/.x", "x"]] as const) put(from, name, text, 1);
-    follow(from, to, "tides");
-    assert.deepEqual(is(), { "MEMORY.md": "- [Moon](moon.md)\n", "a/.x": "x", "a/tone.md": "Low\n", "moon.md": "Full\n" });
-    // (two who worked in the same folder had one between them, and the other one went on there)
-    put(to, "MEMORY.md", "- [Moon](moon.md)\n- Harbour\n", 2);
-    put(to, "a/tone.md", "High\n", 4);
-    put(from, "a/tone.md", "Middle\n", 3);
-    put(from, "moon.md", "Half\n", 3);
-    put(to, "moon.md", "New\n", 2);
-    for (const _ of [1, 2]) follow(from, to, "tides");
-    assert.deepEqual(is(), { "MEMORY.md": "- [Moon](moon.md)\n- Harbour\n", "a/.x": "x", "a/tone.md": "High\n", "moon-tides.md": "Half\n", "moon.md": "New\n" });
-    assert.throws(() => follow(path.join(dir, "nowhere"), to, "tides"), /ENOENT/);
-});
-
 test("the user can pick any folder with notes, and one where a program has what it knows", async () => {
     await using t = await agora();
     const [tides, bees, none, away] = ["tides", "bees", "none", "away"].map((d) => path.join(t.home, d)) as [string, string, string, string], notes = path.join(bees, "memory"), is = (dir: string, folder: string | null = tides): unknown => { const { files, ...n } = t.a.notesThere(dir, folder); return { ...n, files: files.map((f) => f.path) }; };
@@ -180,38 +163,6 @@ test("CLAUDE.md can be called AGENTS.md, where whoever reads the one finds the o
     assert.deepEqual(fs.readdirSync(pots), ["AGENTS.md"]);
     fs.writeFileSync(path.join(pots, "CLAUDE.md"), "More");
     assert.deepEqual(t.a.movesIn(pots).says, ["CLAUDE.md"], "Claude Code only reads that one then");
-});
-
-test("until 0.9 that was in a folder called after the program, and it goes among the others the next time it wakes up", async () => {
-    await using t = await agora();
-    const repo = path.join(t.home, "work", "my repo"), config = path.join(t.home, "config"), known = path.join(config, "projects", repo.replace(/[^A-Za-z0-9]/g, "-"), "memory");
-    for (const d of [repo, known]) fs.mkdirSync(d, { recursive: true });
-    fs.writeFileSync(path.join(known, "MEMORY.md"), "- As it was\n");
-    t.a.set({ looksIn: { claude: [config] } });
-    t.a.home.trust(repo);
-    const boo = t.a.hatch({ name: "Boo" }), put = (name: string, text: string, at = 1_780_000_000): void => { const f = path.join(t.a.home.memoryOf(boo), name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); fs.utimesSync(f, at, at); }, there = (a = t.a): string[] => a.leaves(boo).map((f) => `${f.path}${f.fresh ? " (new)" : ""}`);
-    await t.a.write(boo, "!say Hello");
-    await t.idle(boo);
-    const was = ["from-claude-code/my repo/days/monday.md", "from-claude-code/my repo/MEMORY.md", "from-claude-code/my repo/tea.md", "from-claude-code/my repo/toast.md", "from-claude-code/other/MEMORY.md", "from-mom/cake.md", "tea.md", "toast.md"];
-    for (const f of was) put(f, f.endsWith("toast.md") ? "Burnt" : path.basename(f, ".md"));
-    put("from-claude-code/my repo/tea.md", "tea of the repo");
-    put("from-claude-code/other/MEMORY.md", "MEMORY of the other");
-    put("from-mom/cake.md", "As in from-claude-code/my repo/tea.md, and [days](<../from-claude-code/my repo/days/>)");
-    there();
-    put("from-claude-code/my repo/days/monday.md", "Sun", 1_780_000_100);
-    // nothing moves while it's at it, and what it has had of that folder isn't offered once more
-    t.a.change(boo, { folder: repo });
-    await using again = await t.again();
-    assert.deepEqual([there(again.a), again.a.live(boo).status !== "asleep", again.a.foundFor(boo).known], [was.map((f) => (f.endsWith("monday.md") ? `${f} (new)` : f)), true, []]);
-    fs.writeFileSync(path.join(again.a.home.memoryOf(boo), "from-claude-code", "other", ".mine"), "");
-    again.a.stop(boo);
-    await until(() => again.a.live(boo).status === "asleep");
-    again.a.wake(boo);
-    await again.idle(boo);
-    const now = ["MEMORY.md (new)", "days/monday.md (new)", "from-mom/cake.md", "tea-my-repo.md", "tea.md", "toast.md"];
-    assert.deepEqual(there(again.a), now, "those that say the same are one, and the user has seen as much of them as before");
-    assert.deepEqual([...["tea-my-repo.md", "MEMORY.md", "from-mom/cake.md"].map((f) => fs.readFileSync(path.join(again.a.home.memoryOf(boo), f), "utf8")), fs.readdirSync(path.join(again.a.home.memoryOf(boo), "from-claude-code"), { recursive: true }).sort()], ["tea of the repo", "MEMORY\n\n# other\n\nMEMORY of the other\n", "As in tea-my-repo.md, and [days](<../days/>)", ["other", path.join("other", ".mine")]], "and what nobody looks at is left where it is");
-    assert.deepEqual([again.a.movesIn(repo).known.length, again.a.foundFor(boo).known], [1, []], "it has had that");
 });
 
 test("the one that lists the others is always there for it, and all of them when there's little", async () => {

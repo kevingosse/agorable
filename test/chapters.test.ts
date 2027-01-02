@@ -12,7 +12,7 @@ import { Chapters, FOUND, NAMED, noted } from "../src/core/chapters.ts";
 import type { KeptChapter } from "../src/core/chapters.ts";
 import type { Chapter, Line } from "../src/shared/types.ts";
 import { AGORA, chapterKey } from "../src/shared/types.ts";
-import { agora, before, folder, until } from "./help.ts";
+import { agora, folder, until } from "./help.ts";
 
 const DAY = Date.parse("2026-12-20T08:00:00"), text = (l: Line): string => l.text, at = (min: number): number => DAY + min * 60_000;
 const up = (min: number, first = ""): Line => ({ at: at(min), from: "app", turn: "up", text: first ? `Woke up: ${first}` : "Woke up" }), down = (min: number, text = "Went to sleep"): Line => ({ at: at(min), from: "app", turn: "down", text });
@@ -20,64 +20,11 @@ const you = (min: number, text: string): Line => ({ at: at(min), from: "you", te
 const inLines = (lines: object[]): string => lines.map((l) => `${JSON.stringify(l)}\n`).join("");
 
 /** Somebody's folder, with those files in it. */
-function own(files: Record<string, string>): { dir: string; has: () => string[]; chapters: () => Chapters } {
+function own(files: Record<string, string>): { dir: string; chapters: () => Chapters } {
     const dir = folder(), put = (f: string, s: string): void => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); };
     for (const [f, s] of Object.entries(files)) put(f, s);
-    return { dir, has: () => fs.readdirSync(dir).sort(), chapters: () => new Chapters(() => path.join(dir, "chapters")) };
+    return { dir, chapters: () => new Chapters(() => path.join(dir, "chapters")) };
 }
-const titles = (all: Chapter[]): string[] => all.map((c) => c.title), said = (dir: string, c: string): string[] => fs.readFileSync(path.join(dir, "chapters", c, "talk.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => (JSON.parse(l) as Line).text);
-
-// ---------- what was one until now ----------
-
-const OLD = [
-    up(0), you(0, "What should we plant this spring?"), it(1, "Plums."), down(2),
-    { at: at(60), from: "app", letter: "Fanny", text: "The soil has come." }, up(70), it(71, "Fanny says that the soil is there."), down(72, "Went to sleep without reading your last message"),
-    up(100, "Water the plants"), it(101, "Done."), down(102, "Agorable was closed"), up(110), you(111, "Did you water them?"), it(112, "Yes."),
-] as Line[];
-
-test("all that was ever said to somebody is one conversation for each time that they were put to sleep", async () => {
-    const t = own({ "talk.jsonl": inLines(OLD), "assistant.json": "{}" }), c = t.chapters(), made = c.settle("boo"), all = await c.list("boo");
-    assert.deepEqual(titles(all), ["Did you water them", "Fanny: The soil has come", "What should we plant this spring"]);
-    assert.deepEqual(made.map((id) => said(t.dir, id).length), [4, 4, 6]);
-    // (nothing is lost, and nothing is another than it was)
-    assert.equal(made.map((id) => fs.readFileSync(c.file("boo", id), "utf8")).join(""), inLines(OLD));
-    assert.deepEqual([c.now("boo"), all[0]!.id, t.has()], [made.at(-1), made.at(-1), ["assistant.json", "chapters"]]);
-    assert.deepEqual(all.map((x) => [x.began, x.at]), [[at(100), at(112)], [at(60), at(71)], [at(0), at(1)]]);
-    // (the next time there's nothing to do, and it's all still there)
-    const again = t.chapters();
-    assert.deepEqual([again.settle("boo"), again.now("boo"), await again.list("boo")], [[], made.at(-1), all]);
-});
-
-test("when that was cut short, it goes on with it the next time, and has nothing twice", async () => {
-    const t = own({ "talk.jsonl": inLines(OLD) }), made = t.chapters().settle("boo"), whole = await t.chapters().list("boo"), dir = (id: string): string => path.join(t.dir, "chapters", id);
-    // (the computer went off when two of them were there, the second without what's known of it, and nothing said which one it's in)
-    fs.writeFileSync(path.join(t.dir, "talk.jsonl"), inLines(OLD));
-    fs.rmSync(dir(made[2]!), { recursive: true });
-    for (const f of [path.join(dir(made[1]!), "chapter.json"), path.join(t.dir, "chapters", "now.json")]) fs.rmSync(f);
-    const c = t.chapters();
-    assert.deepEqual([c.settle("boo"), c.now("boo"), await c.list("boo"), t.has()], [made, made[2], whole, ["chapters"]]);
-});
-
-test("one that was cleared and is back from where it was put is in the list, and it's the one that they're in when there's nothing after it", async () => {
-    const old = at(30), gone = [up(0), you(0, "A cake for Sunday?"), it(1, "With plums."), down(2)], cleared = { at: old, from: "app", cleared: 0, text: "Cleared" };
-    const t = own({ [`talk-${old}.jsonl`]: inLines(gone), "talk.jsonl": inLines([cleared]) }), c = t.chapters(), made = c.settle("boo");
-    assert.deepEqual([titles(await c.list("boo")), c.now("boo"), t.has()], [["A cake for Sunday"], made[0], ["chapters"]]);
-    // (something was said after that: then it's that one)
-    const u = own({ [`talk-${old}.jsonl`]: inLines(gone), "talk.jsonl": inLines([cleared, up(40), you(40, "And for Monday?"), it(41, "Soup.")]) }), d = u.chapters(), its = d.settle("boo");
-    assert.deepEqual([titles(await d.list("boo")), d.now("boo"), its.length], [["And for Monday", "A cake for Sunday"], its.at(-1), 2]);
-    // (and one that comes back later doesn't take its place)
-    fs.writeFileSync(path.join(u.dir, `talk-${at(20)}.jsonl`), inLines([up(10), you(10, "Is it raining?"), down(12)]));
-    const e = u.chapters();
-    e.settle("boo");
-    assert.deepEqual([titles(await e.list("boo")), e.now("boo")], [["And for Monday", "Is it raining", "A cake for Sunday"], its.at(-1)]);
-});
-
-test("a damaged line stays where it was, and so does one that was cut off", async () => {
-    const whole = `${inLines([up(0), you(0, "One")])}{"at": 12, "fro\n${inLines([it(1, "Two"), down(2), up(3), you(3, "Three")])}{"at": 1`, t = own({ "talk.jsonl": whole }), c = t.chapters(), made = c.settle("boo");
-    assert.equal(made.map((id) => fs.readFileSync(c.file("boo", id), "utf8")).join(""), whole);
-    assert.deepEqual(titles(await c.list("boo")), ["Three", "One"]);
-    for (const empty of ["", "\n", "no lines at all\n"]) { const e = own({ "talk.jsonl": empty }), d = e.chapters(); assert.deepEqual([d.settle("boo"), await d.list("boo"), e.has()], [[], [], []], JSON.stringify(empty)); }
-});
 
 // ---------- one of them ----------
 
@@ -109,7 +56,7 @@ test("where nobody has been awake yet is still the next one, and two that begin 
 });
 
 test("without what was noted about it, one is what was said in it, and nothing but a name of one leads anywhere", async () => {
-    const t = own({ "talk.jsonl": inLines(OLD) }), made = t.chapters().settle("boo"), all = await t.chapters().list("boo"), file = (id: string): string => path.join(t.dir, "chapters", id, "chapter.json");
+    const made = ["2026-12-20-080000", "2026-12-20-090000"], each = [[up(0), you(0, "What should we plant this spring?"), it(1, "Plums."), down(2)], [up(60), you(61, "Did you water them?"), it(62, "Yes.")]], t = own(Object.fromEntries(each.map((l, i) => [`chapters/${made[i]}/talk.jsonl`, inLines(l)]))), all = await t.chapters().list("boo"), file = (id: string): string => path.join(t.dir, "chapters", id, "chapter.json");
     fs.rmSync(file(made[0]!));
     fs.writeFileSync(file(made[1]!), "{ not at all");
     fs.writeFileSync(path.join(t.dir, "chapters", "now.json"), "");
@@ -247,21 +194,6 @@ test("one that its program has lost is told again, with what was done there", as
     assert.deepEqual([got(t, "What happened before").length, sessions(t).slice(-2).map((s) => s === null)], [1, [true, false]]);
 });
 
-test("those from before there were any are there, with what wasn't read, and can be gone on with", async () => {
-    const home = folder();
-    before(home, { people: [{ id: "boo", name: "Boo" }], lines: { boo: OLD } });
-    fs.writeFileSync(path.join(home, "seen.json"), JSON.stringify({ boo: at(50) }));
-    await using t = await agora({ home });
-    const [water, soil, plant] = (await all(t, "boo")).map((c) => chapterKey("boo", c.id));
-    assert.deepEqual(await about(t, "boo"), ["Did you water them", "Fanny: The soil has come", "What should we plant this spring"]);
-    assert.deepEqual(t.a.unread(), { boo: 2, [soil!]: 1 });
-    assert.deepEqual(t.lines("boo").map(text), t.a.log(water!).lines.map(text));
-    await talk(t, plant!, "Which ones?", "Mirabelles.");
-    const [told] = got(t, "What happened before");
-    assert.ok(told!.includes("What should we plant this spring?") && told!.includes("Plums.") && !told!.includes("soil") && !told!.includes("water"), told);
-    assert.equal(inside(t, plant!).filter((l) => l.startsWith("Woke up")).at(-1), "Woke up");
-});
-
 test("what others write to somebody who's asleep is a part of the conversation in which that's read", async () => {
     const t = await agora(), boo = t.a.hatch({ name: "Boo" }), plums = await talk(t, boo, "What shall we plant?", "Plums.");
     await sleeps(t, boo);
@@ -349,30 +281,6 @@ test("one that's deleted is gone, and the others aren't", async () => {
     assert.ok(t.news.some((n) => n.type === "chapter" && n.who === boo && !n.lines.length) && t.news.filter((n) => n.type === "chapters").length > 1);
     const leeks = await talk(t, boo, "And tomorrow?", "Leeks.");
     assert.deepEqual([await about(t, boo), leeks === soup], [["And tomorrow"], false]);
-});
-
-test("whoever was awake when this came goes on where they were, and what was said before that is there as well", async () => {
-    const t = await agora(), boo = t.a.hatch({ name: "Boo" }), own = path.join(t.home, "assistants", boo);
-    await talk(t, boo, "What shall we plant?", "Plums.");
-    await sleeps(t, boo);
-    await talk(t, boo, "And for dinner?", "Soup.");
-    t.a.write(boo, "!busy 1500\n!say With leeks.");
-    await until(() => t.a.live(boo).status === "working");
-    // (as the one before this has left it: all in one file, and nobody says which conversation that was)
-    await using u = await t.next(() => {
-        const ids = fs.readdirSync(path.join(own, "chapters"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort(), awake = path.join(t.home, "awake.json"), up = JSON.parse(fs.readFileSync(awake, "utf8"));
-        fs.writeFileSync(path.join(own, "talk.jsonl"), ids.map((c) => fs.readFileSync(path.join(own, "chapters", c, "talk.jsonl"), "utf8")).join(""));
-        fs.rmSync(path.join(own, "chapters"), { recursive: true });
-        delete up[boo].chapter;
-        fs.writeFileSync(awake, JSON.stringify(up));
-    });
-    await until(() => u.lines(boo).some((l) => l.text === "With leeks."));
-    await u.idle(boo);
-    assert.deepEqual(await about(u, boo), ["And for dinner", "What shall we plant"]);
-    assert.deepEqual([u.entries("Boo").filter((e) => e.args).length, u.lines(boo).filter((l) => l.from === "you").length], [2, 2], "it didn't begin again, and it's in the one that it was in");
-    const plums = (await u.a.chaptersOf(boo))[1]!;
-    u.a.write(`${boo}/${plums.id}`, "!say Mirabelles.");
-    await until(() => inside(u, `${boo}/${plums.id}`).includes("Mirabelles."));
 });
 
 test("closed or replaced on the way from one to the other, it's in the one that the user wanted", async () => {

@@ -28,8 +28,8 @@ export function pretend(home: string, id = "claude"): string {
 export const nowhere = (home: string): string => { const dir = path.join(home, "nowhere"); fs.mkdirSync(dir, { recursive: true }); return dir; };
 const file = (dir: string, id: string): string => path.join(dir, process.platform === "win32" ? `${id}.cmd` : id);
 
-/** on: which programs there are, Claude Code if that isn't said. providers: what's set up, all of those if that isn't said. null: Agorable
- *  finds that out by itself, as from an older version. */
+/** on: which programs there are, Claude Code if that isn't said. providers: what's set up, all of those if that isn't said. null: nobody
+ *  has said that yet. */
 export async function start(o: { home?: string; on?: string[]; trust?: "known" | "asks"; env?: Record<string, string>; providers?: string[] | null } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl"), errors: string[] = [];
     if (o.providers !== null) setUp(home, o.providers ?? [...(o.on ?? ["claude"]), "ollama", "lmstudio"]);

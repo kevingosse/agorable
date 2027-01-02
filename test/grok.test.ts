@@ -9,9 +9,8 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { antigravity } from "../src/core/antigravity.ts";
 import { blake3, grok } from "../src/core/grok.ts";
-import type { Harness, Link, Report, Start } from "../src/core/harness.ts";
+import type { Link, Report, Start } from "../src/core/harness.ts";
 import { Server } from "../src/core/server.ts";
 import type { Permissions } from "../src/shared/types.ts";
 import { settingsOf, until } from "./help.ts";
@@ -382,20 +381,6 @@ test("what was written to it while it works, and a helper's question, are still 
     await until(() => (u.entries() as unknown as Said[]).some((e) => e.by === "helper" && e.yes));
     await until(() => !u.a.live(boo).behind.length);
     assert.equal((u.entries() as unknown as Said[]).filter((e) => e.started).length, 2, "each was only started once");
-});
-
-test("one that an older Agorable had in a terminal goes on where it was, without one", async () => {
-    // (one that is called the same, and has a terminal)
-    process.env.AGORABLE_ANTIGRAVITY = standIn("antigravity");
-    const before = { ...antigravity, info: { ...antigravity.info, id: "grok" } } as Harness, t = await begin(before), boo = t.hatch();
-    t.a.write(boo, "!say Here.");
-    await until(() => t.lines(boo).some((l) => l.text === "Here."));
-    await t.idle(boo);
-    assert.ok(t.a.live(boo).terminal);
-    await using u = await t.next(() => {}, null, { on: [grok] });
-    u.a.write(boo, "!say Still here.");
-    await until(() => u.lines(boo).some((l) => l.text === "Still here."));
-    assert.equal(u.a.live(boo).terminal, false);
 });
 
 void works(grok, { always: false, judges: true, screen: false });

@@ -79,7 +79,7 @@ test("what an assistant is allowed to do isn't in its own folder", () => {
     assert.ok(!("permissions" in own) && !("wakes" in own));
     fs.writeFileSync(file, JSON.stringify({ ...own, permissions: "never", wakes: "anybody", first: "Do it.", options: "--x", env: { A: "1" }, folder: "C:/", harness: "other", model: "big", effort: "max", always: true, ownMemory: true }));
     assert.deepEqual(new Home(home.root).assistants(), [a], "whatever it writes there");
-    // (with a version that had where it works in its folder only, that's taken over once)
+    // (of one that comes from somewhere else, that's taken over once)
     const allowed = path.join(home.root, "allowed.json"), { boo } = JSON.parse(fs.readFileSync(allowed, "utf8")) as { boo: Record<string, unknown> }, was = { harness: "codex", model: "m", folder: "D:/cake", ownMemory: true, always: true };
     fs.writeFileSync(allowed, JSON.stringify({ boo: Object.fromEntries(Object.entries(boo).filter(([k]) => !(k in was))) }));
     fs.writeFileSync(file, JSON.stringify({ ...own, ...was }));
@@ -157,20 +157,11 @@ test("what was said long ago is read a page at a time, without a line lost or tw
     assert.deepEqual(all.map((l) => l.n), Array.from({ length: 1500 }, (_, i) => i + 1));
 });
 
-test("a room that was made before it could be a place is a chat, and so is one that says something else", () => {
+test("a room that doesn't say how it's shown is a chat, and so is one that says something else", () => {
     const root = folder(), home = new Home(root);
     for (const [id, view] of [["old", undefined], ["odd", "cinema"], ["new", "place"], ["other", "x:board"]] as const) { fs.mkdirSync(home.roomOf(id), { recursive: true }); fs.writeFileSync(path.join(home.roomOf(id), "room.json"), JSON.stringify({ name: id, members: [], ...(view ? { view } : {}) })); }
     assert.deepEqual(home.rooms().map((r) => [r.id, r.view]).sort(), [["new", "place"], ["odd", "chat"], ["old", "chat"], ["other", "x:board"]]);
     fs.rmSync(root, { recursive: true });
-});
-
-test("who had the mascot of 0.3.3 hidden finds it behind the box", () => {
-    const at = folder(), home = new Home(at), file = path.join(at, "agorable.json");
-    for (const [was, is] of [[undefined, "up"], [true, "up"], [false, "peeks"], ["off", "off"]]) {
-        fs.writeFileSync(file, JSON.stringify({ perch: was }));
-        assert.equal(home.settings().perch, is);
-    }
-    fs.rmSync(at, { recursive: true, force: true });
 });
 
 test("what's worth telling the user when they're elsewhere", () => {

@@ -110,7 +110,14 @@ export function before(home: string, { people = [], rooms = [], lines = {} }: { 
     const put = (file: string, text: string): void => { const at = path.join(home, file); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); };
     for (const { id, ...p } of people) put(`assistants/${id}/assistant.json`, JSON.stringify({ job: "", species: "boo", coat: "mint", pinned: true, ...p }));
     for (const { id, ...r } of rooms) put(`rooms/${id}/room.json`, JSON.stringify({ about: "", color: "#4E73D2", scene: "square", ...r }));
-    for (const [where, all] of Object.entries(lines)) put(where.startsWith("room:") ? `rooms/${where.slice(5)}/log.jsonl` : `assistants/${where}/talk.jsonl`, all.map((l) => `${JSON.stringify(l)}\n`).join(""));
+    const text = (all: object[]): string => all.map((l) => `${JSON.stringify(l)}\n`).join("");
+    for (const [where, all] of Object.entries(lines)) {
+        if (where.startsWith("room:")) { put(`rooms/${where.slice(5)}/log.jsonl`, text(all)); continue; }
+        // (whoever has gone to sleep begins another conversation after that)
+        const each = all.reduce<object[][]>((to, l, i) => { if (!i || (all[i - 1] as { turn?: string }).turn === "down") to.push([]); to.at(-1)!.push(l); return to; }, []).map((its, i) => ({ id: `2020-01-01-${String(100_000 + i)}`, its }));
+        for (const { id, its } of each) put(`assistants/${where}/chapters/${id}/talk.jsonl`, text(its));
+        put(`assistants/${where}/chapters/now.json`, JSON.stringify({ now: each.at(-1)?.id }));
+    }
 }
 /** Files of an extension, saved one after the other as an editor does. */
 export function extension(home: string, id: string, files: Record<string, unknown>): void {
@@ -142,7 +149,7 @@ export function setUp(home: string, providers: string[]): void {
     if (!("providers" in is)) fs.writeFileSync(file, JSON.stringify({ ...is, providers }));
 }
 
-/** providers: what's set up, all that there is if that isn't said. null: Agorable finds that out by itself, as from an older version. */
+/** providers: what's set up, all that there is if that isn't said. null: nobody has said that yet. */
 export async function agora(o: { trust?: "known" | "asks"; home?: string; env?: Record<string, string>; on?: Harness[]; keys?: Keys; stays?: number; keeper?: Parameters<typeof port>[0]; providers?: string[] | null } = {}) {
     const home = o.home ?? folder(), journal = path.join(home, "journal.jsonl");
     if (o.providers !== null) setUp(home, o.providers ?? [...(o.on ?? [claude]).map((h) => h.info.id), "ollama", "lmstudio"]);

@@ -19,17 +19,17 @@ import type { Up } from "./home.ts";
 import type { Json } from "./running.ts";
 import { frame, withFiles } from "./words.ts";
 
-/** Where a conversation is that goes on somewhere else: its name there, and where that program was, with its settings. It's only looked up
+/** Where a conversation is that goes on somewhere else: its name there, and where that program was. It's only looked up
  *  when it's needed. talk: null, when that one has nothing of it any more, and there's only what Agorable knows. at: when it stopped there.
  *  behind: what it had left going in the background, which has ended with it. */
-export interface From { harness: string; talk: string | null; config?: string | null; cwd: string; at: number; behind?: string[] }
+export interface From { harness: string; talk: string | null; cwd: string; at: number; behind?: string[] }
 /** What somebody was at, for going on with it on that program. Only the one that it was on understands its session. */
 export function goingOn(up: Up & { at?: number }, harness: string): Up & { at?: number } {
-    const { on = harness, talk, config, cwd = "", behind = [], from, ...was } = up;
+    const { on, talk, cwd = "", behind = [], from, ...was } = up;
     if (on === harness) return up;
     // (nobody has read there yet what came before that. So it's that one which counts, and its own session may be the one to go on with)
-    if (from) return from.talk && from.harness === harness ? { ...was, on: harness, talk: from.talk, ...(from.config === undefined ? {} : { config: from.config }) } : { ...was, on: harness, talk: null, from };
-    return { ...was, on: harness, talk: null, ...(talk ? { from: { harness: on, talk, ...(config === undefined ? {} : { config }), cwd, at: up.at ?? Date.now(), ...(behind.length ? { behind } : {}) } } : {}) };
+    if (from) return from.talk && from.harness === harness ? { ...was, on: harness, talk: from.talk } : { ...was, on: harness, talk: null, from };
+    return { ...was, on: harness, talk: null, ...(talk ? { from: { harness: on, talk, cwd, at: up.at ?? Date.now(), ...(behind.length ? { behind } : {}) } } : {}) };
 }
 
 /** How many bytes make a token, by the model that reads them. (Counted in long conversations of the real ones: what tools give back is

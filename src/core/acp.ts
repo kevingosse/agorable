@@ -666,8 +666,8 @@ export function brought(its: Its): Runner {
             // (one that began before may not have seen that somebody has signed in meanwhile)
             while (trying?.by === by) await trying.is.catch(() => {});
             const was = known(), wrong = (err: unknown): void => { const why = err instanceof Error ? err.message : String(err); if (was) log(why); else its.fails(why); };
-            // (where nobody was signed in, somebody may be by now. And until 0.4 that wasn't written down)
-            if (!was || !was.signed && was.signed !== null) { const now = trying = { by, is: tries(by) }; try { await now.is; } catch (err) { wrong(err); } finally { if (trying === now) trying = null; } }
+            // (where nobody was signed in, somebody may be by now)
+            if (!was || was.signed === false) { const now = trying = { by, is: tries(by) }; try { await now.is; } catch (err) { wrong(err); } finally { if (trying === now) trying = null; } }
             const { models = [], usual = null, signed = null } = known() ?? {};
             return { models, usual, signed };
         },

@@ -228,7 +228,7 @@ test("what Agorable knows itself, when there's nobody to ask", () => {
 });
 
 test("where somebody goes on", () => {
-    const up = { on: "claude", talk: "1", config: null, cwd: "D:\\", busy: false }, moved = goingOn(up, "codex");
+    const up = { on: "claude", talk: "1", cwd: "D:\\", busy: false }, moved = goingOn(up, "codex");
     assert.equal(goingOn(up, "claude"), up);
     assert.deepEqual([moved.on, moved.talk, moved.from!.harness, moved.from!.talk, moved.from!.cwd], ["codex", null, "claude", "1", "D:\\"]);
     // nobody has read there what happened before

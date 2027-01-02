@@ -38,7 +38,7 @@ test("how each of them gets here", () => {
     assert.deepEqual(way(npx, (n) => (n === "npx" ? "/usr/bin/npx" : null)), ["gets", "@it/it@1.2.3", "npx -y @it/it@1.2.3 --acp"]);
     assert.deepEqual(way(npx, (n) => (n === "gemini" ? "/usr/bin/gemini" : null), "gemini"), ["here", "/usr/bin/gemini", "gemini --acp"]);
     // What tells one version from another. The user's own is theirs to keep up to date.
-    assert.deepEqual(["./.program/it", "./.program-aaaaaaaaaaaa/in/it acp", "npx -y @it/it@1.2.3 --acp", "uvx it==1 -x", "it acp", "./it", "./.programs/it", "npx -y @it/it", "npx it@latest", "npx", ""].map((c) => versionIn(c.split(" "))), [".program", ".program-aaaaaaaaaaaa", "@it/it@1.2.3", "it==1", null, null, null, null, null, null, null]);
+    assert.deepEqual(["./.program-aaaaaaaaaaaa/in/it acp", "npx -y @it/it@1.2.3 --acp", "uvx it==1 -x", "it acp", "./it", "./.program/it", "npx -y @it/it", "npx it@latest", "npx", ""].map((c) => versionIn(c.split(" "))), [".program-aaaaaaaaaaaa", "@it/it@1.2.3", "it==1", null, null, null, null, null, null, null]);
     assert.deepEqual(way({ uvx: { package: "it==1", args: ["-x"] } }, (n) => (n === "uvx" ? "/usr/bin/uvx" : null)), ["gets", "it==1", "uvx it==1 -x"]);
 });
 

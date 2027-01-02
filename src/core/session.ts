@@ -281,8 +281,7 @@ export class Session {
         this.from = from;
         this.doors = { ...doors, changed: () => { this.keepSoon(); doors.changed(); } };
         this.key = was?.key ?? randomUUID();
-        // (until 0.5.1 that wasn't kept)
-        if (was) Object.assign(this, { undecided: was.tools.map(([id]) => ({ id, by: "", at: Date.now() })) }, was.is, { tools: new Map(was.tools), may: new Map(was.may), theirs: new Set(was.theirs) });
+        if (was) Object.assign(this, was.is, { tools: new Map(was.tools), may: new Map(was.may), theirs: new Set(was.theirs) });
         const { served, ...how } = was ? { file: this.file, args: [], cwd: this.cwd, env: this.env, ...(was.joined ? { served: harness.again!(was.joined, { cwd: this.cwd, env: this.env, tools }) } : {}) } : launch(this.key), ears: Ears = {
             data: (d, whole) => doors.data(d, whole),
             title: (t) => { const about = harness.title(t); if (about) doors.titled?.(about); },
@@ -346,9 +345,7 @@ export class Session {
     get listened(): boolean { return this.ready || !!this.link && this.took > 0; }
     get working(): boolean { return this.busy; }
     /** Where it is, to go on with that another time. */
-    get up(): Up { return { on: this.on, talk: this.talk, ...(this.who.chapter === undefined ? {} : { chapter: this.who.chapter }), config: this.config, cwd: this.cwd, ...(this.from ? { from: this.from } : {}), busy: this.busy || this.wondering, ...(this.behind.length ? { behind: this.behind.filter((b) => !b.keeps).map((b) => b.what) } : {}) }; }
-    /** Where its program has its settings, and its sessions. Null: where it always does. */
-    get config(): string | null { const { config } = this.harness.info; return config && this.env[config] || null; }
+    get up(): Up { return { on: this.on, talk: this.talk, ...(this.who.chapter === undefined ? {} : { chapter: this.who.chapter }), cwd: this.cwd, ...(this.from ? { from: this.from } : {}), busy: this.busy || this.wondering, ...(this.behind.length ? { behind: this.behind.filter((b) => !b.keeps).map((b) => b.what) } : {}) }; }
     /** What it runs on. */
     get on(): string { return this.harness.info.id; }
     get program(): string { return this.harness.info.program; }

@@ -12,7 +12,7 @@ import { piped } from "../src/core/running.ts";
 import { Terminals } from "../src/core/terminals.ts";
 import { split } from "../src/shared/mcp.ts";
 import { chatKey } from "../src/shared/types.ts";
-import { agora, folder, learnedAt, learns, port, remove, settingsOf, until } from "./help.ts";
+import { agora, folder, port, remove, settingsOf, until } from "./help.ts";
 
 suite("started", { concurrency: 4 }, () => {
 
@@ -87,120 +87,6 @@ test("each program has its settings and its sign-in in a folder of Agorable's, f
     await t.a.think("Hello", { harness: "claude", model: "default", cwd: t.home });
     assert.deepEqual([configs(t, "Boo"), configs(t, "chat"), t.entries("task").at(-1)!.config], [[[its, false]], [[its, false]], its]);
     assert.deepEqual(configs(t, "Obol"), [[other, false]], "one can still have another one in its environment");
-});
-
-/** Changes what's kept in one of those files. */
-const edit = (home: string, file: string, does: (is: Record<string, any>) => object): void => { const f = path.join(home, file); fs.writeFileSync(f, JSON.stringify(does(JSON.parse(fs.readFileSync(f, "utf8")) as Record<string, any>))); };
-/** As 0.13 has left it: Claude Code had its settings in that folder, or where it always has them, and was set up for that model there. */
-function as13(home: string, config: string | null, usual: { model: string; effort: string | null }): void {
-    edit(home, "agorable.json", ({ looksIn: _, ...is }) => ({ ...is, configs: config ? { claude: config } : {} }));
-    edit(home, "models.json", (all) => ({ ...all, claude: { ...all.claude, usual } }));
-    edit(home, "awake.json", (all) => Object.fromEntries(Object.entries(all).map(([id, up]) => [id, { ...up, config }])));
-    for (const id of fs.existsSync(path.join(home, "chats")) ? fs.readdirSync(path.join(home, "chats")) : []) edit(home, `chats/${id}/chat.json`, ({ config: _, ...is }) => is);
-}
-
-const answers = (t: Awaited<ReturnType<typeof agora>>, chat: string): number => t.lines(chat).filter((l) => l.from === "it").length;
-test("whoever was there before programs had those goes on where they were, on the model that they had", async () => {
-    const t = await agora(), its = settingsOf(t.home), [work, gone, pots] = ["work", "gone", "pots"].map((d) => path.join(t.home, d)) as [string, string, string], chats = ["One", "Two"].map((text) => t.a.begins(text)), [one, two] = chats.map(chatKey) as [string, string];
-    for (const d of [work, path.join(pots, ".claude")]) fs.mkdirSync(d, { recursive: true });
-    fs.writeFileSync(path.join(pots, ".claude", "settings.json"), '{ "model": "haiku" }');
-    // (what somebody allows there says nothing about that. And what can't be read keeps nobody from starting)
-    const [shed, shut] = ["shed", "shut"].map((d) => path.join(t.home, d)) as [string, string];
-    fs.mkdirSync(path.join(shed, ".claude"), { recursive: true });
-    fs.writeFileSync(path.join(shed, ".claude", "settings.json"), '{ "permissions": { "allow": ["Bash(python train_model.py:*)"] } }');
-    fs.mkdirSync(path.join(shut, ".claude", "settings.json"), { recursive: true });
-    const [boo, moss, pip, obol] = [{ name: "Boo" }, { name: "Moss", model: "haiku" }, { name: "Pip", folder: pots }, { name: "Obol", env: { CLAUDE_CONFIG_DIR: work } }].map((a) => t.a.hatch(a)) as [string, string, string, string];
-    const [fern, nib] = [{ name: "Fern", folder: shed }, { name: "Nib", folder: shut }].map((a) => t.a.hatch(a)) as [string, string];
-    t.a.write(boo, "!say Here.");
-    await Promise.all([boo, one, two].map(t.idle));
-    await until(() => t.a.harnesses[0]!.usual);
-    await t.a.close();
-    as13(t.home, work, { model: "claude-sonnet-7", effort: "medium" });
-    await using u = await agora({ home: t.home });
-    const on = (x: typeof u, ...ids: string[]): unknown[] => ids.map((id) => { const { model, effort } = x.a.get(id); return [model, effort]; });
-    await u.idle(boo);
-    u.a.write(one, "More");
-    await until(() => answers(u, one) === 2);
-    assert.deepEqual([configs(u, "Boo").slice(1), configs(u, "chat").slice(2)], [[[work, true]], [[work, true]]]);
-    assert.deepEqual(on(u, boo, moss, pip, obol, fern, nib), [["claude-sonnet-7", "medium"], ["haiku", null], ["default", null], ["default", null], ["claude-sonnet-7", "medium"], ["claude-sonnet-7", "medium"]], "what their own card or folder says goes on counting");
-    assert.deepEqual([u.a.settings.looksIn, u.a.settings.chatsModel, u.a.settings.chatsEffort], [{ claude: [work] }, "claude-sonnet-7", "medium"]);
-    // whatever is new, and whoever begins again, has Agorable's own
-    const next = chatKey(u.a.begins("Three"));
-    u.a.stop(boo);
-    await until(() => u.a.live(boo).status === "asleep");
-    u.a.write(boo, "!say Here again.");
-    await Promise.all([next, boo].map(u.idle));
-    assert.deepEqual([configs(u, "Boo").at(-1), configs(u, "chat").at(-1)], [[its, false], [its, false]]);
-    // and that's only done once. (Where nothing's left of that folder, it's looked for in Agorable's own)
-    u.a.change(boo, { model: "default", effort: null });
-    await u.a.close();
-    edit(t.home, `chats/${chats[1]}/chat.json`, (is) => ({ ...is, config: gone }));
-    await using v = await agora({ home: t.home });
-    v.a.write(two, "And more");
-    await until(() => answers(v, two) === 2);
-    assert.deepEqual([on(v, boo), configs(v, "chat").at(-1)], [[["default", null]], [its, true]]);
-});
-
-test("whoever remembered in its program's own way still knows that, and what it learns until that conversation is over", async () => {
-    const t = await agora(), work = path.join(t.home, "work"), pots = path.join(t.home, "pots"), from = learnedAt(work, pots), its = learnedAt(settingsOf(t.home), pots), all = (): string[] => (fs.existsSync(its) ? fs.readdirSync(its, { recursive: true }) as string[] : []).sort();
-    learns(work, pots, { "MEMORY.md": "- Clay\n", "kiln/heat.md": "1200\n", "x.png": "\0\0" });
-    fs.mkdirSync(pots);
-    const [own, boo] = [true, false].map((ownMemory) => t.a.hatch({ name: ownMemory ? "Own" : "Boo", folder: pots, ownMemory })) as [string, string];
-    t.a.home.trust(pots);
-    t.a.write(own, "!say Here.");
-    await t.idle(own);
-    await t.a.close();
-    fs.rmSync(settingsOf(t.home), { recursive: true });
-    as13(t.home, work, { model: "claude-sonnet-7", effort: null });
-    await using u = await agora({ home: t.home });
-    const offered = (id: string): string[] => u.a.foundFor(id).known.map((n) => n.dir), anew = async (): Promise<void> => {
-        u.a.stop(own);
-        await until(() => u.a.live(own).status === "asleep");
-        u.a.write(own, "!say Here again.");
-        await u.idle(own);
-    };
-    await u.idle(own);
-    assert.deepEqual([configs(u, "Own").at(-1), all(), offered(own), offered(boo)], [[work, true], [], [], [from]], "it goes on where it was, and that's where it writes");
-    learns(work, pots, { "MEMORY.md": "- Clay\n- Glaze\n", "glaze.md": "Blue\n" });
-    // One of them can't be copied just now: that isn't over then, and nobody is kept from anything.
-    fs.mkdirSync(path.join(its, "glaze.md"), { recursive: true });
-    await anew();
-    assert.deepEqual([configs(u, "Own").at(-1), u.a.home.moves(own)?.to], [[settingsOf(t.home), false], its]);
-    fs.rmdirSync(path.join(its, "glaze.md"));
-    await anew();
-    assert.deepEqual([all(), u.a.home.moves(own), fs.readFileSync(path.join(its, "MEMORY.md"), "utf8"), offered(own)], [["MEMORY.md", "glaze.md", "kiln", path.join("kiln", "heat.md"), "x.png"], null, "- Clay\n- Glaze\n", []]);
-    assert.ok(fs.existsSync(path.join(settingsOf(t.home), ".claude.json")), "and its program has what it begins with");
-    // It can be had for Agorable's memory as well then: as it is by now, and not as it was.
-    u.a.change(own, { ownMemory: false });
-    assert.deepEqual(offered(own), [its]);
-    fs.writeFileSync(path.join(its, "glaze.md"), "Green\n");
-    assert.deepEqual(offered(own), [its]);
-});
-
-test("a program that came from Agorable had a folder already: what one begins with is put in there too, and what's there stays", async () => {
-    for (const had of [null, "{}"]) {
-        const t = await agora(), its = path.join(settingsOf(t.home), ".claude.json");
-        await t.a.close();
-        if (had) fs.writeFileSync(its, had); else fs.rmSync(its, { force: true });
-        as13(t.home, null, { model: "claude-sonnet-7", effort: null });
-        await using u = await agora({ home: t.home });
-        assert.equal(fs.readFileSync(its, "utf8"), had ?? '{ "hasCompletedOnboarding": true }\n');
-    }
-});
-
-test("the folders that were on each card until 0.3 are where the user has more of it", async () => {
-    const t = await agora(), [work, other] = ["work", "other"].map((d) => path.join(t.home, d)) as [string, string], all = ["Boo", "Pip", "Moss", "Obol"].map((name) => t.a.hatch({ name }));
-    for (const d of [work, other]) fs.mkdirSync(d);
-    await t.a.close();
-    const had = [other, work, work, null];
-    edit(t.home, "allowed.json", (was) => Object.fromEntries(all.map((id, i) => [id, { ...was[id], config: had[i] }])));
-    edit(t.home, "agorable.json", ({ looksIn: _, ...is }) => is);
-    await using u = await agora({ home: t.home });
-    assert.deepEqual([Object.keys(u.a.settings.looksIn), u.a.settings.looksIn.claude!.toSorted(), all.map((id) => u.a.get(id).env)], [["claude"], [other, work], [{}, {}, {}, {}]]);
-    assert.doesNotMatch(fs.readFileSync(path.join(t.home, "allowed.json"), "utf8"), /"config": "/);
-    u.a.write(all[0]!, "!say Here.");
-    await u.idle(all[0]!);
-    assert.deepEqual(configs(u, "Boo"), [[settingsOf(t.home), false]]);
 });
 
 test("asked for while it's just being turned down for that, signing in isn't forgotten", async () => {

@@ -13,7 +13,7 @@ import { copilot, patched } from "../src/core/copilot.ts";
 import type { Link, Report, Start } from "../src/core/harness.ts";
 import { changing } from "../src/core/running.ts";
 import type { Permissions } from "../src/shared/types.ts";
-import { keeperWith, settingsOf, until } from "./help.ts";
+import { settingsOf, until } from "./help.ts";
 import { alone as aloneWith, begin, inShort as short, linesOf, linked, realFolder as folder, shown, standIn, starting as startingWith, works } from "./others.ts";
 import type { Said } from "./others.ts";
 
@@ -517,21 +517,6 @@ test("what was written to it while it works, one of its commands, and a helper's
     await until(() => (u.entries() as unknown as Said[]).some((e) => e.by === "helper" && e.yes));
     await until(() => !u.a.live(boo).behind.length);
     assert.equal((u.entries() as unknown as Said[]).filter((e) => e.started).length, 3, "each was only started once");
-});
-
-test("an older process that holds the programs, but none that says how long its messages are: it ends with Agorable, and goes on where it was", async () => {
-    const t = await begin(copilot, { keeper: { script: keeperWith(", sized: true });", " });") } }), boo = t.hatch(), asked = (all: unknown): unknown[] => (all as Said[]).filter((e) => e.started).map((e) => e.args.find((a: string) => a.startsWith("session.")));
-    t.a.write(boo, "!say Here.");
-    await until(() => t.lines(boo).some((l) => l.text === "Here."));
-    await t.idle(boo);
-    t.a.write(boo, "!busy 2000");
-    await until(() => t.a.live(boo).status === "working");
-    assert.deepEqual(t.a.cut(), ["Boo"], "it's known before that it will");
-    await using u = await t.next();
-    await u.idle(boo);
-    u.a.write(boo, "!say Back.");
-    await until(() => u.lines(boo).some((l) => l.text === "Back."));
-    assert.deepEqual(asked(u.entries()), ["session.create", "session.resume"]);
 });
 
 void works(copilot, { goesOn: true, always: false, screen: false, looks: true });
