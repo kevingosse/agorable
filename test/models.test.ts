@@ -13,7 +13,7 @@ import { claude } from "../src/core/claude.ts";
 import { checks, comesTo, exactly, inOrder, modelIn } from "../src/shared/runs.ts";
 import { chatKey } from "../src/shared/types.ts";
 import type { HarnessInfo, Model } from "../src/shared/types.ts";
-import { agora, before, folder, until } from "./help.ts";
+import { agora, before, folder, settingsOf, until } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof agora>>;
 const starts = (t: T, who = "chat"): string[][] => t.entries(who).flatMap((e) => (e.args ? [e.args] : [])), given = (args: string[], name: string): string | null => (args.includes(name) ? args[args.indexOf(name) + 1]! : null);
@@ -22,6 +22,8 @@ const on = (args: string[]): (string | null)[] => ["--model", "--effort", "--per
 const shown = (t: T, id: string): unknown[] => { const { model, effort, permissions } = t.a.live(id); return [model?.name ?? null, effort, permissions]; };
 /** As the user has set Claude Code up. */
 function setUp(settings: object, dir = folder()): string { fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings)); return dir; }
+/** A folder for Agorable, where it's set up like that. */
+const homeWith = (settings: object): string => { const home = folder(); setUp(settings, settingsOf(home)); return home; };
 /** Where it was asked which models there are. */
 const asked = (t: T): string[] => fs.readFileSync(path.join(t.home, "journal.jsonl.asked"), "utf8").split("\n");
 /** Somebody has asked that. */
@@ -64,8 +66,8 @@ test("Claude Code says its models and what it's set up for, and no model hears a
 });
 
 test("somebody who's asleep has a model too: what's set up, and that's looked at again when it changes", async () => {
-    const config = setUp({ model: "sonnet" });
-    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: config } });
+    const home = homeWith({ model: "sonnet" }), config = settingsOf(home);
+    await using t = await agora({ home });
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip", model: "haiku", permissions: "ask" });
     await known(t);
     assert.deepEqual([shown(t, boo), shown(t, pip)], [["Sonnet 7", "medium", "auto"], ["Haiku 6", null, "ask"]]);
@@ -83,10 +85,10 @@ test("somebody who's asleep has a model too: what's set up, and that's looked at
 });
 
 test("with another config folder, or a folder with settings of its own, it may run on something else", async () => {
-    const config = setUp({ model: "sonnet" }), work = folder(), usual = setUp({});
+    const config = setUp({ model: "sonnet" }), work = folder();
     fs.mkdirSync(path.join(work, ".claude"));
     setUp({ model: "haiku" }, path.join(work, ".claude"));
-    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: usual } });
+    await using t = await agora({ home: homeWith({}) });
     const boo = t.a.hatch({ name: "Boo", env: { CLAUDE_CONFIG_DIR: config } }), pip = t.a.hatch({ name: "Pip" }), obol = t.a.hatch({ name: "Obol", folder: work });
     await until(() => shown(t, boo)[0] === "Sonnet 7");
     assert.deepEqual(shown(t, pip), ["Opus 7", "high", "auto"]);
@@ -97,17 +99,10 @@ test("with another config folder, or a folder with settings of its own, it may r
     t.a.home.trust(work);
     shown(t, obol);
     await until(() => asked(t).includes(work));
-    // (what was said about the one before counts for nobody any more, but for whoever has their own)
-    t.a.set({ configs: { claude: setUp({ model: "haiku" }) } });
-    assert.equal(shown(t, boo)[0], "Sonnet 7", "not even for a moment");
-    await until(() => shown(t, pip)[0] === "Haiku 6");
-    assert.deepEqual([shown(t, boo)[0], t.a.harnesses[0]!.usual?.model], ["Sonnet 7", "claude-haiku-6"]);
-    t.a.set({ configs: {} });
-    await until(() => shown(t, pip)[0] === "Opus 7");
 });
 
 test("another model, effort or permission counts at once, and it goes on where it was", async () => {
-    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: setUp({}) } });
+    await using t = await agora({ home: homeWith({}) });
     const boo = t.a.hatch({ name: "Boo" });
     await known(t);
     t.a.write(boo, "!say One.");
@@ -148,8 +143,8 @@ test("another model, effort or permission counts at once, and it goes on where i
 });
 
 test("with another effort, it stays on the model that it has, also when its program is set up for another one by now", async () => {
-    const config = setUp({ model: "sonnet" });
-    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: config } });
+    const home = homeWith({ model: "sonnet" }), config = settingsOf(home);
+    await using t = await agora({ home });
     const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" });
     await known(t);
     for (const id of [boo, pip]) { t.a.write(id, "!say One."); await until(() => t.lines(id).some((l) => l.text === "One.")); await t.idle(id); }
@@ -172,7 +167,7 @@ test("with another effort, it stays on the model that it has, also when its prog
 });
 
 test("what the user picks in its terminal is what's shown, and stays", async () => {
-    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: setUp({}) } });
+    await using t = await agora({ home: homeWith({}) });
     const boo = t.a.hatch({ name: "Boo" });
     await known(t);
     t.a.write(boo, "!model sonnet\n!say Fine.");
@@ -190,8 +185,8 @@ test("what the user picks in its terminal is what's shown, and stays", async () 
 });
 
 test("a chat runs on what was shown for it, and stays with that", async () => {
-    const config = setUp({ model: "sonnet" });
-    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: config } });
+    const home = homeWith({ model: "sonnet" }), config = settingsOf(home);
+    await using t = await agora({ home });
     await known(t);
     const id = t.a.begins("one"), where = chatKey(id), other = t.a.begins("two", [], { model: "claude-opus-7", effort: "low", permissions: "ask" }), its = chatKey(other);
     assert.deepEqual([shown(t, where), shown(t, its)], [["Sonnet 7", "medium", "auto"], ["Opus 7", "low", "ask"]]);
@@ -217,8 +212,8 @@ test("a chat runs on what was shown for it, and stays with that", async () => {
 });
 
 test("a chat has the room that the user has set up, and the effort that was chosen before anybody knew the models", async () => {
-    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: setUp({ model: "claude-opus-6[1m]" }) } });
-    await using old = await agora({ env: { CLAUDE_CONFIG_DIR: setUp({}), PRETEND_OLD: "1" } });
+    await using t = await agora({ home: homeWith({ model: "claude-opus-6[1m]" }) });
+    await using old = await agora({ home: homeWith({}), env: { PRETEND_OLD: "1" } });
     await known(t);
     const id = t.a.begins("one"), early = old.a.begins("one", [], { model: "sonnet", effort: "low" });
     assert.deepEqual([shown(t, chatKey(id)), shown(old, chatKey(early))], [["Opus 6", "high", "auto"], ["Sonnet", "low", "auto"]]);
@@ -232,11 +227,11 @@ test("a chat has the room that the user has set up, and the effort that was chos
 });
 
 test("those from an older version run on what they had, and that has its name now", async () => {
-    const home = folder(), config = setUp({ model: "sonnet" });
+    const home = homeWith({ model: "sonnet" });
     before(home, { people: [{ id: "boo", name: "Boo", harness: "claude", model: "opus" }, { id: "pip", name: "Pip" }] });
     fs.mkdirSync(path.join(home, "chats", "sea"), { recursive: true });
     fs.writeFileSync(path.join(home, "chats", "sea", "chat.json"), JSON.stringify({ title: "The sea", named: false, harness: "claude", model: "default", shell: "cream", began: 1, at: Date.now(), pinned: false, talk: null }));
-    await using t = await agora({ home, env: { CLAUDE_CONFIG_DIR: config } });
+    await using t = await agora({ home });
     await known(t);
     assert.deepEqual([shown(t, "boo"), shown(t, "pip"), shown(t, "chat:sea")], [["Opus 7", "high", "auto"], ["Sonnet 7", "medium", "auto"], ["Sonnet 7", "medium", "auto"]]);
     t.a.write("chat:sea", "one");
@@ -245,7 +240,7 @@ test("those from an older version run on what they had, and that has its name no
 });
 
 test("an assistant changes that when it's asked to, and the user reads the names", async () => {
-    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: setUp({}) } });
+    await using t = await agora({ home: homeWith({}) });
     const boo = t.a.hatch({ name: "Boo" });
     t.a.hatch({ name: "Pip" });
     await known(t);
@@ -268,7 +263,7 @@ test("an assistant changes that when it's asked to, and the user reads the names
 });
 
 test("a task runs on the model and the effort that it's given", async () => {
-    await using t = await agora({ env: { CLAUDE_CONFIG_DIR: setUp({}) } });
+    await using t = await agora({ home: homeWith({}) });
     await known(t);
     await t.a.task({ id: "x", name: "X" }, { text: "one", model: "sonnet", effort: "xhigh" });
     await t.a.task({ id: "x", name: "X" }, { text: "two", model: "sonnet", effort: "max" });

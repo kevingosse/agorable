@@ -162,24 +162,24 @@ test("what a yes gives away is read first, and a long text can't hide it or pass
     assert.deepEqual([t.a.live(boo).ask, t.a.get(pip).name], [null, "Pip"]);
 });
 
-test("where a program has its settings: the user says yes, and it's for all that run on it", async () => {
+test("where else the user has a program set up for themselves: they say yes to that, and nobody runs with it", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo" }), work = path.join(t.home, "work");
     fs.mkdirSync(work);
-    uses(t, boo, "change", { what: "settings", to: { configs: { "Claude Code": work } } });
+    uses(t, boo, "change", { what: "settings", to: { looksIn: { "Claude Code": [work] } } });
     const q = await question(t, boo);
-    assert.deepEqual([q.what, q.change], ["Change Agorable's settings", { before: "Config folders: the usual ones", after: `Config folders: Claude Code: ${work}` }]);
+    assert.deepEqual([q.what, q.change], ["Change Agorable's settings", { before: "Also looks in: none", after: `Also looks in: Claude Code: ${work}` }]);
     t.a.answer(boo, q.id, "yes");
-    await heard(t, "Boo", /Whoever is awake there notices from the next time they wake up/);
-    assert.deepEqual(t.a.settings.configs, { claude: work });
+    await heard(t, "Boo", /It's done: Also looks in/);
+    assert.deepEqual(t.a.settings.looksIn, { claude: [work] });
     // what can't be isn't asked, and it isn't on a card
-    for (const [n, what, to, says] of [[2, "settings", { configs: { claude: path.join(t.home, "nowhere") } }, /there's no folder/], [3, "settings", { configs: { nova: work } }, /it's one of these: claude/], [4, "settings", { configs: work }, /it's programs, and a folder for each/], [5, "you", { config: work }, /A card has no "config"/]] as const) {
+    for (const [n, what, to, says] of [[2, "settings", { looksIn: { claude: path.join(t.home, "nowhere") } }, /there's no folder/], [3, "settings", { looksIn: { nova: work } }, /it's one of these: claude/], [4, "settings", { looksIn: work }, /it's programs, and folders for each/], [5, "you", { config: work }, /A card has no "config"/]] as const) {
         uses(t, boo, "change", { what, to });
         assert.match((await told(t, "Boo", "change", n)).text!, says);
     }
-    uses(t, boo, "change", { what: "settings", to: { configs: { claude: null } } });
+    uses(t, boo, "change", { what: "settings", to: { looksIn: { claude: null } } });
     t.a.answer(boo, (await question(t, boo)).id, "yes");
-    await until(() => !Object.keys(t.a.settings.configs).length);
+    await until(() => !Object.keys(t.a.settings.looksIn).length);
 });
 
 test("one that never asks doesn't ask that either", async () => {

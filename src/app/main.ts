@@ -428,7 +428,7 @@ function listen(a: Agora): void {
     ipcMain.handle("open-path", (e, file: string) => { mine(e); try { openPath(file); } catch (err) { e.sender.send("problem", err instanceof Error ? err.message : String(err)); } });
     ipcMain.on("desk", (e, what: string, data?: Record<string, unknown>) => { mine(e); if (clocks?.has(e.sender)) clocks.said(e.sender, what, data); else desktop?.said(e.sender, what, data ?? undefined); });
     ipcMain.handle("keys", (e, suspend?: boolean) => { mine(e); if (suspend !== undefined) desktop?.suspend(suspend); return desktop?.keys ?? "none"; });
-    ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory" | "extension", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "extension" ? a.extensions.folder(id!)?.dir ?? a.extensions.dir : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
+    ipcMain.handle("open-folder", async (e, which: "home" | "assistant" | "memory" | "extension" | "settings", id?: string) => { mine(e); await shell.openPath(which === "home" ? a.home.root : which === "settings" ? a.settingsOf(id!) : which === "extension" ? a.extensions.folder(id!)?.dir ?? a.extensions.dir : which === "memory" ? a.home.memoryOf(a.get(id!).id) : a.home.folderOf(a.get(id!).id)); });
     ipcMain.handle("within", (e, on?: boolean) => { mine(e); return ASIDE ? false : within(path.join(a.home.root, "bin"), on); });
     ipcMain.handle("end-pages", (e, id: string) => { mine(e); if (!ending.has(id)) for (const w of BrowserWindow.getAllWindows()) if (w.webContents !== e.sender) w.webContents.send("ended", id); void endPages(id); });
     ipcMain.handle("may-begin", (e, id: string) => { mine(e); return ending.get(id); });

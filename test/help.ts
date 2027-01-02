@@ -131,6 +131,8 @@ export async function until<T>(what: () => T, ms = LONG): Promise<Truthy<Awaited
 
 export interface Entry { who: string; pid?: number; comes?: string; during?: boolean; got?: string; given?: string; tool?: string; text?: string; failed?: boolean; ran?: string; by?: string; behavior?: string; updatedPermissions?: unknown; trust?: string; lost?: string; wide?: number; odd?: string; refused?: string; unchecked?: string; typedInDialog?: string; chose?: string; sh?: string; code?: number; out?: string; err?: string; args?: string[]; alwaysLoad?: boolean; cwd?: string; instructions?: string; config?: string | null; signed?: boolean; env?: Record<string, string>; used?: string }
 
+/** Where a program has its settings in there. */
+export function settingsOf(home: string, id = "claude"): string { const dir = path.join(home, "installed", "settings", id); fs.mkdirSync(dir, { recursive: true }); return dir; }
 /** What the user has set up to run on, unless something says so in there already: all that there is in a test. */
 export function setUp(home: string, providers: string[]): void {
     const file = path.join(home, "agorable.json"), is = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) as object : {};

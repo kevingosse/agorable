@@ -13,7 +13,7 @@ import { copilot, patched } from "../src/core/copilot.ts";
 import type { Link, Report, Start } from "../src/core/harness.ts";
 import { changing } from "../src/core/running.ts";
 import type { Permissions } from "../src/shared/types.ts";
-import { keeperWith, until } from "./help.ts";
+import { keeperWith, settingsOf, until } from "./help.ts";
 import { alone as aloneWith, begin, inShort as short, linesOf, linked, realFolder as folder, shown, standIn, starting as startingWith, works } from "./others.ts";
 import type { Said } from "./others.ts";
 
@@ -480,7 +480,7 @@ test("one that's too old says so", async () => {
 });
 
 test("it goes on with what's true now, on another model and in another folder", async () => {
-    const home = folder(), work = folder(), t = await begin(copilot, { env: { COPILOT_HOME: home } }), boo = t.hatch({ model: "auto" });
+    const work = folder(), t = await begin(copilot), home = settingsOf(t.home, "copilot"), boo = t.hatch({ model: "auto" });
     t.a.write(boo, "!say one");
     await until(() => t.lines(boo).some((l) => l.text === "one"));
     await t.idle(boo);
@@ -534,4 +534,4 @@ test("an older process that holds the programs, but none that says how long its 
     assert.deepEqual(asked(u.entries()), ["session.create", "session.resume"]);
 });
 
-void works(copilot, { goesOn: true, always: false, screen: false, looks: true, start: () => begin(copilot, { env: { COPILOT_HOME: folder() } }) });
+void works(copilot, { goesOn: true, always: false, screen: false, looks: true });

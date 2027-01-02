@@ -453,8 +453,9 @@ export interface Settings {
     order: string[];
     /** For the assistants that have nothing else on their card. */
     permissions: Permissions;
-    /** By program: where it has its settings and its sign-in, when that isn't where it always does. */
-    configs: Record<string, string>;
+    /** By program: more folders where the user has settings for it, besides the one where it always has them. None of them counts here, but
+     *  what's in there can be brought over. */
+    looksIn: Record<string, string[]>;
     /** What the user has set up to run on, of what Agorable knows by itself: its programs, and what runs models on this computer. (All
      *  else that they've added is an extension, or one of the sources) */
     providers: string[];

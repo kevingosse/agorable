@@ -65,8 +65,8 @@ test("whatever isn't here is downloaded into Agorable's folder, and keeps all it
         ]);
         assert.deepEqual(ALL.map(({ info: { id } }) => there(at(t, "programs", id))), ALL.map(({ info: { id } }) => [on[id].dir]), "what was packed is gone");
         assert.deepEqual(there(at(t, "programs", "grok", "1.0.0", "package/bin")), [`grok${end}`], "and so is what was packed in there");
-        // Their settings are in there too, but for the one that has no other place for them.
-        assert.deepEqual(there(at(t, "settings")), ["claude", "codex", "copilot", "grok"]);
+        // Their settings are in there too.
+        assert.deepEqual(there(at(t, "settings")), ["antigravity", "claude", "codex", "copilot", "grok"]);
         assert.deepEqual([json(at(t, "settings/claude/.claude.json")), fs.readFileSync(at(t, "settings/codex/config.toml"), "utf8")], [{ hasCompletedOnboarding: true }, "check_for_update_on_startup = false\n"]);
         const shares = t.news.flatMap((n) => (n.type === "coming" && n.id === "claude" ? [n.share] : []));
         assert.deepEqual([shares[0], shares.at(-1)], [0, 1]);
@@ -77,7 +77,7 @@ test("whatever isn't here is downloaded into Agorable's folder, and keeps all it
         assert.deepEqual(got(await runsOn("codex"), "PRETEND_IS", "CODEX_HOME"), ["1.0.0", at(t, "settings", "codex")]);
         assert.deepEqual(got(await runsOn("copilot"), "PRETEND_IS", "COPILOT_HOME", "COPILOT_AUTO_UPDATE", "COPILOT_CACHE_HOME"), ["1.0.0", at(t, "settings", "copilot"), "false", at(t, "programs", "copilot", "1.0.0", "cache")]);
         assert.deepEqual(got(await runsOn("grok"), "PRETEND_IS", "GROK_HOME", "GROK_DISABLE_AUTOUPDATER"), ["1.0.0", at(t, "settings", "grok"), "1"]);
-        assert.deepEqual(got(await runsOn("antigravity"), "AGY_CLI_DISABLE_AUTO_UPDATE"), ["true"]);
+        assert.deepEqual(got(await runsOn("antigravity"), "AGY_CLI_DISABLE_AUTO_UPDATE", "AGORABLE_GEMINI_DIR"), ["true", at(t, "settings", "antigravity")]);
     } finally { process.env.AGORABLE_LIST_AT = nobody.AGORABLE_LIST_AT; npm.close(); list.close(); }
 });
 
@@ -87,7 +87,7 @@ test("one that's on this computer is used as it is, and one that Agorable has is
         await using t = await without(npm);
         process.env.AGORABLE_CODEX = standIn("codex");
         await t.a.addProvider("codex");
-        assert.deepEqual([its(t, "codex").version, its(t, "codex").own, npm.its.asked, there(at(t))], ["0.178.0", false, [], []]);
+        assert.deepEqual([its(t, "codex").version, its(t, "codex").own, npm.its.asked, there(at(t)), there(at(t, "settings"))], ["0.178.0", false, [], ["settings"], ["codex"]], "and has its settings here all the same");
         await t.a.addProvider("claude");
         // What a download has left behind is swept away, and what somebody else has put there too.
         fs.mkdirSync(at(t, "programs", "claude", "0.9.0"), { recursive: true });
@@ -97,7 +97,7 @@ test("one that's on this computer is used as it is, and one that Agorable has is
         await again.a.look();
         assert.deepEqual([its(again, "claude").version, its(again, "claude").own, its(again, "claude").used], ["1.0.0", true, true]);
         await tidied(again, () => there(at(again, "programs")).length === 1 && there(at(again, "programs", "claude")).length === 1);
-        assert.deepEqual([there(at(again, "programs", "claude")), there(at(again, "settings"))], [["1.0.0"], ["claude"]]);
+        assert.deepEqual([there(at(again, "programs", "claude")), there(at(again, "settings"))], [["1.0.0"], ["claude", "codex"]]);
         // Once there's one on this computer that a variable names, that's the one.
         process.env.AGORABLE_CLAUDE = standIn("claude");
         await again.a.look();
@@ -123,6 +123,8 @@ test("when it goes wrong, that's said, nothing of it stays, and it can be tried 
         await wrong(/^That isn't the file that it's said to be, so nothing of it was used\.$/);
         Object.assign(npm.its, { other: false, broken: true });
         await wrong(/^It has come, but it doesn't start on this computer\.$/);
+        await tidied(t, () => !there(at(t, "settings")).length);
+        assert.ok(!fs.existsSync(path.join(t.home, "gone")), "there's nothing in there that anybody could want back");
         process.env.AGORABLE_NPM_AT = nobody.AGORABLE_NPM_AT;
         await wrong(/can't be reached\. Is this computer online\?$/);
         // (they've seen that)
@@ -284,7 +286,7 @@ test("an assistant can be asked for one that isn't here, or to remove it: the us
         await does("change", { what: "settings", to: { program: "codex" } }, "Download Codex", /^Version 1\.0\.0/);
         await until(() => its(t, "codex").own);
         await t.idle(boo);
-        await does("remove", { what: "codex" }, "Remove Codex", /^The program is deleted, and its settings go to the recycle bin$/);
+        await does("remove", { what: "codex" }, "Remove Codex", /^The program is deleted, and its settings in Agorable go to the recycle bin$/);
         await hears("Codex is gone from Agorable. It can be downloaded again.");
         assert.deepEqual([its(t, "codex").version, t.a.settings.providers], [null, ["grok"]]);
         // Models of this computer need one that can't be the one it runs on itself.

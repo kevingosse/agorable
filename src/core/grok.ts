@@ -494,6 +494,7 @@ function sorted(options: string[]): { only: string[]; without: string[]; rest: s
 
 export const grok: Harness = {
     info: { id: "grok", name: "Grok", program: NAME, plan: "Your Grok plan", site: "https://docs.x.ai/build/overview", config: "GROK_HOME", models: [], usual: null },
+    inside: { secret: ["auth.json"], rules: ["config.toml", "hooks"], usual: ".grok" },
 
     async find(own) {
         program = locate("grok", "AGORABLE_GROK", [path.join(os.homedir(), ".grok", "bin")], own);

@@ -233,15 +233,15 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     visits: { about: "how the user is told: whoever has something for them comes out on their desktop, says it and goes back in, or it's a notification of the system", free: true, as: yes, show: truth("the mascots", "the system") },
     tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's said to them in a conversation or a chat, and questions", all: "That, and what's said in rooms", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v), show: (v: Settings["tell"]) => ({ mine: "conversations", all: "rooms too", nothing: "none" })[v] },
     permissions: { about: "how much the assistants ask before they do something, when their card doesn't say", much: true, choices: () => HOW_MUCH, as: (v) => one(HOW_MUCH, v), show: (v: keyof typeof LEVEL) => LEVEL[v] },
-    configs: {
-        about: 'other folders where programs have their settings and their sign-in, by program, as full paths: {"claude": "D:/work/claude"}. Those you give are changed, and null is the usual one again. It counts for everybody on that program. Few people need that', much: true,
+    looksIn: {
+        about: 'more folders where the user has a program set up for themselves, as full paths: {"claude": ["D:/work/claude"]}. Those you give are changed, and null is none. Nobody here runs with what\'s in there: each program has its settings in a folder of Agorable\'s. But there may be servers in there that the user wants here too', much: true,
         as: (v, { a, is }) => {
-            if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error('it\'s programs, and a folder for each: {"claude": "D:/work/claude"}');
-            const can = Object.fromEntries(a.harnesses.filter((h) => h.config).map((h) => [h.id, h.program])), all_ = { ...is.configs };
-            for (const [k, x] of Object.entries(v)) { const id = one(can, k), at = folder(x); if (at) all_[id] = at; else delete all_[id]; }
+            if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error('it\'s programs, and folders for each: {"claude": ["D:/work/claude"]}');
+            const can = Object.fromEntries(a.harnesses.filter((h) => a.isOwn(h.id)).map((h) => [h.id, h.program])), all_ = { ...is.looksIn };
+            for (const [k, x] of Object.entries(v)) { const id = one(can, k), dirs = [...new Set((Array.isArray(x) ? x : [x]).flatMap((d) => folder(d) ?? []))]; if (dirs.length) all_[id] = dirs; else delete all_[id]; }
             return all_;
         },
-        show: (v: Settings["configs"], a) => Object.entries(v).map(([id, at]) => `${programs(a)[id] ?? id}: ${at}`).join("; ") || "the usual ones",
+        show: (v: Settings["looksIn"], a) => Object.entries(v).map(([id, dirs]) => `${a.nameOf(id) ?? id}: ${list(dirs)}`).join("; ") || "none",
     },
     providers: {
         about: "what there is to run on, of what Agorable knows by itself. Say all that there should be: what isn't said is removed, and whoever runs on that sleeps until they have something else. To add one more, there's program, and for services, sources",
@@ -331,7 +331,7 @@ const SYSTEM: Record<keyof System, Field> = {
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
     job: "Role", role: "Instructions", species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "On start", folder: "Folder", harness: "Program", options: "Launch options", servers: "MCP servers", wakes: "Can wake", ownMemory: "Memory", env: "Environment",
-    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Services", providers: "Providers", configs: "Config folders", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", perch: "Mascot in the conversation", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Services", providers: "Providers", looksIn: "Also looks in", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", perch: "Mascot in the conversation", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
@@ -568,7 +568,7 @@ export class Deeds {
                 const was = a.settings.servers, now = c.patch.servers?.filter((s) => s.tools === null && !was.includes(s)).map((s) => s.id) ?? [];
                 if (Object.keys(c.patch).length) a.set(c.patch);
                 for (const [k, v] of Object.entries(s.patch)) await this.system![k as keyof System](v as boolean);
-                return [`It's done: ${change.after.replaceAll("\n", "; ")}`, c.patch.configs ? "Whoever is awake there notices from the next time they wake up" : "", now.length ? await a.triesServers(now) : ""].filter(Boolean).map((x) => `${x}.`).join(" ");
+                return [`It's done: ${change.after.replaceAll("\n", "; ")}`, now.length ? await a.triesServers(now) : ""].filter(Boolean).map((x) => `${x}.`).join(" ");
             },
         };
     }
@@ -671,9 +671,9 @@ export class Deeds {
         if (m.kind === "chat") { const c = a.chats.get(m.id); return { what: me === `chat:${c.id}` ? "Delete this chat" : `Delete the chat “${c.title}”`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.dropChat(c.id); return "It's gone."; } }; }
         if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return { what: `Remove ${x.name}`, detail: "It goes to the recycle bin", free: false, act: async () => { await a.removeExtension(x.id); return `${x.name} is gone.`; } }; }
         if (m.kind === "provider") {
-            // (some have their settings elsewhere, and so do those that were given another folder for them)
-            const own = a.harnesses.find((h) => h.id === m.id && h.own), goes = !!own && !a.isWorker(m.id), too = own?.config && !a.settings.configs[m.id] ? ", and its settings go to the recycle bin" : "";
-            return { what: `Remove ${a.nameOf(m.id)}`, detail: [this.left([m.id]), goes ? `The program is deleted${too}` : own ? "The program stays, for models that run on it" : ""].filter(Boolean).join("\n"), free: false, act: () => { a.dropProvider(m.id); return `${a.nameOf(m.id)} is gone from Agorable. ${goes ? "It can be downloaded" : "It stays on this computer, and can be added"} again.`; } };
+            // (what it has in here goes with it, but for one that has to have the user's own settings)
+            const h = a.harnesses.find((x) => x.id === m.id), works = a.isWorker(m.id), goes = !!h?.own && !works, bin = h?.config ? "its settings in Agorable go to the recycle bin" : "";
+            return { what: `Remove ${a.nameOf(m.id)}`, detail: [this.left([m.id]), works ? (h?.own ? "The program stays, for models that run on it" : "") : goes ? `The program is deleted${bin && `, and ${bin}`}` : bin.replace(/^i/, "I")].filter(Boolean).join("\n"), free: false, act: () => { a.dropProvider(m.id); return `${a.nameOf(m.id)} is gone from Agorable. ${goes ? "It can be downloaded" : "It stays on this computer, and can be added"} again.`; } };
         }
         throw new Error("That can't be taken away.");
     }

@@ -27,7 +27,7 @@ export interface Bridge {
     /** Somewhere to go, that was asked for outside of the window; and something for its box. */
     go(fn: (where: string | null, draft?: { text: string; files: string[]; by: string | null }) => void): void;
     problem(fn: (text: string) => void): void;
-    openFolder(which: "home" | "assistant" | "memory" | "extension", id?: string): void;
+    openFolder(which: "home" | "assistant" | "memory" | "extension" | "settings", id?: string): void;
     /** Ends what runs the pages of an extension, once they're gone from every window. */
     endPages(id: string): void;
     /** That, asked for by another window. */
@@ -76,7 +76,7 @@ export let marks: Record<string, string> = {};
 export let out: Out = {};
 /** The program that was started ahead, for the next thing that's asked. */
 export let ahead: { harness: string; live: Live } | null = null;
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", agora: "chat", order: [], permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", agora: "chat", order: [], permissions: "auto", looksIn: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
 /** The Agora, as a room is: whoever's awake is there, and nobody can be written to. */

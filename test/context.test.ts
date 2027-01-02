@@ -61,7 +61,7 @@ test("where Claude Code sums it up by itself, with all that can be set about tha
 });
 
 test("it's known for as long as somebody's awake, and an assistant who's asked can say it", async () => {
-    await using t = await agora({ env: { DISABLE_AUTO_COMPACT: "", DISABLE_COMPACT: "", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "", CLAUDE_CONFIG_DIR: folder() } });
+    await using t = await agora({ env: { DISABLE_AUTO_COMPACT: "", DISABLE_COMPACT: "", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "" } });
     const boo = t.a.hatch({ name: "Boo" }), context = () => t.a.live(boo).context;
     assert.equal(context(), null);
     t.a.write(boo, "!say Nothing yet.");

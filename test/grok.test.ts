@@ -14,7 +14,7 @@ import { blake3, grok } from "../src/core/grok.ts";
 import type { Harness, Link, Report, Start } from "../src/core/harness.ts";
 import { Server } from "../src/core/server.ts";
 import type { Permissions } from "../src/shared/types.ts";
-import { until } from "./help.ts";
+import { settingsOf, until } from "./help.ts";
 import { alone as aloneWith, begin, inShort as short, linesOf, linked, realFolder as folder, shown, standIn, starting as startingWith, works } from "./others.ts";
 import type { Said } from "./others.ts";
 
@@ -213,7 +213,7 @@ test("a key in an address is only good for hooks", async () => {
 });
 
 test("it goes on with what's true now, on another model and in another folder", async () => {
-    const home = folder(), work = path.join(folder(), "it's (2)"), t = await begin(grok, { env: { GROK_HOME: home } });
+    const work = path.join(folder(), "it's (2)"), t = await begin(grok), home = settingsOf(t.home, "grok");
     fs.mkdirSync(work);
     const boo = t.hatch({ model: "grok-4.7-build-fast" });
     t.a.write(boo, "!say one");
@@ -234,7 +234,7 @@ test("it goes on with what's true now, on another model and in another folder", 
 });
 
 test("where it works is a link: it goes on where it was, and isn't asked about that folder by either of its names", async () => {
-    const home = folder(), { real, link } = linked(), t = await begin(grok, { env: { GROK_HOME: home } }), boo = t.hatch({ folder: link, permissions: "edits" }), out = path.join(link, "out", "c.txt");
+    const { real, link } = linked(), t = await begin(grok), home = settingsOf(t.home, "grok"), boo = t.hatch({ folder: link, permissions: "edits" }), out = path.join(link, "out", "c.txt");
     t.a.write(boo, `!write ${path.join(link, "a.txt")} yes\n!write ${path.join(real, "b.txt")} yes\n!write ${out} yes\n!say one`);
     t.a.answer(boo, (await until(() => (t.a.live(boo).ask?.kind === "trust" ? t.a.live(boo).ask : null))).id, "yes");
     const q = await until(() => (t.a.live(boo).ask?.kind === "tool" ? t.a.live(boo).ask : null));
@@ -397,4 +397,4 @@ test("one that an older Agorable had in a terminal goes on where it was, without
     assert.equal(u.a.live(boo).terminal, false);
 });
 
-void works(grok, { always: false, judges: true, screen: false, start: () => begin(grok, { env: { GROK_HOME: folder() } }) });
+void works(grok, { always: false, judges: true, screen: false });

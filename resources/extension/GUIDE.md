@@ -319,7 +319,7 @@ any other, there's nothing to write but this:
 | `plan` | What the user has for it, as they'd say it: "Your Kimi plan". 40 letters at most |
 | `levels` | What makes it ask as much as the user wants, see below |
 | `env` | Variables that it's always started with |
-| `config` | The name of the variable that says where its settings are, if there's one |
+| `config` | The name of the variable that says where its settings are, if there's one. Agorable gives it a folder of its own there. Without that, it has the user's own settings |
 | `reads` | The files with instructions that it reads by itself in the folder where it works: `["AGENTS.md"]` |
 
 **Look up how it asks, and don't guess.** Many of these don't ask about anything unless they're told to, and what isn't asked can't

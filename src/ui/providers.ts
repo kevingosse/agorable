@@ -6,11 +6,11 @@
 // page: with nothing set up yet, one click there is all it takes. A program that isn't on this computer is downloaded, for Agorable only.
 // Where nobody's signed in, that's done right there, in the terminal of that program.
 
-import { bar, fill, fills, h, icon, menu, near, next, redraws } from "./dom.ts";
+import { bar, fill, fills, h, icon, menu, near, redraws } from "./dom.ts";
 import type { Icon, Items } from "./dom.ts";
 import { listedSheet } from "./listed.ts";
 import { emblem, sign, starter, without, WORKERS, works, WORKS } from "./runs.ts";
-import { BIN, close, inShort, open, removeExtension, sure, turnOn, whenClosed } from "./sheets.ts";
+import { BIN, close, open, removeExtension, sure, turnOn, whenClosed } from "./sheets.ts";
 import { ails, itsMenu } from "./slot.ts";
 import { sourceSheet } from "./source.ts";
 import { ask, bridge, coming, extensions, harnesses, known, on, settings, sources } from "./state.ts";
@@ -78,11 +78,6 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
     }
     const gets = (site: string): HTMLElement => h("a.btn.small", { href: site, target: "_blank" }, icon("out", 13), "Get it"), GONE = "Not on this computer";
     const bin = (act: () => void): Items => ["-", { label: "Remove", icon: "trash", danger: true, act }];
-    function config(x: HarnessInfo): Items {
-        const { [x.id]: at, ...others } = settings.configs, put = (to?: string): void => ask.set({ configs: to ? { ...others, [x.id]: to } : others });
-        return !x.config ? [] : [{ label: "Config folder", icon: "folder", more: true, act: () => next([{ title: "Config folder" }, { label: "Default", check: !at, act: () => put() }, at ? { label: inShort(at, 30), tip: at, check: true } : null, "-",
-            { label: "Another folder…", icon: "plus", act: () => { void bridge.pickFolder().then((f) => { if (f) put(f); }); } }]) }];
-    }
     /** Whether somebody's signed in there, and what it takes. */
     function signedIn({ id, signed, signing }: HarnessInfo): Pick<Parameters<typeof row>[4], "is" | "fine" | "button" | "more"> {
         const OUT = "Not signed in", at = signing?.is, cancel = (): HTMLElement => h("button.btn.small", { onclick: () => ask.stopsSigning(id) }, "Cancel");
@@ -108,17 +103,18 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
     /** Another version of one from the public list, if there is one. */
     function updates(id: string): (() => void) | null { const to = newer.find((n) => n.id === id); return to ? () => listedSheet(gotten, back, to) : null; }
     function program(x: HarnessInfo): HTMLElement {
-        const e = extensions.find((y) => y.id === x.id), at = settings.configs[x.id], here = x.version !== null;
+        const e = extensions.find((y) => y.id === x.id), here = x.version !== null;
         const others: Items = here && x.signed === false ? (x.accounts ?? []).map((name, i) => ({ label: `Sign in with ${name}`, icon: "key", act: () => ask.signsIn(x.id, i + 1) })) : [];
-        // (some have their settings elsewhere, and so do those that were given another folder for them)
-        const goes = !x.own ? "" : works(x.id) ? "The program stays, for models that run on it." : `The program is deleted${x.config && !at ? `, and its settings go to the ${BIN}` : ""}.`;
+        // (what it has in here goes with it. Where nobody was ever signed in, that's nothing)
+        const its = x.config && x.signed !== false ? `ts settings in Agorable go to the ${BIN}.` : "";
+        const goes = works(x.id) ? (x.own ? "The program stays, for models that run on it." : "") : x.own ? `The program is deleted${its ? `, and i${its}` : "."}` : its && `I${its}`;
         // (one that isn't set up is only there as long as it comes, or until they've seen why it doesn't)
         const is = x.getting ? getting(x) : here ? signedIn(x) : { is: GONE, button: e ? gets(x.site) : h("button.btn.small", { onclick: () => void add(x.id) }, icon("load", 13), "Download") };
         // (there's one button at most: what has to be done comes first)
         const update = here && e ? updates(x.id) : null;
         if (update && !is.button) is.button = h("button.btn.small", { onclick: update }, "Update"); else if (update) others.unshift({ label: "Update…", icon: "load", act: update });
-        const items: Items = x.used ? [...others, ...config(x), ...bin(() => (e ? removeExtension(e, back) : remove(x.program, x.id, () => ask.dropProvider(x.id), goes)))] : x.getting?.is === "wrong" ? [{ label: "Remove", icon: "trash", danger: true, act: () => ask.stopsGetting(x.id) }] : [];
-        return row(x.id, x.id, x.program, [x.version, x.own && "Agorable's own", at && inShort(at, 34)].filter(Boolean).join(", "), {
+        const items: Items = x.used ? [...others, ...(x.config ? [{ label: "Config folder", icon: "folder" as const, act: () => bridge.openFolder("settings", x.id) }] : []), ...bin(() => (e ? removeExtension(e, back) : remove(x.program, x.id, () => ask.dropProvider(x.id), goes)))] : x.getting?.is === "wrong" ? [{ label: "Remove", icon: "trash", danger: true, act: () => ask.stopsGetting(x.id) }] : [];
+        return row(x.id, x.id, x.program, [x.version, x.own && "Agorable's own", x.used && here && !x.config && "with your own settings"].filter(Boolean).join(", "), {
             ...is, items,
         });
     }

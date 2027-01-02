@@ -14,8 +14,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { inOrder, isEffort, modelIn } from "../shared/runs.ts";
 import type { Model, Permissions } from "../shared/types.ts";
-import type { Harness, Past, Report } from "./harness.ts";
-import { write, writeJson } from "./files.ts";
+import type { Harness, Past, Place, Report } from "./harness.ts";
+import { read, write, writeJson } from "./files.ts";
 import { linesOf, Story } from "./handover.ts";
 import { TOOLS } from "./tools.ts";
 import { A_DAY, all, around, asking, besides, cleanEnv, doing, folderIn, hookCommand, locate, mayIt, menu, obj, printed, settingsIn, setupIn, short, signsIn, str, there, versionOf, withEnv } from "./running.ts";
@@ -24,13 +24,18 @@ import type { Act } from "./running.ts";
 const NAME = "Antigravity CLI";
 let program: string | null = null;
 
+/** Where it has its settings. It's only told that with an option, that isn't in its help: so this variable is one of Agorable's, and becomes
+ *  that option wherever it's started. It comes first: what's after it may be a command of its own. */
+const DIR = "AGORABLE_GEMINI_DIR", WELCOMED = "antigravity-cli/cache/onboarding.json", usual = (): string => path.join(os.homedir(), ".gemini");
+const inside = (env: Record<string, string>): string[] => (env[DIR] ? [`--gemini_dir=${env[DIR]}`] : []);
+
 const MODES: Record<Permissions, string[]> = { auto: ["--mode", "auto"], edits: ["--mode", "accept-edits"], ask: [], never: ["--dangerously-skip-permissions"] };
 
 /** What the user has set for themselves. What's given for one session takes the place of that, so theirs has to be in it too. */
 type Rules = Record<"allow" | "ask" | "deny", string[]>;
-const settingsOf = (): string => path.join(os.homedir(), ".gemini", "antigravity-cli", "settings.json");
-function theirs(): { workspaces: string[]; rules: Rules; model: string } {
-    const s = settingsIn(settingsOf()) as { trustedWorkspaces?: string[]; permissions?: Partial<Rules>; model?: string }, list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+const settingsOf = (env: Record<string, string>): string => path.join(env[DIR] || usual(), "antigravity-cli", "settings.json");
+function theirs(env: Record<string, string>): { workspaces: string[]; rules: Rules; model: string } {
+    const s = settingsIn(settingsOf(env)) as { trustedWorkspaces?: string[]; permissions?: Partial<Rules>; model?: string }, list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
     return { workspaces: list(s.trustedWorkspaces), rules: { allow: list(s.permissions?.allow), ask: list(s.permissions?.ask), deny: list(s.permissions?.deny) }, model: str(s.model) };
 }
 
@@ -79,7 +84,7 @@ function box(screen: string): { inside: string; under: string } | null {
 const lastLine = (screen: string): string => screen.split("\n").findLast((l) => l.trim()) ?? "";
 
 /** What cuts Agorable off from it, or makes it something else than a conversation in a terminal. */
-const OURS = new Set(["--settings", "--conversation", "--continue", "-c", "--print", "-p", "--prompt", "--prompt-interactive", "-i", "--output-format", "--input-format", "--json-schema", "--print-timeout", "--hub", "--hub-port", "--server", "--no-server", "--remote-agent", "--version", "--help", "-h"]);
+const OURS = new Set(["--gemini_dir", "--app_data_dir", "--settings", "--conversation", "--continue", "-c", "--print", "-p", "--prompt", "--prompt-interactive", "-i", "--output-format", "--input-format", "--json-schema", "--print-timeout", "--hub", "--hub-port", "--server", "--no-server", "--remote-agent", "--version", "--help", "-h"]);
 
 /** At the end of a model's name: how hard that one thinks. */
 const STRENGTH = /-(none|minimal|low|medium|high|xhigh|max)$/;
@@ -87,8 +92,8 @@ const asked = (model: string, effort: string | null = null): string[] => [...(mo
 
 const asSaid = (text: string): string => /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(text)?.[1] ?? text;
 /** What happened in one of its conversations, since it was summed up the last time. */
-async function past(talk: string): Promise<Past[] | null> {
-    const file = path.join(path.dirname(settingsOf()), "brain", talk, ".system_generated", "logs", "transcript_full.jsonl"), story = new Story();
+async function past(talk: string, { env }: Place): Promise<Past[] | null> {
+    const file = path.join(path.dirname(settingsOf(env)), "brain", talk, ".system_generated", "logs", "transcript_full.jsonl"), story = new Story();
     if (!fs.existsSync(file)) return null;
     // (what a tool gave back comes after all that it does at once, in the same order)
     let open: string[] = [], n = 0;
@@ -115,15 +120,21 @@ async function past(talk: string): Promise<Past[] | null> {
 function unquoted(v: unknown): unknown { try { return typeof v === "string" ? JSON.parse(v) as unknown : v; } catch { return v; } }
 
 export const antigravity: Harness = {
-    info: { id: "antigravity", name: "Google AI", program: NAME, plan: "Your Google AI plan", site: "https://antigravity.google/docs/install?tab=cli", config: null, models: [], usual: null },
+    info: { id: "antigravity", name: "Google AI", program: NAME, plan: "Your Google AI plan", site: "https://antigravity.google/docs/install?tab=cli", config: DIR, models: [], usual: null },
+    // (whoever has been welcomed there already isn't once more)
+    inside: { secret: ["antigravity-cli/antigravity-oauth-token"], rules: ["config", "antigravity-cli/settings.json"], begins: (): Record<string, string> => { const text = read(path.join(usual(), WELCOMED)); return text ? { [WELCOMED]: text } : {}; }, usual: ".gemini" },
 
     async find(own) {
         program = locate("agy", "AGORABLE_ANTIGRAVITY", process.platform === "win32" ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "agy", "bin")] : [], own);
-        return program && versionOf(program, own?.env);
+        if (!program) return null;
+        // (an older one doesn't have that option, and says so)
+        const { ok, out, code } = await printed(program, [...inside({ [DIR]: path.join(os.tmpdir(), "agorable-gemini"), ...own?.env }), "--version"], own ?? {});
+        if (ok || code) this.info.config = ok ? DIR : null;
+        return ok ? /\d[\d.]*/.exec(out)?.[0] ?? "" : versionOf(program, own?.env);
     },
     // (how hard one thinks is a part of its name there: "Neon (High)" is neon-high)
     async has({ env }) {
-        const [{ out }, { code }] = program ? await Promise.all([printed(program, ["models"], { ms: 30_000, env }), printed(program, ["login", "--status"], { env })]) : [{ out: "" }, { code: null }], kinds = new Map<string, { id: string; name: string; effort: string | null }[]>();
+        const [{ out }, { code }] = program ? await Promise.all([printed(program, [...inside(env), "models"], { ms: 30_000, env }), printed(program, [...inside(env), "login", "--status"], { env })]) : [{ out: "" }, { code: null }], kinds = new Map<string, { id: string; name: string; effort: string | null }[]>();
         for (const l of out.split("\n")) {
             const [id, name] = l.trim().split("\t"), effort = id && STRENGTH.exec(id)?.[1];
             if (!id || !name) continue;
@@ -131,22 +142,22 @@ export const antigravity: Harness = {
             kinds.set(its.effort ? its.name : id, [...(kinds.get(its.effort ? its.name : id) ?? []), its]);
         }
         // (it says itself which one it is by what's shown for it. When nobody has chosen, that's the first one)
-        const all = [...kinds.values()].flat(), chosen = theirs().model, usual = all.find((m) => m.id === chosen || (m.effort ? `${m.name} (${m.effort})` : m.name).toLowerCase() === chosen.toLowerCase()) ?? (chosen ? null : all[0]);
+        const all = [...kinds.values()].flat(), chosen = theirs(env).model, usual = all.find((m) => m.id === chosen || (m.effort ? `${m.name} (${m.effort})` : m.name).toLowerCase() === chosen.toLowerCase()) ?? (chosen ? null : all[0]);
         const models = [...kinds.values()].map((those): Model => {
             const first = those.find((m) => m === usual) ?? (those[0]!.effort === "low" ? those.find((m) => m.effort === "medium") : null) ?? those[0]!;
             return { id: first.id, name: first.name, ...(first.effort ? { efforts: inOrder(those.map((m) => m.effort!)), effort: first.effort, also: Object.fromEntries(those.filter((m) => m !== first).map((m) => [m.id, m.effort])) } : {}) };
         });
         return { models, usual: usual ? { model: usual.id, effort: usual.effort } : null, signed: code === 0 ? true : code === 1 ? false : null };
     },
-    ways: async (at) => ({ all: [signsIn(there(program, NAME), ["login"], at)] }),
-    settles: () => [settingsOf()],
+    ways: async (at) => ({ all: [signsIn(there(program, NAME), [...inside(at.env), "login"], at)] }),
+    settles: ({ env }) => [settingsOf(env)],
     past,
     // (it cuts off the rest, and says so to nobody but its model)
     takes: { most: 185_000, parts: true },
     runs: (body) => { const model = str(body.modelName); return model ? { model, effort: STRENGTH.exec(model)?.[1] ?? null } : null; },
 
     launch({ model, effort, chat, permissions, options, env, reads, guarded, hidden, own, cwd, trusted, run, bin, resume, instructions, url, key, servers, there: ofFolder }) {
-        const file = there(program, NAME), settings = path.join(run, "settings.json"), its = path.join(run, ".agents"), { workspaces, rules } = theirs(), mine = cwd === own;
+        const file = there(program, NAME), settings = path.join(run, "settings.json"), its = path.join(run, ".agents"), { workspaces, rules } = theirs(env), mine = cwd === own;
         const [first, ...more] = pieces(`${instructions}
 The "agorable" command isn't for you, only the tools of its server: from the sandbox that your commands run in, it can't reach Agorable. And the folder ${run} is only there for your settings. There's nothing for you to do in it.
 `);
@@ -169,7 +180,7 @@ The "agorable" command isn't for you, only the tools of its server: from the san
                 deny: [...rules.deny, ...guarded.map((f) => `write_file(${f})`), ...hidden.map((f) => `read_file(${f})`)],
             },
         });
-        const args = ["--no-server", "--settings", settings, "--add-dir", run, ...MODES[permissions], ...asked(model, effort), ...(resume ? ["--conversation", resume] : []), ...options];
+        const args = [...inside(env), "--no-server", "--settings", settings, "--add-dir", run, ...MODES[permissions], ...asked(model, effort), ...(resume ? ["--conversation", resume] : []), ...options];
         return { file, args, cwd, env: around(env, { bin, url, key }) };
     },
 
@@ -189,12 +200,12 @@ The "agorable" command isn't for you, only the tools of its server: from the san
 
     reads: ["AGENTS.md", "GEMINI.md", ".agents/AGENTS.md"],
     once({ cwd, model, effort, permissions, options, env, plain }) {
-        const file = there(program, NAME), { rules } = theirs();
+        const file = there(program, NAME), { rules } = theirs(env);
         // (nobody can be asked then: what it would ask about is a no)
         const asks = permissions === "ask" ? [cwd] : permissions === "edits" ? setupIn(cwd) : [];
         const settings = plain ? { permissions: { allow: [], ask: [], deny: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"] } } : { agentMode: { auto: "auto", edits: "accept-edits", ask: "", never: "" }[permissions], permissions: { ...rules, ask: [...rules.ask, ...asks.map((f) => `write_file(${f})`)] } };
         // (it only takes what it's asked on its standard input in this form, and as an option it could be too long)
-        const args = ["--input-format", "stream-json", "--output-format", "stream-json", "--settings", JSON.stringify(settings), ...(plain ? [] : MODES[permissions]), ...asked(model, effort), ...options];
+        const args = [...inside(env), "--input-format", "stream-json", "--output-format", "stream-json", "--settings", JSON.stringify(settings), ...(plain ? [] : MODES[permissions]), ...asked(model, effort), ...options];
         return {
             file, args, cwd, env: withEnv(cleanEnv(), env),
             gives: (words) => `${JSON.stringify({ event: "user", message: { content: words } })}\n`,

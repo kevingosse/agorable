@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { bodies, BODIES, PLACES } from "../../src/shared/looks.ts";
+import { until } from "../help.ts";
 import { leave, pictured, toSettings, start } from "./help.ts";
 
 suite("app", { concurrency: 3 }, () => {
@@ -156,11 +157,9 @@ test("a question of the program's own is shown with its answers", async () => {
     } finally { await t.close(); }
 });
 
-test("what somebody is started with, and another config folder for their program", async () => {
+test("what somebody is started with, and where their program has its settings", async () => {
     const t = await start(), { page } = t;
     try {
-        const work = path.join(t.home, "work");
-        fs.mkdirSync(work);
         await t.call("hatch", { name: "Boo" });
         await page.click('.row[data-id="boo"]');
         await page.click(".head >> text=About");
@@ -178,22 +177,19 @@ test("what somebody is started with, and another config folder for their program
         await page.fill('.sheet [aria-label="Options"]', "--betas cake");
         await page.click(".sheet >> text=Save");
         await page.waitForSelector(".card .chip.started >> text=Options, 2 variables");
-        // where that program has its settings is for all that run on it
-        const row = page.locator('.settings .prov[data-id="claude"]'), picks = async (item: string): Promise<void> => { await row.locator('[aria-label="More about Claude Code"]').click(); await page.click('.menu-item:has-text("Config folder")'); await page.click(`.menu-item:has-text("${item}")`); };
-        await t.app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [x] })) as never; }, work);
+        // where that program has its settings is in Agorable's folder, and can be looked at
+        const row = page.locator('.settings .prov[data-id="claude"]'), its = path.join(t.home, "installed", "settings", "claude");
+        await t.app.evaluate(({ shell }) => { shell.openPath = (async (at: string) => { (globalThis as Record<string, unknown>).opened = at; return ""; }) as never; });
         await toSettings(page, "providers");
         assert.equal(await row.locator("small").innerText(), "9.9.9");
-        await picks("Another folder…");
-        await row.locator("small", { hasText: /^9\.9\.9, .*work$/ }).waitFor();
-        await picks("Default");
-        await row.locator('small:text-is("9.9.9")').waitFor();
-        await picks("Another folder…");
-        await row.locator("small", { hasText: /work$/ }).waitFor();
+        await row.locator('[aria-label="More about Claude Code"]').click();
+        await page.click('.menu-item:has-text("Config folder")');
+        assert.equal(await until(() => t.app.evaluate(() => (globalThis as Record<string, unknown>).opened)), its);
         await leave(page);
         await t.write("!say Here.");
         await page.waitForSelector(".msg.it >> text=Here.");
         const with_ = t.entries("Boo").find((e) => e.args)!;
-        assert.deepEqual([with_.env, with_.args!.slice(-2), with_.config], [{ TRY_A: "1", TRY_B: "" }, ["--betas", "cake"], work]);
+        assert.deepEqual([with_.env, with_.args!.slice(-2), with_.config], [{ TRY_A: "1", TRY_B: "" }, ["--betas", "cake"], its]);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });

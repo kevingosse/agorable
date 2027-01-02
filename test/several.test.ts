@@ -11,7 +11,7 @@ import { suite, test } from "node:test";
 import { harnesses, saysWhere } from "../src/core/harnesses.ts";
 import type { Live } from "../src/shared/types.ts";
 import { AHEAD, chatKey } from "../src/shared/types.ts";
-import { agora, folder, until } from "./help.ts";
+import { agora, folder, settingsOf, until } from "./help.ts";
 import { standIn } from "./others.ts";
 
 process.env.AGORABLE_ANTIGRAVITY = standIn("antigravity");
@@ -63,15 +63,16 @@ test("one whose hooks are turned off would never be heard: that's known before i
     assert.equal(muted({ [claude("settings.local.json")]: false }), null, "what's set there for this computer does");
     assert.equal(muted({ [user]: false, [claude("settings.local.json")]: true }), "disableAllHooks .claude/settings.local.json");
     // whoever writes to it is told, and it goes on once that's changed
-    await using t = await both({ env: { CLAUDE_CONFIG_DIR: home } });
+    await using t = await both();
+    const its = path.join(settingsOf(t.home), "settings.json");
     fs.writeFileSync(claude("settings.local.json"), "{}");
-    fs.writeFileSync(user, '{ "disableAllHooks": true }');
+    fs.writeFileSync(its, '{ "disableAllHooks": true }');
     t.a.home.trust(work);
     const boo = t.a.hatch({ name: "Boo", folder: work });
     t.a.write(boo, "!say Here.");
-    await until(() => t.lines(boo).some((l) => l.from === "app" && l.text === `Agorable needs Claude Code's hooks, and “disableAllHooks” turns them off in ${user}.`));
+    await until(() => t.lines(boo).some((l) => l.from === "app" && l.text === `Agorable needs Claude Code's hooks, and “disableAllHooks” turns them off in ${its}.`));
     assert.equal(t.a.live(boo).status, "asleep");
-    fs.writeFileSync(user, "{}");
+    fs.writeFileSync(its, "{}");
     t.a.write(boo, "!say Here again.");
     await until(() => t.lines(boo).some((l) => l.text === "Here again."));
 });

@@ -180,7 +180,7 @@ test("an assistant can be asked to add one, or to remove one, and the user is sh
     await told("change", /^Ollama isn't on this computer\. The user gets it at https:\/\/ollama\.com\/download, and it can be added then\.$/);
     does("remove", { what: "Antigravity CLI" });
     const { what, detail, id } = await asked();
-    assert.deepEqual([what, detail], ["Remove Antigravity CLI", "Inky and Mochi need something else to run on then, and sleep until that's chosen"]);
+    assert.deepEqual([what, detail], ["Remove Antigravity CLI", "Inky and Mochi need something else to run on then, and sleep until that's chosen\nIts settings in Agorable go to the recycle bin"]);
     t.a.answer(boo, id, "yes");
     await answered();
     await hears("Antigravity CLI is gone from Agorable. It stays on this computer, and can be added again.");

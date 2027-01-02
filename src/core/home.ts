@@ -34,9 +34,11 @@
 //   door.json                        how the "agorable" command gets in, while Agorable runs
 //   keeper.json                      how Agorable gets back in to those who go on without it, when it's started again
 //   run/                             what the programs behind the assistants need while they run
-//   programs/<id>/                   what one of those programs keeps, when it isn't to use the user's own settings
-//   installed/                       those that Agorable has downloaded for itself, with their settings, and installed.json says which
-//                                    version of each is started (see installed.ts)
+//   programs/<id>/                   what one of those programs has to find again another time, and doesn't keep itself
+//   installed/programs/<id>/         those that Agorable has downloaded for itself, and installed.json says which version of each is
+//                                    started (see installed.ts)
+//   installed/settings/<id>/         the settings of each program, its sign-in and its conversations, wherever it came from (see
+//                                    configs.ts)
 //   problems.txt                     what went wrong in Agorable itself, if anything did
 //
 // An assistant is its folder: copied somewhere else, it's the same one there. What it's allowed to do isn't in there, because
@@ -76,7 +78,7 @@ export interface Up {
     from?: From;
     /** Which of its conversations that was. (Until 0.11 there was only one) */
     chapter?: string;
-    /** Where its program had its settings then: that session is only there. Null: where it always does. (Until 0.3, that wasn't said) */
+    /** Where its program had its settings then: that session is only there. Null: where the user's own are. (Until 0.3, that wasn't said) */
     config?: string | null;
     busy: boolean;
     /** What went on in the background, and ends with its program. (Nothing in it: only what comes back with the session) */
@@ -89,8 +91,9 @@ export interface Up {
     left?: { text: string; id: string }[];
 }
 
-/** What's kept of a chat, besides what's shown. talk: the program's own name for that session, to go on with it. from, left: as above. */
-export type KeptChat = Chat & { talk: string | null; from?: From; left?: { text: string; id: string }[] };
+/** What's kept of a chat, besides what's shown. talk: the program's own name for that session, to go on with it. config, from, left: as
+ *  above. */
+export type KeptChat = Chat & { talk: string | null; config?: string | null; from?: From; left?: { text: string; id: string }[] };
 
 type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "times" | "options" | "env" | "servers">;
 /** What's in both. */
@@ -152,7 +155,7 @@ export class Home {
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
     settings(): Settings {
-        const s: Settings = { look: "system", side: "wide", agora: "chat", order: Object.keys(PARTS), permissions: "auto", configs: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) };
+        const s: Settings = { look: "system", side: "wide", agora: "chat", order: Object.keys(PARTS), permissions: "auto", looksIn: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) };
         // (0.3.3 only knew whether it's there)
         return typeof s.perch === "boolean" ? { ...s, perch: s.perch ? "up" : "peeks" } : s;
     }

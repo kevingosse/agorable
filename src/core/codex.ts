@@ -484,6 +484,7 @@ const TAKES = new Set(["-c", "--config", "--enable", "--disable"]);
 
 export const codex: Harness = {
     info: { id: "codex", name: "ChatGPT", program: NAME, plan: "Your ChatGPT plan", site: "https://learn.chatgpt.com/docs/codex/cli", config: "CODEX_HOME", models: [], usual: null },
+    inside: { secret: ["auth.json"], rules: ["config.toml", "hooks.json", "rules"], begins: () => ({ "config.toml": "check_for_update_on_startup = false\n" }), usual: ".codex" },
 
     async find(own) {
         program = locate("codex", "AGORABLE_CODEX", WINDOWS ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "Programs", "OpenAI", "Codex", "bin")] : [], own);

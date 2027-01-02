@@ -18,7 +18,7 @@ import type { Run } from "./runs.ts";
 import { ailing, library } from "./servers.ts";
 import { choice, close, field, onStage, open, toggle } from "./sheets.ts";
 import { ails } from "./slot.ts";
-import { ask, bridge, extensions, home as root, mac, on, servers, settings, sources } from "./state.ts";
+import { ask, bridge, extensions, harnesses, home as root, mac, on, servers, settings, sources } from "./state.ts";
 import { pressed, written } from "../shared/keys.ts";
 import { OWLS } from "../shared/owl.ts";
 import type { Permissions, Settings } from "../shared/types.ts";
@@ -105,7 +105,7 @@ const more = (): Part[] => [rows(extensionRows)];
 const TABS = { general: ["General", general], mascots: ["Mascots", mascots], assistants: ["Assistants", assistants], notifications: ["Notifications", notifications], providers: ["Providers", programs], servers: ["MCP servers", tools], extensions: ["Extensions", more] } as const;
 export type Tab = keyof typeof TABS;
 /** What needs the user in there, whichever is shown. */
-const wrong = (tab: Tab): string | null => { const s = tab === "servers" && servers.find(ailing), x = tab === "extensions" && extensions.find(ails); return s ? `${s.name}: ${ailing(s)}` : x ? `${x.name}: ${x.wrong ? "Stopped working" : "Wants more"}` : null; };
+const wrong = (tab: Tab): string | null => { const s = tab === "servers" && servers.find(ailing), x = tab === "extensions" && extensions.find(ails), p = tab === "providers" && harnesses.find((h) => h.used && h.version !== null && h.signed === false); return p ? `${p.program}: Not signed in` : s ? `${s.name}: ${ailing(s)}` : x ? `${x.name}: ${x.wrong ? "Stopped working" : "Wants more"}` : null; };
 
 /** The one that was shown last is there again. */
 let at: Tab = "general";

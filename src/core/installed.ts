@@ -4,10 +4,9 @@
 
 // Programs to run on that Agorable has for itself, for whoever doesn't have them. They're downloaded into its own folder, kept up to
 // date there, and deleted once the user doesn't want them any more. Nothing else on this computer changes: no other program finds
-// them, and their settings are in there with them, wherever that can be. One that the user has already is used as it is, and left alone.
+// them. One that the user has already is used as it is, and left alone.
 //
 //   installed/programs/<id>/<version>/   the program, and what came with it
-//   installed/settings/<id>/             its settings, its sessions, and its sign-in
 //   installed.json                       which version is started
 //
 // Their makers have them in npm's registry, that's only asked for the file: nothing of npm has to be here. Antigravity is in the
@@ -22,7 +21,7 @@ import type { Getting } from "../shared/types.ts";
 import { asked, download, drop, packedIn, SAFE, unpack, within } from "./downloads.ts";
 import type { Sum, Tells } from "./downloads.ts";
 import { readJson, writeJson } from "./files.ts";
-import { harnesses, saysWhere } from "./harnesses.ts";
+import { saysWhere } from "./harnesses.ts";
 import { printed, str, WINDOWS } from "./running.ts";
 
 interface From {
@@ -34,25 +33,19 @@ interface From {
     /** What it's started with. dir: where it is. (It doesn't look for newer ones by itself: it would have them somewhere else on this
      *  computer) */
     env(dir: string): Record<string, string>;
-    /** The file with its sign-in, where its settings are. Left out: it only has those where it always does. */
-    secret?: string;
-    /** What's in its settings from the start, by file. */
-    begins?: Record<string, string>;
 }
 const FROM: Record<string, From> = {
-    // (its first questions are about its terminal, and nobody has to look at that)
-    claude: { npm: "@anthropic-ai/claude-code", file: "claude", env: () => ({ DISABLE_AUTOUPDATER: "1", DISABLE_UPDATES: "1" }), secret: ".credentials.json", begins: { ".claude.json": '{ "hasCompletedOnboarding": true }\n' } },
-    codex: { npm: "@openai/codex", file: "codex", env: () => ({}), secret: "auth.json", begins: { "config.toml": "check_for_update_on_startup = false\n" } },
+    claude: { npm: "@anthropic-ai/claude-code", file: "claude", env: () => ({ DISABLE_AUTOUPDATER: "1", DISABLE_UPDATES: "1" }) },
+    codex: { npm: "@openai/codex", file: "codex", env: () => ({}) },
     antigravity: { listed: "antigravity-acp", file: "agy", env: () => ({ AGY_CLI_DISABLE_AUTO_UPDATE: "true" }) },
     // (it's one file, that unpacks itself the first time)
-    copilot: { npm: "@github/copilot", file: "copilot", env: (dir) => ({ COPILOT_AUTO_UPDATE: "false", COPILOT_CACHE_HOME: path.join(dir, "cache") }), secret: "config.json" },
-    grok: { npm: "@xai-official/grok", file: "grok", env: () => ({ GROK_DISABLE_AUTOUPDATER: "1" }), secret: "auth.json" },
+    copilot: { npm: "@github/copilot", file: "copilot", env: (dir) => ({ COPILOT_AUTO_UPDATE: "false", COPILOT_CACHE_HOME: path.join(dir, "cache") }) },
+    grok: { npm: "@xai-official/grok", file: "grok", env: () => ({ GROK_DISABLE_AUTOUPDATER: "1" }) },
 };
 
 /** The newest one, and where it is. file: what the program is called in there, when that isn't what it's called otherwise. */
 export interface Found { version: string; at: string; sum: Sum; file?: string }
-/** One that's here. dir: its folder, next to its settings. file: the program, from there. came: when that was. looked: when a newer one
- *  was looked for last. */
+/** One that's here. dir: its folder. file: the program, from there. came: when that was. looked: when a newer one was looked for last. */
 interface One { version: string; dir: string; file: string; came: number; looked: number }
 
 interface Options {
@@ -64,13 +57,12 @@ interface Options {
     tells(id: string, share: number | null): void;
     /** There's something else to show about that one. */
     news(id: string): void;
-    /** There's another one to start than before. moved: it's the first one, or there's none any more, so its settings are somewhere else
-     *  too. */
-    changed(id: string, moved: boolean): void;
+    /** There's another one to start than before. */
+    changed(id: string): void;
     /** Whether somebody still runs on what's in there. Null: on that program, wherever it is. */
     busy(id: string, dir: string | null): boolean;
-    /** Puts a folder where the user can still get it back. */
-    discard(dir: string): Promise<void>;
+    /** What it finds in its environment about where its settings are. */
+    around(id: string): Record<string, string>;
 }
 
 const NPM = "https://registry.npmjs.org";
@@ -114,40 +106,31 @@ export class Installed {
     private tidying = false;
     constructor(o: Options) { this.o = o; this.all = readJson<Record<string, One>>(this.list) ?? {}; }
     private get list(): string { return path.join(this.o.home, "installed.json"); }
-    private at(what: "programs" | "settings", id = ""): string { return path.join(this.o.home, "installed", what, id); }
+    private at(id = ""): string { return path.join(this.o.home, "installed", "programs", id); }
     private note(id: string, is: One | null): void {
         const { [id]: was, ...others } = this.all;
         this.all = is ? { ...others, [id]: is } : others;
         writeJson(this.list, this.all);
-        if (was?.dir !== is?.dir) this.o.changed(id, !was || !is);
+        if (was?.dir !== is?.dir) this.o.changed(id);
     }
 
     /** Whether that one can be had. */
     can(id: string): boolean { return Object.hasOwn(FROM, id); }
     /** The one that Agorable has, when that's what is started. (A variable may say that it's another one) */
     of(id: string): string | null {
-        const is = this.all[id], told = process.env[saysWhere(id)], file = is && path.join(this.at("programs", id), is.dir, is.file);
+        const is = this.all[id], told = process.env[saysWhere(id)], file = is && path.join(this.at(id), is.dir, is.file);
         return file && fs.existsSync(file) && !(told && fs.existsSync(told)) ? file : null;
-    }
-    /** Where that one has its settings and its sign-in. Null: where it always does. */
-    settings(id: string): string | null {
-        if (!FROM[id]?.secret || !this.of(id)) return null;
-        // (some of them want it to be there already)
-        fs.mkdirSync(this.at("settings", id), { recursive: true });
-        return this.at("settings", id);
     }
     /** Those that Agorable has. */
     get ids(): string[] { return Object.keys(this.all); }
     /** And those that are on their way, with somebody waiting for them. */
     get awaited(): string[] { return [...this.coming].filter(([, c]) => !c.quiet).map(([id]) => id); }
     /** What that one is started with, besides where its settings are. */
-    env(id: string): Record<string, string> { return this.of(id) ? FROM[id]!.env(path.join(this.at("programs", id), this.all[id]!.dir)) : {}; }
+    env(id: string): Record<string, string> { return this.of(id) ? FROM[id]!.env(path.join(this.at(id), this.all[id]!.dir)) : {}; }
     getting(id: string): Getting | null { const c = this.coming.get(id), why = this.wrong.get(id); return c && !c.quiet ? { is: "comes" } : why ? { is: "wrong", why } : null; }
     /** What no assistant may write in: what's in there is started for all of them. (Also when there's nothing yet: whoever is awake then
      *  goes on being so) */
-    get guarded(): string[] { return [this.list, this.at("programs")]; }
-    /** And what none may read. */
-    get hidden(): string[] { return Object.entries(FROM).flatMap(([id, { secret }]) => (secret ? [path.join(this.at("settings", id), secret)] : [])); }
+    get guarded(): string[] { return [this.list, this.at()]; }
 
     /** Has it here. It's over once it can be started. */
     async get(id: string): Promise<void> {
@@ -182,12 +165,12 @@ export class Installed {
     /** What there is to have, and where that comes from. */
     async offers(id: string): Promise<{ version: string; from: string }> { const { version, at } = await this.newest(id); return { version, from: new URL(at).host }; }
     private async brings(id: string, now: number, quiet: () => boolean, signal: AbortSignal, tells: Tells): Promise<void> {
-        const { file: name, begins, secret } = FROM[id]!, began = Date.now(), { version, at, sum, file } = await this.newest(id, signal), was = this.all[id];
+        const { file: name } = FROM[id]!, began = Date.now(), { version, at, sum, file } = await this.newest(id, signal), was = this.all[id];
         signal.throwIfAborted();
         // (whoever asks for it has none that starts)
         if (quiet() && was?.version === version) return this.note(id, { ...was, looked: now });
         // (one that was here before may still run)
-        const root = this.at("programs", id), packed = packedIn(at), dir = [version, ...Array.from({ length: 99 }, (_, i) => `${version}-${i + 2}`)].find((d) => !fs.existsSync(path.join(root, d)))!, to = path.join(root, dir), got = packed ? `${to}.${packed}` : path.join(to, `${name}${WINDOWS ? ".exe" : ""}`);
+        const root = this.at(id), packed = packedIn(at), dir = [version, ...Array.from({ length: 99 }, (_, i) => `${version}-${i + 2}`)].find((d) => !fs.existsSync(path.join(root, d)))!, to = path.join(root, dir), got = packed ? `${to}.${packed}` : path.join(to, `${name}${WINDOWS ? ".exe" : ""}`);
         try {
             fs.mkdirSync(to, { recursive: true });
             tells(0);
@@ -195,12 +178,10 @@ export class Installed {
             tells(1);
             if (packed) await unpack(got, to);
             signal.throwIfAborted();
-            const is = await programIn(to, packed && file ? path.basename(file).replace(/\.(exe|cmd)$/i, "") : name), its = path.join(path.dirname(is), `${name}${path.extname(is)}`), settings = this.at("settings", id), { config } = harnesses.find((h) => h.info.id === id)!.info;
+            const is = await programIn(to, packed && file ? path.basename(file).replace(/\.(exe|cmd)$/i, "") : name), its = path.join(path.dirname(is), `${name}${path.extname(is)}`);
             if (its !== is) fs.renameSync(is, its);
-            if (secret) fs.mkdirSync(settings, { recursive: true });
-            for (const [f, text] of Object.entries(begins ?? {})) if (!fs.existsSync(path.join(settings, f))) fs.writeFileSync(path.join(settings, f), text);
             // (that takes longer than it ever does again)
-            if (!(await printed(its, ["--version"], { env: { ...FROM[id]!.env(to), ...(config && secret ? { [config]: settings } : {}) }, ms: FIRST })).ok) throw new Error("It has come, but it doesn't start on this computer.");
+            if (!(await printed(its, ["--version"], { env: { ...FROM[id]!.env(to), ...this.o.around(id) }, ms: FIRST })).ok) throw new Error("It has come, but it doesn't start on this computer.");
             signal.throwIfAborted();
             this.note(id, { version, dir, file: path.relative(to, its), came: now + Date.now() - began, looked: now });
         } catch (err) { await drop(to); throw err; } finally { if (packed) await drop(got); }
@@ -230,8 +211,8 @@ export class Installed {
         const later = (ms: number): void => { this.left = Math.min(this.left, now + ms); };
         try {
             const there = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
-            for (const id of there(this.at("programs"))) {
-                const at = this.at("programs", id);
+            for (const id of there(this.at())) {
+                const at = this.at(id);
                 for (const name of there(at)) {
                     const is = this.all[id], what = path.join(at, name);
                     if (name === is?.dir) continue;
@@ -240,7 +221,6 @@ export class Installed {
                 }
                 if (!this.all[id] && !this.coming.has(id) && !there(at).length) await drop(at);
             }
-            for (const id of there(this.at("settings"))) if (!this.all[id]) { if (this.coming.has(id) || this.o.busy(id, null)) later(0); else await this.o.discard(this.at("settings", id)); }
         } catch (err) { later(AN_HOUR); console.error(err); } finally { this.tidying = false; }
     }
 }

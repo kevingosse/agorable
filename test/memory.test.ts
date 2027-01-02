@@ -72,7 +72,7 @@ test("nothing outside of it can be read from there", async () => {
 test("what Claude Code has learned about a folder is copied into the memory of whoever begins to work there", async () => {
     await using t = await agora();
     const work = path.join(t.home, "work"), repo = path.join(work, "my repo"), deep = path.join(repo, "src"), tree = path.join(work, "tree"), other = path.join(work, "other");
-    t.a.set({ configs: { claude: path.join(work, "config") } });
+    t.a.set({ looksIn: { claude: [path.join(work, "config")] } });
     const learned = (about: string, files: Record<string, string>): void => { for (const [name, text] of Object.entries(files)) { const f = path.join(work, "config", "projects", about.replace(/[^A-Za-z0-9]/g, "-"), "memory", name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); fs.utimesSync(f, 1_780_000_000, 1_780_000_000); } };
     for (const d of [path.join(repo, ".git", "worktrees", "tree"), deep, tree, other]) fs.mkdirSync(d, { recursive: true });
     for (const d of [repo, deep, tree, other]) t.a.home.trust(d);
@@ -110,7 +110,7 @@ test("until 0.9 that was in a folder called after the program, and it goes among
     const repo = path.join(t.home, "work", "my repo"), config = path.join(t.home, "config"), known = path.join(config, "projects", repo.replace(/[^A-Za-z0-9]/g, "-"), "memory");
     for (const d of [repo, known]) fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(known, "MEMORY.md"), "- As it was\n");
-    t.a.set({ configs: { claude: config } });
+    t.a.set({ looksIn: { claude: [config] } });
     t.a.home.trust(repo);
     const boo = t.a.hatch({ name: "Boo" }), put = (name: string, text: string, at = 1_780_000_000): void => { const f = path.join(t.a.home.memoryOf(boo), name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); fs.utimesSync(f, at, at); }, there = (a = t.a): string[] => a.leaves(boo).map((f) => `${f.path}${f.fresh ? " (new)" : ""}`);
     await t.a.write(boo, "!say Hello");

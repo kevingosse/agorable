@@ -66,7 +66,7 @@ export class Chats {
         if (!c) throw new Error(`There's no chat "${id}".`);
         return c;
     }
-    private shown(c: KeptChat): Chat & { live: Live } { const { talk: _, from: __, left: ___, ...chat } = c; return { ...chat, live: this.a.live(chatKey(c.id)) }; }
+    private shown(c: KeptChat): Chat & { live: Live } { const { talk: _, config: __, from: ___, left: ____, ...chat } = c; return { ...chat, live: this.a.live(chatKey(c.id)) }; }
     list(): (Chat & { live: Live })[] { return [...this.all.values()].map((c) => this.shown(c)); }
     keys(): string[] { return [...this.all.keys()].map(chatKey); }
     /** The conversations that are still in the list. */
@@ -78,7 +78,7 @@ export class Chats {
         const s = this.a.awake.get(chatKey(id));
         // (which session it is only counts once something was said there: there's nothing to go back to before. And one on another program is
         // about to end)
-        if (s?.talk && s.on === c.harness && (s.talk !== c.talk || c.from && !s.up.from) && this.said(id)) { const { from: _, ...rest } = c, { from } = s.up; return this.keep({ ...rest, talk: s.talk, ...(from ? { from } : {}) }); }
+        if (s?.talk && s.on === c.harness && (s.talk !== c.talk || c.from && !s.up.from) && this.said(id)) { const { from: _, ...rest } = c, { from } = s.up; return this.keep({ ...rest, talk: s.talk, config: s.config, ...(from ? { from } : {}) }); }
         const chat = this.shown(c), now = JSON.stringify(chat);
         if (this.told.get(id) === now) return;
         this.told.set(id, now);
@@ -86,7 +86,7 @@ export class Chats {
     }
     private keep(c: KeptChat): void { this.all.set(c.id, c); this.a.home.saveChat(c); this.changed(c.id); }
     /** Where it is, also when its program isn't there. */
-    up(id: string): Up { const { harness, talk, from } = this.get(id); return { on: harness, talk, cwd: this.a.home.scratch, ...(from ? { from } : {}), busy: false }; }
+    up(id: string): Up { const { harness, talk, config, from } = this.get(id); return { on: harness, talk, ...(config === undefined ? {} : { config }), cwd: this.a.home.scratch, ...(from ? { from } : {}), busy: false }; }
     private said(id: string): boolean { return this.a.log(chatKey(id)).lines.some((l) => l.from === "it"); }
     private add(id: string, line: Omit<Line, "at">): Line {
         const l = this.a.add(chatKey(id), { at: Date.now(), ...line });
@@ -135,7 +135,7 @@ export class Chats {
         this.a.fits(chatKey(id), patch);
     }
     /** What it goes on with, once it's on another program. */
-    private goesOn(c: KeptChat, was: Up): KeptChat { const { from: _, ...rest } = c, { talk, from } = goingOn(was, c.harness); return { ...rest, talk, ...(from ? { from } : {}) }; }
+    private goesOn(c: KeptChat, was: Up): KeptChat { const { from: _, config: __, ...rest } = c, { talk, config, from } = goingOn(was, c.harness); return { ...rest, talk, ...(talk && config !== undefined ? { config } : {}), ...(from ? { from } : {}) }; }
     private hasMoved(id: string): void { const c = this.get(id); if (c.talk || c.from) this.add(id, { from: "app", text: `Goes on with ${this.a.modelOf(c)}` }); }
     /** Its program says what it runs on: the user has chosen that in its terminal, or nobody could say so before. */
     private takes(id: string, s: Session, { model, effort, chosen }: Told): void {
@@ -204,9 +204,6 @@ export class Chats {
         this.a.tell({ type: "ahead", harness: x?.on.harness ?? "", live, ...(why ? { why } : {}) });
     }
     private saidAhead = "[null,null]";
-    /** Those programs have their settings somewhere else from now on. (A chat that's there goes on, and is told what was said when it starts
-     *  the next time) */
-    moved(programs: string[]): void { if (this.ahead && programs.includes(this.ahead.s.on)) this.ahead.s.renew(); }
 
     /** Starts it, if it isn't there, and gives it what hasn't been read yet: that isn't part of what was said before. tries: how many
      *  times it couldn't go on where it was. anew: it can't. Then it's told what was said, as it is on another program, and goes on from
@@ -238,17 +235,17 @@ export class Chats {
     stays(id: string, still: Stayed): Session | null {
         const where = chatKey(id);
         try {
-            const s = this.run({ id }, { ...this.get(id), harness: still.harness, talk: still.up.talk }, 0, still);
+            const s = this.run({ id }, { ...this.get(id), harness: still.harness, talk: still.up.talk, config: still.up.config }, 0, still);
             if (s.saying) this.saying.set(where, { ...s.saying });
             this.a.hands(where, s);
             return s;
         } catch (err) { this.a.add(where, { at: Date.now(), from: "app", text: err instanceof Error ? err.message : String(err) }); return null; } finally { this.changed(id); }
     }
-    private run(whose: Whose, { harness, model, effort, permissions, talk, from }: Runs & Pick<KeptChat, "talk" | "from">, tries = 0, still: Stayed | null = null): Session {
+    private run(whose: Whose, { harness, model, effort, permissions, talk, config, from }: Runs & Pick<KeptChat, "talk" | "config" | "from">, tries = 0, still: Stayed | null = null): Session {
         const { a } = this, { home } = a, run = still?.run ?? path.join(home.run, `chat.${whose.id || randomUUID().slice(0, 8)}`), where = (): string => chatKey(whose.id);
         fs.mkdirSync(home.scratch, { recursive: true });
         const s: Session = a.begin(where(), still, {
-            called: "This chat", folder: null, harness, permissions: permissions ?? a.settings.permissions,
+            called: "This chat", folder: null, harness, config: a.whereIs({ talk, config }), permissions: permissions ?? a.settings.permissions,
             start: { name: from ? this.get(whose.id).title : null, model, effort, chat: true, own: home.scratch, options: [], env: {}, ownMemory: false, run, resume: talk, from: from ?? null, instructions: chatting(path.join(a.extensions.dir, "GUIDE.md"), this.mayOffer(whose.id)) },
         }, {
             changed: () => { if (!whose.id) return this.aheadIs(); a.noteUp(); this.changed(whose.id); },

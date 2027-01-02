@@ -206,6 +206,17 @@ export interface Link {
     keeps?(): Joined | null;
 }
 
+/** What's in the folder that a program has for its settings, each by where it is in there. */
+export interface Inside {
+    /** Who's signed in. No assistant may read that. */
+    secret: string[];
+    /** What has it run something, or ask about less: that counts for all that run on it, so no assistant may write it. */
+    rules: string[];
+    /** What's in a new one from the start. */
+    begins?(): Record<string, string>;
+    /** Where the user's own is, from their home folder. */
+    usual?: string;
+}
 /** One task, and nothing else. lent: as in Start, with the key for it. */
 export interface Task { cwd: string; model: string; effort?: string | null; lent?: (Lent & { key: string }) | null; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }
 /** Something in its settings that turns its hooks off. managed: whoever looks after this computer has set that. */
@@ -227,8 +238,10 @@ export interface Harness {
     info: Omit<HarnessInfo, "version" | "used" | "signed" | "signing" | "getting" | "own">;
     /** The ways it can ask a model something that isn't on its own plan, the best first. None: it only runs on its own. */
     asks?: Speech[];
-    /** Its version, or null when it isn't there. own: the one that Agorable has for itself, which comes before any that's on this
-     *  computer. */
+    /** What's in the folder that `info.config` is about. */
+    inside?: Inside;
+    /** Its version, or null when it isn't there. own: what it's started with here, and the one that Agorable has for itself, if it has one:
+     *  that comes before any that's on this computer. */
     find(own?: Own | null): Promise<string | null>;
     launch(start: Start): Launch & { served?: Served };
     /** To join one again that has gone on by itself: with what was kept of it, and how it was started. What happened in the meantime

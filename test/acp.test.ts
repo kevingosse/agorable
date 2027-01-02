@@ -17,7 +17,7 @@ import { Terminals } from "../src/core/terminals.ts";
 import { TOOLS } from "../src/core/tools.ts";
 import type { Permissions } from "../src/shared/types.ts";
 import { crashing } from "./crashing.ts";
-import { agora, extension, folder, fromGuide, keeperWith, port, runs, until } from "./help.ts";
+import { agora, extension, folder, fromGuide, keeperWith, port, runs, settingsOf, until } from "./help.ts";
 import { adds, linesOf, RUNS, standIn, used, works } from "./others.ts";
 import { serves } from "./pretend-mcp.ts";
 
@@ -170,19 +170,15 @@ const started = (t: { all(): Entry[] }): Entry[] => t.all().filter((e) => e.star
 
 test("how it's started for each of the ways to ask, and what's set once it's there", async () => {
     await using t = await begin({ env: { NOVA_HOME: "D:\\usual" } });
-    const theirs = path.join(t.home, "theirs"), FREE = "https://example.com/modes#free";
-    fs.mkdirSync(theirs);
+    const its = settingsOf(t.home, "nova"), FREE = "https://example.com/modes#free";
     await until(() => t.a.harnesses[0]!.models.length > 1);
-    // (it's tried out again with that)
-    const tried = t.all().length;
-    t.a.set({ configs: { nova: theirs } });
-    await until(() => t.all().slice(tried).some((e) => e.tried && e.env.NOVA_HOME === theirs) && t.a.harnesses[0]!.usual);
+    assert.ok(t.all().every((e) => !e.tried || e.env.NOVA_HOME === its), "its settings are in Agorable's folder, like those of all others");
     for (const [permissions, args, level, set] of [["ask", ["--fast"], "mine", [["how", "careful"]]], ["edits", ["--fast"], "mine", [["how", "quick"]]], ["auto", ["--judge", "--fast"], "auto", [["how", FREE], ["loud", true]]], ["never", ["--fast"], "mine", [["how", FREE]]]] as const) {
         const before = t.all().length, id = t.hatch({ name: permissions, permissions, model: "nova-2-mini", options: "--fast", env: { MY_LEVEL: "mine" } });
         t.a.write(id, "!say Hello.");
         await says(t, id, "Hello.");
         const now = t.all().slice(before), [s] = now.filter((e) => e.started);
-        assert.deepEqual([s!.asked, s!.options, s!.env.MY_LEVEL, s!.env.NOVA_HOME, s!.env.ELECTRON_RUN_AS_NODE], ["session/new", args, level, theirs, undefined], permissions);
+        assert.deepEqual([s!.asked, s!.options, s!.env.MY_LEVEL, s!.env.NOVA_HOME, s!.env.ELECTRON_RUN_AS_NODE], ["session/new", args, level, its, undefined], permissions);
         assert.deepEqual(now.filter((e) => e.set).map((e) => [e.set, e.to]), [["model", "nova-2-mini"], ...set], permissions);
         const [server] = s!.params.mcpServers;
         assert.deepEqual([s!.params.cwd, server.type, server.name, s!.params.systemPrompt], [t.a.home.folderOf(id), "http", "agorable", undefined]);

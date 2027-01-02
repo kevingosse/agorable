@@ -4,13 +4,16 @@
 
 // A stand-in for Antigravity CLI (see pretending.mjs). As with the real one: no hook tells that it's there, that it was stopped,
 // nor what it wrote; its tools aren't there in a turn that began before its servers were connected, which opening its page
-// about them does; and it stops there when it isn't allowed to do something.
+// about them does; and it stops there when it isn't allowed to do something. Where it has its settings is an option in front of all others
+// (an old one, PRETEND_OLD, doesn't know that).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { args, besides, call, input, isSigned, journal, option, options, pretend, signedIn, signsIn, wait } from "./pretending.mjs";
 
+const geminiDir = args[0]?.startsWith("--gemini_dir=") ? args.shift().slice("--gemini_dir=".length) : null;
+if (geminiDir !== null && process.env.PRETEND_OLD) { console.log("flags provided but not defined: -gemini_dir"); process.exit(2); }
 if (args.includes("--version")) { console.log(process.env.PRETEND_IS ?? "1.6.5"); process.exit(0); }
 if (args[0] === "models") { console.log("Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-4-hydrogen-low\tGemini Hydrogen (Low)"); process.exit(0); }
 if (args[0] === "login" && args.includes("--status")) { console.log(isSigned() ? "Signed in as somebody (Google OAuth)." : "Not signed in."); process.exit(isSigned() ? 0 : 1); }
@@ -18,7 +21,7 @@ if (args[0] === "login") await signsIn("Google");
 const settings = JSON.parse(option("--settings").startsWith("{") ? option("--settings") : fs.readFileSync(option("--settings"), "utf8"));
 if (args.includes("--input-format")) {
     const text = JSON.parse((await input()).split("\n")[0]).message.content;
-    journal({ task: text, args, cwd: process.cwd(), settings });
+    journal({ task: text, args, cwd: process.cwd(), settings, geminiDir });
     console.log(JSON.stringify({ event: "init", init: { cwd: process.cwd() } }));
     console.log(JSON.stringify({ event: "result", result: text.startsWith("!broken") ? { status: "ERROR", response: "", error: "It broke" } : { status: "SUCCESS", response: `Done: ${text.split("\n").at(-1)}\n` } }));
     process.exit(0);

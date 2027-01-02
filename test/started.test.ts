@@ -12,7 +12,7 @@ import { piped } from "../src/core/running.ts";
 import { Terminals } from "../src/core/terminals.ts";
 import { split } from "../src/shared/mcp.ts";
 import { chatKey } from "../src/shared/types.ts";
-import { agora, folder, port, remove, until } from "./help.ts";
+import { agora, folder, port, remove, settingsOf, until } from "./help.ts";
 
 suite("started", { concurrency: 4 }, () => {
 
@@ -79,70 +79,75 @@ test("it gets its options and its environment, and what's empty is there and emp
 /** Which config folder each start was with, and whether it went on with something. */
 const configs = (t: Awaited<ReturnType<typeof agora>>, who: string): unknown[] => t.entries(who).flatMap((e) => (e.args ? [[e.config, e.args.includes("--resume")]] : []));
 
-test("a program can have its settings and its sign-in in another folder, and that counts for all that runs on it", async () => {
+test("each program has its settings and its sign-in in a folder of Agorable's, for all that runs on it", async () => {
     await using t = await agora();
-    const work = path.join(t.home, "work"), other = path.join(t.home, "other"), boo = t.a.hatch({ name: "Boo" }), obol = t.a.hatch({ name: "Obol", env: { CLAUDE_CONFIG_DIR: other } }), chat = chatKey(t.a.begins("One"));
-    t.a.write(boo, "!say Here.");
-    await Promise.all([boo, chat].map(t.idle));
-    t.a.set({ configs: { claude: work } });
-    t.a.write(obol, "!say Here.");
-    await t.idle(obol);
-    assert.deepEqual(configs(t, "Obol"), [[other, false]], "one can still have another one in its environment");
-    const next = chatKey(t.a.begins("Two"));
-    await until(() => /The config folder .*work is gone/.test(t.lines(next).at(-1)?.text ?? ""));
-    await assert.rejects(t.a.think("Hello", { harness: "claude", model: "default", cwd: t.home }), /is gone/);
-    fs.mkdirSync(work);
+    const its = settingsOf(t.home), other = path.join(t.home, "other"), boo = t.a.hatch({ name: "Boo" }), obol = t.a.hatch({ name: "Obol", env: { CLAUDE_CONFIG_DIR: other } }), chat = chatKey(t.a.begins("One"));
+    for (const id of [boo, obol]) t.a.write(id, "!say Here.");
+    await Promise.all([boo, obol, chat].map(t.idle));
     await t.a.think("Hello", { harness: "claude", model: "default", cwd: t.home });
-    assert.equal(t.entries("task").at(-1)!.config, work);
-    t.a.write(next, "Three");
-    await until(() => t.lines(next).some((l) => l.from === "it"));
-    assert.deepEqual(configs(t, "chat"), [[null, false], [work, false]]);
-    // whoever's awake goes on where that conversation is, and is in the new one from the next time it wakes up
-    t.a.change(boo, { model: "haiku" });
-    await until(() => configs(t, "Boo").length === 2);
-    await t.idle(boo);
-    t.a.stop(boo);
-    await until(() => t.a.live(boo).status === "asleep");
-    t.a.wake(boo);
-    await t.idle(boo);
-    assert.deepEqual(configs(t, "Boo"), [[null, false], [null, true], [work, false]]);
+    assert.deepEqual([configs(t, "Boo"), configs(t, "chat"), t.entries("task").at(-1)!.config], [[[its, false]], [[its, false]], its]);
+    assert.deepEqual(configs(t, "Obol"), [[other, false]], "one can still have another one in its environment");
 });
 
-test("a restart goes on in the config folder where the conversation is, as long as that's there", async () => {
-    const t = await agora(), [one, two] = ["one", "two"].map((d) => path.join(t.home, d)) as [string, string], boo = t.a.hatch({ name: "Boo" });
-    for (const d of [one, two]) fs.mkdirSync(d);
-    t.a.set({ configs: { claude: one } });
+/** Changes what's kept in one of those files. */
+const edit = (home: string, file: string, does: (is: Record<string, any>) => object): void => { const f = path.join(home, file); fs.writeFileSync(f, JSON.stringify(does(JSON.parse(fs.readFileSync(f, "utf8")) as Record<string, any>))); };
+/** As 0.13 has left it: Claude Code had its settings in that folder, or where it always has them, and was set up for that model there. */
+function as13(home: string, config: string | null, usual: { model: string; effort: string | null }): void {
+    edit(home, "agorable.json", ({ looksIn: _, ...is }) => ({ ...is, configs: config ? { claude: config } : {} }));
+    edit(home, "models.json", (all) => ({ ...all, claude: { ...all.claude, usual } }));
+    edit(home, "awake.json", (all) => Object.fromEntries(Object.entries(all).map(([id, up]) => [id, { ...up, config }])));
+    for (const id of fs.readdirSync(path.join(home, "chats"))) edit(home, `chats/${id}/chat.json`, ({ config: _, ...is }) => is);
+}
+
+const answers = (t: Awaited<ReturnType<typeof agora>>, chat: string): number => t.lines(chat).filter((l) => l.from === "it").length;
+test("whoever was there before programs had those goes on where they were, on the model that they had", async () => {
+    const t = await agora(), its = settingsOf(t.home), [work, gone, pots] = ["work", "gone", "pots"].map((d) => path.join(t.home, d)) as [string, string, string], chats = ["One", "Two"].map((text) => t.a.begins(text)), [one, two] = chats.map(chatKey) as [string, string];
+    for (const d of [work, path.join(pots, ".claude")]) fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(pots, ".claude", "settings.json"), '{ "model": "haiku" }');
+    const [boo, moss, pip, obol] = [{ name: "Boo" }, { name: "Moss", model: "haiku" }, { name: "Pip", folder: pots }, { name: "Obol", env: { CLAUDE_CONFIG_DIR: work } }].map((a) => t.a.hatch(a)) as [string, string, string, string];
     t.a.write(boo, "!say Here.");
-    await t.idle(boo);
-    t.a.set({ configs: { claude: two } });
-    const u = await t.again();
+    await Promise.all([boo, one, two].map(t.idle));
+    await until(() => t.a.harnesses[0]!.usual);
+    await t.a.close();
+    as13(t.home, work, { model: "claude-sonnet-7", effort: "medium" });
+    await using u = await agora({ home: t.home });
+    const on = (x: typeof u, ...ids: string[]): unknown[] => ids.map((id) => { const { model, effort } = x.a.get(id); return [model, effort]; });
     await u.idle(boo);
-    assert.deepEqual(configs(u, "Boo"), [[one, false], [one, true]]);
+    u.a.write(one, "More");
+    await until(() => answers(u, one) === 2);
+    assert.deepEqual([configs(u, "Boo").slice(1), configs(u, "chat").slice(2)], [[[work, true]], [[work, true]]]);
+    assert.deepEqual(on(u, boo, moss, pip, obol), [["claude-sonnet-7", "medium"], ["haiku", null], ["default", null], ["default", null]], "what their own card or folder says goes on counting");
+    assert.deepEqual([u.a.settings.looksIn, u.a.settings.chatsModel, u.a.settings.chatsEffort], [{ claude: [work] }, "claude-sonnet-7", "medium"]);
+    // whatever is new, and whoever begins again, has Agorable's own
+    const next = chatKey(u.a.begins("Three"));
+    u.a.stop(boo);
+    await until(() => u.a.live(boo).status === "asleep");
+    u.a.write(boo, "!say Here again.");
+    await Promise.all([next, boo].map(u.idle));
+    assert.deepEqual([configs(u, "Boo").at(-1), configs(u, "chat").at(-1)], [[its, false], [its, false]]);
+    // and that's only done once. (Where nothing's left of that folder, it's looked for in Agorable's own)
+    u.a.change(boo, { model: "default", effort: null });
     await u.a.close();
-    fs.rmSync(one, { recursive: true });
+    edit(t.home, `chats/${chats[1]}/chat.json`, (is) => ({ ...is, config: gone }));
     await using v = await agora({ home: t.home });
-    await v.idle(boo);
-    assert.deepEqual(configs(v, "Boo").slice(2), [[two, true]]);
+    v.a.write(two, "And more");
+    await until(() => answers(v, two) === 2);
+    assert.deepEqual([on(v, boo), configs(v, "chat").at(-1)], [[["default", null]], [its, true]]);
 });
 
-test("what was on each card until 0.3 is for all now, and somebody who had another one keeps it", async () => {
-    const t = await agora(), [work, other] = ["work", "other"].map((d) => path.join(t.home, d)) as [string, string], all = ["Boo", "Pip", "Moss", "Obol"].map((name) => t.a.hatch({ name })), [boo, , moss, obol] = all as [string, string, string, string];
+test("the folders that were on each card until 0.3 are where the user has more of it", async () => {
+    const t = await agora(), [work, other] = ["work", "other"].map((d) => path.join(t.home, d)) as [string, string], all = ["Boo", "Pip", "Moss", "Obol"].map((name) => t.a.hatch({ name }));
     for (const d of [work, other]) fs.mkdirSync(d);
     await t.a.close();
-    const file = path.join(t.home, "allowed.json"), was = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, object>, had = [other, work, work, null];
-    // (the first one of them isn't what most had)
-    fs.writeFileSync(file, JSON.stringify(Object.fromEntries([moss, boo, all[1]!, obol].map((id, i) => [id, { ...was[id], config: had[i] }]))));
-    const u = await agora({ home: t.home }), is = (x: typeof u): unknown[] => [x.a.settings.configs, ...all.map((id) => x.a.get(id).env)], now = [{ claude: work }, {}, {}, { CLAUDE_CONFIG_DIR: other }, {}];
-    assert.deepEqual(is(u), now);
-    assert.doesNotMatch(fs.readFileSync(file, "utf8"), /"config": "/);
-    for (const id of [boo, moss, obol]) u.a.write(id, "!say Here.");
-    await Promise.all([boo, moss, obol].map(u.idle));
-    assert.deepEqual(["Boo", "Moss", "Obol"].map((who) => configs(u, who)), [[[work, false]], [[other, false]], [[work, false]]]);
-    // and that's only done once
-    u.a.set({ configs: {} });
-    await u.a.close();
-    await using v = await agora({ home: t.home });
-    assert.deepEqual(is(v), [{}, ...now.slice(1)]);
+    const had = [other, work, work, null];
+    edit(t.home, "allowed.json", (was) => Object.fromEntries(all.map((id, i) => [id, { ...was[id], config: had[i] }])));
+    edit(t.home, "agorable.json", ({ looksIn: _, ...is }) => is);
+    await using u = await agora({ home: t.home });
+    assert.deepEqual([Object.keys(u.a.settings.looksIn), u.a.settings.looksIn.claude!.toSorted(), all.map((id) => u.a.get(id).env)], [["claude"], [other, work], [{}, {}, {}, {}]]);
+    assert.doesNotMatch(fs.readFileSync(path.join(t.home, "allowed.json"), "utf8"), /"config": "/);
+    u.a.write(all[0]!, "!say Here.");
+    await u.idle(all[0]!);
+    assert.deepEqual(configs(u, "Boo"), [[settingsOf(t.home), false]]);
 });
 
 test("asked for while it's just being turned down for that, signing in isn't forgotten", async () => {

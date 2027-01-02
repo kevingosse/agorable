@@ -30,7 +30,7 @@ export const inWindows = (...name: string[]): string => path.join(process.env.Sy
 export function locate(name: string, said: string, more: string[] = [], own: Own | null = null): string | null {
     const told = process.env[said];
     if (told && fs.existsSync(told)) return told;
-    if (told || own) return own?.file ?? null;
+    if (told || own?.file) return own?.file ?? null;
     const names = WINDOWS ? [`${name}.exe`, `${name}.cmd`, `${name}.bat`] : [name], home = os.homedir();
     const dirs = [...(process.env.PATH ?? "").split(path.delimiter), path.join(home, ".local", "bin"), ...more, ...(WINDOWS ? [path.join(process.env.APPDATA ?? home, "npm"), path.join(process.env.LOCALAPPDATA ?? home, "Microsoft", "WinGet", "Links")] : ["/opt/homebrew/bin", "/usr/local/bin"])];
     return dirs.filter(Boolean).flatMap((d) => names.map((n) => path.join(d, n))).find((f) => fs.existsSync(f)) ?? null;
@@ -80,8 +80,8 @@ export function printed(file: string, args: string[], { env = {}, ms = 15_000 }:
 }
 /** Whether that version is one that already has what came with the other one. */
 export const since = (is: string | null, from: string): boolean => { const a = (is ?? "").split(".").map(Number), b = from.split(".").map(Number), i = b.findIndex((n, i) => (a[i] || 0) !== n); return i < 0 || (a[i] || 0) > b[i]!; };
-/** A program that Agorable has for itself (see installed.ts), and what it's started with. */
-export interface Own { file: string; env: Record<string, string> }
+/** What a program is started with here, and where it is when Agorable has it for itself (see installed.ts). */
+export interface Own { file: string | null; env: Record<string, string> }
 /** Its version, empty when it doesn't say, or null when it doesn't even start. */
 export async function versionOf(file: string, env: Record<string, string> = {}): Promise<string | null> {
     const { ok, out } = await printed(file, ["--version"], { env });

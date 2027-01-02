@@ -18,8 +18,6 @@ interface Options {
     home: Home;
     /** What that program is started with. */
     env(h: Harness["info"]): Record<string, string>;
-    /** Whether the folder with its settings isn't there: it would make itself a new one. */
-    lost(h: Harness["info"]): boolean;
     /** That program, when it's on this computer. */
     runner(id: string): Harness | undefined;
     /** Something else is known about it now. */
@@ -39,7 +37,7 @@ export class Models {
     private heard = new Map<string, number>();
     private stamps = new Map<string, string>();
     /** For those who have other settings. Null: it's being asked, or it doesn't say. */
-    private theirs = new Map<string, { id: string; own: boolean; at: Place; files: string[]; stamp: string; has: Has | null }>();
+    private theirs = new Map<string, { id: string; at: Place; files: string[]; stamp: string; has: Has | null }>();
     private one: Promise<void> = Promise.resolve();
     private over = false;
 
@@ -62,7 +60,6 @@ export class Models {
         if (!h?.has) return;
         const at = this.usually(h);
         this.stamps.set(id, stamp(h.settles?.(at) ?? []));
-        if (this.o.lost(h.info)) return;
         fs.mkdirSync(this.o.home.scratch, { recursive: true });
         const is = await h.has(at).catch(() => null);
         // (when it's asked several times at once, whoever began later knows better)
@@ -72,13 +69,6 @@ export class Models {
         this.signed.set(id, signed);
         const told = (is.models.length > 0 || !!is.usual) && this.knows(id, is);
         if (!told && signed !== was) this.o.news(id);
-    }
-    /** Its settings are somewhere else from now on, but for whoever has their own. */
-    moved(id: string): void {
-        for (const [key, x] of this.theirs) if (x.id === id && !x.own) this.theirs.delete(key);
-        this.signed.delete(id);
-        if (this.all[id]?.usual) this.knows(id, { ...this.all[id], usual: null });
-        void this.ask(id);
     }
     /** Whether that's news. */
     private knows(id: string, { models, usual }: Has): boolean {
@@ -108,7 +98,7 @@ export class Models {
         if (!said && files.every((f) => known.includes(f) || !own && !fs.existsSync(f))) return usual;
         const key = JSON.stringify([who.harness, who.cwd, said || own ? who.env : null]), before = this.theirs.get(key);
         if (before) return before.has ?? usual;
-        const x = { id: who.harness, own, at, files, stamp: "", has: null };
+        const x = { id: who.harness, at, files, stamp: "", has: null };
         this.theirs.set(key, x);
         this.asks(x);
         return usual;

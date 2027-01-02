@@ -26,6 +26,7 @@ import type { Runner, RunsOn, Wire } from "./acp.ts";
 import type { Agora } from "./agora.ts";
 import { guide } from "./drawing.ts";
 import { readJson, writeJson } from "./files.ts";
+import { configOf, insideOf } from "./listed.ts";
 import { mascot, place } from "./mascots.ts";
 import type { Programs } from "./programs.ts";
 import { byLine, endAll, locate, piped, reason, whenOver } from "./running.ts";
@@ -249,9 +250,9 @@ export class Extensions {
             x.looks = { mascots: bodies, places: places.map((f) => place(dir, f)) };
             if (x.is.runsOn) {
                 if (this.a.isOwn(id)) throw new Error(`extension.json: Agorable knows "${id}" by itself already. For another one to run on, its folder needs another name.`);
-                const { config } = x.is.runsOn;
+                const config = x.is.runsOn.config ??= configOf(id);
                 x.brings = brought({
-                    id, name: x.name, dir, is: x.is.runsOn, keeps: path.join(this.dataOf(id), "runs-on.json"), scratch: this.a.home.scratch, plain: path.join(this.bin, "node.cjs"), env: () => this.a.startedWith({ id, config }), running: this.running, log: (l) => this.log(id, l),
+                    id, name: x.name, dir, is: x.is.runsOn, ...(config && config === configOf(id) ? { inside: insideOf(id)! } : {}), keeps: path.join(this.dataOf(id), "runs-on.json"), scratch: this.a.home.scratch, plain: path.join(this.bin, "node.cjs"), env: () => this.a.startedWith({ id, config }), running: this.running, log: (l) => this.log(id, l),
                     news: () => { if (this.closing || this.all.get(id) !== x) return; void this.a.look(this.harnesses.filter((h) => h === x.brings)); this.changed(); },
                     fails: (why) => { if (this.closing || this.all.get(id) !== x) return; x.wrong = why; this.log(id, why); this.changed(); },
                 });
@@ -381,7 +382,7 @@ export class Extensions {
             writeJson(file, { ...x, runsOn: { ...x.runsOn, ...runs, env: { ...x.runsOn.env, ...env }, ...(Object.keys(levels).length ? { levels } : {}) } });
             this.keep(id, { agreed: wants(manifest(to)) });
             this.load(id);
-            const at = { cwd: this.a.home.scratch, env: this.a.startedWith({ id, config: runs.config }) };
+            const at = { cwd: this.a.home.scratch, env: this.a.startedWith({ id, config: runs.config ?? null }) };
             // (it's loaded again when somebody changes it meanwhile, and then that one is asked)
             for (let now = this.all.get(id), asked: typeof now; now !== asked || now?.wrong; now = this.all.get(id)) {
                 signal.throwIfAborted();

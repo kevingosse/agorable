@@ -51,7 +51,7 @@ test("one is looked for, seen and added, a chat runs on it, and it's removed aga
         await sheet.locator('.main:has-text("Add"):enabled').click();
         // It's there with the others now.
         const its_ = sheet.locator('.prov[data-id="stella"]');
-        await its_.locator("small:text-is('7.1.0')").waitFor();
+        await its_.locator("small:text-is('7.1.0, with your own settings')").waitFor();
         await leave(page);
         await t.has((s) => s.harnesses.some((h: { id: string; models: unknown[] }) => h.id === "stella" && h.models.length > 1));
         await pick(page, "Nova 2", "Stella");
@@ -135,7 +135,7 @@ test("one that has stopped working can have another version", async () => {
         await row.locator('text="Stopped working"').waitFor();
         await row.locator('button:text-is("Update")').click();
         await sheet.locator('.main:text-is("Update")').click();
-        await row.locator("small:text-is('7.1.0')").waitFor();
+        await row.locator("small:text-is('7.1.0, with your own settings')").waitFor();
         assert.equal(await row.locator('button:text-is("Update")').count(), 0);
         await t.has((s) => s.harnesses.some((h: { id: string; models: unknown[] }) => h.id === "stella" && h.models.length > 1));
         assert.deepEqual(t.errors, []);

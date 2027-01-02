@@ -18,6 +18,7 @@ import * as path from "node:path";
 import type { Listed, Permissions, Started } from "../shared/types.ts";
 import { asked, download, drop, packedIn, SAFE, unpack, within } from "./downloads.ts";
 import { readJson, writeJson } from "./files.ts";
+import type { Inside } from "./harness.ts";
 import type { Found } from "./installed.ts";
 import { locate, short, str, WINDOWS } from "./running.ts";
 
@@ -28,18 +29,19 @@ const AT = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json
 /** How long the list is good for, and how long it's waited for. */
 const FRESH = 60 * 60_000, SOON = 12_000;
 
-/** What the list doesn't say: how each of them is made to ask as much as the user wants. Only what its makers have written down, or
- *  what's in its code. One that isn't here asks the way it's set up there. own: what it's called
- *  on a computer that has it, when that isn't in the list. */
-interface Known { own?: string; plan?: string; reads?: string[]; config?: string; env?: Record<string, string>; levels: Partial<Record<Permissions, { set?: Record<string, string>; env?: Record<string, string> }>> }
+/** What the list doesn't say: how each of them is made to ask as much as the user wants, and where it has its settings. Only what its makers
+ *  have written down, or what's in its code. One that isn't here asks the way it's set up there, with the user's own settings. own: what
+ *  it's called on a computer that has it, when that isn't in the list. */
+interface Known { own?: string; plan?: string; reads?: string[]; config?: string; inside?: Inside; env?: Record<string, string>; levels: Partial<Record<Permissions, { set?: Record<string, string>; env?: Record<string, string> }>> }
 const mode = (is: string): { set: Record<string, string> } => ({ set: { mode: is } });
 const KNOWN: Record<string, Known> = {
     // (it has a judge too, that not everybody has yet: whoever doesn't couldn't start it at "Auto")
-    "mistral-vibe": { own: "vibe-acp", plan: "Your Mistral plan", reads: ["AGENTS.md"], config: "VIBE_HOME", levels: { ask: mode("ask"), edits: mode("accept-edits"), never: mode("auto-approve") } },
-    gemini: { own: "gemini", plan: "Your Gemini key or plan", reads: ["GEMINI.md"], levels: { ask: mode("default"), edits: mode("autoEdit"), never: mode("yolo") } },
-    "qwen-code": { own: "qwen", plan: "What you've set up in Qwen Code", reads: ["QWEN.md", "AGENTS.md"], levels: { ask: mode("default"), edits: mode("auto-edit"), auto: mode("auto"), never: mode("yolo") } },
+    "mistral-vibe": { own: "vibe-acp", plan: "Your Mistral plan", reads: ["AGENTS.md"], config: "VIBE_HOME", inside: { secret: [".env"], rules: ["config.toml"] }, levels: { ask: mode("ask"), edits: mode("accept-edits"), never: mode("auto-approve") } },
+    gemini: { own: "gemini", plan: "Your Gemini key or plan", reads: ["GEMINI.md"], config: "GEMINI_CLI_HOME", inside: { secret: [".gemini/oauth_creds.json", ".gemini/gemini-credentials.json", ".gemini/.env"], rules: [".gemini/settings.json", ".gemini/policies"] }, levels: { ask: mode("default"), edits: mode("autoEdit"), never: mode("yolo") } },
+    "qwen-code": { own: "qwen", plan: "What you've set up in Qwen Code", reads: ["QWEN.md", "AGENTS.md"], config: "QWEN_HOME", inside: { secret: ["oauth_creds.json", ".env", "settings.json"], rules: ["settings.json"] }, levels: { ask: mode("default"), edits: mode("auto-edit"), auto: mode("auto"), never: mode("yolo") } },
     // (its "auto" asks about less than its "yolo", and nothing in it judges what's risky)
-    "kimi-code": { own: "kimi", plan: "Your Kimi plan", reads: ["AGENTS.md"], levels: { ask: mode("default"), never: mode("auto") } },
+    "kimi-code": { own: "kimi", plan: "Your Kimi plan", reads: ["AGENTS.md"], config: "KIMI_CODE_HOME", inside: { secret: ["credentials", "config.toml"], rules: ["config.toml", "mcp.json"] }, levels: { ask: mode("default"), never: mode("auto") } },
+    // (it could have a folder of its own too, but what runs its models is only set up in a terminal of the user's)
     goose: { own: "goose", plan: "What you've set up in Goose", levels: { ask: { env: { GOOSE_MODE: "approve" } }, auto: { env: { GOOSE_MODE: "smart_approve" } }, never: { env: { GOOSE_MODE: "auto" } } } },
 };
 /** Those that Agorable has a way of its own for, and what they're called here. Of these, it only takes their pictures. */
@@ -86,6 +88,9 @@ export function wayTo({ id, distribution }: Pick<Entry, "id" | "distribution">, 
     if (SAFE.test(at) && /^[0-9a-f]{64}$/.test(sha256) && cmd && !cmd.split("/").includes("..") && !path.posix.isAbsolute(cmd) && !cmd.includes(":")) return { how: "download", from: new URL(at).host, command: [`./${placeOf(sha256)}/${cmd}`, ...args], env, file: { at, sha256, cmd } };
     return { how: "site", from: "", command: own ? [own, ...args] : [], env };
 }
+/** Where that one is told to have its settings, and what's in there. (Also for one that was added before that was known) */
+export const configOf = (id: string): string | null => KNOWN[id]?.config ?? null;
+export const insideOf = (id: string): Inside | undefined => KNOWN[id]?.inside;
 export const levelsOf = (id: string): Started["levels"] => Object.fromEntries(Object.entries(KNOWN[id]?.levels ?? {}).map(([p, l]) => [p, { args: [], env: l.env ?? {}, set: l.set ?? {} }]));
 
 /** What it takes of the rest: which extensions there are, and to have one more. */

@@ -117,6 +117,20 @@ test("how it's started: nothing is written where it works, nor in the user's set
     });
 });
 
+test("where it has its settings is an option in front of all others, and an old one that doesn't know that has the user's", async () => {
+    const dir = folder(), env = { AGORABLE_GEMINI_DIR: dir }, journal = path.join(folder(), "journal"), at = { cwd: folder(), env: { ...env, PRETEND_JOURNAL: journal } };
+    assert.deepEqual([await agy.find({ file: null, env: { ...env, PRETEND_OLD: "1" } }), agy.info.config], ["1.6.5", null]);
+    assert.deepEqual([await agy.find({ file: null, env }), agy.info.config], ["1.6.5", "AGORABLE_GEMINI_DIR"]);
+    // (and what's asked about in there counts, not what's in the user's own)
+    fs.mkdirSync(path.join(dir, "antigravity-cli"));
+    fs.writeFileSync(path.join(dir, "antigravity-cli", "settings.json"), JSON.stringify({ permissions: { ask: ["command(bake)"] } }));
+    const run = folder(), { args } = agy.launch({ name: "Boo", model: "default", effort: null, chat: false, own: run, cwd: run, permissions: "never", options: [], env, reads: [], ownMemory: false, guarded: [], hidden: [], run, trusted: true, keeps: dir, bin: "bin", resume: null, instructions: "", url: "http://127.0.0.1:1", key: "k", tools: () => [], servers: [], there: () => [] });
+    assert.deepEqual([args[0], (JSON.parse(fs.readFileSync(path.join(run, "settings.json"), "utf8")) as { permissions: { ask: string[] } }).permissions.ask[0]], [`--gemini_dir=${dir}`, "command(bake)"]);
+    const { models, signed } = (await agy.has!(at))!, { all: [way] } = await agy.ways!(at) as { all: { run: { args: string[] } }[] };
+    assert.deepEqual([models.length > 0, signed, way!.run.args], [true, true, [`--gemini_dir=${dir}`, "login"]]);
+    assert.match(agy.refuses(["--gemini_dir=x"])!, /Agorable uses --gemini_dir itself/);
+});
+
 test("taken for stopped too early: what it does after that is still seen", async () => {
     await using t = await begin(agy);
     // (its screen is at rest right after a key that only closed something, and nothing has told yet that it goes on)

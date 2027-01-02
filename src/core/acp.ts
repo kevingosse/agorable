@@ -449,6 +449,7 @@ export interface Its {
     name: string;
     dir: string;
     is: RunsOn;
+    inside?: Harness["inside"];
     /** Where what was learned about that program is kept, and where it's tried out. */
     keeps: string;
     scratch: string;
@@ -650,6 +651,7 @@ export function brought(its: Its): Runner {
     };
     return {
         info: { id, name, program: name, plan: is.plan || "What you've set up there", site: is.site, config: is.config, models: [], usual: null, of: id, ...(is.levels.auto ? {} : { judges: false as const }) },
+        ...(its.inside ? { inside: its.inside } : {}),
         // (it's looked for, and not started: that would be each time that Agorable is)
         async find() {
             const was = isThere;
