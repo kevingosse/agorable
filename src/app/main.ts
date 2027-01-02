@@ -423,7 +423,7 @@ function listen(a: Agora): void {
             .then((r) => answer({ value: way.tells ? r : undefined })).catch((err: unknown) => answer({ error: err instanceof Error ? err.message : String(err) }));
     });
     ipcMain.handle("watch", (e, id: string, on: boolean) => { mine(e); a.watch(id, on ? (data, whole) => win?.webContents.send("terminal", id, data, whole) : null); });
-    ipcMain.handle("pick-folder", async (e) => { mine(e); const r = await dialog.showOpenDialog(win!, { title: "What it works on", properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0] ?? null; });
+    ipcMain.handle("pick-folder", async (e, settings?: boolean) => { mine(e); const r = await dialog.showOpenDialog(win!, settings ? { title: "The folder with its settings", properties: ["openDirectory", "showHiddenFiles"] } : { title: "What it works on", properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0] ?? null; });
     ipcMain.handle("pick-files", async (e) => { mine(e); const r = await desktop!.waits(() => dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { title: "To send", properties: ["openFile", "multiSelections"] })); return r.canceled ? [] : r.filePaths; });
     ipcMain.handle("open-path", (e, file: string) => { mine(e); try { openPath(file); } catch (err) { e.sender.send("problem", err instanceof Error ? err.message : String(err)); } });
     ipcMain.on("desk", (e, what: string, data?: Record<string, unknown>) => { mine(e); if (clocks?.has(e.sender)) clocks.said(e.sender, what, data); else desktop?.said(e.sender, what, data ?? undefined); });

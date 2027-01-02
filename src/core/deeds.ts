@@ -22,7 +22,7 @@ import type { Runs } from "../shared/runs.ts";
 import { OWLS } from "../shared/owl.ts";
 import { DAYS, isTime, nextDue, which } from "../shared/times.ts";
 import { chapterKey, roomKey } from "../shared/types.ts";
-import type { Assistant, Chapter, Chat, McpServer, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
+import type { Assistant, Chapter, Chat, McpFound, McpServer, Model, RoomInfo, Settings, Time } from "../shared/types.ts";
 import type { Agora } from "./agora.ts";
 import { slug } from "./files.ts";
 import { obj, unhidden } from "./running.ts";
@@ -168,6 +168,7 @@ const CARD: Record<Exclude<keyof Assistant, "id" | "times">, Field<Assistant>> =
         about: "which servers with tools (MCP) it has, of those in the user's library: a list of all that it should have. Those of its folder come by themselves. To add one to the library, there's servers in the settings", much: true,
         choices: ({ a }) => library(a), as: (v, { a }) => { const said = all(v).map((x) => one(library(a), x)); return Object.keys(library(a)).filter((id) => said.includes(id)); }, show: (v: string[], a) => list(v.map((id) => library(a)[id] ?? id)),
     },
+    connectors: { about: "whether it also has the connectors that the user has on claude.ai (Slack, Gmail and the like). They come with the account, so only on Claude Code", much: true, as: yes, show: truth("yes", "no") },
 };
 
 /** As a chat, as a place, and with what extensions have for them: a way of their own to show a room, or else their page. */
@@ -234,7 +235,7 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
     tell: { about: "what the user is told about when the window isn't in front", choices: () => ({ mine: "What's said to them in a conversation or a chat, and questions", all: "That, and what's said in rooms", nothing: "Nothing" }), as: (v) => one(["mine", "all", "nothing"], v), show: (v: Settings["tell"]) => ({ mine: "conversations", all: "rooms too", nothing: "none" })[v] },
     permissions: { about: "how much the assistants ask before they do something, when their card doesn't say", much: true, choices: () => HOW_MUCH, as: (v) => one(HOW_MUCH, v), show: (v: keyof typeof LEVEL) => LEVEL[v] },
     looksIn: {
-        about: 'more folders where the user has a program set up for themselves, as full paths: {"claude": ["D:/work/claude"]}. Those you give are changed, and null is none. Nobody here runs with what\'s in there: each program has its settings in a folder of Agorable\'s. But there may be servers in there that the user wants here too', much: true,
+        about: 'more folders where the user has a program set up for themselves, as full paths: {"claude": ["D:/work/claude"]}. Those you give are changed, and null is none. Nobody here runs with what\'s in there: each program has its settings in a folder of Agorable\'s. But what they have in there can be brought over, with bring', much: true,
         as: (v, { a, is }) => {
             if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error('it\'s programs, and folders for each: {"claude": ["D:/work/claude"]}');
             const can = Object.fromEntries(a.harnesses.filter((h) => a.isOwn(h.id)).map((h) => [h.id, h.program])), all_ = { ...is.looksIn };
@@ -242,6 +243,11 @@ const SETTINGS: Record<keyof Settings, Field<Settings>> = {
             return all_;
         },
         show: (v: Settings["looksIn"], a) => Object.entries(v).map(([id, dirs]) => `${a.nameOf(id) ?? id}: ${list(dirs)}`).join("; ") || "none",
+    },
+    declined: {
+        about: "which of the servers that the user has in their programs they don't want here, by name: they aren't offered those any more", free: true,
+        as: (v, { a, is }) => { const found = a.serversFound(); return all(v).map((x) => { const it = found.find((f) => f.id === x || f.name.toLowerCase() === x.toLowerCase())?.id ?? is.declined.find((id) => id === x); if (!it) throw new Error(`there's no ${x} in their programs`); return it; }); },
+        show: (v: string[], a) => { const found = a.serversFound(); return list(v.flatMap((id) => found.find((f) => f.id === id)?.name ?? [])) || "none"; },
     },
     providers: {
         about: "what there is to run on, of what Agorable knows by itself. Say all that there should be: what isn't said is removed, and whoever runs on that sleeps until they have something else. To add one more, there's program, and for services, sources",
@@ -330,8 +336,8 @@ const SYSTEM: Record<keyof System, Field> = {
 };
 // What each of those is called in the window, when it isn't the same.
 const CALLED: Record<string, string> = {
-    job: "Role", role: "Instructions", species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "On start", folder: "Folder", harness: "Program", options: "Launch options", servers: "MCP servers", wakes: "Can wake", ownMemory: "Memory", env: "Environment",
-    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Services", providers: "Providers", looksIn: "Also looks in", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", perch: "Mascot in the conversation", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
+    job: "Role", role: "Instructions", species: "Body", coat: "Colour", pinned: "In the list", resumes: "After a restart", always: "Awake", first: "On start", folder: "Folder", harness: "Program", options: "Launch options", servers: "MCP servers", connectors: "claude.ai connectors", wakes: "Can wake", ownMemory: "Memory", env: "Environment",
+    about: "Topic", scene: "Background", view: "Shown as", color: "Colour", side: "List", order: "Order of the list", sound: "Sound", tell: "Notifications", visits: "Shown by", stays: "Keep running when closed", chatsOn: "New chats", chatsModel: "Model of new chats", chatsEffort: "Effort of new chats", sources: "Services", providers: "Providers", looksIn: "Also looks in", declined: "Not offered any more", room: "Context of local models", offers: "Chats offer to become assistants", size: "Mascots on the desktop", perch: "Mascot in the conversation", askKeys: "Quick question", out: "Where it is", starts: "Start with the computer", command: "The “agorable” command", title: "Name",
 };
 const called = (key: string): string => CALLED[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 
@@ -340,7 +346,7 @@ const all = (x: unknown): string[] => (Array.isArray(x) ? x : String(x ?? "").sp
 /** What counts only from the next time it wakes up. */
 const LATER = ["role", "personality", "name", "job", "folder", "options", "env", "ownMemory"];
 /** What it starts again for, once its turn is over. */
-const AGAIN = ["harness", "model", "effort", "permissions", "servers"];
+const AGAIN = ["harness", "model", "effort", "permissions", "servers", "connectors"];
 
 interface Meant { kind: "assistant" | "room" | "extension" | "provider" | "chat" | "settings"; id: string }
 
@@ -431,7 +437,7 @@ export class Deeds {
             return [`${r.name} (id: ${r.id}). With change:`, ...this.fields(ROOM, r, false), "- draw (another picture behind it, that isn't there yet: what it should look like, or what should be different from the one it has, in the user's words. It's drawn in half a minute or so, and they see it before it goes there)", ...(a.hasCleared(roomKey(r.id)) ? ["- cleared (what was said there was cleared: false brings it back)"] : []), `- members (who's in it besides the user, as a list of ids; or add and remove, for some of them): ${JSON.stringify(r.members)}`].join("\n");
         }
         if (m.kind === "extension") { const x = a.extensions.list().find((e) => e.id === m.id)!; return `${x.name} (id: ${x.id})${x.what ? `: ${x.what}` : ""}. With change:\n- on (whether it's there): ${x.on}${x.page ? `\n- window (whether its page is in a window of its own, for another screen, and not among the tabs): ${x.apart}` : ""}${x.page && !x.view ? `\n- rooms (where its page is as well, next to Chat and Place, beside what's said there: a list of ids): ${JSON.stringify(x.rooms)}` : ""}${x.wrong ? `\nIt's broken: ${x.wrong}` : ""}`; }
-        return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : []), '- program (one more to run on, by its name. look_up with "programs" has them. One that isn\'t in there takes an extension)'].join("\n");
+        return ["Agorable's settings. With change:", ...this.fields(SETTINGS, a.settings, false), ...(this.system ? this.fields(SYSTEM, await this.isSet(), false) : []), '- program (one more to run on, by its name. look_up with "programs" has them. One that isn\'t in there takes an extension)', ...this.offered()].join("\n");
     }
     /** All that can be added to run on: what Agorable knows by itself, and what's in the public list. */
     private async more(): Promise<string> {
@@ -552,6 +558,7 @@ export class Deeds {
             return { what: `Turn off ${x.name}`, detail: "", free: false, act: () => { a.turnExtension(x.id, false); return `${x.name} is off.`; } };
         }
         if ("program" in (to as Args)) return this.adds((to as Args).program);
+        if ("bring" in (to as Args)) return this.brings(me, (to as Args).bring, (to as Args).for);
         const given = { ...to as Args };
         able(a, given, a.usual, ["chatsOn", "chatsModel", "chatsEffort"]);
         if ("chatsOn" in given && given.chatsOn !== a.usual) { given.chatsModel ??= "default"; given.chatsEffort ??= null; } else if ("chatsModel" in given) given.chatsEffort ??= null;
@@ -570,6 +577,29 @@ export class Deeds {
                 for (const [k, v] of Object.entries(s.patch)) await this.system![k as keyof System](v as boolean);
                 return [`It's done: ${change.after.replaceAll("\n", "; ")}`, now.length ? await a.triesServers(now) : ""].filter(Boolean).map((x) => `${x}.`).join(" ");
             },
+        };
+    }
+
+    /** Those that the user has in their programs for themselves, and not here: what an assistant is told, and what it can ask for. */
+    private offered(): string[] {
+        const all = this.a.serversFound();
+        return all.length ? [`- bring (servers that the user has in their own programs, and not here: {"bring": ["${all[0]!.name}"]} brings over a copy, with its keys, for everybody. Or only for some: {"bring": […], "for": [their ids, "chats", "new"]}): ${all.map((x) => `${x.name}${all.some((y) => y !== x && y.name === x.name) ? ` (id: ${x.id})` : ""}, ${this.whence(x)}`).join("; ")}`] : [];
+    }
+    private whence(x: McpFound): string { return `from ${list(x.from.map((id) => this.a.harnesses.find((h) => h.id === id)?.program ?? id))}${x.folders.length ? `, where it's only for ${list(x.folders)}` : ""}`; }
+    private brings(me: string, named: unknown, who: unknown): Deed | string {
+        const { a } = this, found = a.serversFound();
+        if (!found.length) return "The user has no servers in their programs that aren't here already.";
+        const those = [...new Set(all(named).map((n) => {
+            const its = found.filter((x) => x.id === n || x.name.toLowerCase() === n.toLowerCase());
+            if (its.length !== 1) throw new Error(its.length ? `There are ${its.length} that are called ${n}: say which one by its id. look_up with "settings" has them.` : `There's no ${n} among them. look_up with "settings" has them.`);
+            return its[0]!;
+        }))], whom = who === undefined ? null : all(who), some = (k: RegExp): boolean => !whom || whom.some((x) => k.test(x)), chats = some(/^chats$/i), fresh = some(/^new$/i);
+        if (!those.length) throw new Error(`Say which: ${list(found.map((x) => x.name))}.`);
+        const to = whom ? [...new Set(whom.filter((x) => !/^(chats|new)$/i.test(x)).map((x) => this.someone(me, x).id))] : a.people().map((p) => p.id);
+        return {
+            what: `Bring over ${list(those.map((x) => unhidden(x.name)))}`, free: false,
+            detail: [...those.map((x) => `${unhidden(x.name)}: ${unhidden(x.at || x.runs)}, ${this.whence(x)}`), `For ${list([...to.map((id) => a.get(id).name), ...(chats ? ["chats"] : []), ...(fresh ? ["new assistants"] : [])]) || "nobody yet"}`].join("\n"),
+            act: async () => `It's done. ${await a.triesServers(a.bringServers(those.map((x) => x.id), { to: to.filter((id) => a.has(id)), chats, fresh }))}.`,
         };
     }
 

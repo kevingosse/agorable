@@ -26,7 +26,7 @@ test("how much goes along, and what's lost, is shown before somebody gets anothe
         assert.equal(await sheet.locator("h2").innerText(), "Switch Boo to Gemini Neon?");
         const [first, ...more] = await sheet.locator(".switching p").allInnerTexts();
         assert.match(first!, /^The conversation will be carried over to the new model, but thoughts will be lost\. Reading the conversation will cost about \d+ tokens\.$/);
-        assert.deepEqual(more, ["What's running in the background will end: Counting the cakes."]);
+        assert.deepEqual(more, ["What's running in the background will end: Counting the cakes.", "The claude.ai connectors stay behind."]);
         assert.deepEqual(await sheet.locator(".sheet-foot button").allInnerTexts(), ["Switch and carry the conversation over", "Switch and start a new conversation", "Cancel"]);
         await sheet.locator("text=Cancel").click();
         await gone();

@@ -35,7 +35,9 @@ for (const to of OTHERS) test(`from Claude Code to ${to}, and back`, async () =>
     await t.idle(boo);
     const { tokens, ...h } = (await t.a.handover(boo, { harness: to }))!;
     assert.ok(tokens > 200 && tokens < 900, String(tokens));
-    assert.deepEqual(h, { left: false, behind: [], busy: false });
+    assert.deepEqual(h, { left: false, behind: [], busy: false, without: "claude.ai" });
+    t.a.change(boo, { connectors: false });
+    assert.equal((await t.a.handover(boo, { harness: to }))!.without, null, "nothing stays behind that it didn't have");
     assert.equal(await t.a.handover(boo, { harness: "claude", model: "sonnet" }), null, "on the same program, it just goes on");
     t.a.change(boo, { harness: to });
     await until(() => moves(t, boo).length === 1);
@@ -166,7 +168,7 @@ test("when it's an assistant who's asked for it, the user sees the same before t
     const asks = async (what: string, to: object) => { t.a.write(pip, `!tool change ${JSON.stringify({ what, to })}`); return (await until(() => t.a.live(pip).ask))!; };
     const q = await asks("Boo", { harness: "Codex" });
     assert.deepEqual([q.change!.before, q.change!.after].map((x) => x.split("\n")[0]), ["Program: Claude Code", "Program: Codex"]);
-    assert.match(q.detail, /^The conversation will be carried over to the new model, but thoughts will be lost\. Reading the conversation will cost about \d+ tokens\.$/);
+    assert.match(q.detail, /^The conversation will be carried over to the new model, but thoughts will be lost\. Reading the conversation will cost about \d+ tokens\.\nThe claude\.ai connectors stay behind\.$/);
     t.a.answer(pip, q.id, "no");
     await until(() => !t.a.live(pip).ask);
     await t.idle(pip);

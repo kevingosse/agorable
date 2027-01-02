@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { suite, test } from "node:test";
 import type { Page } from "playwright-core";
 import { serves } from "../pretend-mcp.ts";
-import { inFiles } from "../help.ts";
+import { folder, inFiles } from "../help.ts";
 import { leave, toSettings, start } from "./help.ts";
 
 type T = Awaited<ReturnType<typeof start>>;
@@ -61,14 +61,14 @@ test("an address is pasted, the user says who it's for and signs in, and it's us
         await page.click('.row[data-id="boo"]');
         await page.click(".head >> text=About");
         await page.waitForSelector(".its-servers .chip.on");
-        assert.deepEqual(await on(page, ".its-servers"), ["Linear"]);
+        assert.deepEqual(await on(page, ".its-servers"), ["Linear", "claude.ai connectors"]);
         await t.write(`!use linear echo ${JSON.stringify({ text: "Three are open." })}`);
         assert.equal((await t.until(() => t.entries().find((e) => e.used)))!.text, "Echo: Three are open.");
         // (switched off again with one click, and gone after that)
         await t.idle("boo");
         await page.click('.its-servers .chip:text-is("Linear")');
         await t.has((all) => !all.assistants.find((x: { id: string }) => x.id === "boo").servers.length);
-        assert.deepEqual(await on(page, ".its-servers"), []);
+        assert.deepEqual(await on(page, ".its-servers"), ["claude.ai connectors"]);
         // (out of the library, somebody who has it is named first)
         await page.click('.its-servers .chip:text-is("Linear")');
         await page.click('.its-servers .chip:text-is("Add…")');
@@ -190,7 +190,7 @@ test("one that's started with a command, several at once, and what can't be read
         const [node, file] = [process.execPath, ALONE].map((x) => JSON.stringify(x));
         await paste(page, `{ "mcpServers": { "notes": { "command": ${node}, "args": [${file}], "env": { "NOTES_ROOT": "here", "NOTES_KEY": "k-123456789" } }, "ends": { "command": ${node}, "args": [${file}, "ends"] } } }`);
         await page.waitForSelector(".mcp-go ~ .prov-add .prov-new >> nth=1");
-        assert.deepEqual(await page.locator(".prov-new b").allInnerTexts(), ["notes", "ends"]);
+        assert.deepEqual(await page.locator(".prov-new:not(.mcp-theirs) b").allInnerTexts(), ["notes", "ends"]);
         await page.click('.prov-new:has-text("notes")');
         assert.equal(await page.inputValue('textarea[aria-label="Runs"]'), RUNS.replaceAll(/"([^" ]+)"/g, "$1"));
         // (what looks like a key is locked up by itself)
@@ -250,6 +250,46 @@ test("an assistant adds one, the user is asked for what it needs, and a folder b
         await page.waitForSelector(".sheet", { state: "detached" });
         assert.ok(!JSON.stringify(t.entries()).includes("s3cret-of-the-shop"));
         assert.deepEqual(t.errors, []);
+    } finally { await t.close(); }
+});
+
+test("those that they have in their programs are offered there, picked, and brought over; and what comes with the account is a switch", async () => {
+    const mine = path.join(folder(), "mine"), other = path.join(folder(), ".codex"), one = (n: number): object => ({ command: process.execPath, args: [ALONE, String(n)], env: { NOTES_TOKEN: "sk-abc123def456ghi789" } });
+    for (const dir of [mine, other]) fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(mine, ".claude.json"), JSON.stringify({ mcpServers: { notes: one(1), tasks: one(2) }, projects: { [mine]: { mcpServers: { shop: one(3) } } } }));
+    fs.writeFileSync(path.join(other, "config.toml"), `[mcp_servers.figma]\ncommand = '${process.execPath}'\nargs = ['${ALONE}', "4"]\n`);
+    const t = await start({ env: { CLAUDE_CONFIG_DIR: mine } }), { page } = t, found = page.locator(".mcp-one-found"), names = (only = ""): Promise<string[]> => page.locator(`.mcp-one-found${only} b`).allInnerTexts(), PICKED = '[aria-checked="true"]';
+    try {
+        for (const name of ["Boo", "Fern"]) await t.call("hatch", { name });
+        await toSettings(page, "providers");
+        assert.equal(await page.locator(".prov-offer > span").innerText(), "Your own Claude Code has 2 MCP servers: notes and tasks");
+        await page.click('.prov-offer >> text="Add…"');
+        await found.first().waitFor();
+        assert.deepEqual([await names(), await names(PICKED), await on(page, ".sheet")], [["notes", "tasks", "shop"], ["notes", "tasks"], ["Boo", "Fern", "New assistants", "Chats"]], "the one that's only for a folder isn't for everybody");
+        // (one more place to look in)
+        await t.app.evaluate(({ dialog }, dir) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [dir] })) as never; }, other);
+        await page.click('.sheet >> text="Another folder…"');
+        await found.nth(3).waitFor();
+        assert.deepEqual(await names(PICKED), ["notes", "tasks", "figma"]);
+        await found.filter({ hasText: "tasks" }).click();
+        await page.click('.sheet .chip:text-is("Fern")');
+        await page.click('.sheet .chip:text-is("Chats")');
+        await page.click('.sheet-foot >> text="Add 2"');
+        await t.has((all) => all.servers.length === 2 && all.servers.every((s: { tools: unknown }) => s.tools));
+        const all = await t.call("snapshot");
+        assert.deepEqual([all.servers.map((s: { name: string; with: object; fresh: boolean; chats: boolean }) => [s.name, s.with, s.fresh, s.chats]), all.assistants.map((x: { servers: string[] }) => x.servers), all.settings.declined.length], [[["notes", { NOTES_TOKEN: null }, true, false], ["figma", {}, true, false]], [["notes", "figma"], []], 1]);
+        await page.locator(".prov-offer").waitFor({ state: "detached" });
+        await page.click('.tab[data-id="servers"]');
+        // (what they've left out is still there to be had)
+        await page.waitForSelector('.mcp-theirs small:text-is("tasks and shop")');
+        await leave(page);
+        await page.click('.row[data-id="boo"]');
+        await page.click(".head >> text=About");
+        await page.waitForSelector(".its-servers .chip.on");
+        assert.deepEqual(await on(page, ".its-servers"), ["notes", "figma", "claude.ai connectors"]);
+        await page.click('.its-servers .chip:text-is("claude.ai connectors")');
+        await t.has((all) => !all.assistants.find((x: { id: string }) => x.id === "boo").connectors);
+        assert.deepEqual([await on(page, ".its-servers"), t.errors], [["notes", "figma"], []]);
     } finally { await t.close(); }
 });
 

@@ -52,6 +52,8 @@ export interface Assistant {
     env: Record<string, string>;
     /** The servers of the library that it has. */
     servers: string[];
+    /** It also has those that come with the account of its program, where there are any (HarnessInfo.brings). */
+    connectors: boolean;
 }
 
 export interface Time {
@@ -261,7 +263,7 @@ export interface Chapter {
 /** What goes along when somebody gets another program in the middle of a conversation: that one only knows what it's told. tokens: about how
  *  much of what its model can keep in mind that takes. left: some of it isn't in there, as that would be too much. behind: what goes on in the
  *  background, and ends with the other program. busy: it's in the middle of something, and ends that first. */
-export interface Handover { tokens: number; left: boolean; behind: string[]; busy: boolean }
+export interface Handover { tokens: number; left: boolean; behind: string[]; busy: boolean; /** Where the servers are from that it doesn't have any more then. */ without: string | null }
 
 /** A model that a program has. */
 export interface Model {
@@ -297,6 +299,8 @@ export interface HarnessInfo {
     used: boolean;
     /** Whether somebody's signed in there, as it says itself. Null: it hasn't said that, or nobody has to be. */
     signed: boolean | null;
+    /** Where that account has servers with tools of its own, that come with it: "claude.ai". Null: it has none, or nobody has said. */
+    brings: string | null;
     /** The user signs in there now, or has tried to. */
     signing: Signing | null;
     /** Agorable downloads it for itself, or has tried to. (How much of it has come is told by "coming") */
@@ -444,6 +448,18 @@ export interface McpInfo extends McpServer {
 }
 /** One that's in the files of a folder: whoever works there has it too. */
 export interface McpThere { name: string; at: string; runs: string; /** The file that says so. */ from: string }
+/** One that the user has in their programs for themselves, and not in Agorable. */
+export interface McpFound {
+    /** It stays the same as long as it's the same server, wherever that was found. */
+    id: string;
+    name: string;
+    at: string;
+    runs: string;
+    /** The programs that have it, by id. */
+    from: string[];
+    /** It's only there for whoever works in one of those. Empty: it's for all that they do. */
+    folders: string[];
+}
 
 export interface Settings {
     look: "system" | "light" | "dark";
@@ -456,6 +472,8 @@ export interface Settings {
     /** By program: more folders where the user has settings for it, besides the one where it always has them. None of them counts here, but
      *  what's in there can be brought over. */
     looksIn: Record<string, string[]>;
+    /** What was found there and offered, and they didn't want it (McpFound.id): they aren't asked again. It can still be brought over. */
+    declined: string[];
     /** What the user has set up to run on, of what Agorable knows by itself: its programs, and what runs models on this computer. (All
      *  else that they've added is an extension, or one of the sources) */
     providers: string[];

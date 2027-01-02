@@ -264,5 +264,15 @@ export function serversIn(text: string): Said[] {
     }
     return all.map(finished);
 }
+/** What's in a whole file with the settings of a program, whatever it's written in. Null: it can't be read. */
+export function settingsOf(text: string): Json | null {
+    const t = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+    try { return obj(JSON.parse(t)); } catch { const all = settings(t) as Json[] | null; return all && (all.find((x) => Object.keys(x).length) ?? {}); }
+}
+/** Those that are in there, as they're written, by what they're called. Only where programs have them: whatever else is in there isn't one. */
+export function entriesIn(v: Json): [string, Json][] {
+    const all = v.mcpServers ?? v.mcp_servers;
+    return Array.isArray(all) ? all.filter(isTable).map((x) => [str(x.name), x]) : Object.entries(obj(all)).flatMap(([k, x]) => (isTable(x) ? [[k, x]] : []));
+}
 /** One that's in a file with settings, by what it's called there. Null: it isn't one. */
 export function asSaid(v: unknown, name: string): Said | null { const is = isTable(v) ? one(v, name) : null; return is && finished(is); }

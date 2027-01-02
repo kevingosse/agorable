@@ -122,7 +122,7 @@ function unquoted(v: unknown): unknown { try { return typeof v === "string" ? JS
 export const antigravity: Harness = {
     info: { id: "antigravity", name: "Google AI", program: NAME, plan: "Your Google AI plan", site: "https://antigravity.google/docs/install?tab=cli", config: DIR, models: [], usual: null },
     // (whoever has been welcomed there already isn't once more)
-    inside: { secret: ["antigravity-cli/antigravity-oauth-token"], rules: ["config", "antigravity-cli/settings.json"], begins: (): Record<string, string> => { const text = read(path.join(usual(), WELCOMED)); return text ? { [WELCOMED]: text } : {}; }, usual: ".gemini" },
+    inside: { secret: ["antigravity-cli/antigravity-oauth-token"], rules: ["config", "antigravity-cli/settings.json"], begins: (): Record<string, string> => { const text = read(path.join(usual(), WELCOMED)); return text ? { [WELCOMED]: text } : {}; }, usual: ".gemini", servers: ["config/mcp_config.json"] },
 
     async find(own) {
         program = locate("agy", "AGORABLE_ANTIGRAVITY", process.platform === "win32" ? [path.join(process.env.LOCALAPPDATA ?? os.homedir(), "agy", "bin")] : [], own);

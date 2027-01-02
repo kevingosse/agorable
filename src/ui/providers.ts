@@ -11,9 +11,10 @@ import type { Icon, Items } from "./dom.ts";
 import { listedSheet } from "./listed.ts";
 import { emblem, sign, starter, without, WORKERS, works, WORKS } from "./runs.ts";
 import { BIN, close, open, removeExtension, sure, turnOn, whenClosed } from "./sheets.ts";
+import { foundSheet, some } from "./servers.ts";
 import { ails, itsMenu } from "./slot.ts";
 import { sourceSheet } from "./source.ts";
-import { ask, bridge, coming, extensions, harnesses, known, on, settings, sources } from "./state.ts";
+import { ask, bridge, coming, extensions, harnesses, known, on, settings, sources, theirs } from "./state.ts";
 import { Shell } from "./term.ts";
 import { LOCAL, LOCALS } from "../shared/runs.ts";
 import type { Local } from "../shared/runs.ts";
@@ -24,7 +25,7 @@ import type { ExtensionInfo, HarnessInfo, Listed, SourceInfo } from "../shared/t
  *  from there that have another version in it by now. */
 let looked = false, more = 0, newer: Listed[] = [];
 async function look(): Promise<void> {
-    await Promise.all([ask.look(), ask.lookAround(true), ask.listed().then((all) => { more = all.filter((x) => !x.added).length; newer = all.filter((x) => x.newer); }).catch(() => {})]);
+    await Promise.all([ask.look(), ask.lookAround(true), ask.listed().then((all) => { more = all.filter((x) => !x.added).length; newer = all.filter((x) => x.newer); }).catch(() => {}), ask.lookForServers().catch(() => {})]);
     looked = true;
 }
 
@@ -102,6 +103,15 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
     };
     /** Another version of one from the public list, if there is one. */
     function updates(id: string): (() => void) | null { const to = newer.find((n) => n.id === id); return to ? () => listedSheet(gotten, back, to) : null; }
+    /** What they have in there for themselves doesn't count here. So they're asked about that, once: as soon as somebody's signed in, and until
+     *  they've said something. */
+    function offer(x: HarnessInfo): HTMLElement | null {
+        // (one that's in several of them is said once)
+        const its = x.used && x.version !== null && x.signed !== false ? (theirs ?? []).filter((s) => !s.folders.length && !settings.declined.includes(s.id) && s.from.find((id) => harnesses.some((y) => y.id === id && y.used)) === x.id) : [];
+        if (!its.length) return null;
+        return h("div.prov-offer", h("span", `Your own ${x.program} has ${its.length > 1 ? `${its.length} MCP servers` : "an MCP server"}: ${some(its)}`),
+            h("button.btn.small", { onclick: () => { ask.set({ declined: [...settings.declined, ...its.map((s) => s.id)] }); } }, "No"), h("button.btn.small.main", { onclick: () => foundSheet(back) }, "Add…"));
+    }
     function program(x: HarnessInfo): HTMLElement {
         const e = extensions.find((y) => y.id === x.id), here = x.version !== null;
         const others: Items = here && x.signed === false ? (x.accounts ?? []).map((name, i) => ({ label: `Sign in with ${name}`, icon: "key", act: () => ask.signsIn(x.id, i + 1) })) : [];
@@ -114,6 +124,7 @@ export function providers(back: () => void, added: () => void = () => {}): { el:
         const update = here && e ? updates(x.id) : null;
         if (update && !is.button) is.button = h("button.btn.small", { onclick: update }, "Update"); else if (update) others.unshift({ label: "Update…", icon: "load", act: update });
         const items: Items = x.used ? [...others, ...(x.config ? [{ label: "Config folder", icon: "folder" as const, act: () => bridge.openFolder("settings", x.id) }] : []), ...bin(() => (e ? removeExtension(e, back) : remove(x.program, x.id, () => ask.dropProvider(x.id), goes)))] : x.getting?.is === "wrong" ? [{ label: "Remove", icon: "trash", danger: true, act: () => ask.stopsGetting(x.id) }] : [];
+        is.more ??= offer(x);
         return row(x.id, x.id, x.program, [x.version, x.own && "Agorable's own", x.used && here && !x.config && "with your own settings"].filter(Boolean).join(", "), {
             ...is, items,
         });

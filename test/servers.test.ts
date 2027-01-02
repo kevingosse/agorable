@@ -15,8 +15,14 @@ import { isOurs } from "../src/core/acp.ts";
 import { givenIn, idOf, Servers, thereIn } from "../src/core/servers.ts";
 import { enters, gatekeeper } from "../src/core/oauth.ts";
 import type { Gatekeeper } from "../src/core/oauth.ts";
+import { claude } from "../src/core/claude.ts";
+import { codex } from "../src/core/codex.ts";
+import { copilot } from "../src/core/copilot.ts";
+import { grok } from "../src/core/grok.ts";
+import { insideOf } from "../src/core/listed.ts";
 import { pace } from "../src/core/session.ts";
 import { forNow } from "../src/core/sources.ts";
+import { serversIn as theirs, whose } from "../src/core/theirs.ts";
 import { TOOLS as OURS } from "../src/core/tools.ts";
 import { joined } from "../src/shared/mcp.ts";
 import { chapterKey } from "../src/shared/types.ts";
@@ -649,6 +655,62 @@ test("those that a folder brings", () => {
     assert.equal(({} as { free?: unknown }).free, undefined);
 });
 
+/** Where the user has their programs set up for themselves: what's in there, by file. */
+function has(files: Record<string, string | object>): string {
+    const dir = folder();
+    for (const [name, v] of Object.entries(files)) { const file = path.join(dir, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof v === "string" ? v : JSON.stringify(v)); }
+    return dir;
+}
+test("those that the user has in their programs: each of them once, as it is there, and with what it takes from around it", () => {
+    const shop = folder(), one = has({ ".claude.json": {
+        numStartups: 3, mcpServers: { linear: { type: "http", url: "https://mcp.linear.app/mcp" }, files: { command: "cmd", args: ["/c", "npx", "-y", "files-mcp", "${NOTES}", "${NOWHERE:-D:/all}"], env: { API_KEY: "sk-abc123def456ghi789" }, alwaysLoad: true }, broken: { url: "https://${TENANT}.example/mcp" } },
+        projects: { [shop]: { mcpServers: { linear: { url: "https://mcp.linear.app/mcp" }, db: { command: "db-mcp", args: ["--shop"] } } }, [path.join(shop, "gone")]: { mcpServers: { lost: { command: "lost" } } } },
+    } });
+    fs.writeFileSync(path.join(shop, "start.mjs"), "");
+    const two = has({ "config.toml": `model = "gpt-5.5"\n[projects.'C:\\x']\ntrust_level = "trusted"\n[mcp_servers.linear]\nurl = "https://mcp.linear.app/mcp"\n[mcp_servers.github]\nurl = "https://api.githubcopilot.com/mcp/"\nbearer_token_env_var = "GITHUB_PAT"\n[mcp_servers.other]\nurl = "https://other.example/mcp"\nbearer_token_env_var = "NOBODY_HAS_THAT"\n[mcp_servers.local]\ncommand = "node"\nargs = ["start.mjs", "run"]\ncwd = '${shop}'\nenv_vars = ["LOCAL_TOKEN"]\n[mcp_servers.off]\ncommand = "off"\nenabled = false\n` });
+    const env = { NOTES: "D:/notes", GITHUB_PAT: "ghp_abcdef1234567890", LOCAL_TOKEN: "t0ken-of-mine" }, all = theirs([claude, codex, copilot, grok], { claude: [one], codex: [two] }, [], env);
+    assert.deepEqual(all.map(({ is }) => [is.name, is.at || is.runs, is.from.join(), is.folders]), [
+        ["linear", "https://mcp.linear.app/mcp", "claude,codex", []], ["files", "npx -y files-mcp D:/notes D:/all", "claude", []], ["github", "https://api.githubcopilot.com/mcp/", "codex", []], ["other", "https://other.example/mcp", "codex", []],
+        ["local", `node ${joined([path.join(shop, "start.mjs")])} run`, "codex", []], ["db", "db-mcp --shop", "claude", [shop]],
+    ], "not the one that's off, the one for a folder that's gone, or the one that nobody could go to");
+    assert.deepEqual(Object.fromEntries(all.map(({ is, copy }) => [is.name, [copy.with, copy.keys]])), { linear: [{}, {}], files: [{ API_KEY: null }, { API_KEY: "sk-abc123def456ghi789" }], github: [{ Authorization: null }, { Authorization: "Bearer ghp_abcdef1234567890" }], other: [{ Authorization: null }, {}], local: [{ LOCAL_TOKEN: null }, { LOCAL_TOKEN: "t0ken-of-mine" }], db: [{}, {}] });
+    assert.ok(!JSON.stringify(all.map((x) => x.is)).match(/sk-abc|ghp_|t0ken/), "what the window hears has no keys in it");
+    // What's here already isn't found any more, whatever it's called by now.
+    const here = (at: string): McpServer => ({ id: "x", name: "Something", at, runs: "", with: {}, fresh: false, chats: false, tools: null, signs: false, since: 1 });
+    assert.deepEqual(theirs([claude], { claude: [one] }, [here("https://mcp.linear.app/mcp")], env).map((x) => x.is.name), ["files", "db"]);
+    const old = has({ "mcp-config.json": { mcpServers: { linear: { type: "sse", url: "https://mcp.linear.app/sse", tools: ["*"] } } } });
+    assert.deepEqual([theirs([copilot], { copilot: [old] }, [], env).length, theirs([copilot], { copilot: [old] }, [here("https://mcp.linear.app/mcp")], env).length], [1, 0]);
+    assert.equal(theirs([claude, copilot], { claude: [one], copilot: [old] }, [], env).find((x) => x.is.name === "linear")?.is.from.length, 2);
+});
+test("whose folder that is, where the user points to", () => {
+    const gemini = { info: { id: "gemini" } as never, inside: insideOf("gemini")! }, all = [claude, codex, grok, copilot, gemini], at = (files: Parameters<typeof has>[0], name = ""): string | null => { const dir = has(Object.fromEntries(Object.entries(files).map(([k, v]) => [path.join(name, k), v]))); return whose(path.join(dir, name), all); };
+    assert.deepEqual([at({ ".claude.json": "{}" }), at({ "config.toml": "" }), at({ "config.toml": "" }, ".grok"), at({ "mcp-config.json": "{}" }), at({ ".gemini/settings.json": "{}" }), at({ "notes.md": "" })], ["claude", "codex", "grok", "copilot", "gemini", null]);
+    // (Claude Code has that file next to its usual folder. What's next to any other one isn't its)
+    const home = has({ ".claude.json": "{}", ".claude/x": "", "work/x": "" });
+    assert.deepEqual([whose(path.join(home, ".claude"), all), whose(path.join(home, "work"), all)], ["claude", null]);
+});
+test("those that they want come over with their keys, for whoever they say, and aren't offered again", async () => {
+    await using t = await agora();
+    const file = script(TINY), dir = has({ ".claude.json": { mcpServers: { tiny: { command: process.execPath, args: [file], env: { TINY_TOKEN: "sk-abc123def456ghi789" } }, tiny2: { command: process.execPath, args: [file, "2"] }, plain: { url: "http://far.example/mcp", headers: { Authorization: "Bearer sk-abc123def456ghi789" } } } } });
+    const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" });
+    assert.deepEqual(t.a.serversFound(), []);
+    assert.throws(() => t.a.looksInto(folder()), /No program has its servers in that folder/);
+    assert.equal(t.a.looksInto(dir), "claude");
+    t.a.looksInto(dir);
+    assert.deepEqual(t.a.settings.looksIn, { claude: [dir] });
+    const found = t.a.serversFound(), id = (name: string): string => found.find((x) => x.name === name)!.id;
+    assert.deepEqual(found.map((x) => x.name), ["tiny", "tiny2", "plain"]);
+    const [tiny] = t.a.bringServers([id("tiny")], { to: [boo], fresh: true, chats: false });
+    await until(() => t.a.settings.servers[0]?.tools);
+    assert.deepEqual([t.a.settings.servers.map((s) => [s.name, s.with, s.fresh, s.chats]), t.a.get(boo).servers, t.a.get(pip).servers], [[["tiny", { TINY_TOKEN: null }, true, false]], [tiny], []]);
+    assert.ok(!fs.readFileSync(path.join(t.home, "agorable.json"), "utf8").includes("sk-abc"), "the key is locked up");
+    assert.deepEqual(t.a.serversFound().map((x) => x.name), ["tiny2", "plain"]);
+    // What doesn't work with one of them doesn't keep the others away. And two that are called the same are told apart.
+    t.a.set({ servers: [...t.a.settings.servers, { ...t.a.settings.servers[0]!, id: "other", name: "Tiny2" }] });
+    assert.throws(() => t.a.bringServers([id("tiny2"), id("plain")], { to: [], fresh: false, chats: true }), /^Error: plain: Without https/);
+    assert.deepEqual([t.a.settings.servers.map((s) => s.name), t.a.serversFound().map((x) => x.name)], [["tiny", "Tiny2", "tiny2 2"], ["plain"]]);
+});
+
 test("what a new one is called by programs", () => {
     assert.deepEqual(["Linear", "My Notes!", "Agorable notes", "Café"].map((n) => idOf(n, [{ id: "linear" }])), ["linear-2", "my-notes", "notes", "cafe"]);
     // (nobody else goes by Agorable's own name, nor by one that says so little that its tools could pass for Agorable's)
@@ -703,6 +765,23 @@ test("switched on and off on somebody's page, and it counts once they have a mom
     t.a.change(boo, { servers: [] });
     await pause(900);
     assert.equal(starts(t).length, 4);
+});
+
+test("those that come with the account are on, until they're switched off for somebody", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" }), off = (n: number): unknown => { const at = starts(t)[n]!; return (JSON.parse(fs.readFileSync(at[at.indexOf("--settings") + 1]!, "utf8")) as { disableClaudeAiConnectors?: unknown }).disableClaudeAiConnectors; };
+    await until(() => t.a.harnesses.find((h) => h.id === "claude")?.brings === "claude.ai");
+    t.a.write(boo, "!say one");
+    await says(t, boo, "one");
+    await t.idle(boo);
+    assert.equal(off(0), undefined);
+    t.a.change(boo, { connectors: false });
+    await until(() => starts(t).length === 2);
+    await t.idle(boo);
+    assert.deepEqual([off(1), starts(t)[1]!.includes("--resume"), t.a.get(boo).connectors], [true, true, false]);
+    t.a.change(boo, { connectors: true });
+    await until(() => starts(t).length === 3);
+    assert.equal(off(2), undefined);
 });
 
 test("chats, and whoever is new", async () => {

@@ -622,7 +622,7 @@ async function past(talk: string, { env }: Place): Promise<Past[] | null> {
 
 export const copilot: Harness = {
     info: { id: "copilot", name: "GitHub Copilot", program: NAME, plan: "Your Copilot plan", site: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli", config: "COPILOT_HOME", models: [{ id: "auto", name: "Auto" }], usual: null },
-    inside: { secret: ["config.json"], rules: ["config.json", "settings.json", "mcp-config.json", "permissions-config.json", "hooks"], usual: ".copilot" },
+    inside: { secret: ["config.json"], rules: ["config.json", "settings.json", "mcp-config.json", "permissions-config.json", "hooks"], usual: ".copilot", servers: ["mcp-config.json"] },
 
     async find(own) {
         program = locate("copilot", "AGORABLE_COPILOT", [], own);

@@ -12,13 +12,14 @@ import { onCard } from "./extensions.ts";
 import { accentOf, face } from "./look.ts";
 import * as memory from "./memory.ts";
 import { effortChip, modelChip, permissionsChip } from "./chips.ts";
-import { infoOf } from "./runs.ts";
+import { infoOf, programOf } from "./runs.ts";
 import { ailing, serversSheet } from "./servers.ts";
 import * as sheets from "./sheets.ts";
 import { ask, awake, on, people, rooms, servers, settings, sources } from "./state.ts";
 import type { Person } from "./state.ts";
 import { picks } from "./switching.ts";
 import { which } from "../shared/times.ts";
+import { lentOf } from "../shared/types.ts";
 import type { McpThere } from "../shared/types.ts";
 
 export class Card {
@@ -116,10 +117,12 @@ export class Card {
     }
     /** The servers of the library, on or off, and those that come with its folder. */
     private has(p: Person, set: (patch: Partial<Person>) => void): HTMLElement {
+        const brings = infoOf(p.harness)?.brings;
         return h("section.its-servers", h("h3", "MCP servers"), h("div.chips", servers.map((s) => {
             const is = p.servers.includes(s.id), ails = ailing(s);
             return h("button.chip", { class: [is ? "on" : "", ails ? "ails" : ""].join(" "), title: ails ?? (s.at || s.runs), "aria-pressed": String(is), onclick: () => set({ servers: is ? p.servers.filter((x) => x !== s.id) : [...p.servers, s.id] }) }, ails ? icon("warn", 12) : null, s.name);
-        }), h("button.chip", { onclick: () => serversSheet(sheets.close, p.id) }, icon("plus", 12), "Add…")),
+        }), brings && !lentOf(p.model) ? h("button.chip", { class: p.connectors ? "on" : "", title: `What you've connected there. Only on ${programOf(p.harness)}`, "aria-pressed": String(p.connectors), onclick: () => set({ connectors: !p.connectors }) }, `${brings} connectors`) : null,
+            h("button.chip", { onclick: () => serversSheet(sheets.close, p.id) }, icon("plus", 12), "Add…")),
             this.there.length ? h("span.chip.still", { title: `Comes with the folder:\n${this.there.map((x) => `${x.name}: ${x.at || x.runs}`).join("\n")}` }, icon("folder", 14), h("span", this.there.map((x) => x.name).join(", "))) : null);
     }
     private keeper(p: Person): HTMLElement {

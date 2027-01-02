@@ -166,10 +166,11 @@ async function past(talk: string, { cwd, env }: Place): Promise<Past[] | null> {
 
 /** Whether somebody's signed in, with a plan, a key, or whatever else it's used with. (An older one would take that for something it's
  *  asked to do) */
-async function isSigned({ env }: Place): Promise<boolean | null> {
-    if (!since(version, "2.1.41")) return null;
+async function isSigned({ env }: Place): Promise<Pick<Has, "signed" | "brings">> {
+    if (!since(version, "2.1.41")) return { signed: null };
     const { out } = await printed(there(program, "Claude Code"), ["auth", "status"], { env });
-    try { const is = (JSON.parse(out) as { loggedIn?: unknown }).loggedIn; return typeof is === "boolean" ? is : null; } catch { return null; }
+    // (what one has connected on claude.ai comes with that account, and with no key)
+    try { const is = obj(JSON.parse(out)); return { signed: typeof is.loggedIn === "boolean" ? is.loggedIn : null, brings: is.loggedIn && is.authMethod === "claude.ai" ? "claude.ai" : null }; } catch { return { signed: null }; }
 }
 
 /** It says which models it has to whoever speaks with it, and what it would really use with all that's set up. Which strength a model
@@ -259,7 +260,7 @@ export const claude: Harness = {
         ...MEANWHILE, accounts: ["Anthropic Console"],
     },
     // (its first questions are about its terminal, and nobody has to look at that)
-    inside: { secret: [".credentials.json"], rules: ["settings.json", ".claude.json"], begins: () => ({ ".claude.json": '{ "hasCompletedOnboarding": true }\n' }), usual: ".claude" },
+    inside: { secret: [".credentials.json"], rules: ["settings.json", ".claude.json"], begins: () => ({ ".claude.json": '{ "hasCompletedOnboarding": true }\n' }), usual: ".claude", servers: [".claude.json", "../.claude.json"] },
 
     // (it has one memory for a whole repository)
     knows(folder, env) {
@@ -271,13 +272,13 @@ export const claude: Harness = {
         program = locate("claude", "AGORABLE_CLAUDE", [path.join(os.homedir(), ".claude", "local")], own);
         return version = program && await versionOf(program, own?.env);
     },
-    async has(at) { const [is, signed] = await Promise.all([has(at), isSigned(at)]); return { ...is, signed }; },
+    async has(at) { const [is, signed] = await Promise.all([has(at), isSigned(at)]); return { ...is, ...signed }; },
     settles: settingsOf,
     past,
     calls: (id) => nameOf(id),
 
     asks: ["messages"],
-    launch({ name, model, effort, lent, chat, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, trusted, run, bin, resume, instructions, url, key, servers }) {
+    launch({ name, model, effort, lent, chat, permissions, options, env: more, reads, ownMemory, guarded, hidden, own, cwd, trusted, run, bin, resume, instructions, url, key, servers, connectors }) {
         const file = there(program, "Claude Code"), small = !!lent && isSmall(lent);
         // (the key is in the environment, not in those files)
         const headers = { Authorization: "Bearer $AGORABLE_KEY" }, allowedEnvVars = ["AGORABLE_KEY"];
@@ -293,6 +294,7 @@ export const claude: Harness = {
             ...(!trusted || cwd === own || chat ? {} : { enableAllProjectMcpServers: true }),
             // (what it remembers is in its own folder, whatever it runs on. One that came with a way of its own keeps it)
             ...(ownMemory ? {} : { autoMemoryEnabled: false }),
+            ...(connectors === false ? { disableClaudeAiConnectors: true } : {}),
             permissions: { ...(permissions === "never" ? {} : { ask: setupIn(own, cwd).filter((f) => !PROTECTS.test(f)).flatMap((f) => [`Edit(${place(f)})`, `Edit(${rule(f)})`]) }), allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: [...guarded.flatMap((f) => [`Edit(${place(f)})`, `Edit(${rule(f)})`]), ...hidden.flatMap((f) => [`Read(${place(f)})`, `Read(${rule(f)})`])] },
         });
         // (a chat seldom needs those tools: it looks for them when it does)

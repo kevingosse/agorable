@@ -4,7 +4,7 @@
 
 // What the window knows. The truth is on the other side (core/agora.ts): this follows it.
 
-import type { Answer, Assistant, Brought, Chapter, Chat, Draft, ExtensionInfo, Found, Guest, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, McpInfo, McpServer, McpThere, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chapter, Chat, Draft, ExtensionInfo, Found, Guest, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, Looks, McpFound, McpInfo, McpServer, McpThere, News, Out, Part, Point, RoomInfo, Saying, Settings, Snapshot, Source, SourceInfo } from "../shared/types.ts";
 import type { Runs } from "../shared/runs.ts";
 import type { Drawing } from "../shared/scene.ts";
 import { AGORA, chapterKey, chatKey, inAgora, isNews, roomKey, whoseIs } from "../shared/types.ts";
@@ -18,7 +18,8 @@ export interface Bridge {
     call(method: string, ...args: unknown[]): Promise<unknown>;
     news(fn: (n: News) => void): void;
     watch(id: string, fn: (data: string, whole: boolean) => void): () => void;
-    pickFolder(): Promise<string | null>;
+    /** settings: one that a program has its settings in. Those are often hidden. */
+    pickFolder(settings?: boolean): Promise<string | null>;
     pickFiles(): Promise<string[]>;
     /** Where a file is that was dropped here. Empty for one that was only copied. */
     pathOf(file: File): string;
@@ -72,11 +73,13 @@ const knows = (all: SourceInfo[]): void => { known = all; sources = all.filter((
 export let servers: McpInfo[] = [];
 /** Pictures of programs, by their ids. */
 export let marks: Record<string, string> = {};
+/** The servers that the user has in their programs, and not here. Null: nobody has looked yet. */
+export let theirs: McpFound[] | null = null;
 /** Who's out on the desktop. */
 export let out: Out = {};
 /** The program that was started ahead, for the next thing that's asked. */
 export let ahead: { harness: string; live: Live } | null = null;
-export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", agora: "chat", order: [], permissions: "auto", looksIn: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
+export let harnesses: HarnessInfo[] = [], settings: Settings = { look: "system", side: "wide", agora: "chat", order: [], permissions: "auto", looksIn: {}, declined: [], providers: [], tell: "mine", sound: true, visits: false, stays: true, chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", title: "", owl: "gold" }, home = "", guests: Guest[] = [], extensions: ExtensionInfo[] = [], looks: Looks[] = [];
 export const chatAt = (where: string): Asked | null => (where.startsWith("chat:") ? chats.get(where.slice(5)) ?? null : null);
 export const roomAt = (where: string): RoomInfo | null => (where.startsWith("room:") ? rooms.get(where.slice(5)) ?? null : null);
 /** The Agora, as a room is: whoever's awake is there, and nobody can be written to. */
@@ -171,6 +174,11 @@ export const ask = {
     stopServer: call("stopServer") as (id: string) => void,
     /** Those that come with a folder. */
     serversThere: (folder: string) => bridge.call("serversThere", folder) as Promise<McpThere[]>,
+    /** Those that the user has in their programs for themselves, and not here: a copy of them, for some of those who live here. */
+    lookForServers: async () => { theirs = await bridge.call("serversFound") as McpFound[]; emit("cast", ""); },
+    bringServers: (ids: string[], who: { to: string[]; fresh: boolean; chats: boolean }) => bridge.call("bringServers", ids, who) as Promise<string[]>,
+    /** Another folder where they have a program set up. Which one it is, or why it's none. */
+    looksInto: (folder: string) => bridge.call("looksInto", folder) as Promise<string>,
     /** key: null for the one it has. */
     keepSource: (s: Omit<Source, "id"> & { id: string | null }, key: string | null) => bridge.call("keepSource", s, key) as Promise<string>,
     dropSource: call("dropSource") as (id: string) => void,
@@ -289,7 +297,14 @@ export async function begin(): Promise<void> {
             case "settings": settings = n.settings; dress(); emit("cast", ""); break;
             case "harnesses": harnesses = n.harnesses; emit("cast", ""); break;
             case "sources": knows(n.sources); emit("cast", ""); break;
-            case "servers": servers = n.servers; emit("cast", ""); break;
+            case "servers": {
+                // (one that's here now isn't among theirs any more, and one that was removed may be there again)
+                const had = servers.map((s) => s.id).join();
+                servers = n.servers;
+                emit("cast", "");
+                if (theirs && had !== servers.map((s) => s.id).join()) void ask.lookForServers().catch(failed);
+                break;
+            }
             case "marks": marks = n.marks; emit("cast", ""); break;
             case "wants-key": emit(n.server ? "wants-server" : "wants-key", n.id); break;
             case "ahead": ahead = n.live && { harness: n.harness, live: n.live }; emit("ahead", n.why ?? ""); break;

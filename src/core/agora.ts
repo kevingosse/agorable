@@ -22,7 +22,7 @@ import { checks, comesTo, exactly, isLocal, LOCAL, LOCALS, modelIn, usualOf, wor
 import type { Runs, Used } from "../shared/runs.ts";
 import { AGORA, AHEAD, BETWEEN, chapterKey, chatKey, inAgora, isNews, isSaid, lentOf, roomKey, whoseIs } from "../shared/types.ts";
 import { query } from "../shared/find.ts";
-import type { Answer, Assistant, Brought, Chapter, Draft, Found, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, McpInfo, McpServer, McpThere, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
+import type { Answer, Assistant, Brought, Chapter, Draft, Found, Handover, HarnessInfo, Hit, Leaf, LeafText, Line, Listed, Live, McpFound, McpInfo, McpServer, McpThere, News, Out, Part, Permissions, Point, RoomInfo, Settings, Shown, Snapshot, Source, SourceInfo, Time } from "../shared/types.ts";
 import { ASKED, Chapters, FOUND, NAMED } from "./chapters.ts";
 import { Chats } from "./chats.ts";
 import { Configs } from "./configs.ts";
@@ -55,7 +55,7 @@ import { SigningIn } from "./signing.ts";
 import { isOverheard, forNow, Shut, Sources } from "./sources.ts";
 import type { Keys } from "./sources.ts";
 import type { Hello, Terminals } from "./terminals.ts";
-import { places } from "./theirs.ts";
+import { places, serversIn, whose } from "./theirs.ts";
 import { CHAT_TOOLS, OFFER, TOOLS } from "./tools.ts";
 import { Waiting } from "./waiting.ts";
 import type { Waits } from "./waiting.ts";
@@ -314,7 +314,7 @@ export class Agora {
         return this.found;
     }
     /** What it said about itself, and whether the user signs in there. */
-    private saysOf(info: Harness["info"]): Pick<HarnessInfo, "models" | "usual" | "signed" | "signing" | "getting" | "own"> { return { ...this.models.of(info), signing: this.signing.of(info.id), getting: this.installed.getting(info.id), own: !!this.installed.of(info.id) }; }
+    private saysOf(info: Harness["info"]): Pick<HarnessInfo, "models" | "usual" | "signed" | "brings" | "signing" | "getting" | "own"> { return { ...this.models.of(info), signing: this.signing.of(info.id), getting: this.installed.getting(info.id), own: !!this.installed.of(info.id) }; }
     /** What a program can run on is known now, or something else than before; or it's about signing in there. */
     private hasNow(id: string): void {
         const h = this.runners.find((x) => x.info.id === id), was = this.found, before = was.find((f) => f.id === id);
@@ -453,8 +453,10 @@ export class Agora {
         const s = this.awake.get(id), now = this.serversOf(id);
         // (what's being looked at may be another one in a moment, and that's told then)
         if (!s || this.closing || this.servers.list().some((x) => x.busy && (now.some((y) => y.id === x.id) || s.servers.split(" ").some((y) => y.startsWith(`${x.id}@`))))) return;
-        if (s.servers !== served(now)) s.renew(true);
+        if (s.servers !== this.servedTo(id)) s.renew(true);
     }
+    /** What somebody is started with then. (Those of an account aren't Agorable's: it only says that they aren't wanted) */
+    private servedTo(where: string): string { return [served(this.serversOf(where)), this.all.get(where)?.connectors === false ? "-connectors" : ""].filter(Boolean).join(" "); }
     /** What one that's awake asks the servers that it has. */
     private passes(s: Session): Pick<Caller, "pass" | "helps"> {
         const its = (id: string): string => { if (!this.serversOf(s.who.id).some((x) => x.id === id)) throw new Error("You don't have that server any more."); return id; };
@@ -503,6 +505,28 @@ export class Agora {
     stopServer(id: string): void { this.servers.stop(id); }
     /** Those that come with a folder, for everybody who works there. */
     serversThere(folder: string): McpThere[] { return thereIn(folder); }
+    /** Those that the user has in their programs for themselves, and not here. */
+    serversFound(): McpFound[] { return serversIn(this.runners, this.kept.looksIn, this.kept.servers).map((x) => x.is); }
+    /** A copy of some of those, for whoever is said. What couldn't be brought over is thrown, and the others are here all the same. */
+    bringServers(ids: string[], { to, fresh, chats }: { to: string[]; fresh: boolean; chats: boolean }): string[] {
+        const wrong: string[] = [], came = serversIn(this.runners, this.kept.looksIn, this.kept.servers).filter(({ is }) => ids.includes(is.id)).flatMap(({ copy: { keys, ...s } }) => {
+            // (another one may be called like that: each folder has its own "db")
+            const taken = (n: string): boolean => this.kept.servers.some((o) => o.name.toLowerCase() === n.toLowerCase());
+            let name = s.name;
+            for (let n = 2; taken(name); n++) name = `${s.name} ${n}`;
+            try { return [this.keepServer({ ...s, id: null, name, fresh, chats }, keys)]; } catch (err) { wrong.push(`${s.name}: ${err instanceof Error ? err.message : String(err)}`); return []; }
+        });
+        if (came.length) for (const id of to) this.change(id, { servers: [...this.get(id).servers, ...came] });
+        if (wrong.length) throw new Error(wrong.join("\n"));
+        return came;
+    }
+    /** One more folder where the user has a program set up for themselves. Which one that is shows by what's in there. */
+    looksInto(folder: string): string {
+        const dir = path.resolve(folder), id = whose(dir, this.runners), { looksIn } = this.kept;
+        if (!id) throw new Error("No program has its servers in that folder. It's the one with the settings of a program, such as .claude or .codex.");
+        if (!places(this.runners.find((h) => h.info.id === id)!, looksIn).includes(dir)) this.set({ looksIn: { ...looksIn, [id]: [...(looksIn[id] ?? []), dir] } });
+        return id;
+    }
 
     /** Of one that an assistant has added, what only that service can say. */
     private async learn(id: string): Promise<void> {
@@ -871,7 +895,7 @@ export class Agora {
             if (picked.model === undefined && picked.harness === undefined) this.staysOn(s);
             s.renew();
         }
-        else if (s.servers !== served(this.serversOf(id))) { clearTimeout(this.soon.get(id)); this.soon.set(id, setTimeout(() => this.serves(id), pace.soon).unref()); }
+        else if (s.servers !== this.servedTo(id)) { clearTimeout(this.soon.get(id)); this.soon.set(id, setTimeout(() => this.serves(id), pace.soon).unref()); }
     }
     /** Whoever has nothing chosen was started with what its program is set up for, and that may be another model by now. It's in the middle of
      *  something, so it stays on the one that it has, and that the user sees, until they pick another one. (A chat always has one) */
@@ -1052,7 +1076,8 @@ export class Agora {
         const from = up && goingOn(up, on.harness).from, all = from ? await this.happened(where, from) : [], code = newCode();
         if (!from || !all.length) return null;
         const { most, each, per } = this.takes(on), t = retold(all, code, { most }), size = Buffer.byteLength(handed(t, code, { each, file: this.beforeOf(where) }).join(""));
-        return { tokens: Math.round(size / per), left: t.left, behind: (from.behind ?? []).filter(Boolean), busy: !!up?.busy };
+        return { tokens: Math.round(size / per), left: t.left, behind: (from.behind ?? []).filter(Boolean), busy: !!up?.busy,
+            without: on.harness !== now?.harness && !lentOf(now?.model ?? "") && this.all.get(id)?.connectors !== false ? this.found.find((h) => h.id === now?.harness)?.brings ?? null : null };
     }
     /** Where somebody was in there. Null: nobody has read anything in it yet, or the next thing that's said begins another one. */
     private upOf(where: string): Up & { at?: number } | null {
@@ -1527,7 +1552,7 @@ export class Agora {
 
     /** Starts a program in a terminal, for an assistant or for a chat. What's in the way of that is thrown. config: where it has its
      *  settings, for one that goes on with something that's only there. */
-    begin(where: string, still: Stayed | null, x: { called: string; folder: string | null; harness: string; config?: string | null | undefined; permissions: Permissions; falls?: number | undefined; chapter?: string; start: Pick<Start, "name" | "model" | "effort" | "chat" | "options" | "env" | "ownMemory" | "own" | "run" | "resume" | "instructions"> & { from?: From | null } }, doors: Doors): Session {
+    begin(where: string, still: Stayed | null, x: { called: string; folder: string | null; harness: string; config?: string | null | undefined; permissions: Permissions; falls?: number | undefined; chapter?: string; start: Pick<Start, "name" | "model" | "effort" | "chat" | "options" | "env" | "ownMemory" | "connectors" | "own" | "run" | "resume" | "instructions"> & { from?: From | null } }, doors: Doors): Session {
         const harness = this.runners.find((h) => h.info.id === x.harness), cwd = x.folder ?? x.start.own;
         if (!harness) throw new Error(this.gone(x.harness));
         if (!still && !this.uses(x.harness) && !lentOf(x.start.model)) throw new Error(this.unused(x.harness));
@@ -1547,7 +1572,7 @@ export class Agora {
             const up: Up = { ...s.up, ...(x.falls ? { falls: x.falls } : {}) }, now = is && s.who.id !== chatKey("") ? JSON.stringify({ as: STAYED, where: s.who.id, harness: x.harness, lent: its, run: x.start.run, up, is } satisfies Stayed) : null;
             if (now !== noted) this.o.terminals.note(s.key, noted = now, is?.heard);
         };
-        const s: Session = new Session({ id: where, folder: x.folder, ...(x.chapter === undefined ? {} : { chapter: x.chapter }) }, harness, this.o.terminals, start, { chosen, servers: served(has), trusted: trusts(), trust: () => this.home.trust(cwd), tools: () => this.toolsOf(where), talk: x.start.resume, from: x.start.from ?? null, was: still?.is ?? null }, { brings: (from, size) => this.brings(x.chapter === undefined ? where : chapterKey(where, x.chapter), from, { harness: x.harness, model: x.start.model }, size), ...!its ? hears : { ...doors, trouble: () => { const b = this.borrows.get(s.key); return b?.wrong ? { text: b.wrong, starts: b.starts ?? null } : null; }, over: (...how) => { this.borrows.delete(s.key); doors.over(...how); } }, keeps });
+        const s: Session = new Session({ id: where, folder: x.folder, ...(x.chapter === undefined ? {} : { chapter: x.chapter }) }, harness, this.o.terminals, start, { chosen, servers: this.servedTo(where), trusted: trusts(), trust: () => this.home.trust(cwd), tools: () => this.toolsOf(where), talk: x.start.resume, from: x.start.from ?? null, was: still?.is ?? null }, { brings: (from, size) => this.brings(x.chapter === undefined ? where : chapterKey(where, x.chapter), from, { harness: x.harness, model: x.start.model }, size), ...!its ? hears : { ...doors, trouble: () => { const b = this.borrows.get(s.key); return b?.wrong ? { text: b.wrong, starts: b.starts ?? null } : null; }, over: (...how) => { this.borrows.delete(s.key); doors.over(...how); } }, keeps });
         if (its) this.borrows.set(s.key, { model: its, wrong: null });
         this.awake.set(where, s);
         return s;
@@ -1593,7 +1618,7 @@ export class Agora {
             s = this.begin(id, still, {
                 called: a.name, folder: a.folder, harness: still?.harness ?? a.harness, config: this.whereIs(was), permissions: a.permissions ?? this.kept.permissions, falls: was?.falls, chapter,
                 // (it finds its own words for what this is about. But not for what it's told of it, or when the user has)
-                start: { name: was?.from || worth === NAMED ? title : null, model: a.model, effort: a.effort, chat: false, own, options: split(a.options), env: a.env, ownMemory: a.ownMemory, run, resume: was?.talk ?? null, from: was?.from ?? null, instructions: words },
+                start: { name: was?.from || worth === NAMED ? title : null, model: a.model, effort: a.effort, chat: false, own, options: split(a.options), env: a.env, ownMemory: a.ownMemory, connectors: a.connectors, run, resume: was?.talk ?? null, from: was?.from ?? null, instructions: words },
             }, {
                 changed: () => this.changed(id),
                 data: (d, whole) => this.shows(id, d, whole),

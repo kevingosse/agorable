@@ -7,7 +7,7 @@
 // finds other settings (in the folder where it works, or where its environment says) may run on something else, so that's asked there.
 
 import * as fs from "node:fs";
-import type { Assistant } from "../shared/types.ts";
+import type { Assistant, HarnessInfo } from "../shared/types.ts";
 import type { Harness, Has, Place } from "./harness.ts";
 import type { Home } from "./home.ts";
 
@@ -24,14 +24,16 @@ interface Options {
     news(id: string): void;
 }
 
+type Account = Pick<HarnessInfo, "signed" | "brings">;
+const NOBODY: Account = { signed: null, brings: null };
 const stamp = (files: string[]): string => files.map((f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } }).join();
 
 export class Models {
     private o: Options;
     /** By program: what it said the last time. */
     private all: Record<string, Pick<Has, "models" | "usual">>;
-    /** Whether somebody's signed in there. (That isn't kept: it may be another day by then) */
-    private signed = new Map<string, boolean | null>();
+    /** Whether somebody's signed in there, and what comes with that. (That isn't kept: it may be another day by then) */
+    private signed = new Map<string, Account>();
     /** The last time that each of them was asked, and which one of those was answered last. */
     private asked = new Map<string, { n: number; is: Promise<void> }>();
     private heard = new Map<string, number>();
@@ -44,7 +46,7 @@ export class Models {
     constructor(o: Options) { this.o = o; this.all = o.home.models(); }
     close(): void { this.over = true; }
 
-    of(h: Harness["info"]): Has & { signed: boolean | null } { return { ...(this.all[h.id] ?? { models: h.models, usual: h.usual }), signed: this.signed.get(h.id) ?? null }; }
+    of(h: Harness["info"]): Has & Account { return { ...(this.all[h.id] ?? { models: h.models, usual: h.usual }), ...(this.signed.get(h.id) ?? NOBODY) }; }
     private usually(h: Harness): Place { return { cwd: this.o.home.scratch, env: this.o.env(h.info) }; }
 
     /** Asks that one, whatever it said before. */
@@ -65,10 +67,10 @@ export class Models {
         // (when it's asked several times at once, whoever began later knows better)
         if (!is || this.over || n < (this.heard.get(id) ?? 0) || JSON.stringify(this.usually(h)) !== JSON.stringify(at)) return;
         this.heard.set(id, n);
-        const { signed = null } = is, was = this.signed.get(id) ?? null;
-        this.signed.set(id, signed);
+        const { signed = null, brings = null } = is, was = this.signed.get(id) ?? NOBODY;
+        this.signed.set(id, { signed, brings });
         const told = (is.models.length > 0 || !!is.usual) && this.knows(id, is);
-        if (!told && signed !== was) this.o.news(id);
+        if (!told && (signed !== was.signed || brings !== was.brings)) this.o.news(id);
     }
     /** Whether that's news. */
     private knows(id: string, { models, usual }: Has): boolean {

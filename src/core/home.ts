@@ -95,11 +95,11 @@ export interface Up {
  *  above. */
 export type KeptChat = Chat & { talk: string | null; config?: string | null; from?: From; left?: { text: string; id: string }[] };
 
-type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "times" | "options" | "env" | "servers">;
+type Allowed = Pick<Assistant, "permissions" | "wakes" | "first" | "times" | "options" | "env" | "servers" | "connectors">;
 /** What's in both. */
 type Runs = Pick<Assistant, "harness" | "model" | "effort" | "folder" | "ownMemory" | "always">;
 const runs = ({ harness, model, effort, folder, ownMemory, always }: Runs): Runs => ({ harness, model, effort, folder, ownMemory, always });
-export const NOTHING: Allowed = { permissions: null, wakes: [], first: "", times: [], options: "", env: {}, servers: [] };
+export const NOTHING: Allowed = { permissions: null, wakes: [], first: "", times: [], options: "", env: {}, servers: [], connectors: true };
 type Kept = Omit<Assistant, "id" | "role" | "personality" | keyof Allowed>;
 
 export class Home {
@@ -155,7 +155,7 @@ export class Home {
     trust(folder: string): void { if (!this.trusts(folder)) writeJson(path.join(this.root, "trusted.json"), [...(readJson<string[]>(path.join(this.root, "trusted.json")) ?? []), path.resolve(folder)]); }
 
     settings(): Settings {
-        const s: Settings = { look: "system", side: "wide", agora: "chat", order: Object.keys(PARTS), permissions: "auto", looksIn: {}, providers: [], tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) };
+        const s: Settings = { look: "system", side: "wide", agora: "chat", order: Object.keys(PARTS), permissions: "auto", looksIn: {}, declined: [], providers: [], tell: "mine", sound: true, visits: false, stays: true, title: "", owl: "gold", chatsOn: "", chatsModel: "default", chatsEffort: null, sources: [], servers: [], room: 32_768, offers: true, size: 3, perch: "up", askKeys: "Ctrl+Space", ...readJson<Partial<Settings>>(path.join(this.root, "agorable.json")) };
         // (0.3.3 only knew whether it's there)
         return typeof s.perch === "boolean" ? { ...s, perch: s.perch ? "up" : "peeks" } : s;
     }
@@ -212,13 +212,13 @@ export class Home {
             return [a];
         });
     }
-    saveAssistant({ id, role, personality, wakes, permissions, first, times, options, env, servers, ...kept }: Assistant): void {
+    saveAssistant({ id, role, personality, wakes, permissions, first, times, options, env, servers, connectors, ...kept }: Assistant): void {
         fs.mkdirSync(this.memoryOf(id), { recursive: true });
         const file = path.join(this.folderOf(id), "instructions.md"), before = parts(read(file) ?? "");
         // (it's a file that the user, or the assistant, may write in too: it's left alone unless one of those two changed)
         if (before.role !== role || before.personality !== personality || !fs.existsSync(file)) write(file, instructions(role, personality));
         writeJson(path.join(this.folderOf(id), "assistant.json"), kept);
-        this.allow(id, { wakes, permissions, first, times, options, env, servers, ...runs(kept) });
+        this.allow(id, { wakes, permissions, first, times, options, env, servers, connectors, ...runs(kept) });
     }
 
     rooms(): RoomInfo[] {

@@ -12,9 +12,10 @@ export const tokens = (n: number): string => (n >= 999_500 ? `${Number((n / 1e6)
 export const share = ({ used, size, sums }: Context): number => Math.min(1, used / (sums ?? size));
 export const inWords = ({ used, size, sums }: Context): string[] => [`${tokens(used)} of ${tokens(size)} tokens`, ...(sums ? [`Summed up at about ${tokens(sums)}`] : [])];
 /** What the user is to know before somebody gets another program in the middle of a conversation. */
-export const switching = ({ tokens: n, left, behind, busy }: Handover): string[] => [
+export const switching = ({ tokens: n, left, behind, busy, without }: Handover): string[] => [
     `The conversation will be carried over to the new model, but thoughts will be lost. Reading the conversation will cost about ${tokens(n)} tokens.`,
     ...(left ? ["Its oldest part won't fit."] : []),
     ...(behind.length ? [`What's running in the background will end: ${behind.join(", ")}.`] : []),
     ...(busy ? ["What it's doing now will be finished first."] : []),
+    ...(without ? [`The ${without} connectors stay behind.`] : []),
 ];

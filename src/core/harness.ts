@@ -77,6 +77,8 @@ export interface Start {
     tools(): Tool[];
     /** More of those, that the user has given it. */
     servers: Given[];
+    /** false: it goes without those that come with the account (HarnessInfo.brings). */
+    connectors?: boolean;
     /** And those that are in the files of its folder, once that can be trusted: for a program that doesn't look for them there by itself. */
     there(): Given[];
 }
@@ -85,7 +87,7 @@ export interface Start {
 export interface On { model?: string; effort?: string | null; /** The user has just chosen that, in its terminal. */ chosen?: true }
 /** The models of a program, and what it runs on when nobody says. signed: whether somebody's signed in there, for one that can say
  *  that. (Left out, or null: it can't, or nobody has to be) */
-export type Has = Pick<HarnessInfo, "models" | "usual"> & Partial<Pick<HarnessInfo, "signed">>;
+export type Has = Pick<HarnessInfo, "models" | "usual"> & Partial<Pick<HarnessInfo, "signed" | "brings">>;
 /** Where it would be started, and with what in its environment: both can have settings of their own. */
 export interface Place { cwd: string; env: Record<string, string> }
 
@@ -216,6 +218,8 @@ export interface Inside {
     begins?(): Record<string, string>;
     /** Where the user's own is, from their home folder. */
     usual?: string;
+    /** The files that may have the servers (MCP) that the user has for themselves, whatever folder they work in. */
+    servers?: string[];
 }
 /** One task, and nothing else. lent: as in Start, with the key for it. */
 export interface Task { cwd: string; model: string; effort?: string | null; lent?: (Lent & { key: string }) | null; permissions: Permissions; options: string[]; env: Record<string, string>; plain?: boolean }
@@ -235,7 +239,7 @@ export type Once = Launch & {
 };
 
 export interface Harness {
-    info: Omit<HarnessInfo, "version" | "used" | "signed" | "signing" | "getting" | "own">;
+    info: Omit<HarnessInfo, "version" | "used" | "signed" | "brings" | "signing" | "getting" | "own">;
     /** The ways it can ask a model something that isn't on its own plan, the best first. None: it only runs on its own. */
     asks?: Speech[];
     /** What's in the folder that `info.config` is about. */

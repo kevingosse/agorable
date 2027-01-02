@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { suite, test } from "node:test";
 import { TOOLS } from "../src/core/tools.ts";
+import { joined } from "../src/shared/mcp.ts";
 import { WINDOW } from "../src/shared/window.ts";
 import { agora, extension, until } from "./help.ts";
 
@@ -180,6 +181,29 @@ test("where else the user has a program set up for themselves: they say yes to t
     uses(t, boo, "change", { what: "settings", to: { looksIn: { claude: null } } });
     t.a.answer(boo, (await question(t, boo)).id, "yes");
     await until(() => !Object.keys(t.a.settings.looksIn).length);
+});
+
+test("servers that the user has in their programs: it's told what those are called, and a yes brings them over", async () => {
+    await using t = await agora();
+    const boo = t.a.hatch({ name: "Boo" }), pip = t.a.hatch({ name: "Pip" }), work = path.join(t.home, "work"), is = (x: string): object => ({ command: process.execPath, args: ["-e", x], env: { API_KEY: "sk-abc123def456ghi789" } });
+    fs.mkdirSync(work);
+    fs.writeFileSync(path.join(work, ".claude.json"), JSON.stringify({ mcpServers: { notes: is("1"), tasks: is("2") } }));
+    t.a.set({ looksIn: { claude: [work] } });
+    uses(t, boo, "look_up", { what: "settings" });
+    const { text } = await told(t, "Boo", "look_up", 1);
+    assert.match(text!, /- bring \(servers that the user has in their own programs, .*: notes, from Claude Code; tasks, from Claude Code$/m);
+    assert.ok(!text!.includes("sk-abc"));
+    uses(t, boo, "change", { what: "settings", to: { bring: ["Notes"], for: ["you", "chats"] } });
+    const q = await question(t, boo);
+    assert.deepEqual([q.what, q.detail], ["Bring over notes", `notes: ${joined([process.execPath, "-e", "1"])}, from Claude Code\nFor Boo and chats`]);
+    t.a.answer(boo, q.id, "yes");
+    await heard(t, "Boo", /It's done\. notes doesn't work/);
+    assert.deepEqual([t.a.settings.servers.map((s) => [s.id, s.with, s.fresh, s.chats]), t.a.get(boo).servers, t.a.get(pip).servers], [[["notes", { API_KEY: null }, false, true]], ["notes"], []]);
+    // (one that they don't want isn't offered any more. And what isn't there can't be brought over)
+    uses(t, boo, "change", { what: "settings", to: { declined: ["tasks"] } });
+    await until(() => t.a.settings.declined.length === 1);
+    uses(t, boo, "change", { what: "settings", to: { bring: ["nothing"] } });
+    assert.match((await told(t, "Boo", "change", 3)).text!, /There's no nothing among them/);
 });
 
 test("one that never asks doesn't ask that either", async () => {
