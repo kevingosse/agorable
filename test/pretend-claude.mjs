@@ -120,7 +120,18 @@ if (!resumed && process.env.PRETEND_JOURNAL) fs.appendFileSync(talks, `${session
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let now = runsOn(args.includes("--model") ? option("--model") : undefined, args.includes("--effort") ? option("--effort") : undefined);
 const known = (s) => s.replace(/\$\{?(\w+)\}?/g, (_, n) => process.env[n] ?? "");
-const print = (s) => process.stdout.write(`${s.replaceAll("\n", "\r\n")}\r\n`);
+// Its box is always the last thing on its screen, between two lines, unless something else has its place: whatever is written goes above it.
+let drawn = 0;
+const lines = (s) => s.replaceAll("\n", "\r\n"), line = () => "─".repeat(Math.min(60, (process.stdout.columns || 80) - 1));
+function boxed() {
+    if (!on || dialog) { drawn = 0; return ""; }
+    const inside = `${SIGN} ${box}`.split(/\r?\n|\r/).slice(-6).map((l) => l.slice(0, (process.stdout.columns || 80) - 2)), all = [line(), ...inside, line(), signed ? "  ? for shortcuts" : "  Not logged in · run /login"];
+    drawn = all.length - 1;
+    return all.join("\r\n");
+}
+const wipe = () => (drawn ? `\x1b[${drawn}A\r\x1b[J` : ""), print = (s) => process.stdout.write(`${wipe()}${lines(s)}\r\n${boxed()}`), draws = () => { if (drawn) process.stdout.write(`${wipe()}${boxed()}`); };
+/** Something of its own, in the place of its box. */
+const shows = (s) => { drawn = 0; dialog ??= () => {}; process.stdout.write(`\x1b[2J\x1b[H${lines(s)}\r\n`); };
 
 /** What it writes down, and what it says about how full its context is (see !context). */
 const transcript = `${process.env.PRETEND_JOURNAL}.${session}.jsonl`;
@@ -148,7 +159,7 @@ async function hook(event, body = {}, signal) {
 let end = null, told = Promise.resolve(), ran = 0;
 
 // ---------- the keyboard ----------
-let box = "", dialog = null, slow = 0;
+let box = "", dialog = null, slow = 0, on = false;
 process.stdin.setRawMode?.(true);
 process.stdin.setEncoding("utf8");
 /** What's longer than what one types is something from elsewhere, and its model is told so: marks that somebody else has made aren't
@@ -173,18 +184,19 @@ process.stdin.on("data", (d) => {
         if (key === "\x1b" && keys.length > 1 && keys[1] === "[") return;
         keys = keys.slice(key.length);
         if (dialog) dialog(key);
-        else if (key === "\r" && Date.now() < slow) print(`${SIGN} ${box}`);
-        else if (key === "\r") { const text = box; if (slow) print(`${SIGN} `); box = ""; if (text.trim()) got(text.replaceAll("\r", "\n")); }
+        else if (key === "\r" && Date.now() < slow) draws();
+        else if (key === "\r") { const text = box; box = ""; draws(); if (text.trim()) got(text.replaceAll("\r", "\n")); }
         else if (key === "\x1b") { if (turn) { turn.stop = true; turn.asks?.abort(); } }
-        else if (key === "\x15") { box = box.endsWith("\n") ? box.slice(0, -1) : box.slice(0, box.lastIndexOf("\n") + 1); print(`${SIGN} ${box}`); }
+        else if (key === "\x15") { box = box.endsWith("\n") ? box.slice(0, -1) : box.slice(0, box.lastIndexOf("\n") + 1); }
         else if (key >= " " && !key.startsWith("\x1b")) box += key;
+        if (!keys && !dialog) draws();
     }
 });
 function choose(title, options, at = 0, hurry = 0, before = "") {
-    const draw = () => print(`\x1b[2J\x1b[H${title}\n${options.map((o, i) => `${before}${i === at ? SIGN : " "} ${o}`).join("\n")}\nenter to confirm · esc to cancel`);
+    const draw = () => shows(`${title}\n${options.map((o, i) => `${before}${i === at ? SIGN : " "} ${o}`).join("\n")}\nenter to confirm · esc to cancel`);
     draw();
     return new Promise((done) => {
-        const opened = Date.now(), late = hurry ? setTimeout(() => { dialog = null; done(options.at(-1)); }, hurry) : null;
+        const opened = Date.now(), late = hurry ? setTimeout(() => { dialog = null; print("\x1b[2J\x1b[H"); done(options.at(-1)); }, hurry) : null;
         dialog = (key) => {
             if (Date.now() - opened < 300) return;   // (the real one doesn't listen at once either)
             if (key.startsWith("\x1b[")) clearTimeout(late);
@@ -197,7 +209,7 @@ function choose(title, options, at = 0, hurry = 0, before = "") {
 /** A list of things, and which of them are ticked when it's done with. */
 function ticks(title, all) {
     let at = 0;
-    const on = new Set(all), draw = () => print(`\x1b[2J\x1b[H${title}\n${[...all.map((o) => `[${on.has(o) ? "√" : " "}] ${o}`), "   Enable selected"].map((o, i) => `  ${i === at ? SIGN : " "} ${o}`).join("\n")}\n\n  space to select · esc to reject all`);
+    const on = new Set(all), draw = () => shows(`${title}\n${[...all.map((o) => `[${on.has(o) ? "√" : " "}] ${o}`), "   Enable selected"].map((o, i) => `  ${i === at ? SIGN : " "} ${o}`).join("\n")}\n\n  space to select · esc to reject all`);
     draw();
     return new Promise((done) => {
         dialog = (key) => {
@@ -210,25 +222,30 @@ function ticks(title, all) {
 
 /** A screen of its own that waits for Enter, with whatever is typed there until then. */
 function page(text) {
-    print(`\x1b[2J\x1b[H${text}`);
+    shows(text);
     return new Promise((done) => { let typed = ""; dialog = (key) => { if (key === "\r") { dialog = null; print("\x1b[2J\x1b[H"); done(typed); } else typed += key; }; });
 }
-async function login() {
-    await page("Login\n\nSelect login method:\n\n ❯ 1. Claude account with subscription\n   2. Anthropic Console account\n\nesc to cancel");
+/** before: what stays above it, when it was asked for in a conversation. */
+async function login(before = "") {
+    const all = `${before}${"▔".repeat(60)}\n  Login\n\n`, end = "\n\n  esc to cancel";
+    await page(`${all}  Select login method:\n\n  ${SIGN} 1. Claude account with subscription\n    2. Anthropic Console account${end}`);
     // (between two screens there's nothing for a moment)
+    await wait(200);
+    // (what it says while the browser comes up looks like no question of its own, but there's a sign above it)
+    shows(`${all}  Opening browser to sign in…${end}`);
     await wait(300);
-    const code = await page("Browser didn't open? Use the url below to sign in\n\nhttps://example.com/sign-in\n\nPaste code here if prompted >");
+    const code = await page(`${all}  Browser didn't open? Use the url below to sign in\n\n  https://example.com/sign-in\n\n  Paste code here if prompted >${end}`);
     signed = code === "1234";
     journal({ signed });
     if (signed) fs.writeFileSync(signedIn, "");
-    if (signed) await page("Login successful. Press Enter to continue…");
+    if (signed) { await page(`${all}  Login successful. Press Enter to continue…`); journal({ went: true }); }
 }
 
 // ---------- turns ----------
 const queue = [];
 let turn = null;
 let deaf = false, menu = null;
-function got(text) { if (text === "/login") { void login().then(() => { if (!signed) print("Not logged in · run /login"); }); return; } if (deaf) { deaf = false; journal({ lost: text }); return; } journal({ comes: text, during: !!turn }); queue.push(text); if (!turn) void run(); }
+function got(text) { if (text === "/login") { void login(`● Bash(git log --oneline)\n  ⎿  0a99ddd Something from before\n\n${SIGN} /login\n\n`).then(() => { if (!signed) print("Not logged in · run /login"); }); return; } if (deaf) { deaf = false; journal({ lost: text }); return; } journal({ comes: text, during: !!turn }); queue.push(text); if (!turn) void run(); }
 let calls = 0;
 async function mcp(name, input) {
     const r = await fetch(server.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: known(server.headers.Authorization) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: input } }) });
@@ -268,7 +285,7 @@ async function run() {
         if (said.decision === "block") {
             journal({ refused: text });
             // (the real one puts it back into its box a moment later, and that's nowhere in its documentation)
-            setTimeout(() => { box = text + box; print(`${SIGN} ${box}`); }, 200);
+            setTimeout(() => { box = text + box; draws(); }, 200);
             continue;
         }
         read++;
@@ -323,8 +340,7 @@ async function run() {
                     hook("PermissionRequest", { tool_name: name, tool_input: input, permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: rest }], behavior: "allow", destination: "localSettings" }] }, gone.signal).then((r) => (r.hookSpecificOutput ? { by: "hook", ...r.hookSpecificOutput.decision } : new Promise(() => {}))),
                     choose(`Bash command\n\n  ${rest}\n\n${order === "hurry" ? "Claude Code will automatically block this request in 0:05\n" : ""}Do you want to proceed?`, ["1. Yes", "2. No"], 0, order === "hurry" ? 3000 : 0).then((o) => ({ by: "keys", behavior: /Yes/.test(o) ? "allow" : "deny" })),
                 ]);
-                if (dialog) print("\x1b[2J\x1b[H");
-                dialog = null;
+                if (dialog) { dialog = null; print("\x1b[2J\x1b[H"); }
                 gone.abort();
                 journal({ ran: rest, ...said });
                 if (said.behavior === "allow") await hook("PostToolUse", { tool_name: name, tool_input: input, tool_use_id: id });
@@ -374,7 +390,7 @@ if (asked.length) {
     fs.writeFileSync(KEPT, JSON.stringify({ enabledMcpjsonServers: [...may], disabledMcpjsonServers: [...not] }));
 }
 if (process.env.PRETEND_QUESTION) journal({ chose: await choose("Resume this conversation?\n\nIt would use about 12% of your limit.\n", ["1. Resume", "2. Start a new conversation"]) });
-if (mode === "bypassPermissions") {
+if (mode === "bypassPermissions" && !settings.skipDangerousModePermissionPrompt) {
     const said = await choose("WARNING: Claude Code running in Bypass Permissions mode\n\nBy proceeding, you accept all responsibility.\n", ["No, exit", "Yes, I accept"]);
     journal({ unchecked: said });
     if (/^No/.test(said)) process.exit(1);
@@ -389,4 +405,4 @@ net.createServer((s) => {
             if (m.type === "auth") { ok = m.token === token; if (!ok) s.destroy(); } else if (ok && m.type === "user") got(m.message.content);
         }
     });
-}).listen(inbox, () => { if (process.env.PRETEND_SLOW) slow = Date.now() + Number(process.env.PRETEND_SLOW); print(`Claude Code, pretending${signed ? "" : "\nNot logged in · run /login"}`); process.stdout.write("\x1b]0;✳ Claude Code\x07"); journal({ args, pid: process.pid, alwaysLoad: !!server.alwaysLoad, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(TRY_|ANTHROPIC_|API_|CLAUDE_CODE_|DISABLE_|PRETEND_IS$)/.test(k))), instructions: fs.readFileSync(option(args.includes("--system-prompt-file") ? "--system-prompt-file" : "--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });
+}).listen(inbox, () => { on = true; if (process.env.PRETEND_SLOW) slow = Date.now() + Number(process.env.PRETEND_SLOW); print("Claude Code, pretending"); process.stdout.write("\x1b]0;✳ Claude Code\x07"); journal({ args, pid: process.pid, alwaysLoad: !!server.alwaysLoad, cwd: process.cwd(), config, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(TRY_|ANTHROPIC_|API_|CLAUDE_CODE_|DISABLE_|PRETEND_IS$)/.test(k))), instructions: fs.readFileSync(option(args.includes("--system-prompt-file") ? "--system-prompt-file" : "--append-system-prompt-file"), "utf8") }); void hook("SessionStart", { source: resumed ? "resume" : "startup" }); });

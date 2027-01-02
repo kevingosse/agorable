@@ -919,12 +919,8 @@ test("nothing that a folder brings is started before it can be trusted, whatever
     fs.mkdirSync(own, { recursive: true });
     brings(own, "its", "other");
     t.a.write(owl, `${hi}three\n!use other echo {"text":"Hi"}`);
-    const which = await until(() => t.a.live(owl).ask);
-    assert.deepEqual([which.kind, which.options], ["choice", ["[√] its", "[√] other", "Enable selected"]]);
-    t.a.answer(owl, which.id, 1);
-    const then = await until(() => { const a = t.a.live(owl).ask; return a && a.id !== which.id ? a : null; });
-    assert.deepEqual(then.options, ["[√] its", "[ ] other", "Enable selected"]);
-    t.a.answer(owl, then.id, 2);
+    await until(() => t.a.live(owl).needs === "terminal");
+    for (const key of ["\x1b[B", " ", "\x1b[B", "\r"]) t.a.input(owl, key);
     await says(t, owl, "three");
     await t.idle(owl);
     assert.deepEqual(used(t).slice(-2), [["its", "Echo: Hi"], ["other", "There's no such server"]]);

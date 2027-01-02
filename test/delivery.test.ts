@@ -138,21 +138,21 @@ test("what a rule says no to doesn't hold back what the user writes after that, 
 });
 
 // (alone: those delays are for all the sessions there are)
-test("a question that nobody here knows, in the middle of a turn: the user is told to look, and nothing is typed into it", async () => {
+for (const needs of ["terminal", "look"] as const) test(`a question that nobody here knows, in the middle of a turn: the user ${needs === "look" ? "is told to look, where its box isn't known" : "gets its terminal"}, and nothing is typed into it`, async () => {
     const { look } = pace;
     pace.look = 250;
     try {
-        await using t = await agora();
+        await using t = await agora(needs === "look" ? { on: [{ ...claude, boxed: undefined }] } : {});
         const boo = t.a.hatch({ name: "Boo" });
         t.a.write(boo, "!odd Shall I go on like that? (y/n)\n!say done");
-        await until(() => t.a.live(boo).needs === "look");
-        assert.deepEqual([t.a.live(boo).status, t.a.live(boo).line], ["asking", "May need an answer"]);
+        await until(() => t.a.live(boo).needs === needs);
+        assert.deepEqual([t.a.live(boo).status, t.a.live(boo).line], ["asking", needs === "look" ? "May need an answer" : "Needs an answer"]);
         t.a.write(boo, "!say more");
         await new Promise((r) => setTimeout(r, 900));
         assert.equal(t.a.live(boo).waiting.length, 1);
         t.a.input(boo, "y");
         await new Promise((r) => setTimeout(r, 400));
-        assert.equal(t.a.live(boo).needs, "look", "it still waits for the rest of the answer");
+        assert.equal(t.a.live(boo).needs, needs, "it still waits for the rest of the answer");
         t.a.input(boo, "\r");
         await until(() => t.lines(boo).some((l) => l.text === "more"));
         assert.deepEqual([t.entries("Boo").find((e) => e.odd !== undefined)!.odd, t.a.live(boo).needs, t.lines(boo).filter((l) => l.from === boo).map((l) => l.text)], ["y", null, ["done", "more"]]);

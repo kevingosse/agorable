@@ -99,7 +99,7 @@ export interface Again { tool: string; args: Record<string, unknown> }
  *  heard: how far that one was listened to until then. */
 export interface Kept { key: string; is: Record<string, unknown>; tools: [string, string | null][]; may: [string, Seen][]; theirs: string[]; wants: Again[]; joined: Joined | null; heard?: Heard }
 /** (Whoever adds something to a session says whether that's part of it. There's a test for that) */
-export const KEPT = ["file", "did", "undecided", "sleepy", "slept", "parting", "stale", "chosen", "servers", "told", "warned", "turns", "given", "called", "from", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
+export const KEPT = ["file", "did", "boxed", "undecided", "sleepy", "slept", "parting", "stale", "chosen", "servers", "told", "warned", "turns", "given", "called", "from", "trusted", "level", "permissions", "resumes", "back", "busy", "owed", "why", "out", "fresh", "missed", "unheard", "turn", "doing", "since", "context", "inbox", "letters", "sent", "twice", "ran", "behind", "batch", "writing", "wrote", "dot", "log", "words", "halted", "refused", "wrong", "half", "began", "took", "env", "cwd"];
 /** How long that may wait, in milliseconds. (What one of its hooks tells doesn't: it's kept before that's answered) */
 const SOON = 100;
 
@@ -294,7 +294,7 @@ export class Session {
         this.screen = !served || !!served.at;
         this.served = !!served;
         this.terminal = served ? this.joins(terminals, how, served, ears, !!was) : was ? terminals.take(this.key, ears, `${harness.info.program} isn't there any more.`) : trusted ? terminals.start(this.key, how, ears) : this.waits((size) => terminals.start(this.key, launch(this.key), ears, ...size));
-        this.clock = setInterval(() => { doors.changed(); void this.lost(); void this.moves(); if (this.ready && !this.busy) void this.dialog(); void this.pump(); }, pace.look);
+        this.clock = setInterval(() => { doors.changed(); void this.lost(); void this.moves(); if (this.ready && (!this.busy || this.harness.boxed)) void this.dialog(); void this.pump(); }, pace.look);
         if (was) this.wasAlone(); else if (!served) void this.begin();
     }
     /** It has gone on by itself for a while. */
@@ -402,10 +402,15 @@ export class Session {
             kill: () => { if (it) it.kill(); else setImmediate(() => this.exit(null)); },
         };
     }
-    // Some programs ask a question before they start. Whether they can trust the folder is known by then. Anything else is for the user to say.
+    // Some programs ask something before they start. Whether they can trust the folder is known by then. Anything else is between them and the user.
     private async begin(): Promise<void> {
+        let was = "", since = Date.now();
         while (!this.took && !this.ended) {
+            const screen = await this.terminal.look();
+            if (screen !== was) { was = screen; since = Date.now(); }
             if (await this.dialog()) await wait(1200);
+            // (something's there, and it doesn't go on: whatever that is, they can see it)
+            else if (this.harness.boxed && screen.trim() && Date.now() - since > pace.look) this.sets();
             else if (this.harness.rests?.(await this.terminal.look())) {
                 const wrong = await this.harness.prepare?.({ look: () => this.terminal.look(), write: (keys) => this.terminal.write(keys), wait }, this.permissions);
                 if (wrong) return this.exit(wrong);
@@ -422,33 +427,39 @@ export class Session {
         setTimeout(() => { this.ready = true; this.setting = false; this.half = ""; this.asks = this.asks.filter((a) => a.ask.kind !== "tool"); this.doors.changed(); void this.pump(); }, 400);
     }
     private choosing = false;
-    /** Whether there's a question on its screen that no hook has told about. The user gets it, and their answer is picked there. */
+    /** Its own box has been there. From then on, nothing else belongs on its screen without it. */
+    private boxed = false;
+    /** Whether what's there is for the user. */
+    private forThem(screen: string): boolean {
+        if (this.harness.boxed?.(screen)) { this.boxed = true; return false; }
+        return this.boxed && !!screen.trim() || this.harness.setup(screen) || this.harness.gate(screen)?.what === "other";
+    }
+    /** The same, and not only for a moment: it draws its screen anew now and then, and what a hook has told about goes away once that's
+     *  answered. */
+    private async lasts(screen: string): Promise<boolean> {
+        for (let left = 3; this.forThem(screen) && !this.asked && !this.halfTyped && !this.ended; left--) {
+            if (!left || !this.busy && this.harness.setup(screen)) return true;
+            await wait(400);
+            screen = await this.terminal.look();
+        }
+        return false;
+    }
+    /** Whether there's something on its screen that no hook has told about. What may be done, and what's known already, is picked there.
+     *  For anything else the user gets its terminal. */
     private async dialog(): Promise<boolean> {
         if (this.link) return false;
         if (this.choosing || this.asked) return true;
         const screen = await this.terminal.look();
         if (this.ended) return false;
-        if (this.harness.setup(screen)) { this.sets(); return true; }
         // (that's known before anything was asked then. Later on, the end of a turn says it)
         if (this.fresh && !this.out && this.harness.out(screen)) { this.out = true; this.doors.changed(); }
-        const g = this.harness.gate(screen);
-        if (!g || this.asked || this.choosing) return false;
-        // (that's one more thing to set up, and the user is there already)
-        if (this.setting && g.what === "other") return true;
+        const g = this.harness.gate(screen), yes = g?.options.findIndex((o) => /^yes\b/i.test(o)) ?? -1;
+        if (this.asked || this.choosing) return false;
+        if (!g || g.what === "other" || g.what === "trust" && yes < 0) { if (!this.setting && await this.lasts(screen)) this.sets(); return this.setting; }
         this.choosing = true;
-        try {
-            if (g.what === "tool") { await this.permits(g); return true; }
-            const yes = g.options.findIndex((o) => /^yes\b/i.test(o));
-            let pick = yes;
-            if (g.what === "other" || yes < 0) pick = await this.wants({ kind: "choice", what: `${this.harness.info.program} asks`, detail: g.detail, always: false, options: g.options });
-            else if (g.what === "unchecked") {
-                const said = await this.wants({ kind: "unchecked", what: "Never ask", detail: "Nothing will be checked", always: false });
-                if (said > 0) this.stop();
-                if (said) return true;
-            }
-            if (pick >= 0) await this.pick(g, pick);
+        try { if (g.what === "tool") await this.permits(g); else await this.pick(g, yes); }
         // (what was written meanwhile waits for that, and its turn may be over by now)
-        } finally { this.choosing = false; this.doors.changed(); void this.pump(); }
+        finally { this.choosing = false; this.doors.changed(); void this.pump(); }
         return true;
     }
     /** The user has something to do in its terminal. It's followed until that's over. */
@@ -456,11 +467,18 @@ export class Session {
         if (this.setting) return;
         this.setting = true;
         this.doors.changed();
-        let seen = Date.now();
+        let seen = Date.now(), went = false;
         const over = (): void => { clearInterval(still); if (this.setting) { this.setting = false; this.doors.changed(); } };
         const still = setInterval(() => void this.terminal.look().then((screen) => {
             if (this.ended || !this.setting) return over();
-            if (this.harness.setup(screen)) { seen = Date.now(); return; }
+            if (!this.asked && this.forThem(screen)) {
+                seen = Date.now();
+                // (they come back from their browser, and nothing is left for them to do)
+                const on = !!this.harness.goesOn?.(screen);
+                if (on && !went) this.terminal.write(this.harness.keys.enter);
+                went = on;
+                return;
+            }
             // (between two of its screens there may be nothing for a moment; and before it has started, there's more to come)
             if (!this.ready || Date.now() - seen < 1500) return;
             this.half = "";

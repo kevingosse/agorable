@@ -80,20 +80,18 @@ test("a power cut: who was awake is known all the same", async () => {
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(t.home, "awake.json"), "utf8")), {});
 });
 
-test("what the program asks before it starts is the user's to answer, with its own answers", async () => {
+test("what the program asks before it starts is the user's to answer, in its terminal", async () => {
     await using t = await agora({ env: { PRETEND_QUESTION: "1" } });
     const boo = t.a.hatch({ name: "Boo" });
     t.a.write(boo, "!say Here.");
-    const q = await until(() => t.a.live(boo).ask);
-    assert.equal(q.kind, "choice");
-    assert.deepEqual(q.options, ["Resume", "Start a new conversation"]);
-    assert.match(q.detail, /about 12% of your limit/);
+    await until(() => t.a.live(boo).needs === "terminal");
+    assert.deepEqual([t.a.live(boo).status, t.a.live(boo).ask], ["asking", null]);
     await new Promise((r) => setTimeout(r, 800));
     assert.ok(!t.entries("Boo").some((e) => e.chose), "nobody answers in the user's place");
-    t.a.answer(boo, q.id, 1);
+    for (const key of ["\x1b[B", "\r"]) t.a.input(boo, key);
     await until(() => t.lines(boo).some((l) => l.text === "Here."));
     assert.equal(t.entries("Boo").find((e) => e.chose)!.chose, "2. Start a new conversation");
-    assert.equal(t.lines(boo).find((l) => l.asked)!.asked!.chose, "Start a new conversation");
+    await until(() => !t.a.live(boo).needs);
 });
 
 test("one that opens later too, and nothing is typed into it", async () => {
@@ -104,9 +102,11 @@ test("one that opens later too, and nothing is typed into it", async () => {
     await t.idle(boo);
     await new Promise((r) => setTimeout(r, 300));
     t.a.write(boo, "!say After.");
-    const q = await until(() => t.a.live(boo).ask);
-    assert.deepEqual(q.options, ["Red", "Green", "Blue"]);
-    t.a.answer(boo, q.id, 2);
+    await until(() => t.a.live(boo).needs === "terminal");
+    assert.equal(t.a.live(boo).ask, null);
+    // (one that has just come up may not listen yet)
+    await new Promise((r) => setTimeout(r, 400));
+    for (const key of ["\x1b[B", "\x1b[B", "\r"]) t.a.input(boo, key);
     await until(() => t.lines(boo).some((l) => l.text === "After."));
     assert.equal(t.entries("Boo").find((e) => e.chose)!.chose, "3. Blue");
     assert.ok(!t.entries("Boo").some((e) => e.typedInDialog));

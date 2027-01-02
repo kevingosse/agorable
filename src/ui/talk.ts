@@ -567,12 +567,10 @@ export class Talk {
     }
     private question(p: Other, q: Ask): HTMLElement {
         const say = (label: string, a: "yes" | "no" | "always", cls = "", title?: string): HTMLButtonElement => h("button.btn", { type: "button", class: cls, title, onclick: () => ask.answer(p.id, q.id, a) }, label) as HTMLButtonElement;
-        const trust = q.kind === "trust", unchecked = q.kind === "unchecked", no = say("No", "no"), bare = (...all: HTMLButtonElement[]): HTMLElement => { ripens(q.id, all); return h("div.ask-buttons", all); };
+        const trust = q.kind === "trust", no = say("No", "no"), bare = (...all: HTMLButtonElement[]): HTMLElement => { ripens(q.id, all); return h("div.ask-buttons", all); };
         const row = (boxes: HTMLElement[], go: HTMLButtonElement, ...others: HTMLButtonElement[]): HTMLElement => { const el = bare(no); el.prepend(go, ...others); readFirst(q.id, boxes, go, others); return el; };
         if (q.kind === "choice") { const screen = h("div.ask-screen", q.detail); return h("div.msg.ask-card", h("p", h("b", q.what)), screen, choices(p.id, q, screen)); }
         const lines = (s: string, cls: string): HTMLElement[] => (s ? s.split("\n").map((l) => h("div", { class: cls }, l || " ")) : []);
-        if (unchecked) return h("div.msg.ask-card", h("p", h("b", "Never ask? "), "Nothing will be checked."),
-            bare(no, say("Never ask", "yes", "danger")));
         const diff = q.change ? h("div.ask-change", lines(q.change.before, "out"), lines(q.change.after, "in")) : null, said = q.detail ? h("div.ask-said", q.detail) : null, code = h("code", q.detail), those = (...all: (HTMLElement | null)[]): HTMLElement[] => all.filter((x) => x !== null);
         if (q.kind === "change") return h("div.msg.ask-card.to-change", h("p", h("b", `${q.what}?`)), q.picture ? sight(q.picture.drawing, q.picture.color) : null, said, diff,
             row(those(said, diff), say("Allow", "yes", "main")));
@@ -612,7 +610,7 @@ export class Talk {
         const asking = there.filter((p) => p.live.ask && !this.place?.shows(p.id)).slice(0, this.place ? 1 : undefined);
         return [
             !there.length && this.all ? h("div.now-line", icon("moon", 14), "Everybody's asleep") : !there.length && people.size ? h("div.now-line", "Nobody here", h("span.grow"), h("button.btn.small", { onclick: () => home.room?.(r) }, "Add…")) : null,
-            ...asking.map((p, i) => { const q = p.live.ask!, first = ["unchecked", "choice"].includes(q.kind), says = (label: string, a: "yes" | "no", cls = ""): HTMLButtonElement => h("button.btn.small", { class: cls, onclick: () => ask.answer(p.id, q.id, a) }, label) as HTMLButtonElement, may = isShort(q) ? [says("Allow", "yes", "main"), says("No", "no")] : [];
+            ...asking.map((p, i) => { const q = p.live.ask!, first = q.kind === "choice", says = (label: string, a: "yes" | "no", cls = ""): HTMLButtonElement => h("button.btn.small", { class: cls, onclick: () => ask.answer(p.id, q.id, a) }, label) as HTMLButtonElement, may = isShort(q) ? [says("Allow", "yes", "main"), says("No", "no")] : [];
                 // (one that moves up when another one goes is under the mouse all of a sudden)
                 if (may.length) ripens(`${q.id} ${i} of ${asking.length}`, may);
                 return h("div.ask-bar", { data: { id: q.id } }, face(p, 22, "asking"), h("span", h("b", p.name), first ? " needs your OK" : [" asks: ", low(q.what), " ", brief(q)]),

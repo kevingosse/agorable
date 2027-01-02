@@ -95,7 +95,7 @@ test("nobody's signed in: that's known before anything is asked, and what's aske
     // (the user may take their time)
     t.a.watch(AHEAD);
     t.a.clock(Date.now() + 10 * 60_000);
-    for (const typed of ["", "1234", ""]) { await new Promise((r) => setTimeout(r, 700)); t.a.input(AHEAD, `${typed}\r`); }
+    for (const typed of ["", "1234"]) { await new Promise((r) => setTimeout(r, 700)); t.a.input(AHEAD, `${typed}\r`); }
     await until(() => is()?.status === "idle" && !is()?.needs);
     const chat = chatKey(t.a.begins("Hello"));
     assert.equal(is(), null, "it isn't ahead of anything any more");

@@ -140,9 +140,8 @@ export interface Draft { job: string; role: string; personality: string; notes: 
 /** Something that waits for the user's yes or no. */
 export interface Ask {
     id: string;
-    /** unchecked: the program wants to hear from the user that it may work with nothing asked and nothing checked. change:
-     *  something that the assistant would change in Agorable. */
-    kind: "tool" | "trust" | "unchecked" | "wake" | "choice" | "change";
+    /** change: something that the assistant would change in Agorable. */
+    kind: "tool" | "trust" | "wake" | "choice" | "change";
     /** In a few words: "Run a command". */
     what: string;
     /** The command, the file, the folder: what a yes is about. */

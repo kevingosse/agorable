@@ -256,7 +256,6 @@ test("one that never asks doesn't ask that either", async () => {
     await using t = await agora();
     const boo = t.a.hatch({ name: "Boo", permissions: "never" });
     t.a.wake(boo);
-    t.a.answer(boo, (await question(t, boo)).id, "yes");
     uses(t, boo, "set_time", { what: "Look at the mail.", at: "07:00" });
     await until(() => t.a.get(boo).times.length === 1);
     assert.match((await told(t, "Boo", "set_time")).text!, /It's set: every day at 07:00/);

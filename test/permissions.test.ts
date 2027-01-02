@@ -207,16 +207,18 @@ test("how much it asks: its card first, then the settings, and auto when nobody 
     assert.equal(await mode(c, "Moss"), "auto");
 });
 
-test("never asking: the program wants to hear it from the user, and gets no yes by itself", async () => {
+test("never asking: the user has said so here, and the program doesn't ask them once more", async () => {
     await using t = await agora();
     const id = t.a.hatch({ name: "Pip", permissions: "never" });
     t.a.write(id, "!say Hello");
-    const q = await until(() => t.a.live(id).ask);
-    assert.equal(q.kind, "unchecked");
-    assert.equal(t.entries("Pip").some((e) => e.unchecked), false);
-    t.a.answer(id, q.id, "yes");
     await until(() => t.lines(id).some((l) => l.text === "Hello"));
-    assert.equal(t.entries("Pip").find((e) => e.unchecked)!.unchecked, "Yes, I accept");
+    assert.equal(t.entries("Pip").some((e) => e.unchecked), false);
+    assert.ok(!t.lines(id).some((l) => l.asked), "nobody was asked");
+    // (with anybody else, it isn't told that)
+    const boo = t.a.hatch({ name: "Boo" }), says = (who: string): unknown => JSON.parse(fs.readFileSync(path.join(t.home, "run", who, "settings.json"), "utf8")).skipDangerousModePermissionPrompt;
+    t.a.wake(boo);
+    await t.idle(boo);
+    assert.deepEqual([says(id), says(boo)], [true, undefined]);
 });
 
 test("no to its folder: it goes to sleep, says what wasn't read, and doesn't ask again", async () => {

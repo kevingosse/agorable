@@ -111,7 +111,6 @@ test("a program that was never set up is shown to the user, until it has started
     await enter();
     assert.equal(t.a.live(boo).needs, "terminal", "it stays there from one screen to the next");
     await enter("1234");
-    await enter();
     await t.idle(boo);
     assert.equal(t.a.live(boo).needs, null);
     assert.ok(t.lines(boo).some((l) => l.from === boo && l.text === "Here."));
@@ -136,11 +135,11 @@ test("when nobody's signed in, the user does it in its terminal, and it answers 
     t.a.signIn(boo);
     await until(() => t.a.live(boo).needs === "terminal");
     await enter();
+    // (while it waited for the browser, nothing was taken for a question; and the last Enter isn't the user's to press)
     await enter("1234");
-    await enter();
     await until(() => t.lines(boo).some((l) => l.from === boo && l.text === "Here."));
     await t.idle(boo);
-    assert.deepEqual([t.a.live(boo).needs, t.lines(boo).filter((l) => l.from === "you").length], [null, 1]);
+    assert.deepEqual([t.a.live(boo).needs, t.lines(boo).filter((l) => l.from === "you").length, t.lines(boo).some((l) => l.asked), t.entries("Boo").some((e) => e.went)], [null, 1, false, true]);
 });
 
 test("what it was woken up for is done once somebody has signed in", async () => {
@@ -150,7 +149,7 @@ test("what it was woken up for is done once somebody has signed in", async () =>
     await until(() => t.a.live(boo).needs === "sign-in" && t.a.live(boo).status === "failed");
     t.a.signIn(boo);
     await until(() => t.a.live(boo).needs === "terminal");
-    for (const typed of ["", "1234", ""]) { t.a.input(boo, `${typed}\r`); await new Promise((r) => setTimeout(r, 700)); }
+    for (const typed of ["", "1234"]) { t.a.input(boo, `${typed}\r`); await new Promise((r) => setTimeout(r, 700)); }
     await until(() => t.lines(boo).some((l) => l.from === boo && l.text === "Good morning."));
 });
 

@@ -322,8 +322,9 @@ export function menu(screen: string, cursor: string, foot: RegExp): Menu | null 
     const end = lines.findLastIndex((l) => foot.test(l));
     // (a real one is the last thing there: a menu in what was said has the box under it)
     if (end < 0 || lines.slice(end + 1).filter((l) => l.replace(/[\s─╰╯━]/g, "")).length > 1) return null;
-    const on = lines.findLastIndex((l, i) => i < end && first.test(l));
-    if (on < 0) return null;
+    const on = lines.findLastIndex((l, i) => i < end && first.test(l)), line = /^\s*[─━═▔╭]{10,}/;
+    // (what's above a line across the screen isn't what it asks now, but what was said before)
+    if (on < 0 || lines.slice(on, end).some((l) => line.test(l))) return null;
     const bare = (l: string): string => l.replace(sign, "$1 "), col = first.exec(lines[on]!)![0].length, option = (l: string): boolean => bare(l).search(/\S/) === col, inside = (l: string): boolean => !l || bare(l).search(/\S/) >= col;
     let top = on, last = on, at: number[] = [];
     const numbers = lines.map((l) => (option(l) ? Number(/^\s*(\d+)[.)] /.exec(bare(l))?.[1] ?? 0) : 0)), its = numbers[on]!;
@@ -342,9 +343,9 @@ export function menu(screen: string, cursor: string, foot: RegExp): Menu | null 
     if (at.length < 2) return null;
     // (what's further to the right explains an option, and what's further to the left is the rest of it)
     const whole = at.map((i, k) => [bare(lines[i]!), ...lines.slice(i + 1, at[k + 1] ?? last + 1).filter((l) => l && l.search(/\S/) < col)].map((l) => l.trim()).join(" "));
-    const text = lines.slice(0, top).map((l) => l.replace(/^[\s─╭╮╰╯━═]+|[─╭╮╰╯━═]+$/g, ""));
+    const text = lines.slice(0, top).map((l) => l.replace(/^[\s─╭╮╰╯━═▔]+|[─╭╮╰╯━═▔]+$/g, ""));
     // (what was on the screen before the question, if a line was drawn between them)
-    const from = lines.slice(0, top).findLastIndex((l) => /^\s*[─━═╭]{10,}/.test(l));
+    const from = lines.slice(0, top).findLastIndex((l) => line.test(l));
     return { text: text.slice(from + 1).join("\n").replace(/\n{3,}/g, "\n\n").trim(), options: whole.map((o) => o.replace(/^\d+[.)]\s+/, "")), at: at.indexOf(on) };
 }
 

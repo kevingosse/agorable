@@ -66,7 +66,6 @@ function act(tool: string, input: Record<string, unknown>): Act {
 /** A menu on its screen. */
 // (its cursor is the second one in a terminal that doesn't say what it is)
 // (and what follows a list of things to tick is further to the right than they are)
-const onScreen = (screen: string) => menu(screen.replace(/^(..[ ❯>]) +(?=Enable selected\s*$)/m, "$1 "), "❯>", /\b(enter to (confirm|select|continue|submit)|esc to (cancel|exit|go back|skip|reject))\b/i);
 
 /** What cuts Agorable off from it, or makes it something else than a conversation in a terminal. */
 const OURS = new Set(["--settings", "--append-system-prompt", "--append-system-prompt-file", "--name", "-n", "--resume", "-r", "--continue", "-c", "--session-id", "--fork-session", "--from-pr", "--print", "-p", "--output-format", "--input-format",
@@ -298,6 +297,8 @@ export const claude: Harness = {
             // (what it remembers is in its own folder, whatever it runs on. One that came with a way of its own keeps it)
             ...(ownMemory ? {} : { autoMemoryEnabled: false }),
             ...(connectors === false ? { disableClaudeAiConnectors: true } : {}),
+            // (that's what the user has picked in Agorable, and they'd be asked about it a second time)
+            ...(permissions === "never" ? { skipDangerousModePermissionPrompt: true } : {}),
             permissions: { ...(permissions === "never" ? {} : { ask: setupIn(own, cwd).filter((f) => !PROTECTS.test(f)).flatMap((f) => [`Edit(${place(f)})`, `Edit(${rule(f)})`]) }), allow: ["mcp__agorable", `Read(${rule(own)})`, `Edit(${rule(own)})`, ...reads.map((d) => `Read(${rule(d)})`)], deny: [...guarded.flatMap((f) => [`Edit(${place(f)})`, `Edit(${rule(f)})`]), ...hidden.flatMap((f) => [`Read(${place(f)})`, `Read(${rule(f)})`])] },
         });
         // (a chat seldom needs those tools: it looks for them when it does)
@@ -318,12 +319,12 @@ export const claude: Harness = {
         return { file, args, cwd, env: { ...around(more, { bin, url, key }), ...(lent ? elsewhere(lent, key) : {}) } };
     },
 
-    // Its box is always the last thing on its screen, but for these. (What's in the conversation above a box may look the same.)
-    setup(screen) {
-        const lines = screen.split("\n"), at = lines.findLastIndex((l) => /let's get started\.|choose the text style|select login method|browser didn't open|paste code here|login successful|security notes:/i.test(l));
-        return at >= 0 && !lines.slice(at + 1).some((l) => /^[❯>]/.test(l));
-    },
+    // Its box is always there, between two lines across the screen, also while it works. What it asks by itself takes its place, and that's
+    // another thing with every week: so nothing is looked for but the box. Before that one has been there, it's what such a screen ends with.
+    boxed: (screen) => /^[─━]{10}.*\n[❯>!](?=[\s\xa0]|$).*(?:\n.*)*?\n[─━]{10}/m.test(screen),
+    setup: (screen) => !claude.boxed!(screen) && /\b(press enter|enter to|esc to)\b/i.test(screen.split("\n").filter((l) => l.trim()).slice(-3).join("\n")),
     out: (screen) => /not logged in/i.test(screen.split("\n").filter((l) => l.trim()).slice(-4).join("\n")),
+    goesOn: (screen) => /^\s*login successful\. press enter to continue/im.test(screen.split(/^\s*[─▔]{10,}.*$/m).at(-1)!),
     signIn: "/login",
     ways: async (at) => ({ all: [[], ["--console"]].map((more) => signsIn(there(program, "Claude Code"), ["auth", "login", ...more], at)) }),
     // (what an organization has set decides, then what's set in the folder for this computer only. If neither says anything, one of the
@@ -387,14 +388,11 @@ export const claude: Harness = {
         }
     },
 
-    // In a folder it doesn't know, it first asks whether it can be trusted; and the first time it's to check nothing, whether
-    // that's really what's wanted. Both have "No, exit" as the answer that Enter gives. There are others now and then: about a
-    // long session that's resumed, or a server that a project brings.
+    // In a folder it doesn't know, it first asks whether that can be trusted, with "No, exit" as the answer that Enter gives. (The user
+    // has said so in Agorable by then)
     gate(screen) {
-        const m = onScreen(screen);
-        if (!m) return null;
-        const what = /trust (the files in )?this folder/i.test(screen) ? "trust" : /bypass permissions mode/i.test(screen) ? "unchecked" : "other";
-        return { what, options: m.options, at: m.at, detail: what === "trust" ? folderIn(m.text) : m.text };
+        const m = /trust (the files in )?this folder/i.test(screen) ? menu(screen, "❯>", /\b(enter to (confirm|select|continue|submit)|esc to (cancel|exit))\b/i) : null;
+        return m && { what: "trust", options: m.options, at: m.at, detail: folderIn(m.text) };
     },
     session: (body) => (body.agent_id ? null : str(body.session_id) || null),
     permissions(body) {

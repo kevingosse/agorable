@@ -100,32 +100,31 @@ test("Claude Code: rules, and the question about a folder", () => {
     assert.deepEqual(claude.gate(asks("no").replace("❯", ">")), claude.gate(asks("no")));
     assert.deepEqual(claude.gate(asks("yes").replace("❯", ">")), claude.gate(asks("yes")));
     assert.equal(claude.gate("❯ should I trust this folder?"), null);
-    // others, with a frame around them, numbers, a line under each, and what was there before
-    const rule_ = "─".repeat(60);
-    assert.deepEqual(claude.gate(`● Done.\n\n${rule_}\n  Resume this conversation?\n\n  It would use about 12% of your limit.\n\n  ❯ 1. Resume\n       Keep working in it\n\n    2. Start a new conversation\n\n  Enter to confirm · Esc to cancel`),
-        { what: "other", detail: "Resume this conversation?\n\nIt would use about 12% of your limit.", options: ["Resume", "Start a new conversation"], at: 0 });
-    assert.deepEqual(claude.gate(` 2 new servers found\n Pick those you want.\n   Use this one\n ❯ Use all of them\n   None\n\n enter to select`)?.options, ["Use this one", "Use all of them", "None"]);
-    // the servers that somebody has put into the folder (as they were in Claude Code 2.1.358)
-    const may = "  MCP servers may execute code or access system resources. All tool calls require approval. Learn more in\n  the MCP documentation.", one = `\n${rule_}\n  New MCP server found in this project: its1\n\n${may}\n\n    Use this MCP server\n    Use this and all future MCP servers in this project\n  ❯ Continue without using this MCP server\n\n  enter to confirm · esc to reject`;
-    const many = (at: number): string => `\n${rule_}\n  3 new MCP servers found in this project\n  Select any you wish to enable.\n\n${may}\n\n${["[√] its1", "[ ] its2", "[√] its3", "   Enable selected"].map((o, i) => `  ${i === at ? "❯" : " "} ${o}`).join("\n")}\n\n  space to select · esc to reject all`, all = ["[√] its1", "[ ] its2", "[√] its3", "Enable selected"];
-    assert.deepEqual([claude.gate(one)].map((g) => [g?.what, g?.at, g?.options]), [["other", 2, ["Use this MCP server", "Use this and all future MCP servers in this project", "Continue without using this MCP server"]]]);
-    assert.deepEqual([0, 3].map((at) => claude.gate(many(at))).map((g) => [g?.what, g?.at, g?.options]), [["other", 0, all], ["other", 3, all]]);
-    assert.match(claude.gate(many(1))!.detail, /^3 new MCP servers found in this project\nSelect any you wish to enable\.\n\nMCP servers may execute code/);
-    // what's in the box, or in what was said, isn't a question
-    assert.equal(claude.gate(`● ${one.trim()}\n\n${rule_}\n❯ \n${rule_}\n  ? for shortcuts`), null);
-    assert.equal(claude.gate(`● It looks like this:\n\n  ❯ 1. Yes\n    2. No\n\n  Enter to confirm\n\n${rule_}\n❯ \n${rule_}\n  ? for shortcuts`), null);
-    assert.equal(claude.gate(`● Press enter to confirm, then:\n  ❯ one\n    two\n\n${rule_}\n❯ \n${rule_}\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt`), null);
+    // what's in the box, or in what was said, isn't one; nor is any other
+    const rule_ = "─".repeat(60), box = `${rule_} Boo ─\n❯ \n${rule_}\n  ? for shortcuts`;
+    for (const other of [`● ${asks("no")}\n\n${box}`, asks("no").replace("Trust this folder?", "Resume this conversation?").replace("Yes, I trust this folder", "Yes"), `● Trust this folder?\n\n❯ /login\n\n${"▔".repeat(60)}\n  Login\n\n  Opening browser to sign in…\n\n  esc to cancel`]) assert.equal(claude.gate(other), null);
 });
 
-test("the screens where the program is set up, or signed in to, and what only looks like them", () => {
+test("its box is known, and whatever takes its place is for the user", () => {
     // (as they were in Claude Code 2.1.358)
-    const rule_ = "─".repeat(60), box = `${rule_} Boo ─\n❯ \n${rule_}\n  ⏵⏵ auto mode on (shift+tab to cycle)`;
-    assert.ok(claude.setup(" Let's get started.\n\n Choose the text style that looks best with your terminal\n To change this later, run /theme\n\n ❯ ✔ Auto (match terminal)\n     Dark mode\n\n ↑/↓ to navigate · enter to continue"));
-    assert.ok(claude.setup(` ▐▛███▛█   Claude Code v2.1.358\n\n❯ /login\n\n${rule_}\n  Login\n\n  Select login method:\n\n  ❯ 1. Claude account with subscription\n    2. Anthropic Console account\n\n  esc to cancel\n${rule_} Boo ─`));
-    assert.ok(claude.setup(" Browser didn't open? Use the url below to sign in\n\n https://example.com\n\n Paste code here if prompted >"));
-    // somebody talks about them, above the box
-    assert.ok(!claude.setup(`● It says “Select login method:”, then “Paste code here if prompted”.\n\n${box}`));
-    assert.ok(!claude.setup(`❯ /login\n  ⎿  Login interrupted\n\n${box}`));
+    const rule_ = "─".repeat(60), low = "▔".repeat(60), box = `${rule_} Boo ─\n❯ \n${rule_}\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt`;
+    const asks = [
+        " Let's get started.\n\n Choose the text style that looks best with your terminal\n To change this later, run /theme\n\n ❯ ✔ Auto (match terminal)\n     Dark mode\n\n ↑/↓ to navigate · enter to continue",
+        ` ▐▛███▛█   Claude Code v2.1.358\n\n❯ /login\n\n${low}\n  Login\n\n  Select login method:\n\n  ❯ 1. Claude account with subscription\n    2. Anthropic Console account\n\n  esc to cancel`,
+        `● Bash(git log --oneline)\n  ⎿  0a99ddd Something\n\n❯ /login\n\n${low}\n  Login\n\n  Opening browser to sign in…\n\n  esc to cancel`,
+        `${low}\n  Login\n\n  Login successful. Press Enter to continue…`,
+        `\n${rule_}\n  WARNING: Claude Code running in Bypass Permissions mode\n\n  https://code.claude.com/docs/en/security\n\n  > No, exit\n    Yes, I accept\n\n  enter to confirm · esc to cancel`,
+        `\n${rule_}\n  3 new MCP servers found in this project\n\n  ❯ [√] its1\n    [ ] its2\n       Enable selected\n\n  space to select · esc to reject all`,
+        `● Done.\n\n${rule_}\n  Resume this conversation?\n\n  ❯ 1. Resume\n       Keep working in it\n\n    2. Start a new conversation\n\n  Enter to confirm · Esc to cancel`,
+    ];
+    for (const one of asks) {
+        assert.deepEqual([claude.boxed!(one), claude.setup(one)], [false, true], one);
+        // somebody talks about it, above the box; and with the signs of a terminal that doesn't say what it is
+        for (const b of [box, box.replace("❯ ", "> \xa0"), box.replace("❯ ", "❯ Two\n  lines"), box.replace("❯ ", "! ls")]) assert.deepEqual([claude.boxed!(`● ${one.replaceAll("\n", "\n  ")}\n\n${b}`), claude.setup(`${one}\n\n${b}`)], [true, false], b);
+    }
+    assert.ok(!claude.boxed!(`❯ What I said\n\n● Hi.\n\n${rule_}\n  Anything else`), "a line, and what they've said before, aren't a box");
+    assert.deepEqual(asks.map((one) => claude.goesOn!(one)), [false, false, false, true, false, false, false]);
+    assert.ok(!claude.goesOn!(`  Login successful. Press Enter to continue…\n\n${asks[1]}`));
     assert.ok(claude.out(`● Hi.\n\n${box}      Not logged in · run /login\n                 ◐ medium · /effort`));
     assert.ok(!claude.out(`● It said “Not logged in”.\n\n\n${box}\n                 ◐ medium · /effort`));
 });

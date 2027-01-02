@@ -149,7 +149,7 @@ test("signed in with somebody who runs on it: that's known for all of it, and wh
     await signs(t, "claude");
     t.a.signIn(boo);
     await until(() => t.a.live(boo).needs === "terminal");
-    for (const typed of ["", "1234", ""]) { await new Promise((r) => setTimeout(r, 700)); t.a.input(boo, `${typed}\r`); }
+    for (const typed of ["", "1234"]) { await new Promise((r) => setTimeout(r, 700)); t.a.input(boo, `${typed}\r`); }
     await until(() => t.lines(boo).some((l) => l.from === boo && l.text === "Hello."));
     await until(() => its(t, "claude").signed && !its(t, "claude").signing);
     await until(() => !runs(logins(t)[0]!.pid));

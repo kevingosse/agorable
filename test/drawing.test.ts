@@ -145,7 +145,6 @@ test("with nothing asked, or nobody to ask any more, and for a room that's made 
     const boo = t.a.hatch({ name: "Boo", permissions: "never" }), id = t.a.open({ name: "Garden" }), room = (of = id) => t.a.room(of);
     // (the user has accepted that it asks nothing: it goes there, and they can see in its conversation that it did)
     uses(t, boo, "change", { what: "Garden", to: { draw: words() } });
-    t.a.answer(boo, (await question(t, boo)).id, "yes");
     assert.match((await told(t, "change")).text!, /It goes there by itself/);
     await heard(t, /What you asked to have drawn is behind the room "garden" now/);
     assert.deepEqual([room().drawn.map((d) => d.name), room().scene, t.lines(boo).at(-1)!.asked!.answer], [["The pond"], room().drawn[0]!.id, "unasked"]);

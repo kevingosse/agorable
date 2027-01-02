@@ -100,7 +100,7 @@ test("a question that was open is still there, and its answer gets to whoever as
     t.a.write(hook, "!run make cake\n!say Baked.");
     t.a.write(menu, "!menu Red,Green,Blue");
     t.a.write(other, "!run make tea");
-    await until(() => [hook, menu, other].every((id) => t.a.live(id).ask));
+    await until(() => [hook, other].every((id) => t.a.live(id).ask) && t.a.live(menu).needs === "terminal");
     const before = t.lines(hook).length;
     await using u = await t.next(() => wait(300));
     const ask = async (id: string) => (await until(() => u.a.live(id).ask));
@@ -109,7 +109,8 @@ test("a question that was open is still there, and its answer gets to whoever as
     u.a.answer(hook, (await ask(hook)).id, "yes");
     await until(() => u.lines(hook).at(-1)!.text === "Baked.");
     assert.deepEqual((({ ran, by, behavior }) => [ran, by, behavior])(u.entries("Hook").find((e) => e.ran)!), ["make cake", "hook", "allow"]);
-    u.a.answer(menu, (await ask(menu)).id, 1);
+    await until(() => u.a.live(menu).needs === "terminal");
+    for (const key of ["\x1b[B", "\r"]) u.a.input(menu, key);
     await until(() => u.entries("Menu").some((e) => e.chose));
     assert.match(u.entries("Menu").find((e) => e.chose)!.chose!, /Green/);
     u.a.answer(other, (await ask(other)).id, "no");
@@ -304,12 +305,14 @@ test("what's noted about somebody and can't be read is no reason not to start: t
 test("whoever had only just begun begins again, and it's no trouble to anybody", async () => {
     const t = await agora({ env: { PRETEND_QUESTION: "1" } }), boo = t.a.hatch({ name: "Boo" });
     t.a.wake(boo);
-    await until(() => t.a.live(boo).ask);
+    await until(() => t.a.live(boo).needs === "terminal");
     const keeper = t.keeper();
     await using u = await t.next();
     assert.equal(u.keeper(), keeper);
-    const ask = await until(() => u.a.live(boo).ask);
-    u.a.answer(boo, ask.id, 0);
+    await until(() => u.a.live(boo).needs === "terminal");
+    // (one that has just come up may not listen yet)
+    await wait(400);
+    u.a.input(boo, "\r");
     await u.idle(boo);
     assert.equal(u.entries("Boo").filter((e) => e.args).length, 1);
 });

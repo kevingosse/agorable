@@ -45,8 +45,9 @@ let at = "new", kind: "talk" | "whose" | "terminal" | "settings" | "other" = "ot
 let anew = false;
 /** The tab that's in front, when it isn't Agorable itself; and the pages that have been opened, which go on out of sight. */
 let front: string | null = null;
-/** Whose terminal came up by itself, because the program has something for the user to do there. It goes away by itself too. */
-let shown: string | null = null;
+/** Whose terminal came up by itself, because the program has something for the user to do there. It goes away by itself too, unless they
+ *  were in it already. */
+let shown: string | null = null, stays = false;
 const pages = h("div.x-pages", { hidden: true }), opened = new Map<string, Slot>();
 /** A panel of an extension, beside the conversation. */
 let beside: { slot: Slot; el: HTMLElement } | null = null;
@@ -87,8 +88,8 @@ export function build(root: HTMLElement): void {
         // Its page gives way to the conversation when it wakes up. The other way round, what it said last stays there to be read.
         if ((kind === "whose" && awake(p) && !anew) || (kind === "terminal" && !p.live.terminal)) return open(at, "talk", false);
         if (!awake(p)) anew = false;
-        if (p.live.needs === "terminal" && shown !== id) { shown = id; if (kind !== "terminal") return open(id, "terminal", false); }
-        if (p.live.needs !== "terminal" && shown === id) { shown = null; if (kind === "terminal") return open(id, "talk", false); }
+        if (p.live.needs === "terminal" && shown !== id) { shown = id; stays = kind === "terminal"; if (!stays) return open(id, "terminal", false); }
+        if (p.live.needs !== "terminal" && shown === id) { shown = null; if (kind === "terminal" && !stays) return open(id, "talk", false); }
         dressHead();
     });
     on("look", () => { if (kind === "whose" || kind === "other") open(at, anew ? "anew" : undefined, false); else dressHead(); });
@@ -245,7 +246,7 @@ function open(where: string, as?: "talk" | "terminal" | "write" | "anew", mine =
     // (the window opens again where it was: anywhere else, something would be marked as read that nobody looked at)
     if (id !== SETTINGS) localStorage.setItem("at", id);
     const p = person(), c = chat(), r = room(), one = p ?? c;
-    if (one && !as && one.live.needs === "terminal") { as = "terminal"; shown = id; }
+    if (one && !as && one.live.needs === "terminal") { as = "terminal"; shown = id; stays = false; }
     anew = as === "anew" && !!p && awake(p);
     if (one && as === "terminal" && one.live.terminal) kind = "terminal";
     else if (p && chapter === undefined && as !== "talk" && (anew || (!awake(p) && (as !== undefined || !unread.has(id))))) kind = "whose";

@@ -144,7 +144,7 @@ test("nobody's signed in yet: that's done right there, and what was being writte
         await page.click(".first-shell >> text=Back");
         assert.equal(await page.inputValue(".composer textarea"), "Hello");
         await page.click(".needs-first >> text=Show");
-        for (const [shown, typed] of [["Choose the text style", ""], ["Select login method", ""], ["Paste code here", "1234"], ["Login successful", ""]] as const) {
+        for (const [shown, typed] of [["Choose the text style", ""], ["Select login method", ""], ["Paste code here", "1234"]] as const) {
             await page.waitForSelector(`.first-shell .xterm >> text=${shown}`);
             await page.waitForTimeout(200);
             if (typed) await page.keyboard.type(typed);

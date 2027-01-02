@@ -151,11 +151,11 @@ type Told =
     | ({ is: "context" } & Context)
     | { is: "nothing" };
 
-/** A question that the program asks on its screen, and that no hook tells about. Most come before it starts. */
+/** A question that the program asks on its screen, and that no hook tells about. Those that aren't known here (other) are the user's to
+ *  answer there. */
 export interface Gate {
-    /** trust: whether it may work in that folder. unchecked: whether it's really to work with nothing checked. tool: whether it may
-     *  do what it's about to. */
-    what: "trust" | "unchecked" | "tool" | "other";
+    /** trust: whether it may work in that folder. tool: whether it may do what it's about to. */
+    what: "trust" | "tool" | "other";
     /** What's written there. For a folder, only where it is. */
     detail: string;
     options: string[];
@@ -256,6 +256,11 @@ export interface Harness {
     /** Whether its screen is for the user: it's being set up for the first time, or somebody signs in. That's between the two of
      *  them, and Agorable only shows it. */
     setup(screen: string): boolean;
+    /** Whether its own box is on its screen. For those where it's always there but while something else wants an answer: whatever that
+     *  is, it's for the user, and nobody has to know it here. */
+    boxed?(screen: string): boolean;
+    /** Whether all that's left to do on such a screen is to press Enter. */
+    goesOn?(screen: string): boolean;
     /** Whether its screen says that nobody's signed in. */
     out(screen: string): boolean;
     /** What's typed there to sign in. Null: it only asks for that when it starts. */

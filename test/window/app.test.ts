@@ -141,18 +141,36 @@ test("what nobody expected to go wrong stops nobody: it's said once, and written
     } finally { await t.close(false, true); }
 });
 
-test("a question of the program's own is shown with its answers", async () => {
+test("a question of the program's own brings up its terminal, and it goes away again after that", async () => {
     const t = await start({ env: { PRETEND_QUESTION: "1" } }), { page } = t;
     try {
         await t.call("hatch", { name: "Boo" });
         await page.click('.row[data-id="boo"]');
         await page.waitForSelector(".begin.asleep");
         await t.write("!say Here.");
-        await page.waitForSelector(".ask-screen >> text=about 12% of your limit");
-        await page.click(".ask-options >> text=Resume");
+        await page.waitForSelector(".shell-why >> text=Claude Code needs an answer");
+        await page.waitForSelector(".shell .xterm >> text=about 12% of your limit");
+        await page.waitForTimeout(300);
+        await page.keyboard.press("Enter");
         await page.waitForSelector(".msg.it >> text=Here.");
-        await page.waitForSelector(".msg.note >> text=You picked: Resume");
+        assert.equal(await page.locator(".shell").count(), 0);
         assert.equal(t.entries("Boo").find((e) => e.chose)!.chose, "1. Resume");
+        // (whoever is in there already, and opens something by themselves, stays there)
+        await page.click('.head [aria-label="More"]');
+        await page.click(".menu-item:has-text('Terminal')");
+        await page.waitForSelector(".shell .xterm >> text=for shortcuts");
+        await page.click(".shell .xterm");
+        await page.keyboard.type("/login");
+        await page.keyboard.press("Enter");
+        for (const [shown, typed] of [["Select login method", ""], ["Paste code here", "1234"]] as const) {
+            await page.waitForSelector(`.shell .xterm >> text=${shown}`);
+            await until(async () => (await t.call("snapshot")).assistants[0].live.needs === "terminal");
+            await page.keyboard.type(typed);
+            await page.keyboard.press("Enter");
+        }
+        await until(async () => !(await t.call("snapshot")).assistants[0].live.needs);
+        await page.waitForTimeout(300);
+        assert.equal(await page.locator(".shell").count(), 1);
         assert.deepEqual(t.errors, []);
     } finally { await t.close(); }
 });
@@ -211,8 +229,6 @@ test("a program that isn't signed in is shown in its own terminal, and the conve
         await page.keyboard.press("Enter");
         await page.waitForSelector(".shell .xterm >> text=Paste code here");
         await page.keyboard.type("1234");
-        await page.keyboard.press("Enter");
-        await page.waitForSelector(".shell .xterm >> text=Login successful");
         await page.keyboard.press("Enter");
         await page.waitForSelector(".msg.it >> text=Here.");
         assert.equal(await page.locator(".shell").count(), 0);
