@@ -83,8 +83,6 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] What Claude Code has learned by itself about a folder is copied into the memory of whoever begins to work there, right among its own notes: they're as good on any other program
 - [x] Two of them side by side, each with its own folder, name and icon
 - [x] A day with many messages, rooms and assistants: nothing lost, and the window stays quick
-- [ ] What a program remembers about a folder isn't copied by itself any more. The user is told what was found, with a preview of it, and asked whether to import it: for somebody new, and when the folder or the kind of memory changes
-- [ ] A folder with a CLAUDE.md and no AGENTS.md: offer to rename it, so that what's written there holds on any program. Only with a yes, since it's the user's file
 
 ## What makes it Agorable
 
@@ -202,6 +200,17 @@ Three reviews went over all of it: what a program or an assistant could do witho
 ### 16. Settings that show what they do
 - [x] A page with a few tabs instead of a dialog, and one step further in the same page where there were dialogs out of dialogs. Only a question is asked in front of it
 - [x] What can be seen isn't described: each choice is a small scene with the user's own mascots, which plays with the mouse on it. With less motion wanted by the system, it's one picture
+
+### 17. The same for an assistant, whatever it runs on
+What an assistant has and knows comes from Agorable, as far as each program allows it. What the user has already set up in a program is found, shown, and brought over with a yes: nothing is copied unasked, and nothing goes missing without a word.
+
+- [ ] An assistant has the MCP servers that are on in its page, and those of its project's folder. Those that the user has set up in a program for themselves aren't loaded any more, on any program where that can be helped
+- [ ] Those are offered instead: which ones were found, in which program, and a yes brings them into Agorable's list. That's asked before the first assistant starts, or with the update for who's here already. A no is remembered, and the settings have them for later
+- [ ] The connectors of claude.ai belong to the account there and can't be brought over: they stay, for those on Claude Code only, with a switch on the page of each assistant. Whoever switches to another program is told that they stay behind
+- [ ] What a program remembers about a folder isn't copied by itself any more. The user is told what was found, with a preview of it, and asked whether to import it: for somebody new, and when the folder or the kind of memory changes
+- [ ] A folder with a CLAUDE.md and no AGENTS.md: offer to rename it, so that what's written there holds on any program. Only with a yes, since it's the user's file
+- [ ] One rule for where a program has its sign-in and settings: where it always does, also when Agorable has downloaded it, unless the user says otherwise. Who has a downloaded one already keeps the folder that it has. Removing one leaves what's there
+- [ ] A config folder that only Agorable uses, as one choice for all programs that can do it (Antigravity too, with an option that it doesn't document)
 
 ## Animations
 
