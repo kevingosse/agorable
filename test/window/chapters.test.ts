@@ -157,7 +157,7 @@ test("what's said in one that isn't shown is marked there until it's read", asyn
         await page.click(".menu-item:has-text('the compost')");
         await page.waitForSelector(".talk .msg.it >> text=Something about the compost.");
         await t.until(async () => (await news()) === "1");
-        assert.equal(await page.locator(".head .to-chapters.news").count(), 1);
+        await page.waitForSelector(".head .to-chapters.news");
         await page.click(".head .to-chapters");
         await page.waitForSelector(".menu-item:has(.is-new)");
         assert.equal(await page.locator(".menu-item:has(.is-new)").count(), 1);
