@@ -204,13 +204,13 @@ Three reviews went over all of it: what a program or an assistant could do witho
 ### 17. The same for an assistant, whatever it runs on
 What an assistant has and knows comes from Agorable, as far as each program allows it. What the user has already set up in a program is found, shown, and brought over with a yes: nothing is copied unasked, and nothing goes missing without a word.
 
-- [ ] An assistant has the MCP servers that are on in its page, and those of its project's folder. Those that the user has set up in a program for themselves aren't loaded any more, on any program where that can be helped
-- [ ] Those are offered instead: which ones were found, in which program, and a yes brings them into Agorable's list. That's asked before the first assistant starts, or with the update for who's here already. A no is remembered, and the settings have them for later
-- [ ] The connectors of claude.ai belong to the account there and can't be brought over: they stay, for those on Claude Code only, with a switch on the page of each assistant. Whoever switches to another program is told that they stay behind
-- [ ] What a program remembers about a folder isn't copied by itself any more. The user is told what was found, with a preview of it, and asked whether to import it: for somebody new, and when the folder or the kind of memory changes
+- [ ] Every program has a config folder in Agorable, for everybody, wherever the program itself came from: its settings, sign-in, servers and sessions there are Agorable's alone, and the user's own stay as they are. The choice of another folder in the settings goes away. Antigravity only has an option for it that it doesn't document. What has no way to do it, as some on the public list, stays where it is, and that's said
+- [ ] The user signs in once more, in Agorable, where a sign-in is kept in that folder. That's asked with the update too, and earlier conversations still go on from where they are
+- [ ] So an assistant has the MCP servers that are on in its page, and those of its project's folder. Those that the user has in a program for themselves are offered: which ones were found, in which program, and a yes brings them into Agorable's list. A no is remembered, and the settings have them for later
+- [ ] What's brought over is looked for where each program usually has it, and in any other folder that the user points to
+- [ ] The connectors of claude.ai come with the sign-in, for those on Claude Code only: a switch for them on the page of each assistant. Whoever switches to another program is told that they stay behind
+- [ ] What a program remembers about a folder isn't copied by itself any more. The user is told what was found, with a preview of it, and asked whether to import it: for somebody new, and when the folder changes
 - [ ] A folder with a CLAUDE.md and no AGENTS.md: offer to rename it, so that what's written there holds on any program. Only with a yes, since it's the user's file
-- [ ] One rule for where a program has its sign-in and settings: where it always does, also when Agorable has downloaded it, unless the user says otherwise. Who has a downloaded one already keeps the folder that it has. Removing one leaves what's there
-- [ ] A config folder that only Agorable uses, as one choice for all programs that can do it (Antigravity too, with an option that it doesn't document)
 
 ## Animations
 
