@@ -84,6 +84,7 @@ around it. Then what it's for in the first place. One commit for each piece, and
 - [x] Two of them side by side, each with its own folder, name and icon
 - [x] A day with many messages, rooms and assistants: nothing lost, and the window stays quick
 - [ ] What a program remembers about a folder isn't copied by itself any more. The user is told what was found, with a preview of it, and asked whether to import it: for somebody new, and when the folder or the kind of memory changes
+- [ ] A folder with a CLAUDE.md and no AGENTS.md: offer to rename it, so that what's written there holds on any program. Only with a yes, since it's the user's file
 
 ## What makes it Agorable
 
